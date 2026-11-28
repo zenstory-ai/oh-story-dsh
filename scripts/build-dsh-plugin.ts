@@ -27,7 +27,7 @@ await rm(outputRoot, { recursive: true, force: true });
 await mkdir(outputRoot, { recursive: true });
 
 // Emit a single minified external stylesheet for the workbench + tool cards so Wave 2b
-// can serve it via `/api/oh-story/workbench.css` (and `/oh-story/workbench.css`) instead of
+// can serve it via `/api/oh-story/workbench.css` instead of
 // inlining ~135 KB of CSS into `lib/client.js`.
 const workbenchCssFiles = [
   resolve(packageRoot, "src/client/plugin.css"),

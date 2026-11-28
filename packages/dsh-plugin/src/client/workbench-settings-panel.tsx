@@ -23,7 +23,7 @@ export function WorkbenchSettingsForm({ modes, onChange }: SettingsProps) {
         <span>{workbenchLabel(mode)}</span>
       </label>)}</div>
       <p>至少保留一个页卡。选择在当前浏览器中按工作区记住。</p>
-      <button type="button" onClick={() => { onChange(WORKBENCH_MODES); }}>显示全部</button>
+      <button type="button" disabled={modes.length === WORKBENCH_MODES.length} onClick={() => { onChange(WORKBENCH_MODES); }}>显示全部</button>
     </fieldset>
     <section aria-label="模型与 API 配置说明">
       <h3>模型与 API</h3>

@@ -83,10 +83,13 @@ export function fitRects(nodes: readonly CanvasRect[], size: CanvasSize, fallbac
 export function initialReadableViewport(nodes: readonly CanvasRect[], size: CanvasSize, fallback: CanvasViewport = DEFAULT_CANVAS_VIEWPORT): CanvasViewport {
   if (nodes.length === 0 || size.width <= 0 || size.height <= 0) return fallback;
   const fitted = fitRects(nodes, size, fallback);
-  const zoom = Math.max(READABLE_ZOOM, fitted.zoom);
   const left = Math.min(...nodes.map((node) => node.x));
   const top = Math.min(...nodes.map((node) => node.y));
   const right = Math.max(...nodes.map((node) => node.x + node.width));
+  // Keep the full horizontal cluster inside narrower viewports (e.g. when a host rightbar is open)
+  // instead of clipping the leftmost/rightmost cards at READABLE_ZOOM.
+  const horizontalFitZoom = clampZoom(Math.min(1, (size.width - FIT_PADDING * 2) / Math.max(1, right - left)));
+  const zoom = Math.min(Math.max(READABLE_ZOOM, fitted.zoom), horizontalFitZoom);
   return {
     x: size.width / 2 - (left + (right - left) / 2) * zoom,
     y: FIT_PADDING - top * zoom,

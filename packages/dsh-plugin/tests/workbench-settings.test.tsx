@@ -103,6 +103,9 @@ describe("workbench settings form", () => {
     expect(markup).toContain("不删除项目");
     expect(markup).toContain("DSH");
     expect(markup).not.toContain('type="password"');
+
+    const allVisibleMarkup = renderToStaticMarkup(<WorkbenchSettingsForm modes={WORKBENCH_MODES} onChange={vi.fn()} />);
+    expect(allVisibleMarkup).toContain('<button type="button" disabled="">显示全部</button>');
   });
 
   it("wraps dialog children in .oh-workbench-settings-body and ignores clicks inside the dialog rect", () => {

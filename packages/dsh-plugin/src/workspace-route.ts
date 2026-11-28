@@ -35,7 +35,6 @@ import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVid
 import {
   isBoundPreviewAssetRequest,
   isTrustedPreviewAssetRequest,
-  isTrustedWorkspaceRequest,
   normalizePreviewAuthority
 } from "./workspace-request-trust.js";
 
@@ -51,10 +50,8 @@ const PREVIEW_FILE_LIMIT = 32 * 1024 * 1024;
 const PREVIEW_TOKEN_TTL_SECONDS = 24 * 3_600;
 const PREVIEW_TOKEN_BUCKET_SECONDS = 12 * 3_600;
 
-/** Canonical DSH 0.2.2-rc.5 `connection.fetch.register` path for the combined workbench CSS asset. */
+/** Canonical DSH `connection.fetch.register` path for the combined workbench CSS asset. */
 export const WORKBENCH_CSS_API_PATH = "/api/oh-story/workbench.css";
-/** Fallback `webServer.register` path for the combined workbench CSS asset. */
-export const WORKBENCH_CSS_FALLBACK_PATH = "/oh-story/workbench.css";
 
 export interface WorkbenchStylesheetAsset {
   readonly css: string;
@@ -79,7 +76,7 @@ export interface WorkspaceRouteOptions {
   readonly previewTokenSecret?: Uint8Array;
 }
 
-/** Structural contract for DSH 0.2.2-rc.5 `@deepseek-ai/dsh-client-connection` exact Fetch routes. */
+/** Structural contract for DSH `@deepseek-ai/dsh-client-connection` exact Fetch routes. */
 interface ConnectionFetchRouteSpec {
   readonly path: string;
   readonly methods: readonly ("GET" | "HEAD" | "POST")[];
@@ -88,10 +85,7 @@ interface ConnectionFetchRouteSpec {
 }
 
 /** Structural contract for DSH's `@deepseek-ai/dsh-client-connection` service. */
-interface ConnectionAdmissionService {
-  admit(request: { readonly headers: IncomingMessage["headers"] | Headers }):
-    | { readonly peer: unknown }
-    | { readonly rejection: 401 | 403 };
+interface ConnectionFetchService {
   readonly fetch?: {
     register(route: ConnectionFetchRouteSpec): () => Promise<void> | void;
   } | undefined;
@@ -1368,31 +1362,6 @@ function errorToFetchResponse(context: Context, error: unknown): Response {
   return jsonResponse(mapped?.status ?? 500, { error: mapped?.message ?? "Oh Story workspace operation failed." });
 }
 
-function assertAdmittedWorkspaceRequest(context: Context, request: IncomingMessage, options: WorkspaceRouteOptions): void {
-  const connection = context.get("connection") as ConnectionAdmissionService | undefined;
-  if (connection !== undefined) {
-    // When DSH's official client-connection service is mounted, delegate Host/Origin/auth
-    // to `connection.admit(request)` so DSH's `client-connection.trustedHosts` works without
-    // requiring users to duplicate remote authorities into `oh-story.trustedHosts`.
-    const admission = connection.admit(request);
-    if ("rejection" in admission) {
-      throw new WorkspaceHttpError(
-        admission.rejection,
-        admission.rejection === 401 ? "需要通过 DSH 登录验证。" : "请求来源不受信任。"
-      );
-    }
-    const peer = admission.peer as { readonly principal?: { readonly kind?: unknown } } | undefined;
-    if (peer?.principal !== undefined && peer.principal.kind !== "owner") {
-      throw new WorkspaceHttpError(403, "仅工作区所有者可访问创作工作台接口。");
-    }
-    return;
-  }
-  const webServer = context.get("webServer") as { readonly host?: string; readonly protocol?: "http:" | "https:" } | undefined;
-  if (!isTrustedWorkspaceRequest(request, options.trustedHosts ?? [], webServer?.host, webServer?.protocol ?? "http:")) {
-    throw new WorkspaceHttpError(403, "请求来源不受信任。");
-  }
-}
-
 async function handleStylesheetFetch(request: Request): Promise<Response> {
   const asset = await loadWorkbenchStylesheet();
   if (asset.bytes.byteLength === 0) {
@@ -1520,33 +1489,7 @@ async function handleApiFetch(
   }
 }
 
-async function nodeRequestToFetch(request: IncomingMessage, url: URL, signal: AbortSignal, maxBytes: number): Promise<Request> {
-  const method = request.method ?? "GET";
-  const headers = new Headers();
-  for (const [key, value] of Object.entries(request.headers)) {
-    if (typeof value === "string") headers.append(key, value);
-    else if (Array.isArray(value)) for (const item of value) headers.append(key, item);
-  }
-  if (method === "GET" || method === "HEAD") {
-    return new Request(url, { method, headers, signal });
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request as AsyncIterable<Uint8Array>) {
-    const value = Buffer.from(chunk);
-    size += value.byteLength;
-    if (size > maxBytes) throw new WorkspaceHttpError(413, "请求内容过大。");
-    chunks.push(value);
-  }
-  return new Request(url, {
-    method,
-    headers,
-    body: Buffer.concat(chunks),
-    signal
-  });
-}
-
-async function handle(
+async function handleGamePreview(
   context: Context,
   request: IncomingMessage,
   response: ServerResponse,
@@ -1558,41 +1501,29 @@ async function handle(
   const { signal } = abortController;
   try {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    const gamePreview = url.pathname.startsWith("/oh-story/game-preview/");
-    if (gamePreview) {
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        send(response, 405, { error: "Method not allowed." });
-        return;
-      }
-      const parsed = parsePreviewTarget(url.pathname, previewSecret);
-      const webServer = context.get("webServer") as { readonly host?: string; readonly protocol?: "http:" | "https:" } | undefined;
-      const protocol = webServer?.protocol ?? "http:";
-      const trusted = parsed.verified.host !== undefined
-        ? isBoundPreviewAssetRequest(request, parsed.verified.host, protocol)
-        : isTrustedPreviewAssetRequest(request, options.trustedHosts ?? [], webServer?.host, protocol);
-      if (!trusted) {
-        throw new WorkspaceHttpError(403, "请求来源不受信任。");
-      }
-      const asset = await resolvePreviewAsset(context, parsed, signal);
-      await sendPreviewAsset(request, response, asset, signal, protocol);
-      return;
-    }
-
-    assertAdmittedWorkspaceRequest(context, request, options);
-
-    const prefix = "/oh-story/";
-    if (!url.pathname.startsWith(prefix)) {
+    if (!url.pathname.startsWith("/oh-story/game-preview/")) {
       send(response, 404, { error: "Oh Story route not found." });
       return;
     }
-    const routeName = url.pathname.slice(prefix.length);
-    const fetchRequest = await nodeRequestToFetch(request, url, signal, options.maxBytes * 6 + 1_024);
-    const fetchResponse = await handleApiFetch(context, routeName, fetchRequest, options, previewSecret);
-    await writeFetchResponseToNode(request, response, fetchResponse, signal);
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      send(response, 405, { error: "Method not allowed." });
+      return;
+    }
+    const parsed = parsePreviewTarget(url.pathname, previewSecret);
+    const webServer = context.get("webServer") as { readonly host?: string; readonly protocol?: "http:" | "https:" } | undefined;
+    const protocol = webServer?.protocol ?? "http:";
+    const trusted = parsed.verified.host !== undefined
+      ? isBoundPreviewAssetRequest(request, parsed.verified.host, protocol)
+      : isTrustedPreviewAssetRequest(request, options.trustedHosts ?? [], webServer?.host, protocol);
+    if (!trusted) {
+      throw new WorkspaceHttpError(403, "请求来源不受信任。");
+    }
+    const asset = await resolvePreviewAsset(context, parsed, signal);
+    await sendPreviewAsset(request, response, asset, signal, protocol);
   } catch (error) {
     if (response.writableEnded || response.destroyed) return;
     const mapped = error instanceof WorkspaceHttpError ? error : mapFsError(error);
-    if (mapped === undefined) context.logger("oh-story").error("workspace route failed", error);
+    if (mapped === undefined) context.logger("oh-story").error("game preview route failed", error);
     send(response, mapped?.status ?? 500, { error: mapped?.message ?? "Oh Story workspace operation failed." });
   }
 }
@@ -1650,35 +1581,32 @@ function buildConnectionFetchRoutes(
 
 /**
  * Mount the Oh Story editor API:
- * - Non-game JSON/media/CSS endpoints register on DSH 0.2.2-rc.5 `connection.fetch.register`
- *   under `/api/oh-story/*` when `connection` is present (so prefix-stripping proxies,
- *   Electron IPC, Web Workers, and DSH's official `client-connection.trustedHosts` work natively).
- * - `/oh-story/game-preview/<token>/<path>` and `/oh-story/*` fallback routes stay on
- *   `webServer.register` (opaque-origin sandboxed game iframes cannot send auth cookies, and
- *   isolated unit tests / older callers without `connection` remain fully supported).
+ * - All non-game JSON/media/CSS endpoints register on DSH `connection.fetch.register`
+ *   under `/api/oh-story/*` (inheriting DSH's connection auth, remote login, reverse proxies,
+ *   Electron IPC, and `client-connection.trustedHosts` natively).
+ * - `/oh-story/game-preview/<token>/<path>` stays on `webServer.register` because
+ *   opaque-origin sandboxed game iframes cannot send auth cookies and instead carry a
+ *   short-lived Host-bound HMAC token.
  */
 export function registerWorkspaceRoute(context: Context, options: WorkspaceRouteOptions): void {
   const previewSecret = options.previewTokenSecret ?? createPreviewTokenSecret();
   const fetchRoutes = buildConnectionFetchRoutes(context, options, previewSecret);
-  let mountedOnConnection = false;
 
   // Pre-warm the static CSS hash so `webserver/index-inject` emits a versioned `<link>` immediately.
   void loadWorkbenchStylesheet().catch(() => undefined);
 
-  const registerFetchRoutesOn = (conn: ConnectionAdmissionService): (() => Promise<void>) | undefined => {
+  const registerFetchRoutesOn = (conn: ConnectionFetchService): (() => Promise<void>) | undefined => {
     const fetchService = conn.fetch;
     if (fetchService === undefined || typeof fetchService.register !== "function") return undefined;
     const disposers = fetchRoutes.map((route) => fetchService.register(route));
-    mountedOnConnection = true;
     return async () => {
-      mountedOnConnection = false;
       await Promise.all(disposers.map((dispose) => Promise.resolve(dispose()).catch(() => undefined)));
     };
   };
 
   if (typeof (context as { inject?: unknown }).inject === "function") {
     void context.inject(["connection"] as never, (connCtx: Context) => {
-      const conn = connCtx.get("connection") as ConnectionAdmissionService | undefined;
+      const conn = connCtx.get("connection") as ConnectionFetchService | undefined;
       if (conn?.fetch?.register === undefined) return;
       connCtx.effect(() => registerFetchRoutesOn(conn) ?? (() => {}), "oh-story: DSH connection.fetch API");
     });
@@ -1686,28 +1614,43 @@ export function registerWorkspaceRoute(context: Context, options: WorkspaceRoute
 
   if (typeof (context as { on?: unknown }).on === "function") {
     context.on("webserver/index-inject", (table) => {
-      const apiPrefix = mountedOnConnection ? "api/oh-story" : "oh-story";
-      const baseHref = `${apiPrefix}/workbench.css`;
+      const baseHref = "api/oh-story/workbench.css";
       const href = cachedWorkbenchStylesheet !== undefined
         ? `${baseHref}?v=${cachedWorkbenchStylesheet.version}`
         : baseHref;
       table.push({
         kind: "html",
         placement: "head",
-        html: `<link id="oh-story-workbench-css" rel="stylesheet" href="${href}" data-oh-story-api-prefix="${apiPrefix}">`
+        html: `<link id="oh-story-workbench-css" rel="stylesheet" href="${href}">`
       });
+    });
+    // DSH 0.2.3+ rejects `Sec-Fetch-Site: cross-site` in `webserver/authorize` before named
+    // routes run, even when `auth: "anonymous"`. Sandboxed game previews intentionally load on
+    // the loopback alias origin (127.0.0.1 ↔ localhost) to isolate `localStorage` from DSH and
+    // enforce their own Host-bound HMAC capability token + Origin fence in `handleGamePreview`.
+    (context.on as (
+      event: string,
+      listener: (request: IncomingMessage, response: ServerResponse, next: () => Promise<void>) => Promise<void>
+    ) => void)("webserver/request", async (request, response, next) => {
+      const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+      if (!pathname.startsWith("/oh-story/game-preview/")) {
+        await next();
+        return;
+      }
+      await handleGamePreview(context, request, response, options, previewSecret);
     });
   }
 
   context.effect(() => {
     const disposeWeb = context.webServer.register({
       kind: "prefix",
-      path: "/oh-story",
-      handler: (request, response) => handle(context, request, response, options, previewSecret)
-    });
+      path: "/oh-story/game-preview",
+      auth: "anonymous",
+      handler: (request, response) => handleGamePreview(context, request, response, options, previewSecret)
+    } as Parameters<typeof context.webServer.register>[0]);
     const directConn = typeof (context as { inject?: unknown }).inject === "function"
       ? undefined
-      : context.get("connection") as ConnectionAdmissionService | undefined;
+      : context.get("connection") as ConnectionFetchService | undefined;
     const disposeConn = directConn !== undefined ? registerFetchRoutesOn(directConn) : undefined;
     return async () => {
       disposeWeb();

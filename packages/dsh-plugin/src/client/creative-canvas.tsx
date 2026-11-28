@@ -79,7 +79,9 @@ export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeC
         <button type="button" className="oh-canvas-zoom-readout" aria-label="重置缩放到 100%" title="点击重置缩放到 100%" aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button>
         <button type="button" aria-label="放大画布" title="放大 (+)" onClick={canvas.zoomIn}>＋</button>
         <button type="button" title="适应全部 (0)" onClick={canvas.fitAll}>适应</button>
+        <span className="oh-canvas-controls-sep" aria-hidden="true" />
         <button type="button" title="重置所有节点位置" onClick={canvas.resetLayout}>复位</button>
+        {canvas.canUndoReset && <button type="button" title="恢复复位前的画布排布" onClick={canvas.undoResetLayout}>撤销复位</button>}
       </div>
     </div>
     <div
@@ -135,6 +137,6 @@ export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeC
         </article>)}
       </div>
     </div>
-    {selectedNode !== undefined && <div className="oh-game-canvas-context" aria-live="polite"><span><small>已选中</small><strong>{selectedNode.title}</strong></span>{props.renderContextActions(selectedNode)}<button type="button" onClick={() => { props.onContinueInChat(selectedNode); }}>在 Chat 中继续</button></div>}
+    {selectedNode !== undefined && <div className="oh-game-canvas-context" aria-live="polite"><span><small>已选中</small><strong>{selectedNode.title}</strong></span>{props.renderContextActions(selectedNode)}<button type="button" onClick={() => { props.onContinueInChat(selectedNode); }}>在 Chat 中继续</button><button type="button" aria-label="取消选中" title="取消选中 (Esc)" onClick={() => { props.onChange({ ...props.state, selectedId: undefined }); }}>×</button></div>}
   </section>;
 }

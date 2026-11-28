@@ -170,7 +170,19 @@ describe("production sequence view", () => {
     expect(html).toContain("2 个阻塞项");
     expect(html.match(/缺少素材/gu)).toHaveLength(2);
     expect(html).not.toContain("/media/other");
-    expect(html).toContain('<button type="button" disabled="">合成成片</button>');
+    expect(html).toMatch(/<button type="button" disabled="" title="[^"]*">合成成片<\/button>/u);
+
+    const singleShotHtml = renderToStaticMarkup(<SequenceBoard
+      jobs={[]}
+      sequence={[{ shotId: "SHOT-EP001-001", versionId: "still" }]}
+      versions={versions}
+      episodeDirectory="剧集/EP001"
+      onSequenceChange={() => undefined}
+      onCompose={() => undefined}
+    />);
+    expect(singleShotHtml).toContain("至少需要 2 个镜头才可合成成片");
+    expect(singleShotHtml).not.toContain("已可合成");
+    expect(singleShotHtml).toContain('disabled="" title="至少需要 2 个镜头才可合成成片"');
   });
 
   it("renders an inline final MP4 preview player in SequenceBoard when 制作成果/成片/成片.mp4 exists", () => {

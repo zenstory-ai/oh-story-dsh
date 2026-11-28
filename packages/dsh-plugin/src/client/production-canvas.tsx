@@ -102,6 +102,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
     viewport: props.viewport,
     selectedId: props.selectedId,
     activateOnSpace: true,
+    clearSelectionOnEscape: true,
     defaultViewport: (_rects, size, positions) => initialReadableViewport(nodeRects(readableNodes(nodes), positions), size),
     onActivate: navigate,
     onCommit: (patch) => {
@@ -132,21 +133,29 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
     <div className="oh-story-canvas-toolbar">
       <div className="oh-story-canvas-help" id="oh-story-canvas-help">拖动空白处平移 · 滚轮缩放 · 方向键移动卡片 · 双击打开原文</div>
       <div className="oh-story-canvas-filter" role="group" aria-label="筛选画布节点">
-        {CANVAS_FILTERS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={filter === option.value}
-            onClick={() => { setFilter(option.value); }}
-          >{option.label}</button>
-        ))}
+        {CANVAS_FILTERS.map((option) => {
+          const matchCount = option.value === "all"
+            ? nodes.length
+            : nodes.filter((node) => canvasNodeMatchesFilter(node, nodeVersionsById.get(node.id) ?? [], option.value)).length;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={filter === option.value}
+              title={`${option.label}（${String(matchCount)} 项）`}
+              onClick={() => { setFilter(option.value); }}
+            >{option.label}</button>
+          );
+        })}
       </div>
       <div className="oh-story-canvas-controls">
         <button type="button" aria-label="缩小画布" title="缩小 (-)" onClick={canvas.zoomOut}>−</button>
         <button type="button" className="oh-canvas-zoom-readout" aria-label="重置缩放到 100%" title="点击重置缩放到 100%" aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button>
         <button type="button" aria-label="放大画布" title="放大 (+)" onClick={canvas.zoomIn}>＋</button>
         <button type="button" title="适应全部 (0)" onClick={canvas.fitAll}>适应</button>
+        <span className="oh-canvas-controls-sep" aria-hidden="true" />
         <button type="button" title="重置所有节点位置" onClick={canvas.resetLayout}>复位</button>
+        {canvas.canUndoReset && <button type="button" title="恢复复位前的画布排布" onClick={canvas.undoResetLayout}>撤销复位</button>}
       </div>
     </div>
     <div
@@ -212,11 +221,16 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
           onNavigate={navigate}
         />)}
       </div>
+      {filter !== "all" && nodes.length > 0 && dimmedIds.size === nodes.length && <div className="oh-canvas-filter-empty" role="status">
+        <span>当前筛选下没有匹配节点</span>
+        <button type="button" onClick={() => { setFilter("all"); }}>显示全部</button>
+      </div>}
     </div>
     {selectedNode !== undefined && <div className="oh-story-canvas-context" aria-live="polite">
       <div className="oh-story-canvas-context-copy"><small>已选中</small><strong>{selectedNode.title}</strong></div>
       {selectedNode.target !== undefined && <button type="button" onClick={() => { navigate(selectedNode); }}>打开原文</button>}
       {props.onContinueInChat !== undefined && <button type="button" onClick={() => { props.onContinueInChat?.(selectedNode.id); }}>在 Chat 中继续</button>}
+      <button type="button" aria-label="取消选中" title="取消选中 (Esc)" onClick={() => { props.onSelect(undefined); }}>×</button>
     </div>}
   </section>;
 }

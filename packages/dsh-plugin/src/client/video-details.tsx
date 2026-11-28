@@ -163,7 +163,7 @@ export function VideoDetails({
       </div>
       <button type="button" onClick={closeDialog}>关闭</button>
     </header>
-    <details><summary>运行环境</summary><VideoEnvironment sessionId={sessionId} /></details>
+    <details open={artifacts.length === 0}><summary>运行环境</summary><VideoEnvironment sessionId={sessionId} /></details>
     {qualityCheck !== undefined && <section className="oh-video-details-qc" aria-label="成片物理体检">
       <header>
         <span className="oh-video-qc-pill" data-status={qualityCheck.status}>

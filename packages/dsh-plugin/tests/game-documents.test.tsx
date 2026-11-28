@@ -119,6 +119,20 @@ describe("GameDocuments", () => {
     />);
     expect(savedHtml).toContain("✓ 已保存");
 
+    const missingHtml = renderToStaticMarkup(<GameDocuments
+      project={project}
+      files={[{ path: activePath, bytes: 20, version: "1", kind: "text" }]}
+      editor={makeEditor({
+        selected: missingA,
+        buffers: {
+          [missingA]: { content: "# 删前草稿", saved: "# 旧", version: "1", source: "human", missing: true }
+        }
+      })}
+      onChat={vi.fn()}
+    />);
+    expect(missingHtml).toContain("复制草稿");
+    expect(missingHtml).toContain("放弃本地草稿");
+
     const loadingHtml = renderToStaticMarkup(<GameDocuments
       project={project}
       files={[{ path: activePath, bytes: 20, version: "1", kind: "text" }]}

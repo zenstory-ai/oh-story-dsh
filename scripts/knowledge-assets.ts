@@ -16,6 +16,7 @@ export const ohStoryPlatformGlue = [
   // Ignored local backup, not an upstream runtime asset.
   "story-long-analyze.zip",
   "story/assets/",
+  "story/references/dashboard-and-update.md",
   "story/scripts/dashboard-server.mjs",
   "browser-cdp/scripts/setup-cdp-chrome.js",
   "story-setup/references/antigravity/",

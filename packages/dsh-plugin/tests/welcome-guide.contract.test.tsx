@@ -1,5 +1,3 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
 import { Context } from "@deepseek-ai/cordis";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -11,7 +9,7 @@ import {
   WelcomeGuideController,
   type WelcomeConfigForm
 } from "../src/client/welcome-guide.js";
-import { detectOhStoryApiPrefix, endpoint, ohStoryEndpointUrl } from "../src/client/workbench-ui.js";
+import { endpoint, ohStoryEndpointUrl } from "../src/client/workbench-ui.js";
 import type { WorkbenchPreferenceStorage } from "../src/client/workbench-presence.js";
 import { registerWorkspaceRoute } from "../src/workspace-route.js";
 
@@ -77,19 +75,22 @@ describe("welcomeGuide Host Config contract", () => {
     expect(readWelcomeGuideConfig(undefined)).toBe(true);
   });
 
-  it("exposes live welcomeGuide state on /oh-story/config without requiring a Session", async () => {
+  it("exposes live welcomeGuide state on /api/oh-story/config without requiring a Session", async () => {
     let welcomeGuide = true;
-    let routeHandler: ((request: IncomingMessage, response: ServerResponse) => Promise<void>) | undefined;
+    const fetchRoutes = new Map<string, { readonly fetch: (request: Request) => Promise<Response> }>();
     const root = new Context();
     await root.plugin({
-      name: "webserver-stub",
+      name: "host-stubs",
       apply(context) {
-        context.provide("webServer", {
-          register(spec: { readonly handler: (request: IncomingMessage, response: ServerResponse) => Promise<void> }) {
-            routeHandler = spec.handler;
-            return () => { routeHandler = undefined; };
+        context.provide("webServer", { register: () => () => {} });
+        context.provide("connection" as never, {
+          fetch: {
+            register(spec: { readonly path: string; readonly fetch: (request: Request) => Promise<Response> }) {
+              fetchRoutes.set(spec.path, spec);
+              return () => { fetchRoutes.delete(spec.path); };
+            }
           }
-        });
+        } as never);
       }
     });
     const mount = await root.plugin({
@@ -103,27 +104,18 @@ describe("welcomeGuide Host Config contract", () => {
       }
     });
 
-    const server = createServer((request, response) => {
-      if (routeHandler === undefined) {
-        response.writeHead(500).end();
-        return;
-      }
-      void routeHandler(request, response);
-    });
-    await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
     try {
-      const { port } = server.address() as AddressInfo;
-      const origin = `http://127.0.0.1:${String(port)}`;
-      const first = await fetch(`${origin}/oh-story/config`, { headers: { origin } });
+      const configRoute = fetchRoutes.get("/api/oh-story/config");
+      expect(configRoute).toBeDefined();
+      const first = await configRoute!.fetch(new Request("http://127.0.0.1:3080/api/oh-story/config"));
       expect(first.status).toBe(200);
       expect(await first.json()).toEqual({ welcomeGuide: true });
 
       welcomeGuide = false;
-      const second = await fetch(`${origin}/oh-story/config`, { headers: { origin } });
+      const second = await configRoute!.fetch(new Request("http://127.0.0.1:3080/api/oh-story/config"));
       expect(second.status).toBe(200);
       expect(await second.json()).toEqual({ welcomeGuide: false });
     } finally {
-      await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
       await mount.dispose();
     }
   });
@@ -154,6 +146,11 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     const children = header?.props?.children as readonly { readonly props?: { readonly onClick?: () => void } }[];
     children[1]?.props?.onClick?.();
     expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    const busyMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} dismissing error="保存失败，请重试" />);
+    expect(busyMarkup).toContain("关闭中…");
+    expect(busyMarkup).toContain('role="alert"');
+    expect(busyMarkup).toContain("保存失败，请重试");
   });
 
   it("toggles and persists welcomeGuide through DSH ConfigForm when writable", async () => {
@@ -229,31 +226,6 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
       vi.stubGlobal("location", { origin: "null" });
       expect(ohStoryEndpointUrl("config")).toBe("/api/oh-story/config");
       expect(endpoint("workspace", "s1")).toBe("/api/oh-story/workspace?sessionId=s1");
-
-      // Legacy DSH 0.2.0-rc.2 host signals `oh-story` via link href or data-oh-story-api-prefix.
-      const mockLink = (attrs: Record<string, string>) => ({
-        getAttribute: (name: string) => attrs[name] ?? null
-      });
-      vi.stubGlobal("document", {
-        baseURI: "http://127.0.0.1:3000/",
-        getElementById: (id: string) => id === "oh-story-workbench-css" ? mockLink({ href: "oh-story/workbench.css?v=abc" }) : null
-      });
-      expect(detectOhStoryApiPrefix()).toBe("oh-story");
-      expect(ohStoryEndpointUrl("workspace")).toBe("http://127.0.0.1:3000/oh-story/workspace");
-
-      vi.stubGlobal("document", {
-        baseURI: "https://proxy.example/dsh/",
-        getElementById: (id: string) => id === "oh-story-workbench-css" ? mockLink({ "data-oh-story-api-prefix": "oh-story", href: "api/oh-story/workbench.css" }) : null
-      });
-      expect(detectOhStoryApiPrefix()).toBe("oh-story");
-      expect(endpoint("config", "s1")).toBe("https://proxy.example/dsh/oh-story/config?sessionId=s1");
-
-      vi.stubGlobal("document", {
-        baseURI: "https://proxy.example/dsh/",
-        getElementById: (id: string) => id === "oh-story-workbench-css" ? mockLink({ href: "api/oh-story/workbench.css?v=abc" }) : null
-      });
-      expect(detectOhStoryApiPrefix()).toBe("api/oh-story");
-      expect(ohStoryEndpointUrl("config")).toBe("https://proxy.example/dsh/api/oh-story/config");
     } finally {
       vi.unstubAllGlobals();
     }
