@@ -14,6 +14,7 @@ const forbiddenPortableAssets = manifest.files.filter(({ path }) =>
   path.includes("/__pycache__/") || path.endsWith(".pyc") || path.endsWith("/.DS_Store")
     || path === "skills/story-long-analyze.zip"
     || /^skills\/story-setup\/scripts\/copy-path-safety\.(?:py|js)$/u.test(path)
+    || path === "skills/story/references/dashboard-and-update.md"
     || path === "skills/story/scripts/dashboard-server.mjs"
     || path.startsWith("skills/story-setup/references/antigravity/")
     // Oh Story 0.8.2+ per-host deploy steps; DSH replaces story-setup's deployment entirely.

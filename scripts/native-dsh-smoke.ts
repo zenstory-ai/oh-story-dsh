@@ -78,8 +78,8 @@ const longReplyContent = [
   longReplyTail
 ].join("\n");
 const existingPlaytestNotes = "# 试玩笔记\n\n第一次结算后，按钮反馈太弱。\n";
-const roleReference = "story-setup/references/agent-references/writing-craft.md";
-const roleReferenceExcerpt = "贯穿道具：随情节改变意义";
+const roleReference = "story-setup/references/agent-references/flow-drafting.md";
+const roleReferenceExcerpt = "日更批次控制（串行逐章，单轮最多 3 章）";
 const roleSmokePrompt = "ROLE_RUNTIME_SMOKE：必须调用 oh_story_role 的 narrative-writer，并返回子角色结果。";
 const roleChildPrompt = `ROLE_CHILD_SMOKE：必须先调用 oh_story_bundled_reference 读取 ${roleReference}，确认内容包含“${roleReferenceExcerpt}”，再回复指定验证文本。`;
 const roleChildReply = "ROLE_CHILD_RESULT：narrative-writer 子 Agent 已读取打包参考并完成。";
@@ -647,15 +647,18 @@ async function main(): Promise<void> {
       "package/lib/index.js", "package/lib/client.js", "package/lib/workbench.css", "package/lib/oh-story/manifest.json", "package/lib/drama/manifest.json",
       "package/lib/novel-to-game/manifest.json",
       "package/lib/video-recap/manifest.json",
-      "package/lib/oh-story/skills/story-setup/references/agent-references/writing-craft.md",
-      "package/lib/oh-story/skills/story-setup/references/agent-references/cross-book-recall.md",
+      "package/lib/oh-story/skills/story-setup/references/agent-references/flow-drafting.md",
+      "package/lib/oh-story/skills/story-setup/references/agent-references/flow-opening-plan.md",
+      "package/lib/oh-story/skills/story-setup/references/agent-references/deslop-guide.md",
       "package/lib/drama/skills/short-drama/references/creator-documents.md",
       "package/lib/drama/skills/short-drama-breakdown/references/reconstruct.md",
       "package/lib/drama/skills/short-drama-storyboard/references/keyframe-craft.md",
       "package/lib/drama/skills/short-drama-produce/references/builtin-providers.md",
       "package/lib/novel-to-game/skills/novel-to-game/SKILL.md",
       "package/lib/novel-to-game/skills/game-qa/references/qa-contract.md",
+      "package/lib/video-recap/skills/video-recap/references/long-form.md",
       "package/lib/video-recap/skills/video-recap/scripts/probe.py",
+      "package/lib/video-recap/skills/video-recap/scripts/plan.py",
       "package/lib/video-recap/skills/video-recap/scripts/render.py",
       "package/lib/video-recap/skills/video-recap/scripts/check.py",
       "package/lib/video-recap/skills/video-reference/scripts/analyze_reference.py"
@@ -723,9 +726,7 @@ async function main(): Promise<void> {
     await firstRunPage.getByRole("dialog").waitFor({ state: "detached", timeout: 10_000 });
     const welcome = firstRunPage.getByRole("region", { name: "Oh Story 使用引导" });
     await welcome.waitFor({ state: "visible", timeout: 20_000 });
-    const expectedApiPrefix = await firstRunPage.locator("link#oh-story-workbench-css").getAttribute("data-oh-story-api-prefix");
-    const usesConnectionFetch = expectedApiPrefix === "api/oh-story" || /^0\.(?:[3-9]|2\.[2-9])/u.test(dshVersion);
-    const apiPrefix = usesConnectionFetch ? "api/oh-story" : "oh-story";
+    const apiPrefix = "api/oh-story";
     const workbenchStylesheetHref = await firstRunPage.locator("link#oh-story-workbench-css").getAttribute("href");
     if (workbenchStylesheetHref === null || !workbenchStylesheetHref.includes(`${apiPrefix}/workbench.css`)) {
       throw new Error(`Expected static workbench stylesheet link (${apiPrefix}/workbench.css) in head, found: ${String(workbenchStylesheetHref)}`);
@@ -899,16 +900,32 @@ async function main(): Promise<void> {
       || await firstRunPage.locator('[data-slot="conversation.session"] > :not(.oh-story-split-surface)').count() !== 1) {
       throw new Error("A drama Session without Agent UI intent did not default to canvas with files and native Chat collapsed.");
     }
-    await firstRunPage.waitForFunction(() => {
-      const viewport = document.querySelector(".oh-story-canvas-viewport");
-      if (viewport === null) return false;
-      const bounds = viewport.getBoundingClientRect();
-      const kinds = [...viewport.querySelectorAll<HTMLElement>("article[data-node-type]")].filter((card) => {
-        const box = card.getBoundingClientRect();
-        return box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom;
-      }).map((card) => card.dataset.nodeType);
-      return kinds.includes("story") && kinds.includes("shot");
-    }, undefined, { timeout: 5_000 });
+    try {
+      await firstRunPage.waitForFunction(() => {
+        const viewport = document.querySelector(".oh-story-canvas-viewport");
+        if (viewport === null) return false;
+        const bounds = viewport.getBoundingClientRect();
+        const kinds = [...viewport.querySelectorAll<HTMLElement>("article[data-node-type]")].filter((card) => {
+          const box = card.getBoundingClientRect();
+          return box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom;
+        }).map((card) => card.dataset.nodeType);
+        return kinds.includes("story") && kinds.includes("shot");
+      }, undefined, { timeout: 5_000 });
+    } catch (error) {
+      const diag = await firstRunPage.evaluate(() => {
+        const viewport = document.querySelector(".oh-story-canvas-viewport");
+        const bounds = viewport?.getBoundingClientRect();
+        const cards = [...(viewport?.querySelectorAll<HTMLElement>("article[data-node-type]") ?? [])].slice(0, 10).map((card) => ({
+          type: card.dataset.nodeType,
+          box: card.getBoundingClientRect()
+        }));
+        const shell = document.querySelector(".oh-story-canvas-shell")?.getBoundingClientRect();
+        const split = document.querySelector(".oh-story-split-surface")?.getBoundingClientRect();
+        const sessionSlot = document.querySelector('[data-slot="conversation.session"]')?.getBoundingClientRect();
+        return { bounds, shell, split, sessionSlot, cards, innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+      });
+      throw new Error(`${error instanceof Error ? error.message : String(error)}\nCanvas diagnostics: ${JSON.stringify(diag)}`, { cause: error });
+    }
     await selectSession(firstRunPage, storyWorkspace.workspace.title, storySessionTitle);
     if (firstRunErrors.length > 0) throw new Error(`First-launch browser errors: ${JSON.stringify(firstRunErrors)}`);
     await firstRunBrowser.close();
@@ -974,7 +991,7 @@ async function main(): Promise<void> {
       }
     }
 
-    const storyWorkspaceResponse = await dshFetch(`${origin}/oh-story/workspace?sessionId=${encodeURIComponent(storySession.sessionId)}`);
+    const storyWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(storySession.sessionId)}`);
     const storyWorkspacePayload = await storyWorkspaceResponse.json() as {
       readonly cwd?: string;
       readonly files?: readonly { readonly path: string }[];
@@ -1010,7 +1027,7 @@ async function main(): Promise<void> {
       || JSON.stringify(generatedVideo.narrative.segments[0]?.sourceRanges) !== JSON.stringify([{ start: 2, end: 4 }])) {
       throw new Error(`Story Session workspace route failed: ${JSON.stringify(storyWorkspacePayload)}`);
     }
-    const recapSourceUrl = `${origin}/oh-story/media?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent("video-recaps/smoke-recap/sources/source.mp4")}`;
+    const recapSourceUrl = `${origin}/api/oh-story/media?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent("video-recaps/smoke-recap/sources/source.mp4")}`;
     const recapRange = await dshFetch(recapSourceUrl, { headers: { range: "bytes=-12" } });
     if (recapRange.status !== 206 || (await recapRange.arrayBuffer()).byteLength !== 12 || !recapRange.headers.get("content-range")?.startsWith("bytes ")) {
       throw new Error(`Video Studio suffix range failed: ${String(recapRange.status)} ${recapRange.headers.get("content-range") ?? ""}`);
@@ -1023,7 +1040,7 @@ async function main(): Promise<void> {
       || !generatedCsp.includes("/oh-story/game-preview/") || generatedCsp.includes("connect-src 'self'")) {
       throw new Error(`Workspace game preview route failed: ${String(generatedPreview.status)}.`);
     }
-    const plainWorkspaceResponse = await dshFetch(`${origin}/oh-story/workspace?sessionId=${encodeURIComponent(plainSession.sessionId)}`);
+    const plainWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(plainSession.sessionId)}`);
     const plainWorkspacePayload = await plainWorkspaceResponse.json() as {
       readonly files?: readonly unknown[];
       readonly videos?: readonly unknown[];
@@ -1034,7 +1051,7 @@ async function main(): Promise<void> {
       || plainWorkspacePayload.games?.length !== 0) {
       throw new Error(`Plain workspace was not reported free of creative projects: ${JSON.stringify(plainWorkspacePayload)}`);
     }
-    const dramaWorkspaceResponse = await dshFetch(`${origin}/oh-story/workspace?sessionId=${encodeURIComponent(dramaSession.sessionId)}`);
+    const dramaWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(dramaSession.sessionId)}`);
     const dramaWorkspacePayload = await dramaWorkspaceResponse.json() as { readonly cwd?: string; readonly files?: readonly { readonly path: string; readonly kind?: string; readonly mimeType?: string }[] };
     const dramaPaths = dramaWorkspacePayload.files?.map((file) => file.path).sort() ?? [];
     const expectedDramaPaths = ["EP001", "EP002"].flatMap((episode) => dramaCreatorFiles.map((name) => `剧集/${episode}/${name}`)).sort();
@@ -1055,7 +1072,7 @@ async function main(): Promise<void> {
       cp(keyframeV2MediaFixture, join(dramaRoot, productionMediaV2Path)),
       cp(videoMediaFixture, join(dramaRoot, productionVideoPath))
     ]);
-    const mediaWorkspaceResponse = await dshFetch(`${origin}/oh-story/workspace?sessionId=${encodeURIComponent(dramaSession.sessionId)}`);
+    const mediaWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(dramaSession.sessionId)}`);
     const mediaWorkspace = await mediaWorkspaceResponse.json() as { readonly files?: readonly { readonly path: string; readonly kind?: string; readonly mimeType?: string }[] };
     const listedMedia = mediaWorkspace.files?.find((file) => file.path === productionMediaPath);
     const listedMediaV2 = mediaWorkspace.files?.find((file) => file.path === productionMediaV2Path);
@@ -1065,7 +1082,7 @@ async function main(): Promise<void> {
       || listedVideo?.kind !== "media" || listedVideo.mimeType !== "video/mp4") {
       throw new Error(`DSH workspace did not classify production media: ${JSON.stringify({ listedMedia, listedMediaV2, listedVideo })}`);
     }
-    const productionMediaUrl = `${origin}/oh-story/media?sessionId=${encodeURIComponent(dramaSession.sessionId)}&path=${encodeURIComponent(productionMediaPath)}`;
+    const productionMediaUrl = `${origin}/api/oh-story/media?sessionId=${encodeURIComponent(dramaSession.sessionId)}&path=${encodeURIComponent(productionMediaPath)}`;
     const rangeResponse = await dshFetch(productionMediaUrl, { headers: { range: "bytes=0-7" } });
     const rangeBytes = new Uint8Array(await rangeResponse.arrayBuffer());
     const keyframeBytes = await readFile(keyframeMediaFixture);
@@ -1073,7 +1090,7 @@ async function main(): Promise<void> {
       || Buffer.from(rangeBytes).toString("hex") !== "89504e470d0a1a0a") {
       throw new Error(`DSH media range route failed: ${JSON.stringify({ status: rangeResponse.status, range: rangeResponse.headers.get("content-range"), bytes: Buffer.from(rangeBytes).toString("hex") })}`);
     }
-    const productionVideoUrl = `${origin}/oh-story/media?sessionId=${encodeURIComponent(dramaSession.sessionId)}&path=${encodeURIComponent(productionVideoPath)}`;
+    const productionVideoUrl = `${origin}/api/oh-story/media?sessionId=${encodeURIComponent(dramaSession.sessionId)}&path=${encodeURIComponent(productionVideoPath)}`;
     const videoRangeResponse = await dshFetch(productionVideoUrl, { headers: { range: "bytes=0-11" } });
     const videoRangeBytes = Buffer.from(await videoRangeResponse.arrayBuffer());
     const videoBytes = await readFile(videoMediaFixture);
@@ -1081,25 +1098,25 @@ async function main(): Promise<void> {
       || videoRangeBytes.subarray(4, 8).toString("ascii") !== "ftyp") {
       throw new Error(`DSH video range route failed: ${JSON.stringify({ status: videoRangeResponse.status, range: videoRangeResponse.headers.get("content-range"), bytes: videoRangeBytes.toString("hex") })}`);
     }
-    const escapedMedia = await dshFetch(`${origin}/oh-story/media?sessionId=${encodeURIComponent(dramaSession.sessionId)}&path=${encodeURIComponent("../secret.png")}`);
+    const escapedMedia = await dshFetch(`${origin}/api/oh-story/media?sessionId=${encodeURIComponent(dramaSession.sessionId)}&path=${encodeURIComponent("../secret.png")}`);
     if (escapedMedia.status !== 403) throw new Error(`Media route allowed path traversal: ${String(escapedMedia.status)}.`);
-    const escaped = await dshFetch(`${origin}/oh-story/file?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent("../package.json")}`);
+    const escaped = await dshFetch(`${origin}/api/oh-story/file?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent("../package.json")}`);
     if (escaped.ok) throw new Error("Workspace route allowed path traversal.");
     const chapterPath = "正文/第001章_军宣新星.md";
-    const chapterUrl = `${origin}/oh-story/file?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent(chapterPath)}`;
+    const chapterUrl = `${origin}/api/oh-story/file?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent(chapterPath)}`;
     const chapterResponse = await dshFetch(chapterUrl);
     const chapter = await chapterResponse.json() as { readonly content?: string; readonly version?: string };
     if (!chapterResponse.ok || chapter.content === undefined || chapter.version === undefined) {
       throw new Error(`Workspace file version was unavailable: ${JSON.stringify(chapter)}`);
     }
     const staleWrite = await dshFetch(chapterUrl, {
-      method: "PUT",
+      method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content: chapter.content, baseVersion: "stale-version" })
     });
     if (staleWrite.status !== 412) throw new Error(`Workspace route accepted a stale write: ${String(staleWrite.status)}.`);
     const unchangedWrite = await dshFetch(chapterUrl, {
-      method: "PUT",
+      method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content: chapter.content, baseVersion: chapter.version })
     });
@@ -1109,7 +1126,7 @@ async function main(): Promise<void> {
     }
     const candidates = Array.from({ length: 20 }, (_, index) => `${chapter.content}\n<!-- atomic-${String(index)} -->\n`);
     const concurrent = await Promise.all(candidates.map((content) => dshFetch(chapterUrl, {
-      method: "PUT",
+      method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content, baseVersion: unchanged.version })
     })));
@@ -1124,32 +1141,32 @@ async function main(): Promise<void> {
       throw new Error(`Workspace CAS winner was not authoritative: ${JSON.stringify(afterRace)}`);
     }
     const restoreChapter = await dshFetch(chapterUrl, {
-      method: "PUT",
+      method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content: chapter.content, baseVersion: afterRace.version })
     });
     if (!restoreChapter.ok) throw new Error(`Workspace CAS fixture restore failed: ${String(restoreChapter.status)}.`);
 
     const trackingPath = "追踪/_tracking-state.json";
-    const trackingUrl = `${origin}/oh-story/file?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent(trackingPath)}`;
+    const trackingUrl = `${origin}/api/oh-story/file?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent(trackingPath)}`;
     const trackingResponse = await dshFetch(trackingUrl);
     const tracking = await trackingResponse.json() as { readonly content?: string; readonly version?: string };
     if (!trackingResponse.ok || tracking.content === undefined || tracking.version === undefined) throw new Error("Tracking fixture was unavailable.");
     const invalidTrackingResponse = await dshFetch(trackingUrl, {
-      method: "PUT",
+      method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content: "{ invalid", baseVersion: tracking.version })
     });
     const invalidTracking = await invalidTrackingResponse.json() as { readonly version?: string };
     if (!invalidTrackingResponse.ok || invalidTracking.version === undefined) throw new Error("Could not stage invalid tracking JSON.");
-    const degradedWorkspaceResponse = await dshFetch(`${origin}/oh-story/workspace?sessionId=${encodeURIComponent(storySession.sessionId)}`);
+    const degradedWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(storySession.sessionId)}`);
     const degradedWorkspace = await degradedWorkspaceResponse.json() as { readonly files?: readonly unknown[]; readonly metadataErrors?: readonly string[] };
     if (!degradedWorkspaceResponse.ok || degradedWorkspace.files === undefined
       || !degradedWorkspace.metadataErrors?.some((message) => message.includes(trackingPath))) {
       throw new Error(`Invalid metadata still broke the workspace: ${JSON.stringify(degradedWorkspace)}`);
     }
     const restoreTracking = await dshFetch(trackingUrl, {
-      method: "PUT",
+      method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content: tracking.content, baseVersion: invalidTracking.version })
     });
@@ -1305,7 +1322,6 @@ async function main(): Promise<void> {
       await emptyVideoStudio.getByRole("button", { name: "制作详情", exact: true }).click();
       const emptyVideoDetails = page.getByRole("dialog", { name: "视频制作详情" });
       await emptyVideoDetails.waitFor({ state: "visible", timeout: 10_000 });
-      await emptyVideoDetails.locator("summary").filter({ hasText: "运行环境" }).click();
       await emptyVideoDetails.getByLabel("视频运行环境").getByText(/^Python /u).waitFor({ state: "visible", timeout: 10_000 });
       await emptyVideoDetails.getByRole("button", { name: "关闭", exact: true }).click();
       await plainWorkbenchTabs.getByRole("tab", { name: "小说", exact: true }).click();
@@ -1414,7 +1430,7 @@ async function main(): Promise<void> {
         } catch { /* workspace writes may already be allowed by the active preset */ }
         await page.getByText(agentMutationReply, { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
         await waitForCompletedTurn(origin, storySession.sessionId);
-        const agentFileUrl = `${origin}/oh-story/file?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent(agentMutationPath)}`;
+        const agentFileUrl = `${origin}/api/oh-story/file?sessionId=${encodeURIComponent(storySession.sessionId)}&path=${encodeURIComponent(agentMutationPath)}`;
         const agentFileResponse = await dshFetch(agentFileUrl);
         const agentFile = await agentFileResponse.json() as { readonly content?: string };
         if (!agentFileResponse.ok || agentFile.content !== agentMutationContent) {
@@ -1572,7 +1588,7 @@ async function main(): Promise<void> {
         throw new Error(`Browser editor did not save through the versioned route: ${JSON.stringify(savedChapter)}`);
       }
       const restoredResponse = await dshFetch(chapterUrl, {
-        method: "PUT",
+        method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: chapter.content, baseVersion: savedChapter.version })
       });
@@ -1591,7 +1607,7 @@ async function main(): Promise<void> {
       if (!conflictBaseResponse.ok || conflictBase.content === undefined || conflictBase.version === undefined) throw new Error("Could not prepare browser conflict fixture.");
       const externalChapter = `${chapter.content}\n<!-- external conflict edit -->\n`;
       const externalResponse = await dshFetch(chapterUrl, {
-        method: "PUT",
+        method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: externalChapter, baseVersion: conflictBase.version })
       });
@@ -1605,12 +1621,13 @@ async function main(): Promise<void> {
       await selectFile(page, chapterPath);
       await conflictAlert.waitFor({ state: "visible", timeout: 10_000 });
       await page.getByRole("button", { name: "载入磁盘版本", exact: true }).click();
+      await page.getByRole("button", { name: "确认覆盖本地草稿", exact: true }).click();
       await page.getByRole("tab", { name: "源码", exact: true }).click();
       if (await page.getByRole("textbox", { name: chapterPath }).inputValue() !== externalChapter) {
         throw new Error("Conflict resolution did not load the authoritative disk version.");
       }
       const conflictRestore = await dshFetch(chapterUrl, {
-        method: "PUT",
+        method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: chapter.content, baseVersion: external.version })
       });
@@ -1742,7 +1759,7 @@ async function main(): Promise<void> {
       await gameStudio.locator("nav summary").filter({ hasText: "更多项目文件" }).click();
       await gameStudio.getByRole("button", { name: existingNotesPath, exact: true }).click();
       await gameStudio.getByText("第一次结算后，按钮反馈太弱。", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-      const removedNotesRoute = await dshFetch(`${origin}/oh-story/game-notes?sessionId=${encodeURIComponent(gameSession.sessionId)}&project=${encodeURIComponent(generatedGame.root)}`);
+      const removedNotesRoute = await dshFetch(`${origin}/api/oh-story/game-notes?sessionId=${encodeURIComponent(gameSession.sessionId)}&project=${encodeURIComponent(generatedGame.root)}`);
       if (removedNotesRoute.status !== 404) throw new Error(`The removed playtest notes route still responds: ${String(removedNotesRoute.status)}.`);
       if (await readFile(join(generatedGameRoot, "PLAYTEST_NOTES.md"), "utf8") !== existingPlaytestNotes) throw new Error("Existing playtest notes on disk changed.");
       await gameStudio.getByRole("button", { name: "讨论这份文稿", exact: true }).click();
@@ -1807,14 +1824,14 @@ async function main(): Promise<void> {
       await gameStudio.getByText("本地草稿 · 尚未保存", { exact: true }).waitFor({ state: "detached", timeout: 10_000 });
       if (await readFile(join(storyRoot, gameDesignPath), "utf8") !== savedGameDesign) throw new Error("Game document save did not reach the project file.");
 
-      const gameDesignUrl = `${origin}/oh-story/file?sessionId=${encodeURIComponent(gameSession.sessionId)}&path=${encodeURIComponent(gameDesignPath)}`;
+      const gameDesignUrl = `${origin}/api/oh-story/file?sessionId=${encodeURIComponent(gameSession.sessionId)}&path=${encodeURIComponent(gameDesignPath)}`;
       const conflictGameDesignResponse = await dshFetch(gameDesignUrl);
       const conflictGameDesign = await conflictGameDesignResponse.json() as { readonly content?: string; readonly version?: string };
       if (!conflictGameDesignResponse.ok || conflictGameDesign.version === undefined) throw new Error("Could not prepare game document conflict fixture.");
       await gameDesignEditor.fill(`${savedGameDesign}\n本地冲突草稿\n`);
       const externalGameDesign = `${savedGameDesign}\n磁盘并发修改\n`;
       const externalGameDesignResponse = await dshFetch(gameDesignUrl, {
-        method: "PUT",
+        method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: externalGameDesign, baseVersion: conflictGameDesign.version })
       });
@@ -1824,9 +1841,10 @@ async function main(): Promise<void> {
       const gameConflict = gameStudio.getByRole("alert").filter({ hasText: gameDesignPath });
       await gameConflict.waitFor({ state: "visible", timeout: 10_000 });
       await gameConflict.getByRole("button", { name: "载入磁盘版本", exact: true }).click();
+      await gameConflict.getByRole("button", { name: "确认覆盖本地草稿", exact: true }).click();
       if (await gameDesignEditor.inputValue() !== externalGameDesign) throw new Error("Game document conflict resolution did not use the authoritative disk version.");
       const restoredGameDesignResponse = await dshFetch(gameDesignUrl, {
-        method: "PUT",
+        method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: originalGameDesign, baseVersion: externalGameDesignPayload.version })
       });
@@ -1841,7 +1859,7 @@ async function main(): Promise<void> {
       if (generatedBrowserFrame === undefined) throw new Error("Generated workspace game frame was not attached.");
       const previewEscapeBlocked = await generatedBrowserFrame.evaluate(async (sessionId) => {
         try {
-          await fetch(`/oh-story/workspace?sessionId=${encodeURIComponent(sessionId)}`);
+          await fetch(`/api/oh-story/workspace?sessionId=${encodeURIComponent(sessionId)}`);
           return false;
         } catch { return true; }
       }, gameSession.sessionId);
@@ -2184,7 +2202,7 @@ async function main(): Promise<void> {
       }
 
       const activeVideoSessionId = videoSession?.sessionId ?? gameSession.sessionId;
-      const narrationUrl = `${origin}/oh-story/file?sessionId=${encodeURIComponent(activeVideoSessionId)}&path=${encodeURIComponent(narrationPath)}`;
+      const narrationUrl = `${origin}/api/oh-story/file?sessionId=${encodeURIComponent(activeVideoSessionId)}&path=${encodeURIComponent(narrationPath)}`;
       const narrationConflictBaseResponse = await dshFetch(narrationUrl);
       const narrationConflictBase = await narrationConflictBaseResponse.json() as { readonly content?: string; readonly version?: string };
       if (!narrationConflictBaseResponse.ok || narrationConflictBase.content === undefined || narrationConflictBase.version === undefined) throw new Error("Could not prepare video narration conflict fixture.");
@@ -2193,7 +2211,7 @@ async function main(): Promise<void> {
       externalNarration[0] = { ...externalNarration[0], narration: "磁盘并发视频改稿" };
       const externalNarrationContent = `${JSON.stringify(externalNarration, null, 2)}\n`;
       const externalNarrationResponse = await dshFetch(narrationUrl, {
-        method: "PUT",
+        method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: externalNarrationContent, baseVersion: narrationConflictBase.version })
       });
@@ -2203,13 +2221,14 @@ async function main(): Promise<void> {
       const narrationConflict = videoStudio.getByRole("alert").filter({ hasText: narrationPath });
       await narrationConflict.waitFor({ state: "visible", timeout: 10_000 });
       await narrationConflict.getByRole("button", { name: "载入磁盘版本", exact: true }).click();
+      await narrationConflict.getByRole("button", { name: "确认覆盖本地草稿", exact: true }).click();
       if (await narrationEditor.inputValue() !== "磁盘并发视频改稿") throw new Error("Narration conflict resolution did not load the authoritative disk version.");
       const externalNarrationRow = JSON.parse(await readFile(narrationFile, "utf8")) as readonly Record<string, unknown>[];
       if (JSON.stringify({ ...externalNarrationRow[0], narration: originalNarration[0]?.narration }) !== JSON.stringify(originalNarration[0])) {
         throw new Error("Concurrent narration update did not preserve unknown metadata.");
       }
       const restoreNarration = await dshFetch(narrationUrl, {
-        method: "PUT",
+        method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: originalNarrationContent, baseVersion: externalNarrationPayload.version })
       });
@@ -2243,12 +2262,12 @@ async function main(): Promise<void> {
         return element !== null && element.readyState >= 2 && !element.seeking && Math.abs(element.currentTime - 0.65) < 0.2;
       });
       if (!useRealDeepSeek) {
-        const assemblyUrl = `${origin}/oh-story/file?sessionId=${encodeURIComponent(activeVideoSessionId)}&path=${encodeURIComponent(videoUpdatePath)}`;
+        const assemblyUrl = `${origin}/api/oh-story/file?sessionId=${encodeURIComponent(activeVideoSessionId)}&path=${encodeURIComponent(videoUpdatePath)}`;
         const assemblyBaseResponse = await dshFetch(assemblyUrl);
         const assemblyBase = await assemblyBaseResponse.json() as { readonly content?: string; readonly version?: string };
         if (!assemblyBaseResponse.ok || assemblyBase.content === undefined || assemblyBase.version === undefined) throw new Error("Could not prepare the pending video version fixture.");
         const stagedAssemblyResponse = await dshFetch(assemblyUrl, {
-          method: "PUT",
+          method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ content: assemblyBase.content.replace("recap_smoke.mp4", "recap_smoke_v2.mp4"), baseVersion: assemblyBase.version })
         });
@@ -2269,7 +2288,7 @@ async function main(): Promise<void> {
         };
         const updatedAssemblyResponse = await dshFetch(assemblyUrl);
         const updatedAssembly = await updatedAssemblyResponse.json() as { readonly content?: string };
-        const updatedWorkspaceResponse = await dshFetch(`${origin}/oh-story/workspace?sessionId=${encodeURIComponent(activeVideoSessionId)}`);
+        const updatedWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(activeVideoSessionId)}`);
         const updatedWorkspace = await updatedWorkspaceResponse.json() as { readonly videos?: readonly { readonly id: string; readonly previews: readonly { readonly role: string; readonly path: string }[] }[] };
         const updatedFinal = updatedWorkspace.videos?.find((item) => item.id === "smoke-recap")?.previews.find((item) => item.role === "final");
         if (!updatedAssemblyResponse.ok || !updatedAssembly.content?.includes("recap_smoke_v2.mp4")
@@ -2805,7 +2824,7 @@ async function main(): Promise<void> {
         const partialBatchOutput = `剧集/EP001/制作成果/SHOT-EP001-003/SHOT-EP001-003-${batchJobId}.mp4`;
         await mkdir(dirname(join(dramaRoot, partialBatchOutput)), { recursive: true });
         await cp(videoMediaFixture, join(dramaRoot, partialBatchOutput));
-        const partialWorkspaceResponse = await dshFetch(`${origin}/oh-story/workspace?sessionId=${encodeURIComponent(dramaSession.sessionId)}`);
+        const partialWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(dramaSession.sessionId)}`);
         const partialWorkspace = await partialWorkspaceResponse.json() as { readonly files?: readonly { readonly path: string }[] };
         if (!partialWorkspaceResponse.ok || !partialWorkspace.files?.some((file) => file.path === partialBatchOutput)) {
           throw new Error(`Partial batch output was not visible through the Agent FileSystem: ${JSON.stringify({ batchJobId, partialBatchOutput, partialWorkspace })}`);
@@ -3174,9 +3193,7 @@ async function main(): Promise<void> {
       userInvocableVideoSkills: videoSkills.length,
       provider: useRealDeepSeek ? "deepseek-official" : "local-fixture",
       fixtures: [storyProjectName, dramaProjectName, generatedGameId, altGameId],
-      uiSlots: usesConnectionFetch
-        ? ["conversation.hero.frame", "shell.overlay", "plugins.bundle.config", "tool.call.toolview"]
-        : ["shell.overlay", "plugins.bundle.config", "tool.call.toolview"],
+      uiSlots: ["conversation.hero.frame", "shell.overlay", "plugins.bundle.config", "tool.call.toolview"],
       workbenchGate: "creative-project-only",
       workbenchCollapse: "per-workspace",
       workbenchTabs: "per-workspace-hide-restore-persist",

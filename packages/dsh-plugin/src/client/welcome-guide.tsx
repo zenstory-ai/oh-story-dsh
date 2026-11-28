@@ -179,7 +179,12 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
   const handleSelect = (card: WelcomeStarterCard): void => {
     if (onStartPrompt !== undefined) {
       const filled = onStartPrompt(card.prompt);
-      if (filled) return;
+      if (filled) {
+        flash(card.id, "已填入输入框");
+        return;
+      }
+      flash(card.id, `输入框已有内容，可输入 ${card.prompt}`);
+      return;
     }
     const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
     if (clipboard !== undefined && typeof clipboard.writeText === "function") {
@@ -213,10 +218,12 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
 export function WelcomeGuide({
   onDismiss,
   dismissing = false,
+  error,
   onStartPrompt
 }: {
   readonly onDismiss?: (() => void) | undefined;
   readonly dismissing?: boolean | undefined;
+  readonly error?: string | undefined;
   readonly onStartPrompt?: ((prompt: string) => boolean) | undefined;
 } = {}) {
   return <section className="oh-story-welcome" aria-label="Oh Story 使用引导">
@@ -227,8 +234,9 @@ export function WelcomeGuide({
         className="oh-story-welcome-dismiss"
         disabled={dismissing}
         onClick={onDismiss}
-      >关闭欢迎引导</button>}
+      >{dismissing ? "关闭中…" : "关闭欢迎引导"}</button>}
     </div>
+    {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
     <p>打开已有作品目录时，小说、短剧、游戏、视频工作台会自动展开。从空白会话开始创作，点下面任一方向，或直接说说想写什么。</p>
     <WelcomeStarterGrid onStartPrompt={onStartPrompt} />
     <details className="oh-story-welcome-details">

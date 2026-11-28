@@ -1,6 +1,19 @@
 # Validation
 
-Candidate: `@oh-story/dsh` 0.1.28 on DeepSeek Harness `0.2.2-rc.5`, with release-gate coverage of `0.2.0-rc.2` and real `deepseek-official/deepseek-flash` provider validation. Local aggregate acceptance passed on 2026-11-22.
+Candidate: `@oh-story/dsh` 0.1.29 on DeepSeek Harness `0.2.2-rc.5` (default) and `0.2.3-alpha.3` (alpha). Local aggregate acceptance passed on 2026-11-28.
+
+## 0.1.29 release evidence
+
+0.1.29 syncs Oh Story `0.13.0` (`848d48f36bae`, `agents_version` 47) and video-recap-skills `0.9.0` (`94994e217078`), adds DeepSeek Harness `0.2.3-alpha.3` support (React 19, Cordis `4.2-alpha`, Schemastery `3.20-alpha`, `apply_patch`, `webserver/request` isolated-origin game preview, and right-sidebar narrow-canvas viewport fitting), drops legacy `<0.2.2-rc.5` compatibility paths, and ships creator-first UI/UX improvements across all four workbenches.
+
+### Local evidence
+
+- Upstream parity: Oh Story `0.13.0` (`848d48f36bae`, 14 Skills, 7 Roles, `agents_version` 47); Drama Skills `0.13.0` (`7fed9dfcd33c`, 12 Skills, 9 compiled scripts); NovelToGame `0.9.0` (`48328cd756cd`, 5 Skills, no bundled examples); video-recap-skills `0.9.0` (`94994e217078`, `video-recap` + `video-reference`, including `plan.py` and `references/long-form.md`).
+- On 2026-11-28, `pnpm verify:release` (`pnpm verify` + `pnpm test:dsh` on `0.2.2-rc.5` + `pnpm test:dsh:alpha` on `0.2.3-alpha.3`) and `node scripts/release.mjs check --tag v0.1.29` all passed: lint (`--max-warnings=0`), typecheck, 4/4 parity checks, DSH boundary (96 non-plugin files), release/upstream tests (18/18), 366 unit/contract tests across 40 files, build, and packaged real-Chrome E2E on both DSH `0.2.2-rc.5` and `0.2.3-alpha.3` (`ok: true` on both, including two-step conflict overwrite confirmation, isolated-origin game preview CSP + `localStorage` quick-save, WelcomeGuide + Plugins config switch, compact 500px layout, and 20-writer atomic CAS).
+
+### Release gates
+
+- **Local aggregate acceptance:** passed 2026-11-28 (`pnpm verify`, `pnpm test:dsh` on `0.2.2-rc.5`, `pnpm test:dsh:alpha` on `0.2.3-alpha.3`, `node scripts/release.mjs check --tag v0.1.29`).
 
 ## 0.1.28 release evidence
 

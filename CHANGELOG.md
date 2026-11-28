@@ -9,6 +9,34 @@
 `Removed` / `Fixed` / `Security`），正文为中文。收紧到会拒绝旧输入的改动记入 `Changed`。
 同步上游时写清上游版本号与提交，便于定位。
 
+## [Unreleased]
+
+## [0.1.29] - 2026-11-28
+
+本版本收窄 DeepSeek Harness 宿主兼容范围至 `0.2.2-rc.5` 与 `0.2.3-alpha.x`（移除 `<0.2.2-rc.5` 兼容层）；仍停留在 DSH `0.2.0-rc.2` 或 `0.2.1` 的环境请固定插件 `0.1.28` 或升级 DSH。既有小说、短剧、游戏与视频项目无需迁移。
+
+### Added
+
+- **适配 DeepSeek Harness `0.2.3-alpha.3`**：支持 React 19、Cordis `4.2-alpha`、Schemastery `3.20-alpha`、`apply_patch` 文本补丁工具（接入写作门禁、`oh_story_role` 角色工具集与编辑器实时跟随），以及 DSH `0.2.3` `webserver/request` 下的隔离源游戏预览。
+- **创作防误触与撤销保护**：所有工作台的「载入磁盘版本」与「放弃本地草稿」升级为内联两步确认，避免误点丢失未保存草稿；游戏与视频文稿的已删除草稿恢复面板补齐「复制草稿」；短剧、游戏与视频无限画布「复位」旁新增「撤销复位」与分组分隔线，支持一键恢复误复位前的排布与视野。
+- **全屏与快捷操作完善**：游戏试玩与视频预览全屏按钮改为可切换（进入全屏后显示「退出全屏」，再次点击直接退出并监听 `fullscreenchange`）；扩大 `⌘S / Ctrl+S` 覆盖范围（只要焦点不在右侧 Chat 输入框内即可保存当前已修改文稿）；无限画布支持 `Esc` 或点击选中条 `×` 取消选中，空筛选时提供「显示全部」快捷恢复。
+
+### Changed
+
+- 同步 [Oh Story 0.13.0](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.0)（`848d48f36baeb45a9e919529723ad25949c1a36b`，`agents_version` 45 → 47，14 Skills、7 Roles）：升级写作流程参考（`flow-drafting.md`、`flow-opening-plan.md`、`deslop-guide.md` 等）与区间细纲（`细纲_第001-010章.md`）支持，写作门禁同步上游标点、括号省略与英文词自检规则并兼容 `apply_patch`。
+- 同步 [video-recap-skills 0.9.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v0.9.0)（`94994e217078d112d84f86d60e026074cf680338`，2 Skills）：新增 `plan.py` 镜头规划与配镜报告（`plan.json`）、`frames.py --shots` 按镜抽帧及 `references/long-form.md` 长篇连续解说模式；视频工作台识别并展示 `plan.json` 制作产物。
+- **精简宿主兼容范围**：`engines.dsh` 与 `@deepseek-ai/dsh-*` peer 范围收窄为 `>=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0`，移除 `0.2.0-rc.2` / `0.2.1` 遗留回退路径（旧 `/oh-story/*` 非游戏路由、`subagents.start` 旧分支与 DOM 注入欢迎页回退），全部非游戏接口统一运行在 `/api/oh-story/*` 与官方 `conversation.hero.frame` 插槽。
+- **创作体验精简与去术语**：空项目状态下隐藏不可用的「试玩/预览 · 创作画布 · 文稿」页卡；短剧生产操作新增防连点提交态，失败或状态待确认任务卡补齐「刷新核对 / 去 Chat 查看」恢复入口，工作台设置「显示全部」在已全选时自动置灰；「Adapter 配置」改为「媒体接口配置」、「无法隔离来源」改为「当前预览环境暂不支持本地存档」，生产工具卡片动作名改为中文直白表述。
+
+### Fixed
+
+- 修复短剧画布、镜头清单、素材页在缺失文档时点击「去 Chat 整理」错误填入「本集成片」提示词的问题，现按缺失内容生成明确的自然语言引导。
+- 修复视频工作台提示条（如字幕导出失败、缺少视频）藏在隐藏预览页卡内导致在「文稿」或「画布」页卡看不到反馈的问题。
+- 修复短剧「成片」页仅有 1 个镜头时状态误显示「已可合成」但「合成成片」按钮置灰无说明的问题，现明确提示「至少需要 2 个镜头才可合成成片」。
+- 修复小说工作台收起左侧目录后无法切换工作台、打开设置、刷新或收起工作台的问题，收起后在编辑器顶栏保留紧凑控制入口。
+- 修复短剧无限画布在 DSH `0.2.3-alpha.3` 右侧会话状态栏开启、视口变窄时首屏左侧卡片被裁切的问题。
+- 修复欢迎引导页关闭失败时报错未透出、关闭过程无「关闭中…」反馈，以及输入框已有草稿时点起步卡误覆写剪贴板的问题。
+
 ## [0.1.28] - 2026-11-22
 
 ### Added
@@ -533,7 +561,9 @@
 - 提供 13 个 Oh Story 小说 Skills、7 个专业 Roles 与 10 个 Drama Skills。
 - 提供文件树、Markdown/JSONL 编辑预览与官方 DSH Chat 同屏的三栏工作台。
 
-[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.27...HEAD
+[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.29...HEAD
+[0.1.29]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.28...v0.1.29
+[0.1.28]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.27...v0.1.28
 [0.1.27]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.26...v0.1.27
 [0.1.26]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.25...v0.1.26
 [0.1.25]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.24...v0.1.25

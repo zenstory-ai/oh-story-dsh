@@ -52,4 +52,15 @@ describe("canvas viewport", () => {
     expect(initial.zoom).toBeGreaterThanOrEqual(.65);
     expect(initial.zoom).toBeGreaterThan(fitRects([...focus, { x: 4000, y: 3000, width: 292, height: 310 }], size).zoom);
   });
+
+  it("fits the full horizontal cluster without clipping when a narrower viewport cannot fit at 65%", () => {
+    const narrow = { width: 860, height: 650 };
+    const wideCluster = [
+      { x: 0, y: 0, width: 260, height: 210 },
+      { x: 440, y: 0, width: 248, height: 344 },
+      { x: 1120, y: 0, width: 292, height: 310 }
+    ];
+    const initial = initialReadableViewport(wideCluster, narrow);
+    for (const card of wideCluster) expect(rectVisible(initial, card, narrow)).toBe(true);
+  });
 });

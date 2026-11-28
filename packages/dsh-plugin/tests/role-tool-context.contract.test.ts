@@ -6,7 +6,7 @@ import type { ToolDefinition, ToolRunContext, ToolRuntime } from "@deepseek-ai/d
 import { describe, expect, it, vi } from "vitest";
 import { createOhStoryRoleTool, OH_STORY_ROLE_TOOL_NAME, registerOhStoryRoleTool } from "../src/role-tool.js";
 
-type RoleStart = ReturnType<typeof vi.fn>;
+type RoleStart = ReturnType<typeof vi.fn<(spec: SubagentActivationSpec) => Promise<unknown>>>;
 
 interface RoleContextTopology {
   readonly root: Context;
@@ -15,18 +15,22 @@ interface RoleContextTopology {
   readonly registeredDefinition: () => ToolDefinition | undefined;
 }
 
-function completedRoleStart(runId: string): RoleStart {
-  return vi.fn(async () => ({
-    id: runId,
-    result: Promise.resolve({
-      output: [{ type: "text", text: "架构结果" }],
-      stopReason: "completed" as const
-    }),
-    dispose: vi.fn(async () => {})
-  }));
+function completedRoleStart(root: Context, runId: string): RoleStart {
+  return vi.fn(async (spec: SubagentActivationSpec) => {
+    const child = managedChild(spec.childId!);
+    await root.serial("agent/created", { agent: child.agent, source: "startup" });
+    return {
+      childId: runId as SessionId,
+      result: Promise.resolve({
+        output: [{ type: "text", text: "架构结果" }],
+        stopReason: "completed" as const
+      }),
+      dispose: vi.fn(async () => {})
+    };
+  });
 }
 
-async function createRoleContextTopology(start?: RoleStart, managed = false): Promise<RoleContextTopology> {
+async function createRoleContextTopology(start?: RoleStart): Promise<RoleContextTopology> {
   const root = new Context();
   const guard = vi.fn(() => () => {});
   let definition: ToolDefinition | undefined;
@@ -51,7 +55,7 @@ async function createRoleContextTopology(start?: RoleStart, managed = false): Pr
       apply(context) {
         context.provide("subagents", {
           getProvider: vi.fn((name: string) => name === "spawn" ? { name } : undefined),
-          ...managed ? { startActivation: start } : { start }
+          startActivation: start
         } as unknown as SubagentRuntime);
       }
     });
@@ -121,26 +125,21 @@ describe("oh_story_role Cordis Context contract", () => {
       child = managedChild(spec.childId!);
       await topology.root.serial("agent/created", { agent: child.agent, source: "startup" });
       expect(child.section).toHaveBeenCalledOnce();
-      expect(child.restrict).toHaveBeenCalledWith({ allow: ["oh_story_bundled_reference", "read", "glob", "grep", "write", "edit"] });
+      expect(child.restrict).toHaveBeenCalledWith({ allow: ["oh_story_bundled_reference", "read", "glob", "grep", "write", "edit", "apply_patch"] });
       return { childId: spec.childId, result: Promise.resolve({ output: [{ type: "text", text: "受限角色结果" }], stopReason: "completed" }), dispose };
     });
-    const topology = await createRoleContextTopology(start, true);
+    const topology = await createRoleContextTopology(start);
     try {
       await topology.root.plugin({ name: "oh-story-managed-test", inject: ["tools", "subagents"], apply: registerOhStoryRoleTool });
       const definition = topology.registeredDefinition()!;
       await expect(executeStoryArchitect(definition, topology.agent, "call-managed"))
         .resolves.toMatchObject({ role: "story-architect", runId: expect.any(String), content: [{ type: "text", text: "受限角色结果" }] });
-      // DSH 0.2.2-rc.2 reads the task from the spec itself; earlier hosts read `request`.
-      // DSH 0.2.2-rc.2 reads the task from the spec itself; earlier hosts read `request`. The parent
-      // is a Cordis proxy, so compare it by identity rather than with a recursive matcher.
-      const spec = start.mock.calls[0]![0] as unknown as Record<string, unknown> & { readonly request: Record<string, unknown> };
+      const spec = start.mock.calls[0]![0] as unknown as Record<string, unknown>;
       expect({ provider: spec.provider, label: spec.label, delivery: spec.delivery })
         .toEqual({ provider: "spawn", label: "oh-story:story-architect", delivery: "caller" });
-      for (const task of [spec, spec.request]) {
-        expect(task.parent).toBe(topology.agent);
-        expect(task.prompt).toEqual([{ type: "text", text: "检查故事架构" }]);
-        expect(task.maxDepth).toBe(1);
-      }
+      expect(spec.parent).toBe(topology.agent);
+      expect(spec.prompt).toEqual([{ type: "text", text: "检查故事架构" }]);
+      expect(spec.maxDepth).toBe(1);
       expect(child!.section).toHaveBeenCalledWith(expect.objectContaining({
         name: "deployment:persona-prefix", text: expect.stringContaining("OH_STORY_DSH_ROLE:story-architect")
       }));
@@ -157,7 +156,7 @@ describe("oh_story_role Cordis Context contract", () => {
       await topology.root.serial("agent/created", { agent: child.agent, source: "startup" });
       return { childId: spec.childId, result, dispose };
     });
-    const topology = await createRoleContextTopology(start, true);
+    const topology = await createRoleContextTopology(start);
     const controller = new AbortController();
     const addListener = vi.spyOn(controller.signal, "addEventListener");
     try {
@@ -178,7 +177,7 @@ describe("oh_story_role Cordis Context contract", () => {
     const start = vi.fn(async (spec: SubagentActivationSpec) => ({
       childId: spec.childId, result: Promise.resolve({ output: [], stopReason: "completed" }), dispose
     }));
-    const topology = await createRoleContextTopology(start, true);
+    const topology = await createRoleContextTopology(start);
     try {
       const definition = await createOhStoryRoleTool(topology.agent.ctx.get("subagents"));
       await expect(executeStoryArchitect(definition, topology.agent, "call-uninitialized"))
@@ -188,27 +187,24 @@ describe("oh_story_role Cordis Context contract", () => {
   });
 
   it("restores the persona and tool restriction when DSH resumes a cataloged Role child", async () => {
-    const topology = await createRoleContextTopology(vi.fn(), true);
+    const topology = await createRoleContextTopology(vi.fn());
     try {
       await topology.root.plugin({ name: "oh-story-resume-test", inject: ["tools", "subagents"], apply: registerOhStoryRoleTool });
       const child = managedChild("resumed-role" as SessionId);
       const other = managedChild("unrelated-child" as SessionId, "ordinary task");
-      const historical = managedChild("historical-role" as SessionId, "oh-story:story-architect", true);
       await topology.root.serial("agent/created", { agent: child.agent, source: "resume" });
       await topology.root.serial("agent/created", { agent: other.agent, source: "resume" });
-      await topology.root.serial("agent/created", { agent: historical.agent, source: "resume" });
       expect(child.section).toHaveBeenCalledOnce();
-      expect(child.restrict).toHaveBeenCalledWith({ allow: ["oh_story_bundled_reference", "read", "glob", "grep", "write", "edit"] });
+      expect(child.restrict).toHaveBeenCalledWith({ allow: ["oh_story_bundled_reference", "read", "glob", "grep", "write", "edit", "apply_patch"] });
       expect(other.section).not.toHaveBeenCalled();
       expect(other.restrict).not.toHaveBeenCalled();
-      expect(historical.section).not.toHaveBeenCalled();
-      expect(historical.restrict).not.toHaveBeenCalled();
     } finally { await topology.root.fiber.dispose(); }
   });
 
   it("uses the plugin runtime when the Agent Fiber intentionally does not inject subagents", async () => {
-    const start = completedRoleStart("role-run-plugin");
-    const topology = await createRoleContextTopology(start);
+    const runtime: { start?: RoleStart } = {};
+    const topology = await createRoleContextTopology(vi.fn(async (spec: SubagentActivationSpec) => runtime.start!(spec)));
+    runtime.start = completedRoleStart(topology.root, "role-run-plugin");
     try {
       expect(() => topology.agent.ctx.subagents).toThrow('cannot get property "subagents" without inject');
       await topology.root.plugin({
@@ -222,21 +218,22 @@ describe("oh_story_role Cordis Context contract", () => {
 
       await expect(executeStoryArchitect(definition, topology.agent, "call-plugin"))
         .resolves.toMatchObject({ role: "story-architect", runId: "role-run-plugin" });
-      expect(start).toHaveBeenCalledOnce();
+      expect(runtime.start).toHaveBeenCalledOnce();
     } finally {
       await topology.root.fiber.dispose();
     }
   });
 
   it("resolves the runtime with Context.get when a standalone tool has no captured runtime", async () => {
-    const start = completedRoleStart("role-run-fallback");
-    const topology = await createRoleContextTopology(start);
+    const runtime: { start?: RoleStart } = {};
+    const topology = await createRoleContextTopology(vi.fn(async (spec: SubagentActivationSpec) => runtime.start!(spec)));
+    runtime.start = completedRoleStart(topology.root, "role-run-fallback");
     try {
       const definition = await createOhStoryRoleTool();
 
       await expect(executeStoryArchitect(definition, topology.agent, "call-fallback"))
         .resolves.toMatchObject({ role: "story-architect", runId: "role-run-fallback" });
-      expect(start).toHaveBeenCalledOnce();
+      expect(runtime.start).toHaveBeenCalledOnce();
     } finally {
       await topology.root.fiber.dispose();
     }
@@ -308,13 +305,13 @@ describe("oh_story_role Cordis Context contract", () => {
         dispose: vi.fn(async () => {})
       };
     });
-    const topology = await createRoleContextTopology(start, true);
+    const topology = await createRoleContextTopology(start);
     try {
       await topology.root.plugin({ name: "oh-story-restrict-scope-test", inject: ["tools", "subagents"], apply: registerOhStoryRoleTool });
       const definition = topology.registeredDefinition()!;
       await executeStoryArchitect(definition, topology.agent, "call-scope-local");
       expect(childRestrict).toHaveBeenCalledWith({
-        allow: ["oh_story_bundled_reference", "read", "glob", "grep", "edit"]
+        allow: ["oh_story_bundled_reference", "read", "glob", "grep", "edit", "apply_patch"]
       });
     } finally {
       await topology.root.fiber.dispose();

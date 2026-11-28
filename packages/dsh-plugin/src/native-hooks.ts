@@ -12,7 +12,7 @@ declare module "@deepseek-ai/dsh-llm" {
   }
 }
 
-const MUTATION_TOOLS = new Set(["write", "edit", "str_replace_editor"]);
+const MUTATION_TOOLS = new Set(["write", "edit", "str_replace_editor", "apply_patch"]);
 
 export interface StoryMutation {
   readonly root: string;
@@ -25,14 +25,30 @@ function argumentRecord(args: unknown): Record<string, unknown> | undefined {
   return typeof args === "object" && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : undefined;
 }
 
-function mutationPath(name: string, args: unknown): string | undefined {
-  const record = argumentRecord(args);
-  if (!MUTATION_TOOLS.has(name) || record === undefined) return undefined;
-  if (name === "str_replace_editor") {
-    if (!new Set(["create", "str_replace", "insert"]).has(String(record.command))) return undefined;
-    return typeof record.path === "string" && record.path.trim() !== "" ? record.path : undefined;
+function patchTargetPaths(patch: string): string[] {
+  const paths: string[] = [];
+  for (const rawLine of patch.split(/\r?\n/u)) {
+    const match = /^\*\*\*\s+(?:(?:Add|Update|Delete)\s+File|Move\s+to):\s*(.+?)\s*$/u.exec(rawLine);
+    if (match?.[1] !== undefined && match[1] !== "") paths.push(match[1]);
   }
-  return typeof record.file_path === "string" && record.file_path.trim() !== "" ? record.file_path : undefined;
+  return paths;
+}
+
+function mutationPaths(name: string, args: unknown): string[] {
+  const record = argumentRecord(args);
+  if (!MUTATION_TOOLS.has(name) || record === undefined) return [];
+  if (name === "apply_patch") {
+    return typeof record.patch === "string" ? patchTargetPaths(record.patch) : [];
+  }
+  if (name === "str_replace_editor") {
+    if (!new Set(["create", "str_replace", "insert"]).has(String(record.command))) return [];
+    return typeof record.path === "string" && record.path.trim() !== "" ? [record.path] : [];
+  }
+  return typeof record.file_path === "string" && record.file_path.trim() !== "" ? [record.file_path] : [];
+}
+
+function mutationPath(name: string, args: unknown): string | undefined {
+  return mutationPaths(name, args)[0];
 }
 
 function normalizedRelativePath(path: string): string | undefined {
@@ -117,27 +133,41 @@ export function detectStoryMutation(name: string, args: unknown, cwd: string | u
 
 type StoryFileSystem = Pick<FileSystem, "resolve" | "contains" | "stat" | "listDir"> & Partial<Pick<FileSystem, "readBytes">>;
 
-async function storyMutation(exec: ToolExecution, fs: StoryFileSystem): Promise<ResolvedStoryMutation | undefined> {
+async function storyMutations(exec: ToolExecution, fs: StoryFileSystem): Promise<ResolvedStoryMutation[]> {
   const cwd = exec.agent?.session.header.cwd;
-  const path = mutationPath(exec.name, exec.arguments);
-  if (cwd === undefined || path === undefined) return undefined;
-  let rootTarget: FsTarget;
-  let mutationTarget: FsTarget;
-  try {
-    [rootTarget, mutationTarget] = await Promise.all([
-      fs.resolve(cwd, { signal: exec.signal }),
-      fs.resolve(path, { cwd, signal: exec.signal })
-    ]);
-    if (!fs.contains(rootTarget, mutationTarget)) return undefined;
-  } catch { return undefined; }
-  const rootDisplay = rootTarget.displayPath.replaceAll("\\", "/").replace(/\/$/u, "");
-  const mutationDisplay = mutationTarget.displayPath.replaceAll("\\", "/");
-  if (insideRootDisplay(rootDisplay, mutationDisplay)) {
-    return storyMutationAt(rootDisplay, mutationDisplay.slice(rootDisplay.length + 1));
+  const paths = mutationPaths(exec.name, exec.arguments);
+  if (cwd === undefined || paths.length === 0) return [];
+  const results: ResolvedStoryMutation[] = [];
+  const seen = new Set<string>();
+  for (const path of paths) {
+    let rootTarget: FsTarget;
+    let mutationTarget: FsTarget;
+    try {
+      [rootTarget, mutationTarget] = await Promise.all([
+        fs.resolve(cwd, { signal: exec.signal }),
+        fs.resolve(path, { cwd, signal: exec.signal })
+      ]);
+      if (!fs.contains(rootTarget, mutationTarget)) continue;
+    } catch { continue; }
+    const rootDisplay = rootTarget.displayPath.replaceAll("\\", "/").replace(/\/$/u, "");
+    const mutationDisplay = mutationTarget.displayPath.replaceAll("\\", "/");
+    let resolved: ResolvedStoryMutation | undefined;
+    if (insideRootDisplay(rootDisplay, mutationDisplay)) {
+      resolved = storyMutationAt(rootDisplay, mutationDisplay.slice(rootDisplay.length + 1));
+    } else {
+      const root = cwd.replaceAll("\\", "/").replace(/\/$/u, "");
+      const candidate = path.replaceAll("\\", "/");
+      const absolute = candidate.startsWith("/") || /^[a-z]:\//iu.test(candidate) || /^[a-z][a-z\d+.-]*:\/\//iu.test(candidate);
+      if (!absolute || insideRootDisplay(root, candidate)) {
+        resolved = storyMutationAt(root, absolute ? candidate.slice(root.length + 1) : candidate);
+      }
+    }
+    if (resolved !== undefined && !seen.has(resolved.mutation.path)) {
+      seen.add(resolved.mutation.path);
+      results.push(resolved);
+    }
   }
-  const fallback = detectStoryMutation(exec.name, exec.arguments, cwd);
-  const location = fallback === undefined ? undefined : proseLocation(fallback.path);
-  return fallback === undefined || location === undefined ? undefined : { mutation: fallback, book: location.book, kind: location.kind };
+  return results;
 }
 
 async function target(fs: StoryFileSystem, root: string, path: string, signal?: AbortSignal): Promise<FsTarget> {
@@ -196,13 +226,23 @@ async function outlineIsEmpty(fs: StoryFileSystem, outline: FsTarget, signal?: A
   return Array.from(body.replace(/[ \t\r\n\f\v\u3000]/gu, "")).length < OUTLINE_MIN_CHARS;
 }
 
-/** The chapter's 细纲 files; any one with content satisfies the gate, as upstream. */
+/** The chapter's 细纲 files (single-chapter or interval `细纲_第A-B章*.md`, matching Oh Story 0.13.0). */
 async function chapterOutlines(fs: StoryFileSystem, root: string, book: string, chapter: number, signal?: AbortSignal): Promise<FsDirEntry[]> {
   const entries = await target(fs, root, inBook(book, "大纲"), signal)
     .then((directory) => fs.listDir(directory, signal))
     .catch(() => []);
-  return entries.filter((entry) => entry.type === "file"
-    && Number(/^细纲_第0*(\d+)章.*\.md$/u.exec(entry.name)?.[1]) === chapter)
+  return entries.filter((entry) => {
+    if (entry.type !== "file") return false;
+    const single = /^细纲_第0*(\d+)章.*\.md$/u.exec(entry.name);
+    if (single !== null) return Number(single[1]) === chapter;
+    const range = /^细纲_第0*(\d+)[-–—~～至到]第?0*(\d+)章.*\.md$/u.exec(entry.name);
+    if (range !== null) {
+      const start = Number(range[1]);
+      const end = Number(range[2]);
+      return start <= end && chapter >= start && chapter <= end;
+    }
+    return false;
+  })
     .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 }
 
@@ -357,10 +397,11 @@ export async function decideStoryMutation(
 ): Promise<PreToolDecision> {
   const fs = exec.agent?.ctx.get("fs");
   if (fs === undefined) return next();
-  const resolved = await storyMutation(exec, fs);
-  if (resolved === undefined) return next();
-  const reason = await validateStoryMutation(fs, resolved.mutation, exec.signal);
-  if (reason !== undefined) return { kind: "deny", reason };
+  const resolvedList = await storyMutations(exec, fs);
+  for (const resolved of resolvedList) {
+    const reason = await validateStoryMutation(fs, resolved.mutation, exec.signal);
+    if (reason !== undefined) return { kind: "deny", reason };
+  }
   return next();
 }
 
@@ -368,7 +409,7 @@ const ANALYSIS_INPUT = /^输入-(RAW|REUSE)-(\d+)-(\d+)\.md$/u;
 const ANALYSIS_INPUT_RULE = "只允许写调用方给的 {拆文目录}/_analysis_cache/输入-{批次ID}.md（批次 ID 如 RAW-4-6），不写其他文件。";
 
 function isFileMutationCall(name: string, args: unknown): boolean {
-  if (name === "write" || name === "edit") return true;
+  if (name === "write" || name === "edit" || name === "apply_patch") return true;
   return name === "str_replace_editor" && argumentRecord(args)?.command !== "view";
 }
 
@@ -439,16 +480,25 @@ export async function decideChapterExtractorWrite(
   }
   const fs = exec.agent?.ctx.get("fs");
   const cwd = exec.agent?.session.header.cwd;
-  const reason = fs === undefined || cwd === undefined
-    ? `Oh Story 阻止 chapter-extractor 写入：无法确认项目目录。${ANALYSIS_INPUT_RULE}`
-    : await validateAnalysisInputWrite(fs, cwd, mutationPath(exec.name, exec.arguments), exec.signal);
-  return reason === undefined ? next() : { kind: "deny", reason };
+  if (fs === undefined || cwd === undefined) {
+    return { kind: "deny", reason: `Oh Story 阻止 chapter-extractor 写入：无法确认项目目录。${ANALYSIS_INPUT_RULE}` };
+  }
+  const paths = mutationPaths(exec.name, exec.arguments);
+  if (paths.length === 0) {
+    const reason = await validateAnalysisInputWrite(fs, cwd, undefined, exec.signal);
+    return reason === undefined ? next() : { kind: "deny", reason };
+  }
+  for (const path of paths) {
+    const reason = await validateAnalysisInputWrite(fs, cwd, path, exec.signal);
+    if (reason !== undefined) return { kind: "deny", reason };
+  }
+  return next();
 }
 
 const PROSE_INSPECT_LIMIT = 128 * 1024;
 const PROSE_SHORT_WRITE_BYTES = 200;
 const QUOTED_DIALOGUE_LINE = /「[^」]*」|『[^』]*』|【[^】]*】|“[^”]*”|"[^"]*"/gu;
-const TERMINAL_PUNCTUATION = new Set(Array.from("。！？…”』」）)!?.~—】\""));
+const TERMINAL_PUNCTUATION = new Set(Array.from("。！？…”』」）)!?.~～—】］]}》\"’'"));
 const END_SIGNOFF_LINE = /^[-—~～＜<【[（(《\s]*(?:全文完|正文完|全书完|本卷完|完结|完|END|End|end|THE\s+END|The\s+End|the\s+end)[-—~～＞>】\]）)》.。！!\s]*$/u;
 
 function isSkippableProseLine(line: string): boolean {
@@ -463,7 +513,7 @@ const HARD_DEFECT_PATTERNS: readonly { readonly pattern: RegExp; readonly label:
     label: "叙述中出现生成拒绝语",
     stripDialogue: true
   },
-  { pattern: /[（(](?:此处|以下|这里|下文|后续)?[^）)]{0,10}(?:省略|略去|略过)[^）)]{0,10}[）)]/u, label: "出现括号省略占位符" },
+  { pattern: /[（(](?:(?:此处|以下|这里|下文|后续)\s*(?:省略|略(?:去|过)?)|(?:省略|略去|略过|下略)|略(?=[）)]|[\s。，,、]))[^）)]{0,12}[）)]/u, label: "出现括号省略占位符" },
   { pattern: /(?:未完待续|TODO|占位符|placeholder|待补充|此处待填|此处待补)/u, label: "出现未完成占位词" },
   {
     pattern: /作为(?:一个)?(?:AI|人工智能|大?语言模型|智能助手|聊天助手)(?:语言模型|大?模型|助手|机器人)?(?=[，,。、；;：:！!？?\s）)」』"】]|我|无法|不能|没法|$)/u,
@@ -471,7 +521,7 @@ const HARD_DEFECT_PATTERNS: readonly { readonly pattern: RegExp; readonly label:
     stripDialogue: true
   },
   {
-    pattern: /细纲|(?<!剧)情节点|卷纲|功能标签|目标情绪|字数目标|字数口径|章首钩子|章尾钩子|这章不能说破|本章禁止提前释放|排纲笔记|排纲底稿|任务描述/u,
+    pattern: /细纲|(?<!剧)情节点|卷纲|功能标签|目标情绪|字数目标|字数口径|章首钩子|章尾钩子|这章不能说破|本章禁止提前释放|排纲笔记|排纲底稿|节尾停在哪|结尾承接/u,
     label: "叙述中泄漏写作工程词",
     stripDialogue: true
   }
@@ -593,13 +643,13 @@ export function postWriteReminderText(path: string, options: PostWriteReminderOp
     "每次写入正文都会出现这条提醒，一章写到一半时也会；它不表示本章已经完成，也不是作者的新写作要求，继续当前步骤即可。",
     ...options.trackingUninitialized === true
       ? [
-          "本书还没有 追踪/_tracking-state.json。新书写第一章时，draft 之前先按 story-long-write workflow-chapter 开头的初始化步骤完整读取 references/tracking-initialization.md，构造 last_chapter=0 的初始化事务存书目录 .story/work/init.json，运行 scripts/tracking_commit.js init，再运行 tracking_commit.js check，通过后删掉 init.json；",
+          "本书还没有 追踪/_tracking-state.json。新书写第一章时，draft 之前先按 story-long-write references/flow-drafting.md 与 references/tracking-protocol.md 的初始化步骤，构造 last_chapter=0 的初始化事务存书目录 .story/work/init.json，运行 scripts/tracking_commit.js init，再运行 tracking_commit.js check，通过后删掉 init.json；",
           "书里在本章之前已有正文时不要初始化，停下来改走 story-import 的「旧追踪项目迁移」。"
         ]
       : [],
     "等本章写完收尾时再提交追踪：新章先用 story-long-write 的 scripts/tracking_commit.js draft 生成本章草稿，填好后执行 scripts/storyctl.js chapter commit（作者接受当前长度时用 chapter accept-current-length）；",
     "若 commit 返回 review_required（软门禁重点复核），优先修改对应处；如确认剧情需要保留，重新执行 commit 并附 `--ack <rule-id>:<理由>`（或 `--ack-all <理由>`）。",
-    "修改已提交的章节按 workflow-revision 提交一次 mode=revision 事务；导入既有正文时由 story-import 在迁移后用 tracking_commit.js init 统一初始化。",
+    "修改已提交的章节按 references/flow-revision.md 提交一次 mode=revision 事务；导入既有正文时由 story-import 在迁移后用 tracking_commit.js init 统一初始化。",
     "追踪/_tracking-state.json 以及 上下文.md、角色状态/、伏笔.md、时间线/、逐章记录/ 等派生 Tracking 视图只由这些脚本写入，绝不手改。</oh-story-post-write>"
   ].join("");
 }
@@ -620,37 +670,41 @@ export function registerOhStoryHooks(context: Context): void {
     // get the reminder: narrative-writer's Role body forbids writing Tracking.
     if (ohStoryRoleOfSession(exec.agent?.session) !== undefined) return downstream;
     const fs = exec.agent?.ctx.get("fs");
-    const resolved = fs === undefined ? undefined : await storyMutation(exec, fs);
-    if (fs === undefined || resolved === undefined) return downstream;
-    const { mutation, book, kind } = resolved;
-    const { root } = mutation;
-    if (!(await isPostWriteProseBook(fs, root, book, kind, exec.signal))) return downstream;
-    const longFormTrackingBook = kind === "long" && await isLongFormBook(fs, root, book, exec.signal);
-    const [trackingPresent, importing, hardDefects] = await Promise.all([
-      longFormTrackingBook ? hasTrackingState(fs, root, book, exec.signal) : Promise.resolve(false),
-      longFormTrackingBook ? hasImportSignal(fs, root, book, exec.signal) : Promise.resolve(false),
-      inspectWrittenProse(fs, root, book, mutation.path, kind, exec.signal)
-    ]);
-    if (!longFormTrackingBook && hardDefects.length === 0) return downstream;
-    const trackingUninitialized = longFormTrackingBook && !trackingPresent && !importing;
-    const reminder = createUserMessage({
-      source: {
-        kind: "oh-story-post-write",
-        form: "notice",
-        summary: boundContextSummary(hardDefects.length > 0 ? `正文 ${mutation.path} 已变更（含硬伤提醒）` : `正文 ${mutation.path} 已变更`)
-      },
-      content: [{
-        type: "text",
-        text: postWriteReminderText(mutation.path, {
-          trackingUninitialized,
-          hardDefects,
-          hardDefectsOnly: !longFormTrackingBook
-        })
-      }]
-    });
+    const resolvedList = fs === undefined ? [] : await storyMutations(exec, fs);
+    if (fs === undefined || resolvedList.length === 0) return downstream;
+    const reminders = [];
+    for (const resolved of resolvedList) {
+      const { mutation, book, kind } = resolved;
+      const { root } = mutation;
+      if (!(await isPostWriteProseBook(fs, root, book, kind, exec.signal))) continue;
+      const longFormTrackingBook = kind === "long" && await isLongFormBook(fs, root, book, exec.signal);
+      const [trackingPresent, importing, hardDefects] = await Promise.all([
+        longFormTrackingBook ? hasTrackingState(fs, root, book, exec.signal) : Promise.resolve(false),
+        longFormTrackingBook ? hasImportSignal(fs, root, book, exec.signal) : Promise.resolve(false),
+        inspectWrittenProse(fs, root, book, mutation.path, kind, exec.signal)
+      ]);
+      if (!longFormTrackingBook && hardDefects.length === 0) continue;
+      const trackingUninitialized = longFormTrackingBook && !trackingPresent && !importing;
+      reminders.push(createUserMessage({
+        source: {
+          kind: "oh-story-post-write",
+          form: "notice",
+          summary: boundContextSummary(hardDefects.length > 0 ? `正文 ${mutation.path} 已变更（含硬伤提醒）` : `正文 ${mutation.path} 已变更`)
+        },
+        content: [{
+          type: "text",
+          text: postWriteReminderText(mutation.path, {
+            trackingUninitialized,
+            hardDefects,
+            hardDefectsOnly: !longFormTrackingBook
+          })
+        }]
+      }));
+    }
+    if (reminders.length === 0) return downstream;
     return {
       ...downstream,
-      additionalContexts: [...downstream.additionalContexts ?? [], reminder]
+      additionalContexts: [...downstream.additionalContexts ?? [], ...reminders]
     };
   });
 }

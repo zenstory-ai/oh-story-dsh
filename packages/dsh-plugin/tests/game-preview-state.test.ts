@@ -16,7 +16,7 @@ const settled: GamePreviewObservation = { frameLoaded: true, frameError: false, 
 describe("game preview status", () => {
   it("reports a loaded build as ready", () => {
     expect(gamePreviewStatus(settled)).toEqual({ tone: "ready", label: "预览已载入" });
-    expect(gamePreviewStatus({ ...settled, isolated: false }).label).toContain("存档功能不可用");
+    expect(gamePreviewStatus({ ...settled, isolated: false }).label).toContain("暂不支持本地存档");
   });
 
   it("reports a failed probe for the build on screen as an error", () => {

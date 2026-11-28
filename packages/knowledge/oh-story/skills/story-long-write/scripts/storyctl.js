@@ -38,6 +38,7 @@ const CHAPTER_ERROR_SCHEMA = 'story-chapter-error/v1';
 const WORK_ROOT = ['.story', 'work'];
 
 const SHORT_PARAGRAPH_CHARS = 20;
+const LONG_PARAGRAPH_CHARS = 100;
 const HUMAN_SHORT_PARAGRAPH_RATIO = 0.38;
 const HUMAN_NARRATIVE_SENTENCE_MEDIAN = 23;
 const HUMAN_SHORT_PARAGRAPH_RANGE = [0.16, 0.62];
@@ -47,13 +48,22 @@ const HUMAN_BODY_ACTION_SENTENCE_RATIO = 0.12;
 const HUMAN_BODY_ACTION_SENTENCE_RANGE = [0.03, 0.23];
 const HUMAN_THOUGHT_CAUSAL_SENTENCE_RATIO = 0.15;
 const HUMAN_THOUGHT_CAUSAL_SENTENCE_RANGE = [0.04, 0.28];
+const HUMAN_PURE_NARR_MEDIAN = 23;
+const HUMAN_DLG_PARA_MEDIAN = 28;
+const HUMAN_NARR_CONN_PER_1K = 8.2;
+const HUMAN_TC_BA_RATIO = 0.85;
 
+const _STRUCTURAL_DIVIDER_RE = /^[-*_—─━=]{3,}$/;
+const _FRONTMATTER_KEY_RE = /^[A-Za-z_\u3400-\u9FFF][^:\n]{0,80}:/;
 const _QUOTED = /“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/g;
-const _HTML_COMMENT = /<!--[\s\S]*?-->/g;
+const _HAS_QUOTE_RE = /[“”「」『』"]/;
+const _VIS_CHAR_RE = /[\u4e00-\u9fff\uff21-\uff5aA-Za-z0-9]/g;
+const _COLLOQUIAL_CONN_RE = /但是|可是|不过|虽然|因为|所以|偏偏|干脆|其实|毕竟|竟然|居然|好在|幸好|倒也|哪知道|省得|免得|结果|反正|关键是|要不然|怪不得|难怪|只是|倒是|反倒|反而|索性|压根|谁知|谁料|原本|本来|终究|总归|哪怕|就算|只好|只得|愣是|硬是|却|才|便|正要|已经/g;
+const CAMERA_REPORT_WARNING_MESSAGE = '叙述偏纯动作碎句，缺人物内心盘算与口语因果连接';
 const _BODY_ACTION_SENTENCE_RE =
   /指尖|指腹|手指|指节|手背|掌心|拳头|手腕|袖口|衣角|喉结|眼眶|眼底|眸光|目光|视线|眼神|眉头|嘴角|唇角|肩膀|呼吸|伸手|抬手|探手|拿起|拿过|取出|取过|掏出|摸出|抓起|攥住|攥紧|握住|握紧|捏住|按住|压住|扣住|拢住|摩挲|推开|拉开|打开|关上|放下|递给|挑开|掀开|扯开|转身|回头|抬头|低头|弯腰|俯身|走到|走向|坐下|站起|盯着|扫过|看向|望向/;
 const _THOUGHT_CAUSAL_SENTENCE_RE =
-  /因为|所以|既然|省得|免得|要不然|否则|怪不得|难怪|偏偏|明明|反正|横竖|索性|干脆|好在|幸亏|毕竟|本来|原本|其实|说白了|说到底|知道|明白|清楚|觉得|以为|盘算|寻思|估摸|琢磨|怀疑|担心|害怕|后悔|心想|暗想|暗道|暗骂|腹诽|犯不着|舍不得|懒得|巴不得/;
+  /因为|所以|既然|省得|免得|要不然|否则|怪不得|难怪|偏偏|明明|反正|横竖|索性|干脆|好在|幸亏|毕竟|本来|原本|其实|说白了|说到底|知道|明白|清楚|觉得|以为|盘算|寻思|估摸|琢磨|怀疑|担心|害怕|后悔|心想|暗想|暗道|暗骂|腹诽|犯不着|舍不得|懒得|巴不得|跟明镜似的|没算到|哪料|谁料|谁知|打定主意|暗松|暗忖|思忖|心知肚明|心里有数|打的主意|料定|算准|压根|终究|总归|反倒|倒是/;
 
 // 与 hooks（JS core DESLOP_SKIP_MARKER）同一语法：注释内只认 ASCII 空格/Tab，冒号全角半角都认。
 const DESLOP_SKIP = /<!--[ \t]*去味[ \t]*(：|:)[ \t]*跳过[ \t]*-->/;
@@ -115,10 +125,49 @@ function round3(value) {
   return Number(value.toFixed(3));
 }
 
+function stripHtmlComments(text) {
+  const src = text || '';
+  let out = '';
+  let cursor = 0;
+  while (cursor < src.length) {
+    const start = src.indexOf('<!--', cursor);
+    if (start === -1) {
+      out += src.slice(cursor);
+      break;
+    }
+    out += src.slice(cursor, start);
+    const end = src.indexOf('-->', start + 4);
+    if (end === -1) {
+      out += src.slice(start);
+      break;
+    }
+    cursor = end + 3;
+  }
+  return out;
+}
+
+function _stripLeadingFrontmatter(text) {
+  const normalized = text.replace(/\r\n?/g, '\n');
+  const lines = normalized.split('\n');
+  if (!lines.length || lines[0].trim() !== '---') return normalized;
+  const limit = Math.min(lines.length, 201);
+  for (let i = 1; i < limit; i += 1) {
+    if (lines[i].trim() === '---') {
+      const block = lines.slice(1, i);
+      if (block.some((line) => _FRONTMATTER_KEY_RE.test(line.trim()))) {
+        return lines.slice(i + 1).join('\n');
+      }
+      break;
+    }
+  }
+  return normalized;
+}
+
 function _narrativeSentences(text) {
-  const cleaned = text.replace(/^\ufeff/, '').replace(_HTML_COMMENT, '');
+  const withoutFrontmatter = _stripLeadingFrontmatter(text.replace(/^\ufeff/, ''));
+  const cleaned = stripHtmlComments(withoutFrontmatter);
   const lines = cleaned.split(/\r?\n/).map((line) => line.trim());
-  const paragraphs = lines.filter((line) => line && !line.startsWith('#'));
+  const paragraphs = lines.filter((line) => line && !line.startsWith('#') && !_STRUCTURAL_DIVIDER_RE.test(line));
   const sentences = [];
   for (const line of paragraphs) {
     const stripped = line.replace(_QUOTED, '');
@@ -132,12 +181,16 @@ function _narrativeSentences(text) {
 
 function fragmentation(text) {
   const { paragraphs, sentences } = _narrativeSentences(text);
-  const short = paragraphs.filter((line) => charLen(line.replace(/\s/g, '')) < SHORT_PARAGRAPH_CHARS).length;
+  const paraLengths = paragraphs.map((line) => charLen(line.replace(/\s/g, '')));
+  const short = paraLengths.filter((len) => len < SHORT_PARAGRAPH_CHARS).length;
+  const over100 = paraLengths.filter((len) => len > LONG_PARAGRAPH_CHARS).length;
   const lengths = sentences.map((sentence) => charLen(sentence));
   return {
     paragraphs: paragraphs.length,
     short_paragraphs: short,
     short_paragraph_ratio: paragraphs.length ? round3(short / paragraphs.length) : null,
+    paragraph_median_chars: median(paraLengths),
+    paragraphs_over_100: over100,
     narrative_sentences: lengths.length,
     narrative_sentence_median: median(lengths),
     human_reference: {
@@ -150,21 +203,74 @@ function fragmentation(text) {
 }
 
 function proseBalance(text) {
-  const { sentences } = _narrativeSentences(text);
+  const { paragraphs, sentences } = _narrativeSentences(text);
   const total = sentences.length;
   const actHits = sentences.filter((s) => _BODY_ACTION_SENTENCE_RE.test(s)).length;
   const thoughtHits = sentences.filter((s) => _THOUGHT_CAUSAL_SENTENCE_RE.test(s)).length;
+  const pureNarrLens = [];
+  const dlgParaLens = [];
+  let narrVisChars = 0;
+  let connHits = 0;
+
+  for (const line of paragraphs) {
+    const plen = charLen(line.replace(/\s/g, ''));
+    if (_HAS_QUOTE_RE.test(line)) {
+      dlgParaLens.push(plen);
+    } else {
+      pureNarrLens.push(plen);
+    }
+    const stripped = line.replace(_QUOTED, '').trim();
+    if (!stripped) continue;
+    const vis = stripped.match(_VIS_CHAR_RE);
+    if (vis) narrVisChars += vis.length;
+    _COLLOQUIAL_CONN_RE.lastIndex = 0;
+    while (_COLLOQUIAL_CONN_RE.exec(stripped) !== null) connHits += 1;
+  }
+
+  const actRatioRaw = total ? actHits / total : null;
+  const thoughtRatioRaw = total ? thoughtHits / total : null;
+  const pureNarrMedian = median(pureNarrLens);
+  const dlgParaMedian = median(dlgParaLens);
+  const narrConnPer1k = narrVisChars > 0 ? round3((connHits / narrVisChars) * 1000) : null;
+  const tcBaRatio = total ? round3(thoughtRatioRaw / Math.max(actRatioRaw, 0.01)) : null;
+
+  // 非阻断 advisory 告警（2,450 篇真 9.0+ 长篇标定触发率 ~1.5%，永不变成硬阻断）：
+  // 捕获高肢体报幕 + 低内心盘算 + 低口语连接的剧本分镜失衡章。
+  const cameraReportImbalance =
+    total >= 15 &&
+    narrVisChars >= 400 &&
+    narrConnPer1k !== null &&
+    (
+      (thoughtRatioRaw < 0.04 && actRatioRaw >= 0.15 && narrConnPer1k <= 7.0 && (pureNarrMedian === null || pureNarrMedian >= 26)) ||
+      (actRatioRaw > 0.23 && tcBaRatio < 0.25 && narrConnPer1k <= 7.0)
+    );
+
   return {
     narrative_sentences: total,
     body_action_sentences: actHits,
-    body_action_sentence_ratio: total ? round3(actHits / total) : null,
+    body_action_sentence_ratio: total ? round3(actRatioRaw) : null,
     thought_causal_sentences: thoughtHits,
-    thought_causal_sentence_ratio: total ? round3(thoughtHits / total) : null,
+    thought_causal_sentence_ratio: total ? round3(thoughtRatioRaw) : null,
+    pure_narr_median: pureNarrMedian,
+    dlg_para_median: dlgParaMedian,
+    narr_conn_per_1k: narrConnPer1k,
+    tc_ba_ratio: tcBaRatio,
+    advisory: cameraReportImbalance
+      ? {
+          level: 'advisory',
+          code: 'camera-report-telegraph',
+          message: CAMERA_REPORT_WARNING_MESSAGE,
+        }
+      : null,
     human_reference: {
       body_action_sentence_ratio: HUMAN_BODY_ACTION_SENTENCE_RATIO,
       body_action_sentence_range: [...HUMAN_BODY_ACTION_SENTENCE_RANGE],
       thought_causal_sentence_ratio: HUMAN_THOUGHT_CAUSAL_SENTENCE_RATIO,
       thought_causal_sentence_range: [...HUMAN_THOUGHT_CAUSAL_SENTENCE_RANGE],
+      pure_narr_median: HUMAN_PURE_NARR_MEDIAN,
+      dlg_para_median: HUMAN_DLG_PARA_MEDIAN,
+      narr_conn_per_1k: HUMAN_NARR_CONN_PER_1K,
+      tc_ba_ratio: HUMAN_TC_BA_RATIO,
     },
   };
 }
@@ -293,7 +399,11 @@ function checkBlockingQuality(outline, body) {
       toolErrors.push({ type: 'TOOL_UNAVAILABLE', tool: script, message: `missing ${script}` });
       continue;
     }
-    const completed = _hooks.runNodeScript(scriptPath, ['--check', '--json', '--fail-on=blocking', String(body)]);
+    const scriptArgs =
+      name === 'ai-pattern'
+        ? ['--mode=long', '--check', '--json', '--fail-on=blocking', String(body)]
+        : ['--check', '--json', '--fail-on=blocking', String(body)];
+    const completed = _hooks.runNodeScript(scriptPath, scriptArgs);
     const findings = jsonFindings(completed.stdout || '');
     if (findings === null || (completed.status !== 0 && completed.status !== 1)) {
       toolErrors.push({
@@ -344,15 +454,12 @@ function checkBlockingQuality(outline, body) {
             .map((line) => line.trim())
             .filter(Boolean)
         : [];
-      // 旁白破折号（em-dash）已由 check-ai-patterns.js 归入 review_required 走 Review-and-Ack；
-      // 未闭合 HTML 注释、非标省略号、双连字符、分隔线等确定性标点错误仍留作硬阻断。
-      const hardLines = lines.filter((line) => !/:\d+:\d+:\s*em-dash:/.test(line));
-      if (lines.length === 0 || hardLines.length > 0) {
-        blocking.push({
-          type: 'PUNCTUATION_NOT_NORMALIZED',
-          message: hardLines.length ? hardLines.join('\n') : rawOut,
-        });
-      }
+      // 标准 `——` 在 normalize-punctuation.js 中已默认保留不报错；
+      // 其余输出（未闭合 HTML 注释、非标省略号、畸形破折号 —/———/——……、双连字符、分隔线等）均属确定性标点错误，一律硬阻断。
+      blocking.push({
+        type: 'PUNCTUATION_NOT_NORMALIZED',
+        message: lines.length ? lines.join('\n') : rawOut,
+      });
     } else if (completed.status !== 0) {
       toolErrors.push({
         type: 'TOOL_ERROR',
@@ -446,7 +553,17 @@ function chapterCheck(project, chapter, authorRange = null) {
   } else {
     actions = ['accept-current-length', 'revise-outline-or-target', 'discard'];
   }
-  const state = trackingCall(tracking.loadState, project);
+  let state = null;
+  let trackingStateMissing = false;
+  try {
+    state = trackingCall(tracking.loadState, project);
+  } catch (err) {
+    if (err instanceof WordcountError && /tracking state is missing/i.test(err.message)) {
+      trackingStateMissing = true;
+    } else {
+      throw err;
+    }
+  }
   let compression = null;
   if (length.status === 'over' && (quality.status === 'pass' || quality.status === 'review_required')) {
     const actual = length.actual;
@@ -462,6 +579,16 @@ function chapterCheck(project, chapter, authorRange = null) {
       },
     };
   }
+  const balance = proseBalance(body);
+  const warnings = [];
+  if (balance.advisory) {
+    warnings.push({
+      level: 'advisory',
+      source: 'prose_balance',
+      code: balance.advisory.code,
+      message: balance.advisory.message,
+    });
+  }
   const payload = {
     schema: CHAPTER_CHECK_SCHEMA,
     status,
@@ -470,13 +597,20 @@ function chapterCheck(project, chapter, authorRange = null) {
     quality,
     review_required_items: reviewItems,
     fragmentation: fragmentation(body),
-    prose_balance: proseBalance(body),
+    prose_balance: balance,
     compression,
-    state_revision: state.state_revision,
-    tracking_committed: state.last_committed_chapter >= chapter,
-    next_chapter_started: state.last_committed_chapter > chapter,
+    state_revision: state ? state.state_revision : null,
+    tracking_committed: state ? state.last_committed_chapter >= chapter : false,
+    next_chapter_started: state ? state.last_committed_chapter > chapter : false,
     available_actions: actions,
   };
+  if (warnings.length) {
+    payload.warnings = warnings;
+  }
+  if (trackingStateMissing) {
+    payload.tracking_state_missing = true;
+    payload.tracking_notice = '尚未初始化追踪状态（追踪/_tracking-state.json 缺失），本次仅完成只读正文与字数体检；提交前请先运行 tracking_commit.js init';
+  }
   if (reviewItems.length) {
     payload.review_guidance = REVIEW_GUIDANCE;
   }
@@ -615,6 +749,7 @@ function chapterCommit(
   );
   document.wordcount = buildProjectWordcountRecord(project, chapter, { resolution, authorRange });
   const state = trackingCall(tracking.applyTransaction, project, document, { allowGap });
+  checked.state_revision = state.state_revision;
   checked.tracking_committed = state.last_committed_chapter >= chapter;
   checked.next_chapter_started = state.last_committed_chapter > chapter;
   checked.wordcount = state.wordcount_records[String(chapter)] || null;
@@ -669,12 +804,16 @@ function plainReport(result) {
   const band = length.user_band || null;
   if (actual !== null && actual !== undefined && band) {
     const span = `${band.min} 到 ${band.max} 字`;
+    const lineSummary =
+      typeof length.line_count === 'number' && length.line_count > 0
+        ? `（共 ${length.line_count} 行，均 ${length.mean_line_chars} 字/行${length.mean_line_chars > 55 ? '，段落偏厚注意拆分文字墙' : length.line_count > 115 && length.mean_line_chars < 24 ? '，碎行偏密注意长短段错落呼吸' : ''}）`
+        : '';
     if (length.status === 'under') {
       lines.push(
-        `字数：约 ${actual} 字，比范围（${span}）少了约 ${band.min - actual} 字。欠的不补写，请作者选：收下现在的长度、改细纲或目标后重写、或不要这章。`
+        `可见字数：约 ${actual} 字${lineSummary}，比范围（${span}）少了约 ${band.min - actual} 字。欠的不补写，请作者选：收下现在的长度、改细纲或目标后重写、或不要这章。`
       );
     } else if (length.status === 'over') {
-      lines.push(`字数：约 ${actual} 字，比范围（${span}）多了约 ${actual - band.max} 字。`);
+      lines.push(`可见字数：约 ${actual} 字${lineSummary}，比范围（${span}）多了约 ${actual - band.max} 字。`);
       const compression = result.compression;
       if (compression) {
         const remove = compression.remove_to_internal_band;
@@ -683,7 +822,7 @@ function plainReport(result) {
         );
       }
     } else {
-      lines.push(`字数：约 ${actual} 字，在范围里（${span}）。`);
+      lines.push(`可见字数：约 ${actual} 字${lineSummary}，在范围里（${span}）。`);
     }
   }
   for (const error of quality.tool_errors || []) {
@@ -700,8 +839,13 @@ function plainReport(result) {
   }
   const advisories = quality.advisories || [];
   if (advisories.length) {
-    const semantic = quality.semantic_advisories || 0;
-    lines.push(`建议看看的 ${advisories.length} 处（其中像 AI 腔、要读原文判断的 ${semantic} 处；确属问题才改）：`);
+    const outlineCopyCount = advisories.filter((row) => row.source === 'outline-copy').length;
+    const aiSemanticCount = advisories.filter((row) => row.source !== 'outline-copy' && row.review === 'semantic').length;
+    const detailParts = [];
+    if (aiSemanticCount) detailParts.push(`像 AI 腔、要读原文判断的 ${aiSemanticCount} 处`);
+    if (outlineCopyCount) detailParts.push(`与细纲重合待复核的 ${outlineCopyCount} 处`);
+    const detailText = detailParts.length ? `（其中${detailParts.join('，')}；确属问题才改）` : '（确属问题才改）';
+    lines.push(`建议看看的 ${advisories.length} 处${detailText}：`);
     for (const row of advisories.slice(0, PLAIN_SHOWN)) lines.push(findingLine(row));
     if (advisories.length > PLAIN_SHOWN) {
       lines.push(`- 另有 ${advisories.length - PLAIN_SHOWN} 处，见 chapter check 的完整结果`);
@@ -713,13 +857,25 @@ function plainReport(result) {
   const frag = result.fragmentation || {};
   const ratio = frag.short_paragraph_ratio;
   const med = frag.narrative_sentence_median;
-  if ((ratio !== null && ratio !== undefined) || (med !== null && med !== undefined)) {
+  const paraMed = frag.paragraph_median_chars;
+  const over100 = frag.paragraphs_over_100;
+  if (
+    (ratio !== null && ratio !== undefined) ||
+    (med !== null && med !== undefined) ||
+    (paraMed !== null && paraMed !== undefined)
+  ) {
     const parts = [];
     const [low, high] = HUMAN_SHORT_PARAGRAPH_RANGE;
     if (ratio !== null && ratio !== undefined) {
       parts.push(
         `不到 ${SHORT_PARAGRAPH_CHARS} 字的短段占 ${Math.round(ratio * 100)}%` +
           `（真人平均约 ${Math.round(HUMAN_SHORT_PARAGRAPH_RATIO * 100)}%，多数章在 ${Math.round(low * 100)}%–${Math.round(high * 100)}%）`
+      );
+    }
+    if (paraMed !== null && paraMed !== undefined) {
+      parts.push(
+        `段长中位数 ${paraMed} 字` +
+          (typeof over100 === 'number' ? `，超过 ${LONG_PARAGRAPH_CHARS} 字的长段 ${over100} 段` : '')
       );
     }
     const [shortest, longest] = HUMAN_NARRATIVE_SENTENCE_RANGE;
@@ -747,11 +903,24 @@ function plainReport(result) {
       `带盘算或因果的叙述句占 ${Math.round(thoughtRatio * 100)}%` +
         `（真人平均约 ${Math.round(HUMAN_THOUGHT_CAUSAL_SENTENCE_RATIO * 100)}%，多数章在 ${Math.round(thLow * 100)}%–${Math.round(thHigh * 100)}%）`,
     ];
+    if (balance.pure_narr_median !== null && balance.pure_narr_median !== undefined) {
+      bParts.push(`纯叙述段中位 ${balance.pure_narr_median} 字`);
+    }
+    if (balance.dlg_para_median !== null && balance.dlg_para_median !== undefined) {
+      bParts.push(`对白段中位 ${balance.dlg_para_median} 字`);
+    }
+    if (balance.narr_conn_per_1k !== null && balance.narr_conn_per_1k !== undefined) {
+      bParts.push(`叙述口语连接 ${Number(balance.narr_conn_per_1k).toFixed(1)}/千字`);
+    }
     const actionHeavy =
       totalSentences >= 8 && (actRatio > 0.29 || (actRatio > actHigh && thoughtRatio < 0.08));
-    const bTail = actionHeavy
-      ? '。动作偏密、心里账偏少：删掉不改局面的手眼或道具小动作，把角色为什么这么选、图什么直接写出来。'
-      : '。';
+    let bTail = '。';
+    if (balance.advisory && balance.advisory.message) {
+      bTail = `。提醒：${balance.advisory.message}；动作偏密、心里账偏少，推进剧情的硬动作保留，删掉不改局面的道具微动作，把角色为什么这么选、图什么直接写出来。`;
+    } else if (actionHeavy) {
+      bTail =
+        '。动作偏密、心里账偏少：推进剧情的硬动作保留，删掉不改局面的手眼或道具微动作，把角色为什么这么选、图什么直接写出来。';
+    }
     lines.push(`动作和心里话（只作参考，不拦）：${bParts.join('，')}${bTail}`);
   }
   return lines;
@@ -981,7 +1150,20 @@ function wordcountCommand(args, initialAuthorRange) {
   return result.status === 'invalid' ? 2 : 0;
 }
 
+const USAGE = [
+  'Usage:',
+  '  node storyctl.js wordcount measure --file FILE [--chapter N] [--case-id ID]',
+  '  node storyctl.js wordcount check --file FILE --target N [--chapter N] [--min-chars N --max-chars N] [--case-id ID]',
+  '  node storyctl.js wordcount checkpoint --file FILE (--target N | --project DIR --chapter N) [--min-chars N --max-chars N]',
+  '  node storyctl.js chapter check --project DIR --chapter N [--min-chars N --max-chars N] [--fix-punctuation] [--plain]',
+  '  node storyctl.js chapter (commit|accept-current-length) --project DIR --chapter N --input FILE [--min-chars N --max-chars N] [--force] [--allow-gap] [--ack RULE:REASON ...] [--ack-all REASON]',
+].join('\n');
+
 function main(argv = process.argv.slice(2)) {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    process.stdout.write(`${USAGE}\n`);
+    return 0;
+  }
   let args;
   let authorRange;
   try {

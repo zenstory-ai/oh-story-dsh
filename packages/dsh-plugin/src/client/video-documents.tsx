@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { VideoArtifactSummary } from "../video-project.js";
+import { ConfirmButton } from "./confirm-button.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import {
@@ -85,6 +86,8 @@ export function VideoDocuments({
   const retryRead = onRetryRead ?? editor.onRetry;
   const dirty = buffer !== undefined && buffer.content !== buffer.saved;
   const source = editor.mode === "source";
+  const [missingCopyStatus, setMissingCopyStatus] = useState<string>();
+  useEffect(() => { setMissingCopyStatus(undefined); }, [path]);
   const narration = path?.endsWith("/narration.json") === true;
   const rows = buffer === undefined || !narration ? [] : narrationRows(buffer.content);
   const title = selected === undefined ? "创作文稿" : videoDocumentTitle(selected);
@@ -130,11 +133,11 @@ export function VideoDocuments({
             {buffer.conflict !== undefined && <div className="oh-story-conflict" role="alert">
               <p>{buffer.conflict.message}</p>
               {buffer.conflict.theirs !== undefined && <>
-                <button type="button" onClick={() => { editor.onConflict(false); }}>载入磁盘版本</button>
+                <ConfirmButton label="载入磁盘版本" confirmLabel="确认覆盖本地草稿" onConfirm={() => { editor.onConflict(false); }} />
                 <button type="button" onClick={() => { editor.onConflict(true); }}>保留本地草稿</button>
               </>}
             </div>}
-            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。</p><textarea aria-label={`${path} 本地草稿`} value={buffer.content} readOnly /><button type="button" onClick={() => { editor.onDiscard(path); }}>放弃本地草稿</button></div>
+            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${path} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
               : narration && rows.length > 0 ? <div className="oh-video-script-document">{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "输出时间" : project.narrative?.authoredClock === "source" ? "原片时间" : "未确认时间"} {videoRange(row)}</span></header>{source ? <textarea aria-label={`第 ${String(row.index + 1)} 段解说`} value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration}</p>}</section>)}</div>
                 : source ? <textarea ref={editor.textareaRef} aria-label={path} value={buffer.content} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
                   : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={path} resolveImageSrc={resolveImageSrc} />

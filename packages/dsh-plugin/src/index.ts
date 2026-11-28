@@ -23,7 +23,6 @@ export {
   loadWorkbenchStylesheet,
   registerWorkspaceRoute,
   WORKBENCH_CSS_API_PATH,
-  WORKBENCH_CSS_FALLBACK_PATH,
   type DramaPreflightSummary,
   type GamePreviewErrorMessage,
   type GameProjectSummary,

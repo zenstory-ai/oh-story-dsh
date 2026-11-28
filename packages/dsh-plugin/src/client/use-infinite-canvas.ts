@@ -91,6 +91,10 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
   const [liveViewport, setLiveViewport] = useState<CanvasViewport>();
   const [liveNode, setLiveNode] = useState<{ readonly id: string; readonly point: CanvasPoint }>();
   const [panning, setPanning] = useState(false);
+  const [undoResetSnapshot, setUndoResetSnapshot] = useState<{
+    readonly positions: Record<string, CanvasPoint>;
+    readonly viewport: CanvasViewport;
+  }>();
   const wheelCommit = useRef<ReturnType<typeof setTimeout>>(undefined);
   const activeGestureCleanup = useRef<(() => void) | undefined>(undefined);
   const selectedHere = useRef<string>(undefined);
@@ -205,7 +209,17 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     clearTimeout(wheelCommit.current);
     wheelCommit.current = undefined;
     setLiveViewport(undefined);
+    setUndoResetSnapshot({ positions: { ...options.positions }, viewport });
     options.onCommit({ positions: {}, viewport: fitRects(nodeRects(options.nodes, {}), size) });
+  };
+  const undoResetLayout = () => {
+    if (undoResetSnapshot === undefined) return;
+    clearTimeout(wheelCommit.current);
+    wheelCommit.current = undefined;
+    setLiveViewport(undefined);
+    const restore = undoResetSnapshot;
+    setUndoResetSnapshot(undefined);
+    options.onCommit({ positions: restore.positions, viewport: restore.viewport });
   };
 
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -373,6 +387,8 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     resetZoom,
     fitAll,
     resetLayout,
+    canUndoReset: undoResetSnapshot !== undefined,
+    undoResetLayout,
     startPan,
     startDrag,
     onNodeKeyDown,

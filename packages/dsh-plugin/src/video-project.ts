@@ -106,6 +106,7 @@ const VISIBLE_TEXT_FILES = new Set([
   "probe.json",
   "transcript.json",
   "measure.json",
+  "plan.json",
   // Legacy pre-0.8.0 artifacts (kept read-compatible for existing projects)
   "recap_run_manifest.json",
   "recap_phase.json",
@@ -151,6 +152,7 @@ const ARTIFACT_META: Readonly<Record<string, { readonly label: string; readonly 
   "probe.json": { label: "媒体探测", kind: "manifest" },
   "transcript.json": { label: "原声转写", kind: "subtitle" },
   "measure.json": { label: "配音实测", kind: "quality" },
+  "plan.json": { label: "配镜报告", kind: "quality" },
   "recap_run_manifest.json": { label: "运行清单", kind: "manifest" },
   "recap_phase.json": { label: "阶段账本", kind: "manifest" },
   "agent_narration_brief.md": { label: "解说 Brief", kind: "plan" },

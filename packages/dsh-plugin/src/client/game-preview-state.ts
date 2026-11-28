@@ -103,7 +103,7 @@ export function gamePreviewStatus(state: GamePreviewObservation): GamePreviewSta
   if (failed) return { tone: "error", label: "预览载入失败 · 可重新载入" };
   if (runtimeError !== null) return { tone: "error", label: "游戏运行报错 · 可刷新或带报错去 Chat 修复" };
   if (state.frameLoaded) {
-    return { tone: "ready", label: state.isolated ? "预览已载入" : "预览已载入 · 当前部署无法隔离来源，存档功能不可用" };
+    return { tone: "ready", label: state.isolated ? "预览已载入" : "预览已载入 · 当前预览环境暂不支持本地存档" };
   }
   return { tone: "loading", label: "正在载入预览…" };
 }

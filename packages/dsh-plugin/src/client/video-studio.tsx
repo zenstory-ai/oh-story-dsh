@@ -512,7 +512,7 @@ export function VideoStudio(props: VideoStudioProps) {
         </label>
         {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state} title={`当前制作阶段：${project.stageLabel}`}>{project.stageLabel}</span>}
       </div>
-      <div className="oh-video-tabs" role="tablist" aria-label="视频工作台">{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={props.tab === item} tabIndex={props.tab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, props.tab, props.onTab); }} onClick={() => { props.onTab(item); if (item === "canvas") props.onChatOpen(false); }}>{labels[item]}</button>)}</div>
+      {project !== undefined && <div className="oh-video-tabs" role="tablist" aria-label="视频工作台">{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={props.tab === item} tabIndex={props.tab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, props.tab, props.onTab); }} onClick={() => { props.onTab(item); if (item === "canvas") props.onChatOpen(false); }}>{labels[item]}</button>)}</div>}
       <div className="oh-video-workspace-actions">
         <button className="oh-video-chat-toggle" type="button" aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}>Chat</button>
         {props.onRefresh !== undefined && <button className="oh-video-refresh" type="button" aria-label="刷新视频项目" title="刷新视频项目" onClick={props.onRefresh}>↻</button>}
@@ -588,6 +588,7 @@ function VideoWorkspace(props: VideoStudioProps & {
   const [range, setRange] = useState<VideoTimeRange>();
   const [notice, setNotice] = useState<string>();
   const [exporting, setExporting] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const acknowledgedVersions = useRef<Map<VideoPreviewAsset["role"], string>>(new Map());
   const acknowledgedInitialized = useRef(false);
   if (!acknowledgedInitialized.current) {
@@ -791,9 +792,28 @@ function VideoWorkspace(props: VideoStudioProps & {
     </article>;
   };
 
+  useEffect(() => {
+    const syncFullscreen = (): void => {
+      setIsFullscreen(playerShell.current !== null && document.fullscreenElement === playerShell.current);
+    };
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => { document.removeEventListener("fullscreenchange", syncFullscreen); };
+  }, []);
+
+  const toggleFullscreen = (): void => {
+    const shell = playerShell.current;
+    if (shell === null) return;
+    if (document.fullscreenElement === shell) {
+      void document.exitFullscreen().catch(() => { setNotice("暂时无法退出全屏，请按 Esc 键退出。"); });
+      return;
+    }
+    void shell.requestFullscreen().catch(() => { setNotice("当前环境暂不支持全屏，可以在新窗口打开视频。"); });
+  };
+
   const nextUpdateAsset = discovered ?? (pending ? currentAsset : undefined);
 
   return <div className="oh-video-panels">
+    {notice !== undefined && <div className="oh-video-notice-row" role="status"><p className="oh-video-notice">{notice}</p><button type="button" aria-label="关闭提示" onClick={() => { setNotice(undefined); }}>×</button></div>}
     <section role="tabpanel" id={`${props.tabsId}-preview-panel`} aria-labelledby={`${props.tabsId}-preview-tab`} hidden={props.tab !== "preview"}>
       <div className="oh-video-preview-layout" data-script-open={showScript} data-script-collapsed={scriptCollapsed || loaded === undefined}>
         <div className="oh-video-preview-main">
@@ -813,7 +833,7 @@ function VideoWorkspace(props: VideoStudioProps & {
                 <button className="oh-video-context-action" type="button" aria-expanded={scriptExpanded} onClick={() => { if (props.chatOpen || narrow) setShowScript((value) => !value); else setScriptCollapsed((value) => !value); }}>解说稿</button>
                 <button className="oh-video-context-action" type="button" onClick={() => { discuss(); }}>讨论当前画面</button>
                 <a href={mediaUrl(sessionId, loaded.asset, revision)} download={`${project.title}-${videoPreviewLabel(loaded.asset)}.${loaded.asset.path.split(".").at(-1) ?? "mp4"}`}>导出视频</a>
-                <button type="button" aria-label="全屏预览" onClick={() => { void playerShell.current?.requestFullscreen().catch(() => { setNotice("当前环境暂不支持全屏，可以在新窗口打开视频。"); }); }}>⛶</button>
+                <button type="button" aria-label={isFullscreen ? "退出全屏" : "全屏预览"} aria-pressed={isFullscreen} title={isFullscreen ? "退出全屏" : "全屏预览"} onClick={toggleFullscreen}>{isFullscreen ? "✕" : "⛶"}</button>
               </div>
             </div>
             <div className="oh-video-player-stage">
@@ -860,7 +880,6 @@ function VideoWorkspace(props: VideoStudioProps & {
           {qualityCheck !== undefined && <VideoQualityCheckPanel key={`${project.id}:${qualityCheck.version ?? qualityCheck.status}`} qualityCheck={qualityCheck} initialOpen={qualityCheck.status === "fail"} onSeekHint={seekReviewHint} onDiscussHint={discussReviewHint} />}
           {loaded !== undefined && currentAsset === undefined && <p className="oh-video-notice" role="status">当前视频已从项目移除，已打开的画面保留；可以选择其他视频继续核对。</p>}
           {nextUpdateAsset !== undefined && <div className="oh-video-version-notice" role="status"><div><strong>新版本已准备好</strong><span>当前视频保留，准备好后再载入。</span></div><button type="button" onClick={() => { load(nextUpdateAsset); }}>载入新版本</button></div>}
-          {notice !== undefined && <div className="oh-video-notice-row" role="status"><p className="oh-video-notice">{notice}</p><button type="button" aria-label="关闭提示" onClick={() => { setNotice(undefined); }}>×</button></div>}
         </div>
         {loaded !== undefined && <aside className="oh-video-script-panel" aria-label="分段解说稿"><header><h3>解说稿 <small>{loadedSegments.length > 0 ? `${String(loadedSegments.length)} 段` : ""}</small></h3><button type="button" aria-label="收起解说稿" onClick={() => { setShowScript(false); setScriptCollapsed(true); }}>×</button></header><div ref={scriptList} className="oh-video-segment-list" onWheel={() => { scriptScrolledAt.current = performance.now(); }} onTouchMove={() => { scriptScrolledAt.current = performance.now(); }}>{loadedSegments.length > 0 ? loadedSegments.map(renderSegment) : <div className="oh-video-script-empty"><button type="button" onClick={() => { props.onContinueInChat(`我想讨论《${project.title}》的解说方向，请先梳理主线和原声。`); }}>聊聊解说方向</button></div>}</div></aside>}
       </div>

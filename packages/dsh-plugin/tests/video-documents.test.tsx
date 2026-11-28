@@ -109,6 +109,19 @@ describe("VideoDocuments", () => {
     expect(keepLocal).toBeGreaterThan(loadDisk);
     expect(html).not.toContain("使用磁盘版本");
     expect(html).not.toContain("保留我的草稿");
+
+    const missingHtml = renderToStaticMarkup(<VideoDocuments
+      project={project}
+      editor={makeEditor({
+        selected: path,
+        buffers: {
+          [path]: { content: "# 删除前草稿", saved: "# 旧稿", version: "1", source: "human", missing: true }
+        }
+      })}
+      onChat={vi.fn()}
+    />);
+    expect(missingHtml).toContain("复制草稿");
+    expect(missingHtml).toContain("放弃本地草稿");
   });
 
   it("forwards resolveImageSrc to MarkdownPreview for markdown artifacts", () => {

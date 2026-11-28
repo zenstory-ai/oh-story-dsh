@@ -550,7 +550,7 @@ describe("registered native hooks", () => {
     const reminder = JSON.stringify(decision.additionalContexts);
     expect(reminder).toContain("oh-story-post-write");
     expect(reminder).toContain(postWriteReminderText("正文/第001章.md").replaceAll("\"", "\\\""));
-    expect(reminder).not.toContain("tracking-initialization.md");
+    expect(reminder).not.toContain("tracking-protocol.md");
 
     const plain = await workspace("oh-story-hook-plain-");
     await mkdir(join(plain, "正文"));
@@ -579,8 +579,7 @@ describe("registered native hooks", () => {
     expect(fresh).toContain(escaped(postWriteReminderText("正文/第001章.md", { trackingUninitialized: true })));
     for (const step of [
       "本书还没有 追踪/_tracking-state.json",
-      "draft 之前先按 story-long-write workflow-chapter 开头的初始化步骤",
-      "references/tracking-initialization.md",
+      "draft 之前先按 story-long-write references/flow-drafting.md 与 references/tracking-protocol.md 的初始化步骤",
       "last_chapter=0 的初始化事务存书目录 .story/work/init.json",
       "运行 scripts/tracking_commit.js init，再运行 tracking_commit.js check，通过后删掉 init.json",
       "story-import 的「旧追踪项目迁移」"
@@ -594,7 +593,7 @@ describe("registered native hooks", () => {
     await writeFile(join(book, "追踪", "_tracking-state.json"), VALID_TRACKING_STATE);
     const committed = await reminderFor(book);
     expect(committed).toContain(escaped(postWriteReminderText("正文/第001章.md")));
-    expect(committed).not.toContain("tracking-initialization.md");
+    expect(committed).not.toContain("tracking-protocol.md");
   });
 
   it("keeps the reminder out of oh_story_role children", async () => {
@@ -703,7 +702,7 @@ describe("registered native hooks", () => {
     // 3. Per-line quote masking: unclosed quote on line 1 must NOT hide defects on line 2!
     const multiLine = [
       "「他说到一半停了下来。",
-      "作为AI助手，我无法继续创作这段任务描述，此处待填。",
+      "作为AI助手，我无法继续创作这段节尾停在哪，此处待填。",
       "夜风把铁门吹得吱呀作响，街灯忽明忽暗。",
       "夜风把铁门吹得吱呀作响，街灯忽明忽暗。",
       "最后一句在这里突然断掉"
@@ -716,6 +715,8 @@ describe("registered native hooks", () => {
       "出现紧邻行重复",
       "结尾疑似截断（未以标点收束）"
     ]));
+    // Oh Story 0.13.0: 任务描述 moved to tier-2 advisory, and 】/》/） are valid terminal punctuation.
+    expect(detectProseHardDefects("【任务描述：三日内守住城门】")).toEqual([]);
 
     // 4. Post-write checks cover short stories (`正文.md`), books with only `设定/`, <200B short write, and duplicate chapter titles
     const handlers = registered();
@@ -782,5 +783,40 @@ describe("registered native hooks", () => {
       { isError: false },
       accept
     )).resolves.toEqual({ kind: "accept" });
+  });
+
+  it("supports Oh Story 0.13.0 interval outlines and DSH 0.2.3+ apply_patch guards and reminders", async () => {
+    const root = await project();
+    await writeFile(join(root, "追踪", "_tracking-state.json"), VALID_TRACKING_STATE);
+    await writeFile(join(root, "大纲", "细纲_第001-010章_开篇卷.md"), OUTLINE);
+    await expect(validateStoryMutation(localDshFs(), { root, path: "正文/第005章.md", chapter: 5 })).resolves.toBeUndefined();
+    await expect(validateStoryMutation(localDshFs(), { root, path: "正文/第011章.md", chapter: 11 })).resolves.toContain("细纲_第011章");
+
+    const handlers = registered();
+    const main = agentOn(root, localDshFs());
+    const missingPatch = "*** Begin Patch\n*** Add File: 正文/第011章.md\n+# 第十一章\n*** End Patch\n";
+    await expect(preExecute(handlers, execution("apply_patch", { patch: missingPatch }, main)))
+      .resolves.toEqual({ kind: "deny", reason: outlineDenial(11, "大纲") });
+
+    const validPatch = "*** Begin Patch\n*** Add File: 正文/第005章.md\n+# 第五章\n*** End Patch\n";
+    await expect(preExecute(handlers, execution("apply_patch", { patch: validPatch }, main)))
+      .resolves.toEqual({ kind: "allow" });
+
+    // chapter-extractor must also be fenced when using apply_patch.
+    const extractor = agentOn(root, localDshFs(), roleSession(root, "oh-story:chapter-extractor"));
+    await expect(preExecute(handlers, execution("apply_patch", { patch: validPatch }, extractor)))
+      .resolves.toMatchObject({ kind: "deny", reason: expect.stringContaining("chapter-extractor") });
+
+    // post-execute reminder fires on apply_patch prose mutations too.
+    await mkdir(join(root, "正文"));
+    await writeFile(join(root, "正文", "第005章.md"), CLEAN_CHAPTER);
+    const postExecute = handlers.get("tools/post-execute")![0]!;
+    const decision = await postExecute(
+      execution("apply_patch", { patch: validPatch }, main),
+      { isError: false },
+      async () => ({ kind: "accept" } as PostToolDecision)
+    ) as PostToolDecision & { readonly additionalContexts?: readonly unknown[] };
+    expect(decision.additionalContexts).toHaveLength(1);
+    expect(JSON.stringify(decision.additionalContexts)).toContain("正文/第005章.md");
   });
 });
