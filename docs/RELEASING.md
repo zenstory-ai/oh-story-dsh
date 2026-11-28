@@ -12,21 +12,15 @@ dist-tag outside the plugin's declared range). Each issue includes the sync
 checklist. Closing an issue declines that version permanently without reopening
 it. Run `pnpm upstream:updates` locally for a dry run.
 
-## One-time npm setup
+## npm Trusted Publishing
 
-The npm account used for first publication must have permission to publish the
-public `@oh-story/dsh` package. Store a granular publish token in the repository
-secret `NPM_TOKEN`; never commit it or paste it into issues, workflows, or
-release notes.
-
-After the first publication, configure npm Trusted Publishing for:
+Publishing uses npm OpenID Connect (OIDC) Trusted Publishing with provenance and
+requires no long-lived `NPM_TOKEN` secret. The npm package access settings bind
+Trusted Publishing to:
 
 - repository: `zenstory-ai/oh-story-dsh`
 - workflow: `release.yml`
-
-The release workflow requests an OpenID Connect token and publishes with
-provenance. Once Trusted Publishing is verified, remove the long-lived
-`NPM_TOKEN` secret.
+- environment: *(blank)*
 
 ## Cut a release
 

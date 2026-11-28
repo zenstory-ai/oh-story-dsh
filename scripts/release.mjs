@@ -664,10 +664,12 @@ async function commandVerifyPublic(args) {
     invariant(sha256Bytes(releaseBytes) === expectedSha256, `anonymous GitHub release bytes differ for ${name}`);
   }
 
+  // npm Trusted Publishing runs an asynchronous processing queue that can take
+  // 3-5 minutes before the newly published version becomes publicly queryable.
   const metadata = await retry("npm registry propagation", async () => {
     const result = await registryMetadata(manifest.package, manifest.version);
     return requirePublishedNpmMetadata({ ...result, integrity: tarball.integrity });
-  });
+  }, { attempts: 36, delayMs: 10_000 });
   invariant(metadata.dist.integrity === tarball.integrity, "npm integrity differs from the manifest");
 
   const temp = await mkdtemp(path.join(os.tmpdir(), "oh-story-dsh-public-"));
