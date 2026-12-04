@@ -147,6 +147,10 @@ describe("Oh Story bundled skill provider", () => {
     }
     const analyzeScripts = resolve(skillRoot, "story-long-analyze/scripts");
     await expect(readFile(resolve(analyzeScripts, "manage_analysis_run.js"), "utf8")).resolves.toContain("commit");
+    // Oh Story 0.13.1 adds portable Node.js validation and benchmark-recall scripts.
+    await expect(readFile(resolve(analyzeScripts, "validate_long_output.js"), "utf8")).resolves.toMatch(/\S/u);
+    await expect(readFile(resolve(skillRoot, "story-short-analyze/scripts/validate-short-output.js"), "utf8")).resolves.toMatch(/\S/u);
+    await expect(readFile(resolve(skillRoot, "story-short-write/scripts/recall_short_benchmark.js"), "utf8")).resolves.toMatch(/\S/u);
     const importSkill = await provider.get(candidates.find((value) => value.name === "story-import")!, {});
     for (const importRule of [
       "Keep upstream's order: in the long-form structure migration (references/structure-mapping-long.md) Step 2 copies the manuscript into 正文/, Step 10 reverse-builds the 细纲 in batches, and Phase 4 initialises Tracking.",
@@ -338,7 +342,11 @@ describe("Drama Skills bundled provider", () => {
     expect(edit?.content).toContain("Static cuts are rendered to the delivery specification");
     expect(edit?.content).toContain("cross-cut `配音` and looping `环境声`");
     expect(edit?.content).toContain("The native production sequence accepts video and accepted keyframe images");
+    expect(edit?.content).toContain("edit_tool.py check --plan-only can pre-check the cut list on paper");
     expect(edit?.content).toContain("This stage never generates footage");
+    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2 video prompt dialect cards.
+    await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/kling-4.0.md"), "utf8")).resolves.toMatch(/\S/u);
+    await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/magi-2.md"), "utf8")).resolves.toMatch(/\S/u);
   });
 });
 

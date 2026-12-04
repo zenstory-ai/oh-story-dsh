@@ -11,6 +11,15 @@
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-04
+
+本版本同步上游 Oh Story `0.13.1` 与 Drama Skills `0.14.0`（NovelToGame `0.9.0`、video-recap-skills `0.9.0` 与 DeepSeek Harness `0.2.2-rc.5` / `0.2.3-alpha.3` 均为当前最新稳定/测试线，无需变动）。既有小说、游戏与视频项目无需迁移；短剧既有草稿若含被猜读的旧格式（如 `0:05` / `1分05秒` 时长、非短码语言标签或剪辑单缺交付规格），升级后校验将直接报错提醒，按下方说明补齐即可。
+
+### Changed
+
+- 同步 [Oh Story 0.13.1](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.1)（`545d022adfe00484d98d415747db7210c8a787aa`，`agents_version` 47，14 Skills、7 Roles）：全 36 份长短篇题材包（22 长篇 + 14 短篇）按真实网文语料精修并去工程词白话化；长短篇拆文与写作新增 3 支零依赖 Node.js 校验与召回脚本（`validate_long_output.js`、`validate-short-output.js`、`recall_short_benchmark.js`），升级 `build_architect_brief.js` / `build_writer_prompt.js` 的自动召回与文风基线注入，修复 GB18030/CR-only 原文解码、非 1 节号切分与高密人物关系图双环布局。
+- 同步 [Drama Skills 0.14.0](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.0)（`028d8698c5ce18d66dba4d6e975fa82fb294869e`，12 Skills，[#162](https://github.com/zenstory-ai/oh-story-dsh/issues/162)）：`short-drama-video-prompts` 新增 Kling 4.0（`kling-4.0.md`）与 MAGI-2（`magi-2.md`）视频提示词模型卡，内置 MiniMax H3 投产支持 `prompt_expansion_mode`；全链路检查器、投产、剪辑与估时统一共享 Markdown 读法并收紧旧猜读边界（时长须写秒数或「待定」，剪辑单交付规格不可解析时直接报错，分镜 `来源` 以场景 ID 开头，`short-drama.json` 语言用短码如 `zh-CN`/`en`，合生分组 `输入参考图` 仅接受真实参考图或「无」/「无（文生视频）」，成片字幕统一白色）；新增 `edit_tool.py check --plan-only` 投产前纸面预检剪辑单（DSH `short-drama-edit` 技能桥同步说明）、`episode_intake.py check-map` 与 `novel_index.py --ignore-preamble`。
+
 ## [0.1.29] - 2026-11-28
 
 本版本收窄 DeepSeek Harness 宿主兼容范围至 `0.2.2-rc.5` 与 `0.2.3-alpha.x`（移除 `<0.2.2-rc.5` 兼容层）；仍停留在 DSH `0.2.0-rc.2` 或 `0.2.1` 的环境请固定插件 `0.1.28` 或升级 DSH。既有小说、短剧、游戏与视频项目无需迁移。
@@ -561,7 +570,8 @@
 - 提供 13 个 Oh Story 小说 Skills、7 个专业 Roles 与 10 个 Drama Skills。
 - 提供文件树、Markdown/JSONL 编辑预览与官方 DSH Chat 同屏的三栏工作台。
 
-[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.29...HEAD
+[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.30...HEAD
+[0.1.30]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.29...v0.1.30
 [0.1.29]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.28...v0.1.29
 [0.1.28]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.27...v0.1.28
 [0.1.27]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.26...v0.1.27
