@@ -33,19 +33,19 @@
 
 | 工作台 | 内置技能包（随插件固定版本打包） | 常用入口 |
 | --- | --- | --- |
-| **小说** | [Oh Story 0.13.0](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.0) · 14 Skills · 7 Roles | `/story`、`/story-long-write`、`/story-review`、`/story-publish` |
-| **短剧** | [Drama Skills 0.13.0](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.13.0) · 12 Skills | `/short-drama`、`/short-drama-write`、`/short-drama-storyboard`、`/short-drama-edit` |
+| **小说** | [Oh Story 0.13.1](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.1) · 14 Skills · 7 Roles | `/story`、`/story-long-write`、`/story-review`、`/story-publish` |
+| **短剧** | [Drama Skills 0.14.0](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.0) · 12 Skills | `/short-drama`、`/short-drama-write`、`/short-drama-storyboard`、`/short-drama-edit` |
 | **互动游戏** | [NovelToGame 0.9.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.9.0) · 5 Skills | `/novel-to-game quick`、`/game-build`、`/game-qa` |
 | **视频解说** | [video-recap-skills 0.9.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v0.9.0) · 2 Skills | `/video-recap`、`/video-reference` |
 
-> 当前版本 **v0.1.29**，默认配套 DeepSeek Harness `0.2.2-rc.5`（需 Node.js 24.9+），并已适配 `0.2.3-alpha.3`。版本记录与迁移说明见 [CHANGELOG.md](CHANGELOG.md)、[Releases](https://github.com/zenstory-ai/oh-story-dsh/releases) 与[升级问答](#升级到新版本后要做什么)。
+> 当前版本 **v0.1.30**，默认配套 DeepSeek Harness `0.2.2-rc.5`（需 Node.js 24.9+），并已适配 `0.2.3-alpha.3`。版本记录与迁移说明见 [CHANGELOG.md](CHANGELOG.md)、[Releases](https://github.com/zenstory-ai/oh-story-dsh/releases) 与[升级问答](#升级到新版本后要做什么)。
 
 ## 安装
 
 默认配套 DSH `0.2.2-rc.5`，需要 **Node.js 24.9+**（命令已自带临时 `pnpm`，无需提前安装）：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.2.2-rc.5 dsh plugin --profile web add @oh-story/dsh@0.1.29 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.2.2-rc.5 dsh plugin --profile web add @oh-story/dsh@0.1.30 &&
 npx -y @deepseek-ai/dsh@0.2.2-rc.5 web
 ```
 
@@ -57,7 +57,7 @@ npx -y @deepseek-ai/dsh@0.2.2-rc.5 web
 <summary>从 GitHub Release 安装预构建包</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.2.2-rc.5 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.29/oh-story-dsh-0.1.29.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.2.2-rc.5 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.30/oh-story-dsh-0.1.30.tgz &&
 npx -y @deepseek-ai/dsh@0.2.2-rc.5 web
 ```
 
@@ -99,7 +99,7 @@ npx -y @deepseek-ai/dsh@0.2.2-rc.5 web
 在装有本插件的 profile 下，只要会话模式启用了技能工具（如 `Standard`、`PTC`；`Minimal` 不加载技能），就能调用内置创作技能。想让默认 `web` 环境保持原样，可装进独立的 `story` profile：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.2.2-rc.5 dsh plugin --profile story add @oh-story/dsh@0.1.29
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.2.2-rc.5 dsh plugin --profile story add @oh-story/dsh@0.1.30
 ```
 
 再编辑 `~/.dsh/profiles/story/package.json`，把 Web 界面包排在插件前面：
@@ -186,7 +186,7 @@ npx -y @deepseek-ai/dsh@0.2.2-rc.5 --profile story --port 3081  # 创作工作�
 
 ## 看看它的输出
 
-以下片段节选自仓库内置的演示工程（同步自 [oh-story-claudecode 示例](https://github.com/zenstory-ai/oh-story-claudecode/tree/abe96630d115afbd528f2329e2d8d604d5d5673c/demo/%E9%95%BF%E7%AF%87) 与 [drama-skills 样例](https://github.com/zenstory-ai/drama-skills/tree/37232f6d22e174c36e321d2e3a1a3ae871e7d602/examples/creator-first/EP001)）。
+以下片段节选自仓库内置的演示工程（同步自 [oh-story-claudecode 示例](https://github.com/zenstory-ai/oh-story-claudecode/tree/abe96630d115afbd528f2329e2d8d604d5d5673c/demo/%E9%95%BF%E7%AF%87) 与 [drama-skills 样例](https://github.com/zenstory-ai/drama-skills/tree/028d8698c5ce18d66dba4d6e975fa82fb294869e/examples/creator-first/EP001)）。
 
 ### 1. 小说：剧情追踪与细纲拦截
 

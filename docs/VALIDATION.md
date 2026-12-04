@@ -1,6 +1,19 @@
 # Validation
 
-Candidate: `@oh-story/dsh` 0.1.29 on DeepSeek Harness `0.2.2-rc.5` (default) and `0.2.3-alpha.3` (alpha). Local aggregate acceptance passed on 2026-11-28.
+Candidate: `@oh-story/dsh` 0.1.30 on DeepSeek Harness `0.2.2-rc.5` (default) and `0.2.3-alpha.3` (alpha). Local aggregate acceptance passed on 2026-12-04.
+
+## 0.1.30 release evidence
+
+0.1.30 syncs Oh Story `0.13.1` (`545d022adfe0`, `agents_version` 47) and Drama Skills `0.14.0` (`028d8698c5ce`, #162). NovelToGame `0.9.0`, video-recap-skills `0.9.0`, and DeepSeek Harness (`0.2.2-rc.5` default / `0.2.3-alpha.3` alpha) remain on their latest published releases.
+
+### Local evidence
+
+- Upstream parity: Oh Story `0.13.1` (`545d022adfe0`, 14 Skills, 7 Roles, `agents_version` 47, including `validate_long_output.js`, `validate-short-output.js`, and `recall_short_benchmark.js`); Drama Skills `0.14.0` (`028d8698c5ce`, 12 Skills, 9 compiled scripts, including `kling-4.0.md`, `magi-2.md`, and `edit_tool.py check --plan-only`); NovelToGame `0.9.0` (`48328cd756cd`, 5 Skills, no bundled examples); video-recap-skills `0.9.0` (`94994e217078`, `video-recap` + `video-reference`).
+- On 2026-12-04, `pnpm verify`, `pnpm test:dsh` (`0.2.2-rc.5`), `pnpm test:dsh:alpha` (`0.2.3-alpha.3`), `node scripts/release.mjs check --tag v0.1.30`, and `pnpm upstream:updates` all passed: lint (`--max-warnings=0`), typecheck, 4/4 parity checks, DSH boundary (99 non-plugin files), release/upstream tests (18/18), 366 unit/contract tests across 40 files, build, and packaged real-Chrome E2E on both DSH `0.2.2-rc.5` and `0.2.3-alpha.3` (`ok: true` on both, including `roleToolE2e: true`, `atomicCasWriters: 20`, `compactViewport: 500`, and `mixedStaticComposition: true`).
+
+### Release gates
+
+- **Local aggregate acceptance:** passed 2026-12-04 (`pnpm verify`, `pnpm test:dsh` on `0.2.2-rc.5`, `pnpm test:dsh:alpha` on `0.2.3-alpha.3`, `node scripts/release.mjs check --tag v0.1.30`, `pnpm upstream:updates`).
 
 ## 0.1.29 release evidence
 

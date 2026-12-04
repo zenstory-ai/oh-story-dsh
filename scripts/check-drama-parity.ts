@@ -40,7 +40,9 @@ for (const required of [
   "skills/short-drama-produce/references/builtin-providers.md",
   "skills/short-drama-edit/scripts/edit_tool.py",
   "skills/short-drama-edit/references/editing-guide.md",
-  "skills/short-drama-breakdown/scripts/breakdown_tool.py"
+  "skills/short-drama-breakdown/scripts/breakdown_tool.py",
+  "skills/short-drama-video-prompts/references/kling-4.0.md",
+  "skills/short-drama-video-prompts/references/magi-2.md"
 ]) {
   if (!paths.has(required)) throw new Error(`Bundled Drama Skills are missing the contract asset ${required}.`);
 }
@@ -67,6 +69,9 @@ const editFormat = await readFile(join(dramaRoot, "skills/short-drama-edit/refer
 if (!editSkill.includes("剧集/<EP>/剪辑单.md")) throw new Error("Drama v0.7 assembly document contract is missing.");
 if (!editSkill.includes("SHOT-...") || !editSkill.includes("IMG-...") || !editFormat.includes("- 配音 N：")) {
   throw new Error("Drama v0.13.0 static-frame assembly contract is missing.");
+}
+if (!editSkill.includes("check --plan-only")) {
+  throw new Error("Drama v0.14.0 plan-only cut-list precheck contract is missing.");
 }
 const reviewSkill = await readFile(join(dramaRoot, "skills/short-drama-review/SKILL.md"), "utf8");
 if (!reviewSkill.includes("审查/EP001-审查.md")) throw new Error("Drama v0.6 review Markdown contract is missing.");

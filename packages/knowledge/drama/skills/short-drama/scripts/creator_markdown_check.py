@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
+import unicodedata
 from pathlib import Path, PurePosixPath
 from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple, Optional
@@ -21,6 +23,191 @@ if sys.version_info < MINIMUM_PYTHON:
     )
 
 
+# BEGIN SHARED: ref_slots
+# A creator types slot punctuation in either width and with loose spacing:
+# `REF-A(顺序:1)·a.png 《名》(用途:外貌; 控制:脸; 不得控制:衣服)`. Every reader of
+# 输入参考图 / 参考 / 参考音频 rewrites the fixed punctuation to its canonical
+# form first, so the cross-document checker and the production stage accept
+# exactly the same declarations. Paths, names and scope text are left as written.
+_SLOT_HEAD_PUNCTUATION_RE = re.compile(
+    r"((?:REF|PLAN)-[A-Za-z0-9][A-Za-z0-9-]*)[ \t]*[（(][ \t]*顺序[ \t]*[：:][ \t]*"
+    r"([1-9][0-9]*)[ \t]*[）)][ \t]*[·・][ \t]*",
+    re.IGNORECASE,
+)
+# A scope key is recognised only where a field starts: at the opening of the
+# bracket or right after a top-level ；/; separator. A key word inside a value
+# -- `控制：角色：林晚的脸型` -- and anything inside a value's own brackets --
+# `控制：脸型(不含妆容; 发型)` -- is value text and is never rewritten.
+_SLOT_SCOPE_KEY_RE = re.compile(r"[ \t]*(用途|角色|不得控制|控制)[ \t]*[：:][ \t]*")
+_SLOT_NAME_GAP_RE = re.compile(r"[ \t]+《")
+_SLOT_JOIN_RE = re.compile(r"[ \t]*[；;][ \t]*(?=(?:REF|PLAN)-[A-Za-z0-9])", re.IGNORECASE)
+_OPENERS = {"（": "）", "(": ")"}
+# One scope value: plain text, or a bracketed note of either width inside it.
+# The scope's own closing bracket is the one that balances its opening one.
+SCOPE_VALUE = r"(?:[^；（）()\n]|（[^（）()\n]*）|\([^（）()\n]*\))+"
+
+
+def _closing_bracket(text: str, start: int) -> int | None:
+    """Index of the bracket that balances the one at ``start``, on the same line."""
+    depth = 0
+    for index in range(start, len(text)):
+        ch = text[index]
+        if ch == "\n":
+            return None
+        if ch in _OPENERS:
+            depth += 1
+        elif ch in {"）", ")"}:
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _canonical_scope(inner: str) -> str | None:
+    """`用途:外貌; 控制:脸型(不含妆容)` -> `用途：外貌；控制：脸型(不含妆容)`, or None."""
+    chunks: list[str] = []
+    depth = 0
+    begin = 0
+    for index, ch in enumerate(inner):
+        if ch in _OPENERS:
+            depth += 1
+        elif ch in {"）", ")"}:
+            depth -= 1
+        elif ch in {"；", ";"} and depth == 0:
+            chunks.append(inner[begin:index])
+            begin = index + 1
+    chunks.append(inner[begin:])
+    fields: list[list[str]] = []
+    for chunk in chunks:
+        key = _SLOT_SCOPE_KEY_RE.match(chunk)
+        if key is not None:
+            fields.append([key.group(1), chunk[key.end():]])
+        elif fields:
+            fields[-1][1] += ";" + chunk
+        else:
+            return None
+    return "；".join(name + "：" + text.strip(" \t") for name, text in fields)
+
+
+def canonical_slot_punctuation(value: str) -> str:
+    """`REF-A(顺序:1)・ a.png 《名》(控制:脸; 不得控制:衣服)` -> the fullwidth form."""
+
+    def head(match: re.Match[str]) -> str:
+        return f"{match.group(1)}（顺序：{match.group(2)}）· "
+
+    value = _SLOT_NAME_GAP_RE.sub("《", _SLOT_HEAD_PUNCTUATION_RE.sub(head, value))
+    out: list[str] = []
+    cursor = 0
+    while True:
+        name_end = value.find("》", cursor)
+        if name_end == -1:
+            out.append(value[cursor:])
+            break
+        opening = name_end + 1
+        while opening < len(value) and value[opening] in " \t":
+            opening += 1
+        closing = (
+            _closing_bracket(value, opening)
+            if opening < len(value) and value[opening] in _OPENERS
+            else None
+        )
+        scope = None if closing is None else _canonical_scope(value[opening + 1 : closing])
+        if closing is None or scope is None:
+            out.append(value[cursor : name_end + 1])
+            cursor = name_end + 1
+            continue
+        out.append(value[cursor : name_end + 1] + "（" + scope + "）")
+        cursor = closing + 1
+    return _SLOT_JOIN_RE.sub("；", "".join(out))
+
+# The empty and pending forms of 输入参考图 / 参考. Every reader asks these
+# same questions, so `无(文生视频)` or `无(待补参考图：…)` cannot be text-to-video
+# for one stage and a broken declaration for the next.
+_NONE_BRACKETS = {"（": "）", "(": ")"}
+_PENDING_SUFFIX_RE = re.compile(r"[ \t]*[；;][ \t]*待补参考图[：:][^；;。\n]+。?$")
+
+
+def _mentions_slot(value: str) -> bool:
+    folded = value.casefold()
+    return "ref-" in folded or "plan-" in folded
+
+
+def _balanced(text: str) -> bool:
+    stack: list[str] = []
+    for ch in text:
+        if ch in _NONE_BRACKETS:
+            stack.append(_NONE_BRACKETS[ch])
+        elif ch in {"）", ")"} and (not stack or stack.pop() != ch):
+            return False
+    return not stack
+
+
+def none_note(value: str) -> str | None:
+    """`无` -> "", `无（备注）` / `无(备注)` -> 备注, anything else -> None.
+
+    One bracket pair of either width wraps the whole note; brackets inside
+    the note must balance (「许棠人物图（IMG-...）」), and a note that names a
+    slot is a declaration, not an empty value.
+    """
+    plain = value.strip()
+    if plain.endswith("。"):
+        plain = plain[:-1].rstrip()
+    if _mentions_slot(plain):
+        return None
+    if plain == "无":
+        return ""
+    if len(plain) < 4 or plain[0] != "无" or _NONE_BRACKETS.get(plain[1]) != plain[-1]:
+        return None
+    note = plain[2:-1]
+    return note if note.strip() and _balanced(note) else None
+
+
+def is_text_to_video(value: str) -> bool:
+    """`无` or `无（文生视频）` in either bracket width."""
+    return none_note(value) in {"", "文生视频"}
+
+
+def has_pending_references(value: str) -> bool:
+    """`无（待补参考图…）`, or real slots followed by `；待补参考图：…`."""
+    stripped = value.strip()
+    if stripped.startswith(("无（待补参考图", "无(待补参考图")):
+        return True
+    return bool(_PENDING_SUFFIX_RE.search(stripped))
+
+
+def strip_pending_suffix(value: str) -> str:
+    """The declaration without its trailing `；待补参考图：…` gap list."""
+    return _PENDING_SUFFIX_RE.sub("", value.strip()).rstrip()
+
+
+def is_no_external_reference(value: str) -> bool:
+    """An image prompt's 参考 that sends no picture: `无`, `无外部参考`, a note, a remark."""
+    stripped = value.strip()
+    if _mentions_slot(stripped) or "待补参考图" in stripped:
+        return False
+    if stripped.endswith("。"):
+        stripped = stripped[:-1].rstrip()
+    # The head ends at the first `；` outside brackets; a remark may follow it.
+    depth = 0
+    head = stripped
+    for index, ch in enumerate(stripped):
+        if ch in _NONE_BRACKETS:
+            depth += 1
+        elif ch in {"）", ")"} and depth > 0:
+            depth -= 1
+        elif ch in {"；", ";"} and depth == 0:
+            head = stripped[:index].rstrip()
+            break
+    for prefix in ("无外部参考", "无"):
+        if head.startswith(prefix):
+            rest = head[len(prefix):]
+            # The note follows the same rule as `none_note`: one bracket pair of
+            # either width, brackets inside it balanced.
+            return rest == "" or none_note("无" + rest) not in (None, "")
+    return False
+# END SHARED: ref_slots
+
+
 REQUIRED_DOCUMENTS = (
     "剧本.md",
     "视觉设定.md",
@@ -28,9 +215,65 @@ REQUIRED_DOCUMENTS = (
     "分镜.md",
     "视频提示词.md",
 )
+# Where an ID written at the start of a heading ends. Python's `\b` treats a
+# CJK character as a word character, so `## SHOT-EP001-001\u955c\u5934` would backtrack
+# to `SHOT-EP001-` under `\b`; the ID has to stop at whitespace, `\u00b7` or the end.
+ID_END = r"(?=[ \t\u3000\u00b7]|$)"
 SECTION_RE = re.compile(
-    r"^##[ \t\u3000]+((?:IMG|SHOT|MOTION|GROUP|MUSIC)-[A-Z0-9-]+)\b", re.MULTILINE
+    r"^##[ \t\u3000]+((?:IMG|SHOT|MOTION|GROUP|MUSIC)-[A-Z0-9-]+)" + ID_END, re.MULTILINE
 )
+# `## <ID> \u00b7 <\u6807\u9898>`: spaces around `\u00b7` are optional, the same as a scene
+# heading (`screenplay-format.md`). One grammar for every titled entry.
+TITLE_SEPARATOR = r"[ \t\u3000]*\u00b7[ \t\u3000]*"
+
+
+def _titled_headings(document: str, kind: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """Every `## <kind>-...` heading id, and the (id, title) pairs that carry a title."""
+    ids = re.findall(
+        rf"^##[ \t\u3000]+({kind}-[A-Z0-9-]+){ID_END}", document, re.MULTILINE
+    )
+    titled = re.findall(
+        rf"^##[ \t\u3000]+({kind}-[A-Z0-9-]+){TITLE_SEPARATOR}([^\n]*?)[ \t\u3000]*$",
+        document,
+        re.MULTILINE,
+    )
+    return ids, [(entry_id, title) for entry_id, title in titled if title.strip()]
+
+
+# Owners of findings about a whole document rather than one entry in it.
+WHOLE_DOCUMENT_OWNERS = frozenset({"分镜.md", "视频提示词.md", "分镜.md/视频提示词.md"})
+
+
+ENTRY_ID_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9-])(?:IMG|SHOT|MOTION|GROUP|MUSIC)-[A-Z0-9]+(?:-[A-Z0-9]+)*(?![A-Za-z0-9-])"
+)
+
+
+def finding_owner(finding: str) -> str:
+    """The entry id or document name a finding belongs to.
+
+    Every finding this module emits is written `<owner>: <message>`, so the
+    owner is the text before the first ": ".
+    """
+    owner, separator, _ = finding.partition(": ")
+    return owner if separator else ""
+
+
+def finding_subjects(finding: str) -> frozenset[str]:
+    """The owner of a finding plus every entry id its message names.
+
+    A group finding such as 「MOTION-…-001 已属于 GROUP-…-01」 is about the
+    other group too. Entry ids are a fixed token grammar, so a reader can tell
+    which entries a finding touches without interpreting the sentence.
+    """
+    owner = finding_owner(finding)
+    message = finding.partition(": ")[2] if owner else finding
+    return frozenset({owner, *ENTRY_ID_TOKEN_RE.findall(message)} - {""})
+
+
+def _split_list(value: str) -> list[str]:
+    """Items of a list written with \u3001 or a comma, stripped; empty items kept."""
+    return [item.strip() for item in re.split(r"[、,，]", value)]
 ANY_SECTION_RE = re.compile(r"^##[ \t\u3000]+", re.MULTILINE)
 IMG_RE = re.compile(r"\b(IMG-[A-Z0-9-]+)《([^》]+)》（控制：([^）]+)）")
 REF_SLOT_ID_PATTERN = r"REF-[A-Z0-9][A-Z0-9-]{0,79}"
@@ -38,10 +281,13 @@ PLAN_SLOT_ID_PATTERN = r"PLAN-[A-Z0-9][A-Z0-9-]{0,79}"
 # 用途 is optional in the pattern on purpose: a declaration written before this
 # field existed still parses, so the creator gets "REF 缺少用途" instead of the
 # generic syntax error that gives no hint about what to add.
+# The scope after 《名称》, on canonical punctuation: each value may carry its
+# own bracketed note (`控制：脸型(不含妆容)`), the same SCOPE_VALUE the
+# production stage reads.
+_SCOPE = rf"（(?:用途：({SCOPE_VALUE})；)?控制：({SCOPE_VALUE})；不得控制：({SCOPE_VALUE})）"
 REF_RE = re.compile(
     r"(" + REF_SLOT_ID_PATTERN + r")（顺序：([1-9]\d*)）· "
-    r"([^；\n]+?\.(?i:png|jpe?g|webp))《([^》\n]+)》"
-    r"（(?:用途：([^；）\n]+)；)?控制：([^；）]+)；不得控制：([^）]+)）"
+    r"([^；\n]+?\.(?i:png|jpe?g|webp))《([^》\n]+)》" + _SCOPE
 )
 # The same slot grammar, but the locator is a document entry instead of a file.
 # A creator who generates in an external tool never has the file inside the
@@ -51,8 +297,7 @@ REF_RE = re.compile(
 # 「已有图片」 and from 「待补」.
 PLAN_RE = re.compile(
     r"(" + PLAN_SLOT_ID_PATTERN + r")（顺序：([1-9]\d*)）· "
-    r"((?:IMG|SHOT)-[A-Z0-9-]+)《([^》\n]+)》"
-    r"（(?:用途：([^；）\n]+)；)?控制：([^；）]+)；不得控制：([^）]+)）"
+    r"((?:IMG|SHOT)-[A-Z0-9-]+)《([^》\n]+)》" + _SCOPE
 )
 MALFORMED_SLOT_ID_RE = re.compile(
     r"(?:(?i:ref|plan)-[A-Za-z0-9-]*[a-z][A-Za-z0-9-]*|(?:REF|PLAN)-[A-Z0-9-]{81,})（顺序："
@@ -282,7 +527,7 @@ AUDIO_SUFFIXES = ("wav", "mp3", "m4a", "aac", "flac", "opus")
 AUDIO_REF_RE = re.compile(
     r"(" + REF_SLOT_ID_PATTERN + r")（顺序：([1-9]\d*)）· "
     r"([^；\n]+?\.(?i:" + "|".join(AUDIO_SUFFIXES) + r"))《([^》\n]+)》"
-    r"（用途：([^；）\n]+)；角色：([^；）\n]+)；控制：([^；）]+)；不得控制：([^）]+)）"
+    rf"（用途：({SCOPE_VALUE})；角色：({SCOPE_VALUE})；控制：({SCOPE_VALUE})；不得控制：({SCOPE_VALUE})）"
 )
 AUDIO_PURPOSE = "音色"
 AUDIO_SYNTAX = (
@@ -305,43 +550,371 @@ VOICE_RECORD_RE = re.compile(
 VOICE_RECORD_PATH_RE = re.compile(
     r"([^（；\n]+?\.(?:" + "|".join(AUDIO_SUFFIXES) + r"))(?=（|$)", re.IGNORECASE
 )
-# The screenplay's dialogue grammar, mirrored from the write skill's
-# screenplay_index.py (DIALOGUE_RE, and TAG_RE + VOICE_TAG_BODY_RE for [VO] and
-# [OS]). Each is matched against a whole paragraph, so a line that wraps onto
-# the next physical line is still one line of dialogue.
+# Clock-like keys (`07:30`) never start an emphasised field name either.
 _NOT_CLOCK_PREFIX = r"(?!\d{1,2}[:：]\d{2}(?:\D|$))"
-_MAX_SPEAKER_LENGTH = 40
-_SPEAKER_TOKEN = r"[^\s：:（）()\[\]#，。！？；,!?;—]+"
-_SPEAKER_LABEL = (
-    rf"(?=.{{1,{_MAX_SPEAKER_LENGTH}}}(?:[ \t\u3000]*[（(]|：|:))"
-    rf"{_SPEAKER_TOKEN}(?: {_SPEAKER_TOKEN}){{0,3}}"
+# BEGIN SHARED: dialogue
+# 剧本.md dialogue, as `short-drama-write/references/screenplay-format.md` §3.2
+# defines it: `角色名（可选提示）：台词`. A Chinese screenplay puts a full-width
+# `：` after the speaker; a half-width `:` is dialogue only for a declared or
+# recurring speaker, and inside a `[VO]` / `[OS]` line. Every reader -- the write
+# skill's estimate, the cross-document checker, the dashboard and the edit
+# tool -- reads speakers through this one grammar.
+DIALOGUE_WS = r"[ \t　]"
+MAX_SPEAKER_LENGTH = 40
+VOICED_TAGS = frozenset({"VO", "OS"})
+PRODUCTION_TAGS = ("VO", "OS", "SFX", "画面文字", "连续性", "转场")
+# A clock (`07:30`) or a URL scheme is never a speaker.
+NOT_SPEAKER_PREFIX = (
+    r"(?!\d{1,2}[:：]\d{2}(?:\D|$))"
+    r"(?![A-Za-z][A-Za-z0-9+.-]*://)"
+    r"(?!(?:https?|ftp|mailto|file|ws|wss):(?://|\s|$))"
 )
-_OPTIONAL_CUE = r"(?:[ \t\u3000]*(?:（[^（）\r\n]+）|\([^()\r\n]+\)))?"
-SCREENPLAY_DIALOGUE_RE = re.compile(
-    rf"^{_NOT_CLOCK_PREFIX}(?P<speaker>{_SPEAKER_LABEL}){_OPTIONAL_CUE}[：:][ \t\u3000]*(?P<text>\S[\s\S]*)$"
+SPEAKER_TOKEN = r"[^\s：:（）()\[\]#，。！？；,!?;—]+"
+SPEAKER_LABEL = (
+    rf"(?=.{{1,{MAX_SPEAKER_LENGTH}}}(?:{DIALOGUE_WS}*[（(]|：|:))"
+    rf"{SPEAKER_TOKEN}(?: {SPEAKER_TOKEN}){{0,3}}"
 )
-SCREENPLAY_VOICE_TAG_RE = re.compile(
-    rf"^\[(?:VO|OS)\][ \t\u3000]*{_NOT_CLOCK_PREFIX}(?P<speaker>{_SPEAKER_LABEL}){_OPTIONAL_CUE}[：:][ \t\u3000]*(?P<text>\S[\s\S]*)$"
+OPTIONAL_CUE = (
+    rf"(?:{DIALOGUE_WS}*(?:（(?P<cue_fw>[^（）\r\n]+)）|\((?P<cue_hw>[^()\r\n]+)\)))?"
 )
-# A later line of a paragraph that starts another block (the index's
-# ASCII_DIALOGUE_RE, ANY_TAG_RE and MALFORMED_TAG_RE): the paragraph is missing
-# a separator and the index emits no dialogue for it.
-SCREENPLAY_BLOCK_START_RE = re.compile(
-    rf"^{_NOT_CLOCK_PREFIX}{_SPEAKER_LABEL}{_OPTIONAL_CUE}:\s*\S"
-    r"|^\[[^\]\r\n]+\]"
-    r"|^\[(?:VO|OS|SFX|画面文字|连续性|转场)(?:\s|：|:)"
+OPTIONAL_CUE_UNNAMED = rf"(?:{DIALOGUE_WS}*(?:（[^（）\r\n]+）|\([^()\r\n]+\)))?"
+# Any speaker, full-width colon: dialogue when the speaker is declared, otherwise
+# a colon-led phrase the write owner must sort out (`第二格：…`).
+FULLWIDTH_DIALOGUE_RE = re.compile(
+    rf"^{NOT_SPEAKER_PREFIX}(?P<speaker>{SPEAKER_LABEL}){OPTIONAL_CUE}："
+    rf"{DIALOGUE_WS}*(?P<text>\S[\s\S]*)$"
 )
+# Either colon: a declared speaker's line, or the body of a `[VO]` / `[OS]` tag.
+DIALOGUE_LINE_RE = re.compile(
+    rf"^{NOT_SPEAKER_PREFIX}(?P<speaker>{SPEAKER_LABEL}){OPTIONAL_CUE}[：:]"
+    rf"{DIALOGUE_WS}*(?P<text>\S[\s\S]*)$"
+)
+ASCII_DIALOGUE_HEAD_RE = re.compile(
+    rf"^{NOT_SPEAKER_PREFIX}{SPEAKER_LABEL}{OPTIONAL_CUE_UNNAMED}:{DIALOGUE_WS}*\S"
+)
+PRODUCTION_TAG_RE = re.compile(
+    r"^\[(?P<tag>VO|OS|SFX|画面文字|连续性|转场)\]\s*(?P<body>\S[\s\S]*)$"
+)
+ANY_TAG_RE = re.compile(r"^\[(?P<tag>[^\]\r\n]+)\]")
+MALFORMED_TAG_RE = re.compile(r"^\[(?:VO|OS|SFX|画面文字|连续性|转场)(?:\s|：|:)")
+# `人物：` declares the cast, before the first scene or right under a scene heading.
 CAST_LINE_RE = re.compile(
-    r"^[ \t\u3000]*(?:[-*+][ \t\u3000]+)?(?:"
-    r"人物[ \t\u3000]*[：:]"
-    r"|\*\*\*人物(?:[ \t\u3000]*\*\*\*[ \t\u3000]*[：:]|[ \t\u3000]*[：:][ \t\u3000]*\*\*\*)"
-    r"|___人物(?:[ \t\u3000]*___[ \t\u3000]*[：:]|[ \t\u3000]*[：:][ \t\u3000]*___)"
-    r"|\*\*人物(?:[ \t\u3000]*\*\*[ \t\u3000]*[：:]|[ \t\u3000]*[：:][ \t\u3000]*\*\*)"
-    r"|__人物(?:[ \t\u3000]*__[ \t\u3000]*[：:]|[ \t\u3000]*[：:][ \t\u3000]*__)"
-    r"|\*人物(?:[ \t\u3000]*\*[ \t\u3000]*[：:]|[ \t\u3000]*[：:][ \t\u3000]*\*)"
-    r"|_人物(?:[ \t\u3000]*_[ \t\u3000]*[：:]|[ \t\u3000]*[：:][ \t\u3000]*_)"
-    r").*$"
+    rf"^{DIALOGUE_WS}*(?:[-*+]{DIALOGUE_WS}+)?(?:人物{DIALOGUE_WS}*[：:]|"
+    rf"(?P<m>\*\*\*|___|\*\*|__|\*|_)人物(?:{DIALOGUE_WS}*(?P=m){DIALOGUE_WS}*[：:]"
+    rf"|{DIALOGUE_WS}*[：:]{DIALOGUE_WS}*(?P=m))"
+    rf"){DIALOGUE_WS}*(?P<body>.*)$"
 )
+CAST_PLACEHOLDERS = frozenset(
+    {
+        "无", "暂无", "待定", "待补", "待确认", "待填", "填写", "未定", "略", "空", "未知",
+        "tbd", "todo", "tba", "none", "null", "n/a", "na", "nil",
+    }
+)
+DIALOGUE_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+CLOCK_PREFIX_RE = re.compile(r"^\d{1,2}[:：]\d{2}(?=\D|$)")
+URL_SCHEME_NON_SPEAKER_RE = re.compile(r"^(?:https?|ftp|mailto|file|ws|wss)$", re.IGNORECASE)
+BARE_INTEGER_RE = re.compile(r"^(?:[0０]+|[1-9１-９]\d*)$")
+DISQUALIFYING_SPEAKER_PUNCT_RE = re.compile(r"[，。！？；、,;!?”“’‘\"—…《》<>\[\]【】]")
+
+
+def is_placeholder_cast_token(token: str) -> bool:
+    return (
+        not token
+        or token.lower() in CAST_PLACEHOLDERS
+        or token.startswith(("【", "[", "<", "〈", "《", "{"))
+        or token.endswith(("】", "]", ">", "〉", "》", "}"))
+        or (token.startswith("__") and token.endswith("__"))
+        or re.fullmatch(r"[-–—.~…？?＊*＿_]+", token) is not None
+    )
+
+
+def parse_cast_speakers(raw_body: str) -> set[str]:
+    """Valid speaker names from a `人物：` declaration body."""
+    cleaned = DIALOGUE_COMMENT_RE.sub("", raw_body).strip()
+    previous: Optional[str] = None
+    while previous != cleaned:
+        previous = cleaned
+        cleaned = re.sub(r"（[^（）]*）|\([^()]*\)", "", cleaned)
+    cleaned = re.sub(
+        r"[。．；;，,、\s]+$", "", re.sub(r"(?i)\bn\s*/\s*a\b", "", cleaned)
+    ).strip()
+    if not cleaned or is_placeholder_cast_token(cleaned):
+        return set()
+    speakers: set[str] = set()
+    # Only explicit list separators split the cast: a space may sit inside one
+    # name (陈 默, Dr. Lin), so guessing from spacing splits or merges wrongly.
+    for raw_item in re.split(r"[、，,；;｜|/]+", cleaned):
+        normalized = " ".join(re.sub(r"[。．]+$", "", raw_item.strip()).strip().split())
+        if (
+            not is_placeholder_cast_token(normalized)
+            and len(normalized) <= MAX_SPEAKER_LENGTH
+            and FULLWIDTH_DIALOGUE_RE.fullmatch(f"{normalized}：占位") is not None
+        ):
+            speakers.add(normalized)
+    return speakers
+
+
+def is_latin_speaker_phrase(name: str) -> bool:
+    tokens = name.split()
+    if not (1 <= len(tokens) <= 4 and len(name) <= MAX_SPEAKER_LENGTH):
+        return False
+    has_latin = False
+    for ch in name:
+        if ch.isspace() or ch in ".-'’" or (ch.isascii() and ch.isdigit()):
+            continue
+        if ch.isalpha() and "LATIN" in unicodedata.name(ch, ""):
+            has_latin = True
+            continue
+        return False
+    return has_latin
+
+
+def is_plausible_auto_speaker(candidate: str, occurrences: int) -> bool:
+    """Structural-only speaker filter when no `人物：` is declared."""
+    name = " ".join(candidate.split())
+    if (
+        not name
+        or len(name) > MAX_SPEAKER_LENGTH
+        or name.startswith(("[", "【"))
+        or CLOCK_PREFIX_RE.match(name) is not None
+        or URL_SCHEME_NON_SPEAKER_RE.fullmatch(name) is not None
+        or BARE_INTEGER_RE.fullmatch(name) is not None
+        or DISQUALIFYING_SPEAKER_PUNCT_RE.search(name) is not None
+    ):
+        return False
+    if occurrences >= 2 or is_latin_speaker_phrase(name):
+        return True
+    return 1 <= len(re.sub(r"[\s.\-·・]", "", name)) <= 6
+
+
+def _starts_another_block(line: str) -> bool:
+    return (
+        DIALOGUE_LINE_RE.fullmatch(line) is not None
+        or ASCII_DIALOGUE_HEAD_RE.match(line) is not None
+        or PRODUCTION_TAG_RE.fullmatch(line) is not None
+        or ANY_TAG_RE.match(line) is not None
+        or MALFORMED_TAG_RE.match(line) is not None
+    )
+
+
+def discover_speakers(paragraphs: Iterable[str]) -> frozenset[str]:
+    """Speakers of a screenplay with no `人物：`, from its in-scene paragraphs.
+
+    A name counts once it opens a line with a full-width colon or a `[VO]` /
+    `[OS]` line, or opens two lines with any colon -- and still looks like a name.
+    """
+    counts: dict[str, int] = {}
+    strong: dict[str, int] = {}
+
+    def record(raw: str, is_strong: bool) -> None:
+        name = " ".join(raw.split())
+        counts[name] = counts.get(name, 0) + 1
+        if is_strong:
+            strong[name] = strong.get(name, 0) + 1
+
+    for raw in paragraphs:
+        paragraph = DIALOGUE_COMMENT_RE.sub("", raw).strip()
+        lines = [line.strip() for line in paragraph.splitlines() if line.strip()]
+        if len(lines) > 1 and any(_starts_another_block(line) for line in lines[1:]):
+            continue
+        tag = PRODUCTION_TAG_RE.fullmatch(paragraph)
+        if tag and tag.group("tag") in VOICED_TAGS:
+            voice = DIALOGUE_LINE_RE.fullmatch(tag.group("body"))
+            if voice:
+                record(voice.group("speaker"), True)
+        elif not (tag or ANY_TAG_RE.match(paragraph) or MALFORMED_TAG_RE.match(paragraph)):
+            fullwidth = FULLWIDTH_DIALOGUE_RE.fullmatch(paragraph)
+            if fullwidth is not None:
+                record(fullwidth.group("speaker"), True)
+            else:
+                either = DIALOGUE_LINE_RE.fullmatch(paragraph)
+                if either is not None:
+                    record(either.group("speaker"), False)
+
+    return frozenset(
+        name
+        for name, count in counts.items()
+        if (strong.get(name, 0) >= 1 or count >= 2) and is_plausible_auto_speaker(name, count)
+    )
+
+
+def spoken_line(
+    paragraph: str, speakers: Iterable[str]
+) -> Optional[tuple[str, re.Match[str]]]:
+    """`(tag, match)` when the paragraph is a spoken line, else None.
+
+    `tag` is `VO`, `OS` or `""`; the match carries `speaker`, `cue_fw` / `cue_hw`
+    and `text`. `[VO]` / `[OS]` lines speak whoever they name; a plain line only
+    when its speaker is one of `speakers`. A paragraph whose later line opens
+    another block lacks a separator and is not a spoken line.
+    """
+    active = frozenset(speakers)
+    text = DIALOGUE_COMMENT_RE.sub("", paragraph).strip()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) > 1:
+        for line in lines[1:]:
+            later = DIALOGUE_LINE_RE.fullmatch(line)
+            if (later is not None and later.group("speaker") in active) or (
+                FULLWIDTH_DIALOGUE_RE.fullmatch(line) is not None
+                or ASCII_DIALOGUE_HEAD_RE.match(line) is not None
+                or PRODUCTION_TAG_RE.fullmatch(line) is not None
+                or ANY_TAG_RE.match(line) is not None
+                or MALFORMED_TAG_RE.match(line) is not None
+            ):
+                return None
+    tag = PRODUCTION_TAG_RE.fullmatch(text)
+    if tag is not None:
+        if tag.group("tag") not in VOICED_TAGS:
+            return None
+        voice = DIALOGUE_LINE_RE.fullmatch(tag.group("body"))
+        return (tag.group("tag"), voice) if voice is not None else None
+    if ANY_TAG_RE.match(text) or MALFORMED_TAG_RE.match(text):
+        return None
+    plain = DIALOGUE_LINE_RE.fullmatch(text)
+    if plain is not None and plain.group("speaker") in active:
+        return ("", plain)
+    return None
+
+
+# `[VO]` / `[OS]` belong at the head of the line. Written after the speaker
+# (`系统音（冰冷机械音）[VO]：…`, `林晚[OS]：…`) the line matches no dialogue
+# grammar and would silently read as action.
+MISPLACED_VOICE_TAG_RE = re.compile(
+    rf"^{NOT_SPEAKER_PREFIX}(?P<speaker>{SPEAKER_LABEL}){OPTIONAL_CUE}"
+    rf"{DIALOGUE_WS}*\[(?P<tag>VO|OS)\]{OPTIONAL_CUE_UNNAMED}{DIALOGUE_WS}*[：:]"
+)
+
+
+def misplaced_voice_tag(paragraph: str) -> Optional[str]:
+    """The `VO` / `OS` tag written after the speaker's name, or None.
+
+    Checks the paragraph's first line; a correct line-leading tag never matches.
+    """
+    text = DIALOGUE_COMMENT_RE.sub("", paragraph).strip()
+    first = text.splitlines()[0].strip() if text else ""
+    if not first or ANY_TAG_RE.match(first):
+        return None
+    found = MISPLACED_VOICE_TAG_RE.match(first)
+    return found.group("tag") if found is not None else None
+
+
+# A fenced example in 剧本.md is not screenplay. The opener follows CommonMark:
+# up to three spaces of indent, three or more backticks or tildes, and a
+# backtick fence whose info string contains a backtick is not a fence.
+SCREENPLAY_FENCE_OPEN_RE = re.compile(r"^[ \t\u3000]{0,3}(`{3,}|~{3,})([^\r\n]*)$")
+
+
+def fence_open(line_text: str) -> Optional[tuple[str, int]]:
+    """The fence character and length if `line_text` opens a fenced block."""
+    match = SCREENPLAY_FENCE_OPEN_RE.match(line_text)
+    if match is None or (match.group(1)[0] == "`" and "`" in match.group(2)):
+        return None
+    return match.group(1)[0], len(match.group(1))
+
+
+def fence_close(line_text: str, fence_char: str, min_length: int) -> bool:
+    """Whether `line_text` closes a fence opened with `fence_char` × `min_length`."""
+    return (
+        re.match(
+            rf"^[ \t\u3000]{{0,3}}{re.escape(fence_char)}{{{min_length},}}[ \t\u3000]*$",
+            line_text,
+        )
+        is not None
+    )
+
+
+WORD_SCRIPTS = ("LATIN", "CYRILLIC", "GREEK")
+WORD_JOINERS = frozenset("'’-")
+_VOICED_CJK_PUNCT_RE = re.compile(r"[，。！？、；：「」『』《》【】￥…]")
+_VOICED_NUMERIC_CUE_RE = re.compile(r"[$€£¢%/!?.]")
+
+
+def strip_comments_and_format_chars(text: str) -> str:
+    return "".join(
+        ch for ch in DIALOGUE_COMMENT_RE.sub("", text) if unicodedata.category(ch) != "Cf"
+    )
+
+
+def spoken_characters(line: str) -> int:
+    """Characters on the page that are spoken: no whitespace, comments or directions.
+
+    This is the `dialogue_characters` the estimate reports and the dashboard
+    shows; `voiced_units` below is what pacing prices (punctuation is silent).
+    """
+    return len(
+        re.sub(r"\s", "", re.sub(r"（[^）]*）|\([^)]*\)", "", strip_comments_and_format_chars(line)))
+    )
+
+
+def is_word_letter(character: str) -> bool:
+    return character.isalpha() and any(
+        script in unicodedata.name(character, "") for script in WORD_SCRIPTS
+    )
+
+
+def voiced_units(line: str, *, prefer_words: bool = False) -> tuple[int, int]:
+    """What a speaker actually pronounces, as (characters, words).
+
+    Directions in brackets, whitespace, punctuation and symbols are silent;
+    Latin, Cyrillic and Greek count as words, everything else per character.
+    """
+    cleaned = strip_comments_and_format_chars(line)
+    text = "".join(
+        ch
+        for ch in unicodedata.normalize("NFC", re.sub(r"（[^）]*）|\([^)]*\)", "", cleaned))
+        if unicodedata.category(ch) != "Cf"
+    )
+    characters = words = 0
+    digit_runs: list[int] = []
+    position, length = 0, len(text)
+    while position < length:
+        character = text[position]
+        if is_word_letter(character) or character.isdigit():
+            end, has_letter, digits = position, False, 0
+            while end < length:
+                current = text[end]
+                if is_word_letter(current):
+                    has_letter = True
+                elif unicodedata.category(current).startswith("M"):
+                    pass
+                elif current.isdigit():
+                    digits += 1
+                elif (
+                    not has_letter
+                    and digits > 0
+                    and current in ".,"
+                    and end + 1 < length
+                    and text[end + 1].isdigit()
+                ):
+                    pass
+                elif not (
+                    current in WORD_JOINERS
+                    and end + 1 < length
+                    and (is_word_letter(text[end + 1]) or text[end + 1].isdigit())
+                ):
+                    break
+                end += 1
+            if has_letter:
+                words += 1
+            else:
+                digit_runs.append(digits)
+            position = end
+            continue
+        if not character.isspace() and unicodedata.category(character)[0] not in "PMSC":
+            characters += 1
+        position += 1
+    if (words and not characters) or (
+        not words
+        and not characters
+        and digit_runs
+        and _VOICED_CJK_PUNCT_RE.search(text) is None
+        and (prefer_words or _VOICED_NUMERIC_CUE_RE.search(text) is not None)
+    ):
+        words += len(digit_runs)
+    else:
+        characters += sum(digit_runs)
+    return characters, words
+# END SHARED: dialogue
 # `EP001-SC001` is the documented shape, but a project that scopes ids by season
 # writes `S01-EP001-SC001`. Both are one stable scene id, so the pattern takes
 # any hyphenated prefix rather than exactly one segment.
@@ -350,7 +923,7 @@ SLOT_HEAD_RE = re.compile(
 )
 SCENE_ID_PATTERN = r"(?:[A-Za-z0-9]+-)+SC[0-9]+"
 SCENE_HEADING_RE = re.compile(
-    r"^##[ \t\u3000]+(" + SCENE_ID_PATTERN + r")\b", re.MULTILINE
+    r"^##[ \t\u3000]+(" + SCENE_ID_PATTERN + r")" + ID_END, re.MULTILINE
 )
 FULL_SCENE_HEADING_RE = re.compile(
     r"^##[ \t\u3000]+(?P<scene>(?:[A-Za-z0-9]+-)*?EP(?:[0-9]{3}|[1-9][0-9]{3,})-SC(?:[0-9]{3}|[1-9][0-9]{3,}))"
@@ -372,6 +945,27 @@ BLOCKING_HEADING_RE = re.compile(
     re.MULTILINE,
 )
 SCENE_ID_RE = re.compile(SCENE_ID_PATTERN)
+# BEGIN SHARED: scene_source
+# A `来源` field opens with the scene id this shot carries, or several joined by
+# 、/，; a quote or note after them is prose about the shot. Only that opening
+# list names sources, so 「紧接 EP001-SC001 的争吵」 does not add a scene. The
+# checker, the dashboard and the edit tool read it this way.
+SOURCE_SCENE_ID_PATTERN = r"(?:[A-Za-z0-9]+-)+SC[0-9]+"
+LEADING_SOURCE_SCENES_RE = re.compile(
+    rf"{SOURCE_SCENE_ID_PATTERN}(?:[ \t　]*[、,，][ \t　]*{SOURCE_SCENE_ID_PATTERN})*"
+    r"(?![A-Za-z0-9-])"
+)
+
+
+def leading_source_scenes(value: str) -> tuple[str, ...]:
+    """The scene ids a `来源` value opens with, in order; () if it opens with none."""
+    leading = LEADING_SOURCE_SCENES_RE.match(value.strip())
+    if leading is None:
+        return ()
+    return tuple(dict.fromkeys(re.findall(SOURCE_SCENE_ID_PATTERN, leading.group(0))))
+# END SHARED: scene_source
+# The scene ids a 来源 field opens with: one id, or several joined by 、/，.
+LEADING_SCENES_RE = LEADING_SOURCE_SCENES_RE
 # A quoted span of the source line, 「…」, 『…』, “…” or "...".
 QUOTE_RE = re.compile(r"「[^」]*」|『[^』]*』|“[^”]*”|\"[^\"]*\"")
 # A scene the storyboard decided not to film. SHT-01 has always allowed the
@@ -385,7 +979,6 @@ UNFILMED_ENTRY_RE = re.compile(
     r"(" + SCENE_ID_PATTERN + r")（理由：([^）\n]+)）"
 )
 EXPLICIT_TEXT_TO_VIDEO = "无（文生视频）"
-PENDING_REFERENCE_SUFFIX_RE = re.compile(r"；待补参考图：[^；。\n]+。?$")
 VISUAL_CATEGORIES = ("人物", "造型", "地点", "道具")
 # A malformed entry always tries to name something; a heading that is only the
 # category word is a section divider ("## 人物"), and rejecting it left the
@@ -397,14 +990,15 @@ VISUAL_SETTING_LINE_RE = re.compile(
     re.MULTILINE,
 )
 VISUAL_SETTING_HEADING_RE = re.compile(
-    r"^##[ \t\u3000]+(" + "|".join(VISUAL_CATEGORIES) + r") · (.+?)[ \t\u3000]*\r?$",
+    r"^##[ \t\u3000]+(" + "|".join(VISUAL_CATEGORIES) + r")" + TITLE_SEPARATOR
+    + r"(.+?)[ \t\u3000]*$",
     re.MULTILINE,
 )
 # Any other `## <word> · <name>` heading, so an 出场设定 entry that fails to
 # resolve can say "the entry is there, the section word is not one of the four"
 # instead of blaming the storyboard for a `视觉设定.md` problem.
 OTHER_SETTING_HEADING_RE = re.compile(
-    r"^##[ \t\u3000]+([^\r\n·]+?) · (.+?)[ \t\u3000]*\r?$", re.MULTILINE
+    r"^##[ \t\u3000]+([^\n·]+?)" + TITLE_SEPARATOR + r"(.+?)[ \t\u3000]*$", re.MULTILINE
 )
 # 提示词名称 is the one field the coverage check depends on, so — like a
 # continuity lock — anything that looks like it has to parse rather than
@@ -456,6 +1050,21 @@ LOCK_RE = re.compile(
 )
 
 
+ID_HEADING_START_RE = re.compile(
+    r"^##[ \t\u3000]+((?:IMG|SHOT|MOTION|GROUP|MUSIC)-[A-Z0-9-]*)([^\n]*)$", re.MULTILINE
+)
+
+
+def _glued_id_headings(document: str, name: str, errors: list[str]) -> None:
+    """`## SHOT-EP001-001镜头 · …`: the ID runs into the title and is not read."""
+    for match in ID_HEADING_START_RE.finditer(document):
+        rest = match.group(2)
+        if rest and rest[0] not in " \t\u3000·":
+            errors.append(
+                f"{name}: 标题里的 ID 后面要空一格或接 ·，否则读不出 ID: {_excerpt(match.group(0))}"
+            )
+
+
 def _sections(document: str, kind: str) -> dict[str, str]:
     """Each `## <kind>-...` entry, running up to the next second-level heading.
 
@@ -495,9 +1104,33 @@ FIELD_LINE_RE = re.compile(
 )
 
 
+# The fields this checker reads. A bullet that names one of them with a
+# bracketed note in the key -- `- 输入参考图（首帧）：…` -- reads as that field
+# to the creator, but FIELD_LINE_RE stops at the bracket and the line would
+# silently drop out, leaving only "缺少输入参考图字段" to puzzle over. A
+# bracketed key that is not one of these (a nested `- 林晚（OS）：…`) is prose.
+READ_FIELDS = frozenset(
+    {
+        "来源", "时长", "输入参考图", "参考", "参考音频", "出场设定", "图片提示词项",
+        "分镜", "生成方式", "开场画面", "成员",
+    }
+)
+BRACKETED_KEY_LINE_RE = re.compile(
+    r"^[ \t\u3000]*[-*+][ \t\u3000]+[*_]*([^：:（()\n*_ \t\u3000]+)[ \t\u3000]*"
+    r"(?:（[^）\n]*）|\([^)\n]*\))[*_]*[ \t\u3000]*[：:][^\n]*$",
+    re.MULTILINE,
+)
+
+
 def _fields(section: str, *, owner: str, errors: list[str]) -> dict[str, str]:
     section = _normalize_text(section)
     pairs = FIELD_LINE_RE.findall(section)
+    for line in BRACKETED_KEY_LINE_RE.finditer(section):
+        if line.group(1) in READ_FIELDS:
+            errors.append(
+                f"{owner}: 字段名「{line.group(1)}」后面不能带括注，这一行没有被读成字段，"
+                "把括注移到冒号后面: " + _excerpt(line.group(0).strip())
+            )
     fields: dict[str, str] = {}
     for key, value in pairs:
         # `- **参考**：…` is ordinary Markdown and reads as the same field to a
@@ -526,39 +1159,33 @@ def _contains_slot_token(value: str) -> bool:
     return _contains_ref_token(value) or _contains_plan_token(value)
 
 
+# The empty and pending forms come from the shared `ref_slots` region, the
+# same functions the production stage calls.
+def _none_note(value: str) -> Optional[str]:
+    return none_note(value)
+
+
 def _is_none(value: str) -> bool:
-    # `[^）]+` would stop at the first closing bracket, so a gap list that names
-    # an entry in brackets -- 「许棠人物图（IMG-...）」 -- fell through to the REF
-    # syntax error, whose obvious repair is deleting the gap record. That is the
-    # silent downgrade this contract exists to prevent, so the note takes any
-    # content as long as it is bracketed.
-    return not _contains_slot_token(value) and bool(
-        re.fullmatch(r"无(?:（.+）)?", _plain(value), re.DOTALL)
-    )
+    return none_note(value) is not None
 
 
 def _is_explicit_text_to_video(value: str) -> bool:
-    return _plain(value) in {"无", EXPLICIT_TEXT_TO_VIDEO}
+    return is_text_to_video(value)
 
 
 def _has_pending_references(value: str) -> bool:
-    plain = _plain(value)
-    return plain.startswith("无（待补参考图") or bool(
-        re.search(r"[；;]\s*待补参考图[：:][^；;。\n]+。?$", value.strip())
-    )
+    return has_pending_references(value)
 
 
 def _is_no_external_reference(value: str) -> bool:
-    stripped = value.strip()
-    return (
-        not _contains_slot_token(stripped)
-        and not _has_pending_references(stripped)
-        and "待补参考图" not in stripped
-        and bool(
-            re.fullmatch(
-                r"无(?:外部参考)?(?:（[^）\n]+）|\([^)\n]+\))?(?:[；;][^\n]*)?。?",
-                stripped,
-            )
+    return is_no_external_reference(value)
+
+
+def _copyable_markers(section: str, heading: str) -> list[re.Match[str]]:
+    """Every `### <heading>` line of ``section``; ``heading`` is literal text."""
+    return list(
+        re.finditer(
+            rf"^###[ \t\u3000]+{re.escape(heading)}[ \t\u3000]*$", section, re.MULTILINE
         )
     )
 
@@ -567,9 +1194,7 @@ def _copyable_prompt(
     section: str, heading: str = "可复制提示词"
 ) -> Optional[str]:
     section = _normalize_text(section)
-    markers = list(
-        re.finditer(rf"^###[ \t\u3000]+{heading}[ \t\u3000]*\r?$", section, re.MULTILINE)
-    )
+    markers = _copyable_markers(section, heading)
     if len(markers) != 1:
         return None
     body = section[markers[0].end() :]
@@ -599,10 +1224,8 @@ def _copyable_prompt_cause(
     # Name the heading the author actually has to write, not this one's default:
     # the keyframe caller passes a different one, and pointing at the wrong
     # heading is worse than saying nothing.
-    label = "### " + re.sub(r"\(\?:([^)]*)\)\?", "", heading).replace("\\", "")
-    markers = list(
-        re.finditer(rf"^###[ \t\u3000]+{heading}[ \t\u3000]*\r?$", section, re.MULTILINE)
-    )
+    label = "### " + heading
+    markers = _copyable_markers(section, heading)
     if not markers:
         return f"：没有 `{label}` 小节标题"
     if len(markers) > 1:
@@ -671,13 +1294,14 @@ def _references(
     """Validate one 输入参考图/参考 declaration; return the slot kinds it uses."""
     if _is_none(value):
         return frozenset()
+    value = canonical_slot_punctuation(value)
     if AUDIO_IN_IMAGE_FIELD_RE.search(value):
         errors.append(
             f"{owner}: 输入参考图只收图片；角色音色参考写在《视频提示词.md》"
             "该 MOTION 的「- 参考音频：」行"
         )
         return frozenset()
-    reference_value = PENDING_REFERENCE_SUFFIX_RE.sub("", value.strip())
+    reference_value = strip_pending_suffix(value)
     matches = _slot_matches(reference_value)
     cursor = 0
     separators_are_valid = True
@@ -772,8 +1396,8 @@ def _references(
             errors.append(f"{owner}: {kind} 缺少名称: {slot}")
         if not may_control.strip() or not must_not_control.strip():
             errors.append(f"{owner}: {kind} 必须同时声明控制与不得控制: {slot}")
-        allowed = {item.strip() for item in re.split(r"[、,，]", may_control)}
-        prohibited = {item.strip() for item in re.split(r"[、,，]", must_not_control)}
+        allowed = set(_split_list(may_control))
+        prohibited = set(_split_list(must_not_control))
         if "" in allowed or "" in prohibited or allowed & prohibited:
             errors.append(f"{owner}: {kind} 控制与不得控制范围冲突: {slot}")
     return kinds
@@ -808,18 +1432,18 @@ def _valid_scene_heading_id(line: str) -> Optional[str]:
     return match.group("scene")
 
 
-def _screenplay_dialogue(screenplay: str) -> set[str]:
-    """Every speaking character in 剧本.md, read the way screenplay_index.py reads it.
+def screenplay_paragraphs(screenplay: str) -> tuple[set[str], list[str]]:
+    """`人物：` names and in-scene paragraphs of 剧本.md, as the write skill splits them.
 
-    Mirrors `_parse_screenplay` block by block: closed comments are stripped with
-    line preservation, and an unclosed comment ends the parse; a heading sets or
-    clears the scene (scene ids use FULL_SCENE_HEADING_RE); a paragraph runs
-    until a blank line, a heading or a comment and counts only inside a scene; a
-    later line that starts another block means a missing separator, so the
-    paragraph is not dialogue.
+    Closed comments are stripped with line preservation, and an unclosed comment
+    ends the parse; a heading sets or clears the scene (scene ids use
+    FULL_SCENE_HEADING_RE); a paragraph runs until a blank line, a heading or a
+    comment and counts only inside a scene. A `人物：` line counts before the
+    first scene or right under a scene heading.
     """
     screenplay = _strip_html_comments(screenplay)
-    speakers: set[str] = set()
+    cast: set[str] = set()
+    paragraphs: list[str] = []
     scene: Optional[str] = None
     seen_first_scene = False
     at_scene_head = False
@@ -839,6 +1463,16 @@ def _screenplay_dialogue(screenplay: str) -> set[str]:
                 break
             index = end + 1
             continue
+        fence = fence_open(raw_line)
+        if fence is not None:
+            # A fenced example is not screenplay: skip it, so a sample
+            # `人物：` inside it never becomes the cast (the estimate does the same).
+            fence_char, fence_length = fence
+            index += 1
+            while index < len(lines) and not fence_close(lines[index], fence_char, fence_length):
+                index += 1
+            index += 1
+            continue
         if stripped.startswith("#"):
             if re.match(r"^##(?![#])", stripped):
                 seen_first_scene = True
@@ -850,7 +1484,9 @@ def _screenplay_dialogue(screenplay: str) -> set[str]:
                     at_scene_head = False
             index += 1
             continue
-        if (not seen_first_scene or at_scene_head) and CAST_LINE_RE.match(raw_line):
+        cast_line = CAST_LINE_RE.match(raw_line)
+        if (not seen_first_scene or at_scene_head) and cast_line:
+            cast |= parse_cast_speakers(cast_line.group("body"))
             index += 1
             continue
         was_before_first_scene = not seen_first_scene
@@ -861,23 +1497,45 @@ def _screenplay_dialogue(screenplay: str) -> set[str]:
             following = next_raw.strip()
             if not following or following.startswith(("#", "<!--")):
                 break
+            if fence_open(next_raw) is not None:
+                break
             if was_before_first_scene and CAST_LINE_RE.match(next_raw):
                 break
             end += 1
         paragraph = [line.strip() for line in lines[index : end + 1]]
         index = end + 1
-        if scene is None or any(
-            SCREENPLAY_DIALOGUE_RE.fullmatch(line) or SCREENPLAY_BLOCK_START_RE.match(line)
-            for line in paragraph[1:]
-        ):
-            continue
-        text = "\n".join(paragraph)
-        match = SCREENPLAY_VOICE_TAG_RE.fullmatch(text) or SCREENPLAY_DIALOGUE_RE.fullmatch(
-            text
-        )
-        if match is not None and match.group("text").strip():
-            speakers.add(match.group("speaker"))
+        if scene is not None:
+            paragraphs.append("\n".join(paragraph))
+    return cast, paragraphs
+
+
+def screenplay_speakers(cast: set[str], paragraphs: list[str]) -> frozenset[str]:
+    """Who may speak with a plain colon: the declared cast, or the recurring names."""
+    return frozenset(cast) if cast else discover_speakers(paragraphs)
+
+
+def _screenplay_dialogue(screenplay: str) -> set[str]:
+    """Every speaking character in 剧本.md, read with the shared dialogue grammar."""
+    cast, paragraphs = screenplay_paragraphs(screenplay)
+    active = screenplay_speakers(cast, paragraphs)
+    speakers: set[str] = set()
+    for paragraph in paragraphs:
+        spoken = spoken_line(paragraph, active)
+        if spoken is not None and spoken[1].group("text").strip():
+            speakers.add(spoken[1].group("speaker"))
     return speakers
+
+
+def _check_misplaced_voice_tags(screenplay: str, warnings: list[str]) -> None:
+    """Warn on `[VO]` / `[OS]` written after the speaker instead of at line start."""
+    _, paragraphs = screenplay_paragraphs(screenplay)
+    for paragraph in paragraphs:
+        tag = misplaced_voice_tag(paragraph)
+        if tag is not None:
+            warnings.append(
+                f"剧本.md: [{tag}] 写在了说话者后面，这句会被当成动作、不按台词计时；"
+                f"改成行首「[{tag}] 角色名（提示）：台词」: {_excerpt(paragraph.splitlines()[0])}"
+            )
 
 
 def _voice_records(visual: str, errors: list[str]) -> dict[str, str]:
@@ -968,7 +1626,7 @@ def _audio_references(
     """Validate one MOTION's 参考音频 line against the character it names."""
     if _is_none(value):
         return
-    plain = value.strip()
+    plain = canonical_slot_punctuation(value.strip())
     matches = list(AUDIO_REF_RE.finditer(plain))
     cursor = 0
     for index, match in enumerate(matches):
@@ -1004,8 +1662,8 @@ def _audio_references(
             )
         if not label.strip():
             errors.append(f"{owner}: REF 缺少名称: {slot}")
-        allowed = {item.strip() for item in re.split(r"[、,，]", may)}
-        prohibited = {item.strip() for item in re.split(r"[、,，]", must)}
+        allowed = set(_split_list(may))
+        prohibited = set(_split_list(must))
         if "" in allowed or "" in prohibited or allowed & prohibited:
             errors.append(f"{owner}: REF 控制与不得控制范围冲突: {slot}")
         if voices.has_visual and name not in voices.characters:
@@ -1098,7 +1756,9 @@ class VisualEntry(NamedTuple):
         return (self.category, self.name)
 
 
-def _visual_entries(document: str, errors: list[str]) -> list[VisualEntry]:
+def _visual_entries(
+    document: str, errors: list[str], warnings: Optional[list[str]] = None
+) -> list[VisualEntry]:
     """Parse the 人物/造型/地点/道具 entries of one `视觉设定.md`.
 
     A heading that *looks* like an entry but does not parse would silently drop
@@ -1152,20 +1812,19 @@ def _visual_entries(document: str, errors: list[str]) -> list[VisualEntry]:
                 value = _plain(raw)
                 if _is_none(value):
                     continue
-                for item in re.split(r"[、,，]", value):
-                    item = item.strip()
+                for item in _split_list(value):
                     if item and item not in designators:
                         designators.append(item)
-        # Only a *declared* designator earns this diagnostic: the creator chose a
-        # spelling the matcher cannot honour and deserves to know. A one-character
-        # entry name they never declared is simply not name-matched, the same as
-        # any entry in a project whose prompt body is written in another language.
-        if declared:
+        # Only a *declared* designator earns this reminder. Whether a prompt body
+        # really names the entry is the reviewer's call (the checker no longer
+        # matches names in prose), so a one-character name is worth a look, not
+        # a block.
+        if declared and warnings is not None:
             for designator in designators:
                 if len(designator.strip()) < 2:
-                    errors.append(
+                    warnings.append(
                         f"视觉设定.md: {category}「{name}」的提示词名称「{designator}」"
-                        "过短，无法在正文中可靠识别；请写成至少两个字符，或写「提示词名称：无」"
+                        "只有一个字符，正文里容易和别的字混在一起；确认无误可以保留"
                     )
         entries.append(
             VisualEntry(
@@ -1311,7 +1970,7 @@ def _continuity_locks(document: str, errors: list[str]) -> list[ContinuityLock]:
             errors.append(f"{lock_id}: 连戏锁缺少锁定词")
             continue
         shots = _unique(
-            item.strip() for item in re.split(r"[、,，]", _plain(scope)) if item.strip()
+            item for item in _split_list(_plain(scope)) if item
         )
         if not shots:
             errors.append(f"{lock_id}: 连戏锁缺少镜头范围")
@@ -1339,11 +1998,7 @@ def _continuity_locks(document: str, errors: list[str]) -> list[ContinuityLock]:
             continue
         images: list[str] = []
         if image_scope is not None and not _is_none(image_scope):
-            images = _unique(
-                item.strip()
-                for item in re.split(r"[、,，]", _plain(image_scope))
-                if item.strip()
-            )
+            images = _unique(item for item in _split_list(_plain(image_scope)) if item)
             if any(not item.startswith("IMG-") for item in images):
                 errors.append(f"{lock_id}: 连戏锁的图片提示词项必须使用 IMG-  ID")
                 continue
@@ -1486,15 +2141,205 @@ def _check_language_designators(
                 )
 
 
-def _declared_seconds(value: str) -> Optional[float]:
-    """The number of seconds a 时长 field declares, however it is spelled.
+DURATION_VALUE_RE = re.compile(
+    r"(\d+(?:\.\d+)?)[ \t\u3000]*(?:s|S|秒)?(?:[ \t\u3000]*(?:（[^（）\n]*）|\([^()\n]*\)))?"
+)
 
-    `4s`, `4 秒` and `4秒` are the same duration. Returning None for anything
-    else keeps an unparseable value out of the comparison instead of turning a
-    formatting difference into a false duration conflict.
+
+def _declared_seconds(value: str) -> Optional[float]:
+    """The number of seconds a 时长 field declares: `4s`, `4 秒`, `4秒`, `4`.
+
+    A bracketed note may follow (`4s（含半拍停顿）`). Any other spelling --
+    `1分05秒`, `0:05`, `3-5s` -- returns None instead of the first number in
+    it, so a formatting difference never becomes a duration conflict and a
+    range never becomes its lower bound. `_unreadable_seconds` reports those.
     """
-    match = re.search(r"(\d+(?:\.\d+)?)", value or "")
+    match = DURATION_VALUE_RE.fullmatch(_plain(value or ""))
     return float(match.group(1)) if match else None
+
+
+def _unreadable_seconds(value: str) -> bool:
+    """A 时长 that names a number in a form the arithmetic cannot read.
+
+    `待定` or `未知` carry no number and stay a pending duration; `1分05秒`
+    does, so it is reported rather than silently dropped from the checks.
+    """
+    plain = _plain(value or "")
+    return bool(re.search(r"\d", plain)) and _declared_seconds(plain) is None
+
+
+def _duration_format_error(owner: str, value: str) -> str:
+    return (
+        f"{owner}: 时长读不出秒数: {_excerpt(_plain(value), 24)}；"
+        "写成 `4s` 或 `4 秒`，可在后面括注说明，待定时写「待定」"
+    )
+
+
+MIN_SPEECH_RATE = 1e-3
+SPEECH_RATE_WARN_RATIO = 1.35
+_D_TAG_RE = re.compile(r"<d>([\s\S]*?)</d>", re.IGNORECASE)
+_D_LANG_PREFIX_RE = re.compile(r"^\s*\[[^\]\r\n]{1,32}\]\s*")
+_D_CONTROL_TAG_RE = re.compile(r"<(?:scenetrans|cutoff)\s*/?>", re.IGNORECASE)
+_BRACE_SPEECH_RE = re.compile(r"\{([^{}\r\n]+)\}")
+_BRACE_UNQUOTED_SPEECH_RE = re.compile(
+    r"(?:说道|说|讲|喊|叫|问|答|回|念|读|(?<![写报知])道)[：:]\s*(\S[\s\S]*)$"
+)
+_CLAUSE_SPLIT_RE = re.compile(r"[。！？；.!?\n]")
+_SPEECH_CUE_RE = re.compile(
+    r"(?:说道|说着|说|讲道|讲|喊道|喊出|大喊|高喊|喊|叫道|叫|问道|追问|反问|喝问|问"
+    r"|答道|抢答|回答|答|回道|喝道|骂道|怒骂|叹道|念道|念出|念|读出|低语|耳语|开口"
+    r"|冷笑道|笑道|沉声道|低声道|厉声道|轻声道|怒道|(?<![写报知通轨跑走街楼渠频])道(?=[ \t\u3000]*[：:])"
+    r"|吐出|吐字|叮嘱|宣布|打断|补刀|尖叫|旁白|心声|独白|台词|原话|配音|画外音)"
+    r"|\b(?:say(?:s|ing)?|said|speak(?:s|ing)?|spoke|call(?:s|ed|ing)?"
+    r"|answer(?:s|ed|ing)?|ask(?:s|ed|ing)?|repl(?:y|ies|ied|ying)"
+    r"|shout(?:s|ed|ing)?|whisper(?:s|ed|ing)?|mutter(?:s|ed|ing)?"
+    r"|yell(?:s|ed|ing)?|cr(?:y|ies|ied|ying)|exclaim(?:s|ed|ing)?"
+    r"|snap(?:s|ped|ping)?|growl(?:s|ed|ing)?|hiss(?:es|ed|ing)?"
+    r"|bark(?:s|ed|ing)?|murmur(?:s|ed|ing)?|voice[\s-]?over|narration|dialogue)\b",
+    re.IGNORECASE,
+)
+_NON_SPEECH_QUOTE_CUE_RE = re.compile(
+    r"(?:听到|听见|说到(?![ \t\u3000]*[：:])|写道|写着|写下|印着|刻着|标着|显示|字样|牌子|招牌|字幕|花字|画面文字"
+    r"|\b(?:reads?|reading|written|display(?:s|ed|ing)?|sign|banner|caption|subtitle|overlay)\b)",
+    re.IGNORECASE,
+)
+_QUOTE_MENTION_SUFFIX_RE = re.compile(r"^[ \t\u3000]*(?:二字|两字|三字|这(?:几|两|个)?字)")
+
+
+def _positive_rate(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    numeric = float(value)
+    if not math.isfinite(numeric) or numeric < MIN_SPEECH_RATE:
+        return None
+    return numeric
+
+
+def _declared_speech_rates(
+    project_root: Optional[Path],
+) -> tuple[Optional[float], Optional[float]]:
+    """Return declared (spoken_characters_per_second, spoken_words_per_second)."""
+    project = _load_manifest_dict(project_root)
+    if project is None:
+        return None, None
+    formats = project.get("format")
+    pacing = formats.get("pacing") if isinstance(formats, dict) else None
+    if not isinstance(pacing, dict):
+        return None, None
+    return (
+        _positive_rate(pacing.get("spoken_characters_per_second")),
+        _positive_rate(pacing.get("spoken_words_per_second")),
+    )
+
+
+def _extract_spoken_lines(prompt: str) -> list[str]:
+    """Extract deterministic spoken dialogue spans from a copyable video prompt."""
+    spoken: list[str] = []
+    masked = prompt
+
+    def _mask_d_tag(match: re.Match[str]) -> str:
+        inner = _D_CONTROL_TAG_RE.sub("", _D_LANG_PREFIX_RE.sub("", match.group(1))).strip()
+        if inner:
+            spoken.append(inner)
+        return " " * (match.end() - match.start())
+
+    masked = _D_TAG_RE.sub(_mask_d_tag, masked)
+
+    def _mask_brace_speech(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        quotes = [q[1:-1].strip() for q in QUOTE_RE.findall(inner) if q[1:-1].strip()]
+        if quotes:
+            spoken.extend(quotes)
+            return " " * (match.end() - match.start())
+        unquoted = _BRACE_UNQUOTED_SPEECH_RE.search(inner)
+        if unquoted is not None and unquoted.group(1).strip():
+            spoken.append(unquoted.group(1).strip())
+            return " " * (match.end() - match.start())
+        return match.group(0)
+
+    masked = _BRACE_SPEECH_RE.sub(_mask_brace_speech, masked)
+
+    last_quote_end = 0
+    for match in QUOTE_RE.finditer(masked):
+        body = match.group(0)[1:-1].strip()
+        prefix_window = masked[last_quote_end : match.start()]
+        last_quote_end = match.end()
+        if not body:
+            continue
+        if _QUOTE_MENTION_SUFFIX_RE.match(masked[match.end() :]):
+            continue
+        clause_breaks = list(_CLAUSE_SPLIT_RE.finditer(prefix_window))
+        clause = prefix_window[clause_breaks[-1].end() :] if clause_breaks else prefix_window
+        speech_matches = list(_SPEECH_CUE_RE.finditer(clause))
+        if not speech_matches:
+            continue
+        last_speech_end = speech_matches[-1].end()
+        non_speech_matches = list(_NON_SPEECH_QUOTE_CUE_RE.finditer(clause))
+        if non_speech_matches and non_speech_matches[-1].end() >= last_speech_end:
+            continue
+        spoken.append(body)
+
+    return spoken
+
+
+def _check_motion_speech_rates(
+    project_root: Optional[Path],
+    *,
+    motions: Mapping[str, str],
+    motion_fields_by_id: Mapping[str, Mapping[str, str]],
+    motion_prompts_by_id: Mapping[str, Optional[str]],
+    shot_durations: Mapping[str, Optional[float]],
+    warnings: list[str],
+) -> None:
+    """Emit soft warnings when a MOTION's spoken lines clearly overload its duration.
+
+    Strictly arithmetic against the project's own declared format.pacing rates;
+    never invents a default speaking rate and never blocks with a hard error.
+    """
+    char_rate, word_rate = _declared_speech_rates(project_root)
+    if char_rate is None and word_rate is None:
+        return
+    for motion_id in motions:
+        prompt = motion_prompts_by_id.get(motion_id)
+        if not prompt:
+            continue
+        fields = motion_fields_by_id.get(motion_id, {})
+        duration = _declared_seconds(_plain(fields.get("时长", "")))
+        if duration is None:
+            shot_id = _plain(fields.get("分镜", ""))
+            duration = shot_durations.get(shot_id)
+        if duration is None or duration <= 0:
+            continue
+        utterances = _extract_spoken_lines(prompt)
+        if not utterances:
+            continue
+        voiced_chars = 0
+        voiced_words = 0
+        for line in utterances:
+            chars_count, words_count = voiced_units(line)
+            voiced_chars += chars_count
+            voiced_words += words_count
+        implied_seconds = 0.0
+        unit_parts: list[str] = []
+        rate_parts: list[str] = []
+        if voiced_chars > 0 and char_rate is not None:
+            implied_seconds += voiced_chars / char_rate
+            unit_parts.append(f"{voiced_chars} 字")
+            rate_parts.append(f"{char_rate:g} 字/秒")
+        if voiced_words > 0 and word_rate is not None:
+            implied_seconds += voiced_words / word_rate
+            unit_parts.append(f"{voiced_words} 词")
+            rate_parts.append(f"{word_rate:g} 词/秒")
+        if implied_seconds <= 0 or not math.isfinite(implied_seconds):
+            continue
+        ratio = implied_seconds / duration
+        if ratio > SPEECH_RATE_WARN_RATIO:
+            warnings.append(
+                f"{motion_id}: 本镜实读对白（{' + '.join(unit_parts)}）"
+                f"按项目声明语速（{'、'.join(rate_parts)}）约需 {implied_seconds:.1f} 秒，"
+                f"明显超出镜长 {duration:g} 秒（约 {ratio:.2f} 倍）；"
+                "请复核是否需要加长镜长、拆镜或精简台词（VID-05）"
+            )
 
 
 def _check_continuity_locks(
@@ -1523,7 +2368,7 @@ def _check_continuity_locks(
 
 def _group_members(value: str) -> list[str]:
     """A GROUP's 成员 field exactly as written, repeats and typos included."""
-    return [item.strip() for item in re.split(r"[、,，]", _plain(value)) if item.strip()]
+    return [item for item in _split_list(_plain(value)) if item]
 
 def _check_delivery_groups(
     groups: dict[str, str],
@@ -1543,9 +2388,7 @@ def _check_delivery_groups(
     """Check the multi-shot delivery groups of 视频提示词.md (VID-13, VID-15)."""
     result: dict[str, tuple[list[str], Optional[str], str]] = {}
     owner_of: dict[str, str] = {}
-    titled = dict(
-        re.findall(r"^##[ \t\u3000]+(GROUP-[A-Z0-9-]+) · ([^\r\n]+)\r?$", video, re.MULTILINE)
-    )
+    titled = dict(_titled_headings(video, "GROUP")[1])
     shot_of_motion = {
         motion_id: _plain(
             (
@@ -1563,8 +2406,19 @@ def _check_delivery_groups(
         group_input = fields.get("输入参考图", "")
         if group_input:
             _references(group_input, group_id, project_root, errors, entries)
-            if not partial and _has_pending_references(group_input):
+            pending = _has_pending_references(group_input)
+            if not partial and pending:
                 errors.append(f"{group_id}: 仍有待补参考图，不能生成最终视频提示词")
+            elif (
+                not pending
+                and none_note(group_input) not in (None, "")
+                and not is_text_to_video(group_input)
+            ):
+                # The same rule as a MOTION entry: a group either binds real
+                # pictures or is text-to-video; 「无（由分镜承接）」 is neither.
+                errors.append(
+                    f"{group_id}: 分组输入参考图只能绑定真实参考图，或写「无」/「无（文生视频）」"
+                )
         listed = _group_members(fields.get("成员", ""))
         members = _unique(listed)
         if len(members) != len(listed):
@@ -1584,7 +2438,9 @@ def _check_delivery_groups(
                 image_slots=[
                     item[3][0]
                     for item in _slot_matches(
-                        PENDING_REFERENCE_SUFFIX_RE.sub("", group_input.strip())
+                        canonical_slot_punctuation(
+                            strip_pending_suffix(group_input)
+                        )
                     )
                 ],
                 voices=voices,
@@ -1646,19 +2502,18 @@ def _shot_sources(
     if not plain:
         errors.append(f"{owner}: 缺少来源字段")
         return []
-    # 《镜头手艺》 asks for the scene id plus a short quote of the source line,
-    # and a quote contains commas of its own. So the ids are read out of the
-    # field rather than by cutting it into pieces on punctuation.
-    if SCENE_ID_RE.match(plain) is None:
+    # The field opens with the scene id (or several joined by 、), then a short
+    # quote or note. Only that opening list names scenes this shot carries: a
+    # note such as 「紧接 EP001-SC001 的争吵」 or a quote that mentions another
+    # scene is prose about the shot, not a second source.
+    leading = LEADING_SCENES_RE.match(plain)
+    if leading is None:
         errors.append(
             f"{owner}: 来源必须以《剧本.md》的场景 ID 开头: {_excerpt(plain, 24)}"
         )
         return []
     resolved = []
-    # A quote may itself mention another scene (「…与 EP001-SC001 同一客厅…」);
-    # that id is quoted text, not a scene this shot carries.
-    unquoted = QUOTE_RE.sub("", plain)
-    for scene_id in _unique(SCENE_ID_RE.findall(unquoted)):
+    for scene_id in _unique(SCENE_ID_RE.findall(leading.group(0))):
         if scenes is not None and scene_id not in scenes:
             errors.append(f"{owner}: 来源场景不在《剧本.md》中: {scene_id}")
         else:
@@ -1839,7 +2694,7 @@ def validate_documents_with_warnings(
     claimed_scenes: set[str] = set()
     shot_scene_map: dict[str, list[str]] = {}
     locks = _continuity_locks(visual, errors)
-    visual_entries = _visual_entries(visual, errors)
+    visual_entries = _visual_entries(visual, errors, warnings)
     role_voices = _role_voices(visual, errors)
     voices = VoiceContext(
         characters=frozenset(
@@ -1851,6 +2706,8 @@ def validate_documents_with_warnings(
         has_screenplay=has_screenplay,
     )
     _check_role_voices(visual_entries, role_voices, voices, errors)
+    if has_screenplay:
+        _check_misplaced_voice_tags(screenplay, warnings)
     other_headings = {
         match.group(2).strip(): match.group(1).strip()
         for match in OTHER_SETTING_HEADING_RE.finditer(visual)
@@ -1858,9 +2715,7 @@ def validate_documents_with_warnings(
         and not match.group(1).strip().startswith("MUSIC-")
     }
     shots = _sections(storyboard, "SHOT")
-    image_pairs = re.findall(
-        r"^##[ \t\u3000]+(IMG-[A-Z0-9-]+) · ([^\r\n]+)\r?$", images, re.MULTILINE
-    )
+    all_image_headings, image_pairs = _titled_headings(images, "IMG")
     image_headings = dict(image_pairs)
     # A planned picture names the board or keyframe that already decides what it
     # depicts, so both indexes have to exist before any declaration is read.
@@ -1868,12 +2723,7 @@ def validate_documents_with_warnings(
         images=image_headings if has_images else None,
         shots=frozenset(shots) if has_storyboard else None,
     )
-    all_image_headings = re.findall(
-        r"^##[ \t\u3000]+(IMG-[A-Z0-9-]+)\b", images, re.MULTILINE
-    )
-    if len(image_pairs) != len(all_image_headings) or any(
-        not label.strip() for _, label in image_pairs
-    ):
+    if len(image_pairs) != len(all_image_headings):
         errors.append("图片提示词.md: IMG 标题必须写成 ## IMG-... · <名称>")
     if len(image_pairs) != len(image_headings) or len(all_image_headings) != len(
         set(all_image_headings)
@@ -1911,48 +2761,36 @@ def validate_documents_with_warnings(
             )
 
     motions = _sections(video, "MOTION")
-    shot_ids = re.findall(r"^##[ \t\u3000]+(SHOT-[A-Z0-9-]+)\b", storyboard, re.MULTILINE)
-    motion_ids = re.findall(r"^##[ \t\u3000]+(MOTION-[A-Z0-9-]+)\b", video, re.MULTILINE)
+    for name, document in (
+        ("图片提示词.md", images),
+        ("分镜.md", storyboard),
+        ("视频提示词.md", video),
+    ):
+        _glued_id_headings(document, name, errors)
+    shot_ids, named_shots = _titled_headings(storyboard, "SHOT")
+    motion_ids, named_motions = _titled_headings(video, "MOTION")
     if len(shot_ids) != len(set(shot_ids)):
         errors.append("分镜.md: SHOT 标题 ID 重复")
     if len(motion_ids) != len(set(motion_ids)):
         errors.append("视频提示词.md: MOTION 标题 ID 重复")
-    group_ids = re.findall(r"^##[ \t\u3000]+(GROUP-[A-Z0-9-]+)\b", video, re.MULTILINE)
+    group_ids = _titled_headings(video, "GROUP")[0]
     if len(group_ids) != len(set(group_ids)):
         errors.append("视频提示词.md: GROUP 标题 ID 重复")
-    music_ids = re.findall(r"^##[ \t\u3000]+(MUSIC-[A-Z0-9-]+)\b", video, re.MULTILINE)
+    music_ids, named_music = _titled_headings(video, "MUSIC")
     if len(music_ids) != len(set(music_ids)):
         errors.append("视频提示词.md: MUSIC 标题 ID 重复")
-    named_music = re.findall(
-        r"^##[ \t\u3000]+(MUSIC-[A-Z0-9-]+) · ([^\r\n]+)\r?$", video, re.MULTILINE
-    )
-    if len(named_music) != len(music_ids) or any(
-        not label.strip() for _, label in named_music
-    ):
+    if len(named_music) != len(music_ids):
         errors.append("视频提示词.md: MUSIC 标题必须写成 ## MUSIC-... · <名称>")
     for music_id, body in _sections(video, "MUSIC").items():
         _fields(body, owner=music_id, errors=errors)
-        if (
-            re.search(r"^###[ \t\u3000]+可复制提示词[ \t\u3000]*\r?$", body, re.MULTILINE)
-            and _copyable_prompt(body) is None
-        ):
+        if _copyable_markers(body, "可复制提示词") and _copyable_prompt(body) is None:
             errors.append(
                 f"{music_id}: 缺少唯一且非空的可复制提示词"
                 + _copyable_prompt_cause(body)
             )
-    named_shots = re.findall(
-        r"^##[ \t\u3000]+(SHOT-[A-Z0-9-]+) · ([^\r\n]+)\r?$", storyboard, re.MULTILINE
-    )
-    named_motions = re.findall(
-        r"^##[ \t\u3000]+(MOTION-[A-Z0-9-]+) · ([^\r\n]+)\r?$", video, re.MULTILINE
-    )
-    if len(named_shots) != len(shot_ids) or any(
-        not label.strip() for _, label in named_shots
-    ):
+    if len(named_shots) != len(shot_ids):
         errors.append("分镜.md: SHOT 标题必须写成 ## SHOT-... · <名称>")
-    if len(named_motions) != len(motion_ids) or any(
-        not label.strip() for _, label in named_motions
-    ):
+    if len(named_motions) != len(motion_ids):
         errors.append("视频提示词.md: MOTION 标题必须写成 ## MOTION-... · <名称>")
     if has_storyboard and not shots:
         errors.append("分镜.md: 没有 SHOT 条目")
@@ -1962,13 +2800,17 @@ def validate_documents_with_warnings(
     motion_by_shot: dict[str, tuple[str, str, Optional[str]]] = {}
     motion_duration: dict[str, str] = {}
     motion_fields_by_id: dict[str, dict[str, str]] = {}
+    motion_prompts_by_id: dict[str, Optional[str]] = {}
     motion_prompts_list: list[Optional[str]] = []
     for motion_id, body in motions.items():
         fields = _fields(body, owner=motion_id, errors=errors)
         motion_fields_by_id[motion_id] = fields
         shot_id = _plain(fields.get("分镜", ""))
         motion_duration[shot_id] = _plain(fields.get("时长", ""))
+        if _unreadable_seconds(fields.get("时长", "")):
+            errors.append(_duration_format_error(motion_id, fields["时长"]))
         copyable_prompt = _copyable_prompt(body)
+        motion_prompts_by_id[motion_id] = copyable_prompt
         motion_prompts_list.append(copyable_prompt)
         if not shot_id:
             errors.append(f"{motion_id}: 缺少分镜字段")
@@ -2010,7 +2852,9 @@ def validate_documents_with_warnings(
                 image_slots=[
                     item[3][0]
                     for item in _slot_matches(
-                        PENDING_REFERENCE_SUFFIX_RE.sub("", motion_input.strip())
+                        canonical_slot_punctuation(
+                            strip_pending_suffix(motion_input)
+                        )
                     )
                 ],
                 voices=voices,
@@ -2035,6 +2879,7 @@ def validate_documents_with_warnings(
                 errors.append(f"{motion_id}: 文生视频缺少开场画面")
 
     collected_keyframes: list[Optional[str]] = []
+    shot_durations: dict[str, Optional[float]] = {}
     for shot_id, shot_body in shots.items():
         fields = _fields(shot_body, owner=shot_id, errors=errors)
         source_value = fields.get("来源", "")
@@ -2042,6 +2887,9 @@ def validate_documents_with_warnings(
         claimed_scenes.update(shot_scenes)
         shot_scene_map[shot_id] = shot_scenes
         shot_seconds = _declared_seconds(_plain(fields.get("时长", "")))
+        if _unreadable_seconds(fields.get("时长", "")):
+            errors.append(_duration_format_error(shot_id, fields["时长"]))
+        shot_durations[shot_id] = shot_seconds
         motion_seconds = _declared_seconds(motion_duration.get(shot_id, ""))
         if (
             shot_seconds is not None
@@ -2086,20 +2934,20 @@ def validate_documents_with_warnings(
             _visual_basis(
                 basis_value, shot_id, visual_entries, other_headings, errors
             )
-        keyframe = _copyable_prompt(shot_body, heading=r"首帧提示词")
+        keyframe = _copyable_prompt(shot_body, heading="首帧提示词")
         collected_keyframes.append(keyframe)
         if keyframe is None:
             errors.append(
                 f"{shot_id}: 缺少唯一且非空的首帧提示词"
-                + _copyable_prompt_cause(shot_body, heading=r"首帧提示词")
+                + _copyable_prompt_cause(shot_body, heading="首帧提示词")
             )
-        if re.search(r"^###[ \t\u3000]+尾帧提示词[ \t\u3000]*\r?$", shot_body, re.MULTILINE):
-            closing = _copyable_prompt(shot_body, heading=r"尾帧提示词")
+        if _copyable_markers(shot_body, "尾帧提示词"):
+            closing = _copyable_prompt(shot_body, heading="尾帧提示词")
             collected_keyframes.append(closing)
             if closing is None:
                 errors.append(
                     f"{shot_id}: 尾帧提示词不是唯一且非空的可复制正文"
-                    + _copyable_prompt_cause(shot_body, heading=r"尾帧提示词")
+                    + _copyable_prompt_cause(shot_body, heading="尾帧提示词")
                 )
 
         motion = motion_by_shot.get(shot_id)
@@ -2156,6 +3004,15 @@ def validate_documents_with_warnings(
         video_prompts=video_family_prompts,
         fallback_texts=(visual if has_visual else "", screenplay if has_screenplay else ""),
     )
+    if has_video:
+        _check_motion_speech_rates(
+            project_root,
+            motions=motions,
+            motion_fields_by_id=motion_fields_by_id,
+            motion_prompts_by_id=motion_prompts_by_id,
+            shot_durations=shot_durations,
+            warnings=warnings,
+        )
     _check_continuity_locks(
         locks,
         shots=shots if has_storyboard else None,
