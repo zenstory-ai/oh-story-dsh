@@ -45,7 +45,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.62.1",
-    "@types/node": "25.5.0",
+    "@types/node": "26.6.11",
     "esbuild": "0.28.2",
     "eslint": "10.8.1",
     "tsx": "4.23.12",
