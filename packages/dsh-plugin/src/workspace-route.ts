@@ -1220,7 +1220,9 @@ export function previewContentSecurityPolicy(assets: string): string {
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
-    "frame-ancestors 'self' http://127.0.0.1:* http://localhost:* https://127.0.0.1:* https://localhost:* http://[::1]:* https://[::1]:*"
+    // CSP host-sources cannot name an IPv6 literal: Chrome rejects `[::1]` with a console error
+    // and ignores it, so listing it never admitted an IPv6 parent anyway.
+    "frame-ancestors 'self' http://127.0.0.1:* http://localhost:* https://127.0.0.1:* https://localhost:*"
   ].join("; ");
 }
 

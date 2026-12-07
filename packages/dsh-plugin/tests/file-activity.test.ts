@@ -8,6 +8,7 @@ import {
   fileActivityLabel,
   fileMutations,
   initialWorkbenchMode,
+  workbenchWithWork,
   jsonStringPrefix,
   latestSettledMutation,
   latestSettledMutationTurn,
@@ -295,6 +296,13 @@ describe("official DSH file activity", () => {
     expect(creativeRelativePath("/books/short/笔记.md", cwd)).toBeUndefined();
     expect(workbenchModeForPath("笔记.md")).toBeUndefined();
     expect(preferredWorkbenchFile([{ path: "设定.md" }, { path: "小节大纲.md" }, { path: "正文.md" }], "story")).toBe("正文.md");
+  });
+
+  it("leaves a blank workspace undecided so the first work the Agent creates picks the workbench", () => {
+    expect(workbenchWithWork("story", [], [], [])).toBeUndefined();
+    expect(workbenchWithWork("story", [{ path: "笔记.md" }], [], [])).toBeUndefined();
+    expect(workbenchWithWork("story", [{ path: "剧集/EP001/剧本.md" }], [], [])).toBe("drama");
+    expect(workbenchWithWork("drama", [{ path: "剧集/EP001/分镜.md" }, { path: "正文.md" }], [], [])).toBe("drama");
   });
 
   it("opens a new Session on the workbench that holds the workspace's work", () => {

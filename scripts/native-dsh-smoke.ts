@@ -12,11 +12,12 @@ import {
   dshFetch,
   freePort,
   isolateFirstUseWorkspace,
+  modelCatalog,
   rpc,
   runPnpm as runPnpmIn,
   sessionEvents,
   stopDshProcess,
-  type HistoryEvent
+  type HistoryEvent,
 } from "./native-dsh-helpers.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -326,9 +327,7 @@ async function waitForCompletedTurn(origin: string, sessionId: string, afterSeq 
 }
 
 async function prepareSession(origin: string, sessionId: string, prompt: string, title: string): Promise<void> {
-  const models = await rpc<{
-    readonly groups: readonly { readonly id: string; readonly models: readonly { readonly id: string }[] }[];
-  }>(origin, "session/modelCatalog", {});
+  const models = await modelCatalog(origin, dshVersion);
   const deepseek = models.groups.find((group) => group.id === "deepseek-official");
   // DSH 0.1.7 renamed deepseek-v4-flash to deepseek-flash. Fail on a missing id instead of falling
   // back to whatever the catalog lists first, so a catalog change cannot swap the tested model.

@@ -63,6 +63,23 @@ function isFile(filePath) {
   }
 }
 
+function isDir(dirPath) {
+  try {
+    return fs.statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isNonEmptyFile(filePath) {
+  try {
+    const st = fs.statSync(filePath);
+    return st.isFile() && st.size > 0;
+  } catch {
+    return false;
+  }
+}
+
 function existsPath(filePath) {
   try {
     fs.statSync(filePath);
@@ -70,6 +87,31 @@ function existsPath(filePath) {
   } catch {
     return false;
   }
+}
+
+function readNonEmptyUtf8(filePath) {
+  if (!isNonEmptyFile(filePath)) return null;
+  try {
+    return decodeUtf8Strict(fs.readFileSync(filePath)).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  } catch {
+    return null;
+  }
+}
+
+function countOccurrences(haystack, needle) {
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = haystack.indexOf(needle, pos);
+    if (idx === -1) break;
+    count += 1;
+    pos = idx + needle.length;
+  }
+  return count;
+}
+
+function visibleChars(str) {
+  return Array.from(String(str || "").replace(/\s+/g, "")).length;
 }
 
 function atomicWrite(filePath, data) {
@@ -325,18 +367,18 @@ function headingCandidates(lines) {
 
 function trailingNumberArcCandidates(lines) {
   // Last-resort fallback for unnumbered arc-style novels (e.g. quick-transmigration
-  // titles like `快穿世界一1`, `快穿世界一2`) when zero standard headings exist.
+  // titles like `快穿世界一1`, `快穿世界一2`, or `世界一（1）`) when zero standard headings exist.
   const raw = [];
-  const ARC_RE = /^\s*(?:#{1,6}\s+)?(?<prefix>[^\s。！？!?"“”'‘’《》【】\[\]（）()]{2,24}?)\s*(?<number>[0-9]{1,4})\s*$/;
+  const ARC_RE = /^\s*(?:#{1,6}\s+)?(?<prefix>[^\s。！？!?"“”'‘’《》【】\[\]（）()]{2,24}?)\s*(?:[（(]\s*(?<pnum>[0-9]{1,4})\s*[）)]|(?<number>[0-9]{1,4}))\s*$/;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const stripped = line.trim();
     if (!stripped || codepointLength(stripped) > 30) continue;
-    if (/[，、；：。！？!?“”"'（）()]/.test(stripped)) continue;
+    if (/[，、；：。！？!?“”"']/.test(stripped)) continue;
     const m = ARC_RE.exec(stripped);
     if (!m) continue;
     const prefix = m.groups.prefix;
-    const num = parseInt(m.groups.number, 10);
+    const num = parseInt(m.groups.number || m.groups.pnum, 10);
     if (!/[\u4e00-\u9fff]/.test(prefix) || num < 1 || num > 9999) continue;
     raw.push({
       line: i + 1,
@@ -1012,7 +1054,12 @@ module.exports = {
   CSV_COLUMNS,
   sha256,
   isFile,
+  isDir,
+  isNonEmptyFile,
   existsPath,
+  readNonEmptyUtf8,
+  countOccurrences,
+  visibleChars,
   atomicWrite,
   decodeUtf8Strict,
   decodeSource,

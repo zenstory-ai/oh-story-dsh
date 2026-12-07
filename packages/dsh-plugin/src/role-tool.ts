@@ -6,6 +6,7 @@ import type { Session, SessionId } from "@deepseek-ai/dsh-session";
 import type { SubagentResult } from "@deepseek-ai/dsh-subagent";
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
 import { defineTool, type ToolDefinition } from "@deepseek-ai/dsh-tools";
+import { independentTool } from "./tool-environment.js";
 import {
   bundledReferenceGuard,
   createOhStoryReferenceTool,
@@ -147,7 +148,7 @@ export async function createOhStoryRoleTool(
   loadedPersonas?: ReadonlyMap<OhStoryRoleName, string>
 ): Promise<ToolDefinition> {
   const personas = loadedPersonas ?? await loadBundledRolePersonas();
-  return defineTool({
+  return independentTool(defineTool({
     name: OH_STORY_ROLE_TOOL_NAME,
     description: "Run one focused Oh Story specialist as a child of the current DSH Agent. The child inherits DSH model, workspace, permissions, lifecycle, and UI.",
     parameters: {
@@ -209,7 +210,7 @@ export async function createOhStoryRoleTool(
         await run.dispose();
       }
     }
-  });
+  }));
 }
 
 export async function registerOhStoryRoleTool(context: Context): Promise<void> {

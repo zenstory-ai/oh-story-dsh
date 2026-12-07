@@ -1,6 +1,22 @@
 # Validation
 
-Candidate: `@oh-story/dsh` 0.1.30 on DeepSeek Harness `0.2.2-rc.5` (default) and `0.2.3-alpha.3` (alpha). Local aggregate acceptance passed on 2026-12-04.
+Candidate: `@oh-story/dsh` 0.1.31 on DeepSeek Harness `0.2.2-rc.5` (default) and `0.2.3-alpha.4` (alpha). Local aggregate acceptance passed on 2026-12-07.
+
+## 0.1.31 release evidence
+
+0.1.31 syncs Oh Story `0.13.2` (`e0b7f2d7ec55`, `agents_version` 47) and adapts to DeepSeek Harness `0.2.3-alpha.4`: the model catalog moved to `models/catalog` (test scripts pick the endpoint by version), `--dsh-composer-height` is now registered and reset inside the composer seat and transcript (the workbench reads its own seat measurement), and plugin tools declare `environment: "independent"` while write gates skip host-file checks for environment-bound calls. Drama Skills `0.14.0`, NovelToGame `0.9.0`, and video-recap-skills `0.9.0` remain the latest releases; the compatibility range is unchanged.
+
+### Local evidence
+
+- Upstream parity: Oh Story `0.13.2` (`e0b7f2d7ec55`, 14 Skills, 7 Roles, `agents_version` 47, 229 synced files; the new `story-setup` Codex/OpenCode deploy generators are excluded, `long_write_utils.js` and `recall_long_benchmark.js` ship); Drama Skills `0.14.0` (`028d8698c5ce`); NovelToGame `0.9.0` (`48328cd756cd`); video-recap-skills `0.9.0` (`94994e217078`).
+- On 2026-12-07, `pnpm verify:release` (`pnpm verify` + `pnpm test:dsh` on `0.2.2-rc.5` + `pnpm test:dsh:alpha` on `0.2.3-alpha.4`), `node scripts/release.mjs check --tag v0.1.31`, and `pnpm upstream:updates` passed: lint (`--max-warnings=0`), typecheck, 4/4 parity checks, DSH boundary (102 non-plugin files), release/upstream tests (18/18), 370 unit/contract tests across 41 files, build, and packaged real-Chrome E2E on both hosts (`ok: true`, including `roleToolE2e: true`, `atomicCasWriters: 20`, `compactViewport: 500`, and the wide-layout Chat anchor contract).
+- `pnpm test:dsh:real` with a real DeepSeek key returned `ok: true` on `0.2.3-alpha.4` and `0.2.2-rc.5` (`deepseek-official/deepseek-flash`, 4 `oh_story_role` calls, both required Roles successful, project unchanged).
+- Browser walkthrough with a real DeepSeek key on a packed install of DSH `0.2.3-alpha.4`: 小说 (welcome card → 1,600-character short story written, then a two-paragraph edit followed live in the editor), 短剧 (script, visual bible, and a 13-shot storyboard rendered on the production canvas), 游戏 (NovelToGame build playable in the preview iframe, `qa/verification.json` PASS on all six checks), and 视频 (Whisper transcript, narration, burned subtitles, `final.mp4` playing in the preview with 7/7 QA checks passing). The walkthrough found and fixed two pre-existing issues: a blank workspace stayed on 小说 until reload, and the game preview CSP listed unsupported `[::1]` sources.
+- Console `Minified React error #185` (`[session-controller] subscriber failed`) during long streaming turns on `0.2.3-alpha.4` reproduces without the plugin (DSH `Menu` effect under `Notifier.flush` bursts) and is left to upstream.
+
+### Release gates
+
+- **Local aggregate acceptance:** passed 2026-12-07 (`pnpm verify:release`, `node scripts/release.mjs check --tag v0.1.31`, `pnpm upstream:updates`, `pnpm test:dsh:real` on both hosts).
 
 ## 0.1.30 release evidence
 

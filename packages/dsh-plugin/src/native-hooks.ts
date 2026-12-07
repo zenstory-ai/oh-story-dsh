@@ -4,6 +4,7 @@ import { boundContextSummary, createUserMessage, type ContextFormed } from "@dee
 import type {} from "@deepseek-ai/dsh-session";
 import type { PostToolDecision, PreToolDecision, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { observeOhStoryRoleDescriptor, ohStoryRoleOfSession } from "./role-identity.js";
+import { boundToEnvironment } from "./tool-environment.js";
 
 declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
@@ -395,6 +396,8 @@ export async function decideStoryMutation(
   exec: ToolExecution,
   next: () => Promise<PreToolDecision>
 ): Promise<PreToolDecision> {
+  // Host outlines and Tracking say nothing about a remote environment's files.
+  if (boundToEnvironment(exec)) return next();
   const fs = exec.agent?.ctx.get("fs");
   if (fs === undefined) return next();
   const resolvedList = await storyMutations(exec, fs);
@@ -478,8 +481,9 @@ export async function decideChapterExtractorWrite(
   if (ohStoryRoleOfSession(exec.agent?.session) !== "chapter-extractor" || !isFileMutationCall(exec.name, exec.arguments)) {
     return next();
   }
-  const fs = exec.agent?.ctx.get("fs");
+  const fs = boundToEnvironment(exec) ? undefined : exec.agent?.ctx.get("fs");
   const cwd = exec.agent?.session.header.cwd;
+  // A remote environment's batch inputs cannot be confirmed from the host: keep the fence closed.
   if (fs === undefined || cwd === undefined) {
     return { kind: "deny", reason: `Oh Story 阻止 chapter-extractor 写入：无法确认项目目录。${ANALYSIS_INPUT_RULE}` };
   }
@@ -668,7 +672,7 @@ export function registerOhStoryHooks(context: Context): void {
     if (result.isError || downstream.kind !== "accept") return downstream;
     // Tracking is committed by the main session. oh_story_role children never
     // get the reminder: narrative-writer's Role body forbids writing Tracking.
-    if (ohStoryRoleOfSession(exec.agent?.session) !== undefined) return downstream;
+    if (ohStoryRoleOfSession(exec.agent?.session) !== undefined || boundToEnvironment(exec)) return downstream;
     const fs = exec.agent?.ctx.get("fs");
     const resolvedList = fs === undefined ? [] : await storyMutations(exec, fs);
     if (fs === undefined || resolvedList.length === 0) return downstream;

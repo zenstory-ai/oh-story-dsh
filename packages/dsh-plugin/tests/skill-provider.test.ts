@@ -147,10 +147,13 @@ describe("Oh Story bundled skill provider", () => {
     }
     const analyzeScripts = resolve(skillRoot, "story-long-analyze/scripts");
     await expect(readFile(resolve(analyzeScripts, "manage_analysis_run.js"), "utf8")).resolves.toContain("commit");
-    // Oh Story 0.13.1 adds portable Node.js validation and benchmark-recall scripts.
+    // Oh Story 0.13.1+ ships portable Node.js validation and benchmark-recall scripts.
     await expect(readFile(resolve(analyzeScripts, "validate_long_output.js"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(skillRoot, "story-short-analyze/scripts/validate-short-output.js"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(skillRoot, "story-short-write/scripts/recall_short_benchmark.js"), "utf8")).resolves.toMatch(/\S/u);
+    // Oh Story 0.13.2: build_writer_prompt.js and build_architect_brief.js require these siblings.
+    await expect(readFile(resolve(skillRoot, "story-long-write/scripts/long_write_utils.js"), "utf8")).resolves.toMatch(/\S/u);
+    await expect(readFile(resolve(skillRoot, "story-long-write/scripts/recall_long_benchmark.js"), "utf8")).resolves.toMatch(/\S/u);
     const importSkill = await provider.get(candidates.find((value) => value.name === "story-import")!, {});
     for (const importRule of [
       "Keep upstream's order: in the long-form structure migration (references/structure-mapping-long.md) Step 2 copies the manuscript into 正文/, Step 10 reverse-builds the 细纲 in batches, and Phase 4 initialises Tracking.",
@@ -200,7 +203,8 @@ describe("Oh Story bundled skill provider", () => {
       // Oh Story 0.11.0 migrated author_memory_commit to Node.js (.js).
       expect(protocol).toContain("author_memory_commit.js");
       await expect(stat(resolve(skillRoot, name, "references/author-memory-maintenance.md"))).rejects.toMatchObject({ code: "ENOENT" });
-      expect(writing?.content).toContain("完成即停");
+      // Oh Story 0.13.2 shortened story-short-write's wording to 「完即停」.
+      expect(writing?.content).toMatch(/完(?:成)?即停/u);
       const memoryScript = await readFile(resolve(skillRoot, name, "scripts/author_memory_commit.js"), "utf8");
       for (const flag of ["--book-root", "--kind", "migrate"]) expect(memoryScript).toContain(flag);
     }

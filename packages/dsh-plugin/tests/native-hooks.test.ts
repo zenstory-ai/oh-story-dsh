@@ -240,6 +240,14 @@ describe("native DSH prose guards", () => {
     await expect(validateStoryMutation(localDshFs(), mutation)).resolves.toBeUndefined();
   });
 
+  it("leaves environment-bound writes to DSH instead of judging them against host files", async () => {
+    const root = await project();
+    const agent = agentOn(root, localDshFs());
+    const bound = { ...execution("write", { file_path: "正文/第002章.md", content: "x" }, agent), environment: { id: "remote" } } as ToolExecution;
+    await expect(decideStoryMutation(bound, async () => ({ kind: "allow" }))).resolves.toEqual({ kind: "allow" });
+    expect(agent?.ctx.get).not.toHaveBeenCalled();
+  });
+
   it("preserves DSH's downstream permission decision instead of forcing ask", async () => {
     const root = await project();
     const fs = localDshFs();
@@ -378,6 +386,15 @@ describe("chapter-extractor write fence", () => {
     const trackedFs: StoryFileSystem = { ...fs, stat: statSpy };
     await validateAnalysisInputWrite(trackedFs, root, join(outside, "_analysis_cache", "输入-RAW-1-3.md"));
     expect(statSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the extractor fence closed for writes bound to a remote environment", async () => {
+    const root = await analysisProject();
+    const extractor = agentOn(root, localDshFs(), roleSession(root, "oh-story:chapter-extractor"));
+    const next = vi.fn(allow);
+    const bound = { ...execution("write", { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor), environment: { id: "remote" } } as ToolExecution;
+    await expect(decideChapterExtractorWrite(bound, next)).resolves.toMatchObject({ kind: "deny", reason: expect.stringContaining("无法确认项目目录") });
+    expect(next).not.toHaveBeenCalled();
   });
 
   it("identifies the extractor from its DSH subagent descriptor and fences only its file mutations", async () => {
