@@ -21,6 +21,7 @@ const forbiddenPortableAssets = manifest.files.filter(({ path }) =>
     || /^skills\/story-setup\/references\/deploy-[a-z-]+\.md$/u.test(path)
     || /^skills\/story-setup\/scripts\/deploy-antigravity-skills\.(?:py|js)$/u.test(path)
     || path === "skills/story-setup/scripts/generate-antigravity-agents.mjs"
+    || /^skills\/story-setup\/scripts\/(?:agent-gen-utils|generate-(?:codex-agents|opencode-assets))\.mjs$/u.test(path)
     || /^skills\/story-setup\/scripts\/merge-(?:antigravity-hooks|claude-settings|codex-hooks|hooks)\.(?:py|js)$/u.test(path)
     || /^skills\/story-setup\/scripts\/merge-project-instructions\.(?:py|js)$/u.test(path));
 if (forbiddenPortableAssets.length > 0) {

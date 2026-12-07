@@ -22,6 +22,23 @@ const {
   parse: parseVolume,
 } = require('./outline_view.js');
 const { WordcountError, resolveBookDir } = require('./wordcount_core.js');
+const {
+  WORK_ROOT,
+  isFile,
+  isDir,
+  exists,
+  realOrResolve,
+  pad3,
+  chapterWorkDir,
+  readText,
+  stripHtmlComments,
+  escapeRegExp,
+  parseMarkdownTables,
+  extractMarkdownSection,
+  trimCap,
+  cleanBulletLines,
+  scoreOverlap,
+} = require('./long_write_utils.js');
 
 const OUTLINE_MUST = {
   目标情绪: ['目标情绪', '这一章要让读者感到什么'],
@@ -38,7 +55,6 @@ const TIMELINE_ANCHOR_MIN_FACT_CHARS = 6;
 const STATE_SECTIONS = ['当前位置', '长期约束', '核心角色状态', '活跃伏笔', '近三章速记', '下一章承诺', '连贯性风险'];
 const SLOT_MARK = '［主会话填］';
 const AUTHOR_DECIDED_CHARS = 600;
-const WORK_ROOT = ['.story', 'work'];
 const MEMORY_KINDS = ['prose_style', 'story_design'];
 const IMPORTANCE_RANK = { low: 1, medium: 2, high: 3 };
 const MISSED_SHOWN = 8;
@@ -49,60 +65,6 @@ const WORKSPACE_MARKERS = ['.active-book', '长篇', '短篇', '拆文库'];
 const GENRE_CARD_DIR = path.resolve(__dirname, '..', 'references', 'genre-styles');
 const FALLBACK_CARD = path.join(GENRE_CARD_DIR, '通用长篇.md');
 
-function isFile(p) {
-  try {
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(p) {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function exists(p) {
-  try {
-    fs.statSync(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function realOrResolve(p) {
-  const abs = path.resolve(String(p));
-  try {
-    return fs.realpathSync(abs);
-  } catch {
-    return abs;
-  }
-}
-
-function pad3(n) {
-  return String(n).padStart(3, '0');
-}
-
-function chapterWorkDir(project, chapter) {
-  const s = String(chapter);
-  const padded = s.padStart(Math.max(3, s.length), '0');
-  return path.join(project, ...WORK_ROOT, `第${padded}章`);
-}
-
-function readText(filePath) {
-  try {
-    const raw = fs.readFileSync(filePath);
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
-    return text.replace(/^\ufeff/, '').replace(/\r\n/g, '\n');
-  } catch {
-    return null;
-  }
-}
-
 function substantive(text) {
   if (!text) return false;
   let body = text.replace(/^#{1,6}[^\n]*/gm, '');
@@ -110,33 +72,8 @@ function substantive(text) {
   return Boolean(body.replace(/[\s_#*\[\]【】{}。，；:：-]/g, ''));
 }
 
-function stripHtmlComments(text) {
-  const src = text || '';
-  let out = '';
-  let cursor = 0;
-  while (cursor < src.length) {
-    const start = src.indexOf('<!--', cursor);
-    if (start === -1) {
-      out += src.slice(cursor);
-      break;
-    }
-    out += src.slice(cursor, start);
-    const end = src.indexOf('-->', start + 4);
-    if (end === -1) {
-      out += src.slice(start);
-      break;
-    }
-    cursor = end + 3;
-  }
-  return out;
-}
-
 function hasCustomStyle(text) {
   return substantive(stripHtmlComments(text));
-}
-
-function escapeRegExp(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function findChapterFile(directory, chapter, prefix) {
@@ -922,108 +859,6 @@ function findSecondaryBenchmarkDirs(project, maxCount = 2) {
   return found;
 }
 
-function parseMarkdownTables(text) {
-  if (!text) return [];
-  const lines = String(text).split(/\r?\n/);
-  const result = [];
-  let i = 0;
-  while (i < lines.length - 1) {
-    const line = lines[i].trim();
-    const sep = lines[i + 1].trim();
-    if (line.startsWith('|') && sep.includes('|') && sep.includes('-') && /^[\s:|-]+$/.test(sep)) {
-      const header = line.replace(/^\|+|\|+$/g, '').split('|').map((c) => c.trim());
-      const rows = [];
-      let j = i + 2;
-      while (j < lines.length && lines[j].trim().startsWith('|')) {
-        const cells = lines[j].trim().replace(/^\|+|\|+$/g, '').split('|').map((c) => c.trim());
-        rows.push(cells);
-        j += 1;
-      }
-      result.push({ header, rows });
-      i = j;
-    } else {
-      i += 1;
-    }
-  }
-  return result;
-}
-
-function extractMarkdownSection(text, headingRe) {
-  if (!text) return '';
-  const lines = text.split(/\r?\n/);
-  let start = -1;
-  let level = 2;
-  for (let i = 0; i < lines.length; i += 1) {
-    const m = /^(#{1,4})\s+(.+)$/.exec(lines[i]);
-    if (m && headingRe.test(m[2].trim())) {
-      start = i + 1;
-      level = m[1].length;
-      break;
-    }
-  }
-  if (start < 0) return '';
-  const out = [];
-  for (let i = start; i < lines.length; i += 1) {
-    const m = /^(#{1,4})\s+/.exec(lines[i]);
-    if (m && m[1].length <= level) break;
-    out.push(lines[i]);
-  }
-  return out.join('\n').trim();
-}
-
-function trimCap(text, maxChars) {
-  const arr = Array.from(String(text || '').trim());
-  if (arr.length <= maxChars) return arr.join('');
-  return `${arr.slice(0, maxChars).join('').replace(/[，。；、\s]+$/, '')}……`;
-}
-
-function cleanBulletLines(block, maxItems = 4) {
-  if (!block) return [];
-  return block
-    .split(/\r?\n/)
-    .map((ln) => ln.trim())
-    .filter((ln) => ln && !ln.startsWith('>') && !ln.startsWith('<!--') && !/^\s*[-*+]?\s*\{.*\}\s*$/.test(ln) && !/^(?:无|暂无|可空)$/.test(ln.replace(/^[-*+\d.)、\s]+/, '')))
-    .slice(0, maxItems);
-}
-
-const TONE_CLUSTERS = [
-  ['压抑', '憋屈', '受辱', '委屈', '绝望', '低谷', '绝境', '羞辱', '冷待', '屈辱'],
-  ['爽', '打脸', '反杀', '解气', '反转', '翻盘', '碾压', '震慑', '亮牌', '清算', '破局', '打穿'],
-  ['紧张', '危机', '悬念', '诡异', '对峙', '迫近', '惊悚', '凶险', '卡点', '追杀', '潜伏', '紧迫'],
-  ['轻松', '日常', '搞笑', '烟火', '换气', '嘴贫', '吐槽', '松弛', '诙谐', '沙雕', '调剂'],
-  ['甜', '心动', '拉扯', '暧昧', '护短', '温馨', '偏爱', '高糖', '苏感', '告白', '独宠'],
-  ['悲伤', '心碎', '遗憾', '克制', '虐', '追悔', '火葬场', '意难平', '心死', '迟来'],
-  ['热血', '拼搏', '突破', '升级', '越级', '争锋', '蓄力', '破限', '大比', '实战'],
-];
-
-function scoreOverlap(text, hint) {
-  if (!text || !hint) return 0;
-  const hay = String(text).toLowerCase();
-  const hintLower = String(hint).toLowerCase();
-  const rawTokens = [...new Set(hintLower.split(/[\s/／、,，+＋|｜:：→\-—（）()【】\[\]。！？!?"'“”‘’]+/).filter((t) => t.length >= 2))];
-  let score = 0;
-  const seenBigrams = new Set();
-  for (const tok of rawTokens) {
-    if (hay.includes(tok)) score += 3;
-    if (/^[\u4e00-\u9fff]{3,}$/.test(tok)) {
-      const limit = Math.min(tok.length - 1, 6);
-      for (let i = 0; i < limit; i += 1) {
-        const sub = tok.slice(i, i + 2);
-        if (seenBigrams.has(sub)) continue;
-        seenBigrams.add(sub);
-        if (hay.includes(sub)) score += 1;
-      }
-    }
-  }
-  for (const cluster of TONE_CLUSTERS) {
-    const inHint = cluster.some((w) => hintLower.includes(w));
-    if (inHint && cluster.some((w) => hay.includes(w))) {
-      score += 2;
-    }
-  }
-  return score;
-}
-
 function extractBenchmarkStyleMetrics(styleText) {
   if (!styleText) return null;
   const sec = extractMarkdownSection(styleText, /^(?:竖屏网感量化指标|量化文风指标|节奏量化指标)/);
@@ -1101,11 +936,86 @@ function extractBenchmarkStyleMetrics(styleText) {
   return { proseSummary, titleBaseline };
 }
 
-function extractBenchmarkGuardrails(benchDir, styleText, outlineToneHint = '') {
+function extractBenchmarkEmotionAlternation(styleText) {
+  if (!styleText) return null;
+  const sec = extractMarkdownSection(styleText, /^情绪交替模式/);
+  if (!sec) return null;
+  const cleanOne = (l) =>
+    l
+      .replace(/^[-*+\d.)、\s]+/, '')
+      .replace(/\*\*/g, '')
+      .replace(/[（(]\s*依据[：:][^）)]*[）)]/g, '')
+      .replace(/[；。;\s]+$/, '')
+      .trim();
+  let intra = '';
+  let cross = '';
+  for (const raw of cleanBulletLines(sec, 6)) {
+    if (/^[-*+]?\s*依据[：:]/.test(raw)) continue;
+    const body = cleanOne(raw);
+    if (!body || /\{[^}]+\}/.test(body)) continue;
+    if (/^章内切换[：:]/.test(body)) intra = body.replace(/^章内切换[：:]\s*/, '').trim();
+    else if (/^跨章周期[：:]/.test(body)) cross = body.replace(/^跨章周期[：:]\s*/, '').trim();
+  }
+  if (!intra && !cross) return null;
+  return { intra: intra ? trimCap(intra, 130) : '', cross: cross ? trimCap(cross, 150) : '' };
+}
+
+function isQuoteCellPlaceholder(val) {
+  const t = String(val || '').trim();
+  if (!t) return true;
+  if (PLACEHOLDER_RE.test(t)) return true;
+  if (/^\{[^}]*\}$/.test(t)) return true;
+  if (/^(?:\[(?:待补充|待填写|待补全|待完善|待填|示例|TODO|TBD)\]|(?:待填|待补|示例|TODO|TBD)|[-—–]+)$/i.test(t)) {
+    return true;
+  }
+  return false;
+}
+
+function extractBenchmarkGoldenQuotes(styleText, outlineToneHint = '', options = {}) {
+  if (!styleText) return [];
+  const maxItems = Number.isInteger(options.maxItems) && options.maxItems > 0 ? options.maxItems : 3;
+  const chapter = Number.isInteger(options.chapter) ? options.chapter : null;
+  const sec = extractMarkdownSection(styleText, /^(?:好句与出彩台词|金句与读者共鸣语料)(?:\s|$|（|\()/);
+  if (!sec) return [];
+  const items = [];
+  for (const { header, rows } of parseMarkdownTables(sec)) {
+    if (header.length < 2) continue;
+    const pick = (re, fb) => {
+      const idx = header.findIndex((h) => re.test(h));
+      return idx >= 0 ? idx : fb;
+    };
+    const tagIdx = pick(/用在什么场景|场景|标签/, 0);
+    const quoteIdx = pick(/原文好句|金句|原文/, 1);
+    const mechIdx = pick(/为什么抓人|共鸣|爽点|触发|机制|效果/, 2);
+    const tplIdx = pick(/怎么化用|句式|模板|迁移/, 3);
+    for (const r of rows) {
+      if (r.length < 2) continue;
+      const quote = String(r[quoteIdx] || '').replace(/\*\*/g, '').trim();
+      if (!quote || isQuoteCellPlaceholder(quote)) continue;
+      const val = (idx) => {
+        if (idx < 0 || idx >= r.length) return '';
+        const v = String(r[idx] || '').replace(/\*\*/g, '').trim();
+        return isQuoteCellPlaceholder(v) ? '' : v;
+      };
+      const tag = val(tagIdx) || '高潮亮牌';
+      const mechanism = val(mechIdx);
+      const template = val(tplIdx);
+      let score = outlineToneHint ? scoreOverlap(`${tag} ${quote} ${mechanism} ${template}`, outlineToneHint) : 0;
+      if (chapter !== null && chapter <= 3 && /开篇|钩子/.test(tag)) score += 3;
+      items.push({ tag, quote, mechanism, template, score, _idx: items.length });
+    }
+  }
+  if (!items.length) return [];
+  items.sort((a, b) => (b.score - a.score) || (a._idx - b._idx));
+  return items.slice(0, maxItems).map(({ _idx, ...rest }) => rest);
+}
+
+function extractBenchmarkGuardrails(benchDir, styleText, outlineToneHint = '', options = {}) {
+  const compact = options.compact !== false;
   const parts = [];
   const styleMetrics = extractBenchmarkStyleMetrics(styleText);
   if (styleMetrics && styleMetrics.proseSummary) {
-    parts.push(`对标节奏参考：${styleMetrics.proseSummary}`);
+    parts.push(trimCap(`对标节奏参考：${styleMetrics.proseSummary}`, compact ? 145 : 260));
   }
   let avoidBlock = extractMarkdownSection(styleText, /^不建议模仿/);
   if (!avoidBlock && benchDir) {
@@ -1114,28 +1024,34 @@ function extractBenchmarkGuardrails(benchDir, styleText, outlineToneHint = '') {
     avoidBlock = extractMarkdownSection(reportText, /^不建议模仿/);
   }
   const cleanOne = (l) => l.replace(/^[-*+\d.)、\s]+/, '').replace(/\*\*/g, '').replace(/[；。;]+$/, '').trim();
-  const avoidLines = cleanBulletLines(avoidBlock, 3).map(cleanOne).filter(Boolean);
+  const avoidLines = cleanBulletLines(avoidBlock, compact ? 2 : 3).map(cleanOne).filter(Boolean);
   if (avoidLines.length) {
-    parts.push(trimCap(`不建议模仿：${avoidLines.join('；')}`, 220));
+    parts.push(trimCap(`不建议模仿：${avoidLines.join('；')}`, compact ? 130 : 220));
   }
   const suggestBlock = extractMarkdownSection(styleText, /^分层模仿建议/);
-  const suggestLines = cleanBulletLines(suggestBlock, 3)
+  const suggestLines = cleanBulletLines(suggestBlock, compact ? 2 : 3)
     .filter((l) => /基础层|适配层|进阶层/.test(l))
-    .map(cleanOne)
+    .map((l) => (compact ? trimCap(cleanOne(l), 65) : cleanOne(l)))
     .filter(Boolean);
   if (suggestLines.length) {
-    parts.push(trimCap(`分层模仿：${suggestLines.join('；')}`, 260));
+    parts.push(trimCap(`分层模仿：${suggestLines.join('；')}`, compact ? 140 : 260));
   }
   const dialogueBlock = extractMarkdownSection(styleText, /^对白推拉与打脸反应模式/);
-  const dialogueLines = cleanBulletLines(dialogueBlock, 4)
+  const dialogueLines = cleanBulletLines(dialogueBlock, 6)
     .filter((l) => !/^[-*+]?\s*依据[：:]/.test(l))
     .map(cleanOne)
     .filter(Boolean)
-    .slice(0, 2);
+    .slice(0, compact ? 2 : 3);
   if (dialogueLines.length) {
-    parts.push(trimCap(`对白与反应：${dialogueLines.join('；')}`, 220));
+    parts.push(trimCap(`对白与反应：${dialogueLines.join('；')}`, compact ? 145 : 310));
   }
-  // L6「常用场景写法」优先，同时兼容旧版「高网感技法公式卡」与「可借鉴技巧」
+  if (!compact) {
+    const emotionAlt = extractBenchmarkEmotionAlternation(styleText);
+    if (emotionAlt && emotionAlt.intra) {
+      parts.push(trimCap(`章内情绪切换：${emotionAlt.intra}`, 150));
+    }
+  }
+  // 「常用场景写法」优先，同时兼容旧版「高网感技法公式卡」与「可借鉴技巧」
   const formulaBlock = extractMarkdownSection(styleText, /^(?:常用场景写法|高网感技法公式卡)/);
   let techText = '';
   if (formulaBlock) {
@@ -1144,7 +1060,7 @@ function extractBenchmarkGuardrails(benchDir, styleText, outlineToneHint = '') {
       if (header.length >= 2 && /场景/.test(header[0])) {
         for (const r of rows) {
           if (r.length >= 2 && r[0] && r[1] && !/^\{.*\}$/.test(r[0])) {
-            const line = `[${r[0]}] ${r[1]}${r[3] ? `（注意：${r[3]}）` : ''}`;
+            const line = `[${r[0]}] ${r[1]}${!compact && r[3] ? `（注意：${r[3]}）` : ''}`;
             formulaRows.push({ line, score: scoreOverlap(r.join(' '), outlineToneHint) });
           }
         }
@@ -1152,18 +1068,18 @@ function extractBenchmarkGuardrails(benchDir, styleText, outlineToneHint = '') {
     }
     if (formulaRows.length) {
       formulaRows.sort((a, b) => b.score - a.score);
-      techText = formulaRows.slice(0, 2).map((x) => x.line).join('；');
+      techText = formulaRows.slice(0, compact ? 1 : 2).map((x) => x.line).join('；');
     }
   }
   if (!techText) {
     const legacyTech = extractMarkdownSection(styleText, /^可借鉴技巧/);
-    const legacyLines = cleanBulletLines(legacyTech, 2).map(cleanOne).filter(Boolean);
+    const legacyLines = cleanBulletLines(legacyTech, compact ? 1 : 2).map(cleanOne).filter(Boolean);
     if (legacyLines.length) {
       techText = legacyLines.join('；');
     }
   }
   if (techText) {
-    parts.push(trimCap(`常用写法：${techText}`, 220));
+    parts.push(trimCap(`常用写法：${techText}`, compact ? 115 : 220));
   }
   const joined = parts.join('\n').trim();
   return joined || null;
@@ -1195,7 +1111,52 @@ function pickEmField(body, label) {
   return '';
 }
 
-function extractBenchmarkPlotRecall(benchDir, chapter, outlineHint) {
+function isSceneProgressionPlaceholder(val) {
+  const t = String(val || '').trim();
+  if (!t) return true;
+  if (PLACEHOLDER_RE.test(t)) return true;
+  if (/\{[^}]+\}/.test(t)) return true;
+  if (/^(?:\[(?:待补充|待填写|待补全|待完善|待填|示例|TODO|TBD)\]|(?:待填|待补|示例|TODO|TBD)|[-—–]+)$/i.test(t)) {
+    return true;
+  }
+  return false;
+}
+
+function extractBenchmarkSceneProgression(benchmarkDir, options = {}) {
+  if (!benchmarkDir) return [];
+  const opts = typeof options === 'string' ? { outlineHint: options } : (options || {});
+  const outlineHint = String(opts.outlineHint || opts.hint || '');
+  const maxItems =
+    Number.isInteger(opts.maxItems) && opts.maxItems > 0
+      ? opts.maxItems
+      : Number.isInteger(opts.limit) && opts.limit > 0
+        ? opts.limit
+        : null;
+  const rhPath = path.join(benchmarkDir, '剧情', '节奏.md');
+  const rhText = readText(rhPath);
+  if (!rhText) return [];
+  const spSec = extractMarkdownSection(rhText, /^核心场面信息展开(?:\s|$|（|\()/);
+  if (!spSec) return [];
+  const items = [];
+  for (const { header, rows } of parseMarkdownTables(spSec)) {
+    if (header.length < 5) continue;
+    for (const r of rows) {
+      if (r.length < 5) continue;
+      const cells = r.slice(0, 5).map((c) => String(c || '').trim());
+      if (cells.some((c) => isSceneProgressionPlaceholder(c))) continue;
+      const [scene, cue, misread, pressure, reveal] = cells;
+      const summary = `苗头：${cue} → 误判/初步反应：${misread} → 加压/阻滞：${pressure} → 掀牌与二次反应：${reveal}`;
+      const score = outlineHint ? scoreOverlap(cells.join(' '), outlineHint) : 0;
+      items.push({ scene, cue, misread, pressure, reveal, summary, score, _idx: items.length });
+    }
+  }
+  if (!items.length) return [];
+  items.sort((a, b) => (b.score - a.score) || (a._idx - b._idx));
+  const cleaned = items.map(({ _idx, ...rest }) => rest);
+  return maxItems ? cleaned.slice(0, maxItems) : cleaned;
+}
+
+function extractBenchmarkPlotRecall(benchDir, chapter, outlineHint, options = {}) {
   if (!benchDir) return null;
   const out = [];
   const tags = [];
@@ -1323,6 +1284,14 @@ function extractBenchmarkPlotRecall(benchDir, chapter, outlineHint) {
         }
       }
     }
+    if (!options || options.includeSceneProgression !== false) {
+      const sceneRows = extractBenchmarkSceneProgression(benchDir, { outlineHint, maxItems: 1 });
+      if (sceneRows.length) {
+        const bestScene = sceneRows[0];
+        out.push(`  核心场面信息展开（${bestScene.scene}）：${trimCap(bestScene.summary, 240)}`);
+        tags.push('核心场面展开');
+      }
+    }
   }
   return out.length ? { text: out.join('\n'), tags } : null;
 }
@@ -1360,16 +1329,48 @@ function extractGoldenChapterBenchmark(benchDir, chapter) {
     }
   }
   if (!deepText) return null;
-  const grabAny = (labels) => {
+  const grabAny = (labels, allowFollowingTable = false) => {
     for (const label of labels) {
-      const m = new RegExp(`\\*{2}${escapeRegExp(label)}\\*{2}[^：:\\n]*[：:]\\s*([^\\n]+)`).exec(deepText);
-      if (m && !/^\{.*\}$/.test(m[1].trim())) return m[1].trim();
+      const m = new RegExp(`\\*{2}${escapeRegExp(label)}\\*{2}[^：:\\n]*[：:][ \\t]*([^\\n]*)`).exec(deepText);
+      if (!m) continue;
+      let val = m[1]
+        .split(/\s*[｜|]\s*\*{2}[^*\n]+\*{2}[ \t]*[：:]/)[0]
+        .replace(/\*\*/g, '')
+        .trim();
+      if (val && !val.startsWith('|') && !/^\{.*\}$/.test(val)) return val;
+      if (allowFollowingTable) {
+        const tail = deepText.slice(m.index + m[0].length).replace(/^\r?\n/, '');
+        const tableLines = [];
+        for (const ln of tail.split(/\r?\n/)) {
+          if (/^\s*\|/.test(ln)) tableLines.push(ln);
+          else if (tableLines.length) break;
+          else if (ln.trim()) break;
+        }
+        if (tableLines.length >= 3) {
+          const parsed = parseMarkdownTables(tableLines.join('\n'));
+          if (parsed.length && parsed[0].rows.length) {
+            const summary = parsed[0].rows
+              .slice(0, 3)
+              .map((r) => {
+                const c0 = (r[0] || '').trim();
+                const c1 = (r[1] || '').trim();
+                const c2 = (r[2] || '').trim();
+                if (c0 && c1 && c2) return `${c0}（${c1}：${c2}）`;
+                return [c0, c1, c2].filter(Boolean).join('·');
+              })
+              .filter((s) => s && !/^\{.*\}$/.test(s))
+              .join(' → ');
+            if (summary) return summary;
+          }
+        }
+      }
     }
     return '';
   };
   let items = [
     ['开篇钩子', grabAny(['开篇钩子', '开篇切口', '开篇'])],
     ['爽点/推进', grabAny(['爽点分析', '爽点与推进', '虐压三连拍', '核心爽点', '冲突与节奏'])],
+    ['反应层', grabAny(['反应层拆解', '反应层'], true)],
     ['章尾钩子', grabAny(['章尾钩子', '章末钩子', '结尾钩子'])],
     ['可借鉴/伏笔', grabAny(['可借鉴要素', '信息与伏笔', '可借鉴点'])],
   ].filter(([, v]) => v);
@@ -1382,8 +1383,8 @@ function extractGoldenChapterBenchmark(benchDir, chapter) {
     }
   }
   if (!items.length) return null;
-  const body = items.map(([k, v]) => `- ${k}：${trimCap(v, 90)}`).join('\n');
-  return { chapter: usedChapter, text: trimCap(body, 320) };
+  const body = items.map(([k, v]) => `- ${k}：${trimCap(v, 65)}`).join('\n');
+  return { chapter: usedChapter, text: trimCap(body, 300) };
 }
 
 function scoreSliceForGenre(title, body, genreHint) {
@@ -2328,7 +2329,7 @@ function build(project, chapter, report, options = {}) {
       ...(tempo ? [`  ${tempo}`] : []),
       ...(benchPlotRecall
         ? [
-            `主对标参考结构（「${primaryBench.name}」，只借情绪链与功能位，严禁照搬专名/台词/桥段）：`,
+            `主对标参考结构（「${primaryBench.name}」，只借情绪走向和推进写法，严禁照搬专名/台词/桥段）：`,
             benchPlotRecall.text,
           ]
         : []),
@@ -2341,7 +2342,7 @@ function build(project, chapter, report, options = {}) {
   } else {
     slotRecall = `——— 情绪与节奏召回 ———\n${SLOT_MARK} 降档不成立（${why.join('、')}），按 benchmark-recall.md 走全量召回后填此槽${
       benchPlotRecall
-        ? `\n（已从主对标「${primaryBench.name}」预抽候选参考，只借情绪链与功能位、严禁照搬专名/桥段）：\n${benchPlotRecall.text}`
+        ? `\n（已从主对标「${primaryBench.name}」预抽候选参考，只借情绪走向和推进写法、严禁照搬专名/桥段）：\n${benchPlotRecall.text}`
         : ''
     }${secondaryHints ? `\n${secondaryHints}` : ''}`;
     report.push(`召回降档：不成立（${why.join('、')}）—— 全量召回归主会话`);
@@ -2410,7 +2411,7 @@ function build(project, chapter, report, options = {}) {
   const bench = !noBenchmark ? findBenchmarkStyleFile(project) : null;
   if (primaryBench) {
     const bStyleRaw = bench && !primaryCrossGenre.cross ? readText(bench.file) : '';
-    const guardrails = extractBenchmarkGuardrails(primaryBench.dir, bStyleRaw, outlineToneHint);
+    const guardrails = extractBenchmarkGuardrails(primaryBench.dir, bStyleRaw, outlineToneHint, { compact: true });
     if (guardrails) {
       benchGuardrailsText = guardrails;
       benchGuardrailsName = primaryBench.name;
@@ -2472,7 +2473,7 @@ function build(project, chapter, report, options = {}) {
     report.push('语感锚点：未抽到可用原文切片（请按 benchmark-recall.md 手动补 1-2 段 200-300 字原文锚点）');
   }
   if (benchGuardrailsText) {
-    report.push(`主对标避坑：已从「${benchGuardrailsName}」注入不建议模仿与写法要点`);
+    report.push(`主对标避坑：已从「${benchGuardrailsName}」注入精简节奏锚与避坑要点`);
   }
 
   const timelineAnchorRaw = recentTimelineAnchors(project);
@@ -2596,12 +2597,20 @@ function build(project, chapter, report, options = {}) {
     memoryBlock += `\n${SLOT_MARK} 另有限定范围的作者记忆未代查（${named}）：适用则带 --genre／--workflow 补查后填入`;
     report.push(`作者记忆：限定范围未代查（${named}），归主会话判断是否适用`);
   }
+  const relaxedParaGenres = new Set(['女频末世天灾囤货', '年代种田经商', '都市日常神豪']);
+  const rhythmGenreName =
+    genreProseTechName || (matchedCards.length ? path.basename(matchedCards[0][0], '.md') : '');
+  const paraRhythmRule = relaxedParaGenres.has(rhythmGenreName)
+    ? '1. 叙述保住人物内心盘算和自然口语：生活/囤货流单段多控 30–45 字、别冲 55+ 大段，动作/对话/反应各自成段，忌书面分号；多留市井粗粝口语和当下反应，少端着总结。\n'
+    : '1. 叙述保住人物内心盘算和自然口语：多数段落 1–2 句、多用 20–35 字短段和单句成段，动作/对话/反应各自成段，忌连续 ≥50 字大段和书面分号；多留市井粗粝口语和当下反应，少端着总结。\n';
   parts.push(
     `——— 作者偏好（作者记下的写作习惯，低优先级倾向，不逐条追求命中）———\n${memoryBlock}`,
     '——— 写作硬底线 ———\n' +
-      '1. 叙述保住人物内心盘算和自然口语（多用 20–35 字短段和单句成段，少写超 60 字的大段和书面分号，善用 ？/…… 做出真人说话的语气停顿），别写成只报动作不见心思的流水清单，别连刷「因为/毕竟/所以」解释句，也别用旁白贴人设标签。\n' +
-      '2. 短对话直接交锋（交锋时可连着来 3–6 轮不加旁白的短对话，忌 ≥50 字的演讲式长台词），别每句台词都硬塞端杯、摸袖口、看表盘等动作，也别让所有角色都套用「没抬头/声音不高/半拍/指节」这类面无表情的固定动作。\n' +
-      '3. 只留改局势或露破绽的关键道具和证物（非商战/资源类故事别堆账单流水和密集数字，每场抓 1–2 个决定胜负的关键实数就行），删掉没用的材质、服饰、天气光影和声效摆设；反派要按私心反咬设阻，别走过场；道具经手、时间账目与生活/行业常识要前后对得上。',
+      paraRhythmRule +
+      '2. 短对话直接交锋（可连来 3–6 轮不加旁白的短对话，忌 ≥50 字演讲长台词），少塞端杯、摸袖口、没抬头、半拍等套动作。\n' +
+      '3. 只留改局的关键道具和证物与 1–2 个实数，删无用穿搭空镜；反派要按私心反咬设阻，别走过场。\n' +
+      '4. 关键重场按四拍演透（苗头→初反应→加压阻滞→掀牌与二次反应），轻松日常或过渡章豁免。\n' +
+      '5. 写完必核跨章连续性与硬伤：① 时间线天数算术对得上（昨天/两天前/倒计时不撞车）；② 上章已埋或未埋的道具、账目、台词前后衔接，不凭空冒出未铺过的旧账或物件；③ 限知视角、在场人物与地域/时代/行业常识一致，拿不准的专业细节不硬编。',
     '检查分工：写手负责编排、内容覆盖和格式自检；主会话质量阶段负责语义去味及最终文件扫描，写手不重复整轮去味。',
     '本次照你的铁律 1-8 与被调用协议执行（细纲边界、正文形状、新增物三级、交付三附件均以你的定义为准）。',
     `字数目标按细纲执行；整章一次写完，直接写到最终输出路径（临时文件只放 ${chapterWorkDir(project, chapter)}，不写 /tmp）；不拆逐点配额、不自测字数。`
@@ -2754,10 +2763,16 @@ module.exports = {
   cleanBulletLines,
   trimCap,
   scoreOverlap,
+  extractBenchmarkSceneProgression,
   extractBenchmarkPlotRecall,
   extractBenchmarkStyleMetrics,
+  extractBenchmarkEmotionAlternation,
+  extractBenchmarkGoldenQuotes,
+  extractBenchmarkGuardrails,
   extractSecondaryBenchmarkHints,
   extractGoldenChapterBenchmark,
+  extractProseSlices,
+  findBenchmarkStyleFile,
   recallEntityStateContext,
   readText,
   isFile,

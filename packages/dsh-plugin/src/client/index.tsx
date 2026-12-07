@@ -20,6 +20,7 @@ import {
   mutatingCallIds,
   openTurn,
   initialWorkbenchMode,
+  workbenchWithWork,
   preferredWorkbenchFile,
   previewMutation,
   sameUndispatchedCalls,
@@ -1313,15 +1314,18 @@ function CreativeWorkbench({
   const editorReady = buffer !== undefined && buffer.missing !== true;
   const workspaceKind = workbench === "game" || workbench === "video" ? undefined : workbench;
   // A Session starts on 小说; once per workspace, move to the workbench that actually holds work.
+  // A blank workspace does not use up that once: the first work the Agent creates there (a
+  // drama started from the 编短剧 card, say) still picks its workbench when it appears. Work in a
+  // hidden workbench still counts as work, so restoring hidden tabs never re-runs the choice.
   const initialWorkbenchFor = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (workspace === undefined || initialWorkbenchFor.current === workspace.cwd) return;
+    if (workbenchWithWork(workbench, workspace.files, workspace.games, workspace.videos) === undefined) return;
     initialWorkbenchFor.current = workspace.cwd;
-    const next = initialWorkbenchMode(workbench,
+    setWorkbench(initialWorkbenchMode(workbench,
       workspace.files.filter((file) => workbenchModes.includes(workbenchModeForPath(file.path) ?? "story")),
       workbenchModes.includes("game") ? workspace.games : [],
-      workbenchModes.includes("video") ? workspace.videos : []);
-    setWorkbench(next);
+      workbenchModes.includes("video") ? workspace.videos : []));
   }, [setWorkbench, workbench, workbenchModes, workspace]);
   const gameBuilding = activeGame !== undefined && normalizedActivities.some(({ path }) => path.startsWith(`${activeGame.root}/build/`));
   const videoBuilding = activeVideo !== undefined && normalizedActivities.some(({ path }) => path.startsWith(`${activeVideo.root}/`));
@@ -1372,6 +1376,8 @@ function CreativeWorkbench({
     const nextWorkbench = workbenchModeForPath(path) ?? "story";
     if (!workbenchModes.includes(nextWorkbench)) return;
     rememberEditorPosition();
+    // An explicit switch settles the once-per-workspace initial choice.
+    initialWorkbenchFor.current = workspace?.cwd;
     setWorkbench(nextWorkbench);
     if (nextWorkbench === "game") {
       modeSelection.current = path;
@@ -1401,6 +1407,7 @@ function CreativeWorkbench({
           .map((name) => `${intent.episode}/${name}`)
           .find((path) => workspace.files.some((file) => file.path === path));
         if (documentPath !== undefined && workbenchModes.includes("drama")) {
+          initialWorkbenchFor.current = workspace.cwd;
           setWorkbench("drama");
           actions.setDramaEpisode(intent.episode);
           actions.setDramaPane("canvas");
@@ -1927,6 +1934,7 @@ function CreativeWorkbench({
     if (!workbenchModes.includes(next)) return;
     const focused = surfaceRef.current?.ownerDocument.activeElement;
     followWorkbenchTabFocus.current = focused?.closest('[role="tablist"][aria-label="创作工作台"]') !== null && focused?.closest('[role="tablist"][aria-label="创作工作台"]') !== undefined;
+    initialWorkbenchFor.current = workspace?.cwd;
     setWorkbench(next);
     if (next === "game" || next === "video") {
       if ((next === "game" && gameTab === "preview") || (next === "video" && videoTab === "preview")) {
@@ -2659,11 +2667,16 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       } else {
         scroller.style.removeProperty("--oh-story-compact-bar-height");
       }
-      // DSH 0.1.2 grows the seat with the streaming Todo panel while
-      // --dsh-composer-height keeps reporting the bare input height. Publish the
-      // measurement beside it rather than over it: the CSS takes the larger, so
-      // writing the variable DSH also owns can never turn into a resize duel.
-      scroller.style.setProperty("--oh-story-composer-height", `${String(composerSeat()?.getBoundingClientRect().height ?? 0)}px`);
+      // Publish the seat's measured height beside --dsh-composer-height rather
+      // than over it, so writing a variable DSH also owns can never turn into a
+      // resize duel. DSH 0.1.2 grew the seat with the streaming Todo panel while
+      // its variable reported the bare input height, and DSH 0.2.3-alpha.4
+      // resets its variable to a registered 152px on the seat and inside the
+      // transcript, so rules evaluated there read this measurement instead.
+      // Publish only a real measurement: a valid 0px would override every CSS fallback.
+      const seatHeight = composerSeat()?.getBoundingClientRect().height ?? 0;
+      if (seatHeight > 0) scroller.style.setProperty("--oh-story-composer-height", `${String(seatHeight)}px`);
+      else scroller.style.removeProperty("--oh-story-composer-height");
       scroller.dataset.ohStoryWorkbench = workbench;
       scroller.dataset.ohGameChat = gameChatOpen ? "open" : "closed";
       scroller.dataset.ohVideoChat = videoChatOpen ? "open" : "closed";

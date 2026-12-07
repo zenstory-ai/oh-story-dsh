@@ -460,11 +460,25 @@ export function initialWorkbenchMode(
   games: readonly unknown[],
   videos: readonly unknown[]
 ): WorkbenchMode {
+  return workbenchWithWork(current, files, games, videos) ?? current;
+}
+
+/**
+ * The workbench that holds work, preferring the current one, or `undefined`
+ * while the workspace holds no creative work at all. A blank workspace has no
+ * answer yet: the caller keeps waiting instead of settling on the default.
+ */
+export function workbenchWithWork(
+  current: WorkbenchMode,
+  files: readonly WorkspaceFilePath[],
+  games: readonly unknown[],
+  videos: readonly unknown[]
+): WorkbenchMode | undefined {
   const hasWork = (mode: WorkbenchMode): boolean => mode === "game"
     ? games.length > 0
     : mode === "video" ? videos.length > 0 : files.some((file) => workbenchModeForPath(file.path) === mode);
   if (hasWork(current)) return current;
-  return (["story", "drama", "game", "video"] as const).find(hasWork) ?? current;
+  return (["story", "drama", "game", "video"] as const).find(hasWork);
 }
 
 /** Choose the first useful document when a creative workbench opens. */

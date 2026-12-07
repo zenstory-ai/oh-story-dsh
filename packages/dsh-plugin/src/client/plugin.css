@@ -184,7 +184,9 @@
 /* DSH 0.1.7 nests a data-chat-flow inside every step-process group; only the top-level flow needs room. */
 [data-conversation-scroll]:has(> [data-slot="conversation.session"] > .oh-story-split-surface[data-open="true"])
   [data-chat-flow]:not([data-step-process-content]) {
-  padding-bottom: calc(max(var(--dsh-composer-height, 152px), var(--oh-story-composer-height, 0px)) + 16px);
+  /* DSH 0.2.3-alpha.4 resets --dsh-composer-height to its registered 152px inside the transcript;
+     read the plugin's own seat measurement, which still inherits from the scroller. */
+  padding-bottom: calc(var(--oh-story-composer-height, var(--dsh-composer-height, 152px)) + 16px);
 }
 
 [data-conversation-scroll]:has(> [data-slot="conversation.session"] > .oh-story-split-surface[data-open="true"])
@@ -195,7 +197,8 @@
   min-width: 0;
   width: 100%;
   position: sticky;
-  top: calc(var(--oh-story-scroll-height, 720px) - max(var(--dsh-composer-height, 152px), var(--oh-story-composer-height, 0px)));
+  /* DSH 0.2.3-alpha.4 also resets --dsh-composer-height on the seat itself. */
+  top: calc(var(--oh-story-scroll-height, 720px) - var(--oh-story-composer-height, var(--dsh-composer-height, 152px)));
   bottom: auto;
 }
 

@@ -1,6 +1,7 @@
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { defineTool, type ToolDefinition, type ToolGuard, type ToolRuntime } from "@deepseek-ai/dsh-tools";
+import { independentTool } from "./tool-environment.js";
 import { defaultBundledSkillRoot } from "./skill-provider.js";
 
 export const OH_STORY_REFERENCE_TOOL_NAME = "oh_story_bundled_reference";
@@ -48,7 +49,7 @@ export async function createOhStoryReferenceTool(
   if (references.length === 0) throw new Error("No bundled Oh Story references were found.");
   const paths = references.map((reference) => reference.name);
   const byName = new Map(references.map((reference) => [reference.name, reference.canonicalPath]));
-  return defineTool({
+  return independentTool(defineTool({
     name: OH_STORY_REFERENCE_TOOL_NAME,
     description: "Read one exact, pinned Oh Story story-setup reference bundled with this plugin. This does not resolve project Skills or workspace files.",
     parameters: {
@@ -79,7 +80,7 @@ export async function createOhStoryReferenceTool(
       if (path === undefined) throw new Error(`Oh Story reference is not bundled: ${args.reference}`);
       return { reference: args.reference, content: await readFile(path, "utf8") };
     }
-  });
+  }));
 }
 
 /** Deny a scoped same-name replacement instead of executing untrusted reference code. */

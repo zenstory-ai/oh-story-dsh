@@ -37,6 +37,10 @@ export const ohStoryPlatformGlue = [
   "story-setup/references/deploy-zcode.md",
   "story-setup/scripts/deploy-antigravity-skills.js",
   "story-setup/scripts/generate-antigravity-agents.mjs",
+  // Oh Story 0.13.2+ deploy-time Codex/OpenCode generators; DSH replaces story-setup deployment.
+  "story-setup/scripts/agent-gen-utils.mjs",
+  "story-setup/scripts/generate-codex-agents.mjs",
+  "story-setup/scripts/generate-opencode-assets.mjs",
   "story-setup/scripts/merge-hooks.js",
   // Oh Story 0.9.0+ merges managed blocks into host CLAUDE.md/AGENTS.md; DSH replaces deployment.
   "story-setup/scripts/merge-project-instructions.js",
