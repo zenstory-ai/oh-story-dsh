@@ -11,6 +11,19 @@
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-07
+
+本版本修复 DSH Web / Desktop 上 Oh Story Roles 读不到项目文件的问题。上游 Skills 与宿主兼容范围不变（默认 `0.2.2-rc.5`，并适配 `0.2.3-alpha.4`），既有作品无需迁移，更新插件后新开会话即可生效。
+
+### Fixed
+
+- 修复在 DSH Web / Desktop 上通过 `oh_story_role` 派出的 Role（story-architect、character-designer、narrative-writer、consistency-checker、story-explorer、chapter-extractor 等）只拿到打包参考、读写文件与命令行工具全部缺失的问题（[#167](https://github.com/zenstory-ai/oh-story-dsh/issues/167)）。DSH 把这些工具注册在会话所选的 Agent 预设里，插件 0.1.28 起却只放行全局注册的工具；现在 Role 按自己所在的会话继承预设里的工具，story-review 的 full/lean 审稿、长篇拆文分批提取等流程不再被迫退回主会话单独执行。
+- narrative-writer 与 story-researcher 在 Windows 上改用 DSH 预设提供的 `pwsh`，不再因为只认 `bash` 而没有命令行可用。
+
+### Changed
+
+- 会话所选模式不提供读文件工具时（例如不带文件工具的预设），派需要读项目的 Role 会直接报错并提示换用带文件工具的模式（如 `Standard`），不再派出一个读不了书稿的子代理。
+
 ## [0.1.31] - 2026-12-07
 
 本版本同步上游 Oh Story `0.13.2`，并适配 DeepSeek Harness `0.2.3-alpha.4`（默认线仍为 `0.2.2-rc.5`；Drama Skills `0.14.0`、NovelToGame `0.9.0`、video-recap-skills `0.9.0` 仍是最新发布版本，无需变动）。宿主兼容范围不变，既有小说、短剧、游戏与视频项目无需迁移。

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
+import { scopeParentOf, type ScopeKey } from "@deepseek-ai/dsh-scope";
 import type { ContentBlock } from "@deepseek-ai/dsh-llm";
 import type { Session, SessionId } from "@deepseek-ai/dsh-session";
 import type { SubagentResult } from "@deepseek-ai/dsh-subagent";
@@ -53,12 +54,15 @@ export interface OhStoryRoleSubagents {
 const configuredRoleAgents = new WeakSet<Agent>();
 
 /**
- * Filter requested role tools to names that are both visible to `agent` AND present
- * in the global tool layer (never scope-local-only tools), because DSH's
- * `tools.restrict({ allow })` throws if `allow` contains any non-inherited tool name.
+ * Filter requested role tools to names `agent` both sees and inherits. DSH's
+ * `tools.restrict({ allow })` throws on a name registered only in the Agent's own
+ * scope, and accepts names from the global layer or any enclosing scope. DSH Web
+ * disables the global fs, search, and shell rows and registers them in the Agent
+ * preset's scope, which encloses every Agent bound to it, so the enclosing scope's
+ * view (not the global view) decides what the Agent inherits (#167).
  */
 function restrictableRoleTools(
-  tools: { get?(name: string, scope?: Agent): unknown } | undefined,
+  tools: { get?(name: string, scope?: ScopeKey): unknown } | undefined,
   agent: Agent | undefined,
   requested: readonly string[]
 ): readonly string[] {
@@ -67,7 +71,14 @@ function restrictableRoleTools(
   const expanded = requested.includes("edit") && !requested.includes("apply_patch")
     ? [...requested, "apply_patch"]
     : requested;
-  return expanded.filter((name) => tools.get!(name) !== undefined && tools.get!(name, agent) !== undefined);
+  const enclosing = agent === undefined ? undefined : scopeParentOf(agent);
+  return expanded.filter((name) => tools.get!(name, agent) !== undefined && tools.get!(name, enclosing) !== undefined);
+}
+
+/** Fail the call instead of starting a Role that cannot read the project it was asked about. */
+function assertRoleCanReadProject(role: OhStoryRoleName, allowed: readonly string[]): void {
+  if (!roleTools[role].includes("read") || allowed.includes("read")) return;
+  throw new Error(`Oh Story Role ${role} needs DSH's read tool, but this Session's Agent preset does not provide it. Switch to a preset with file tools (such as standard) and retry.`);
 }
 
 function configureRoleAgent(agent: Agent, role: OhStoryRoleName, persona: string, allow: readonly string[]): void {
@@ -128,11 +139,12 @@ const roleTools: Readonly<Record<OhStoryRoleName, readonly string[]>> = {
   "chapter-extractor": ["read", "glob", "grep", "write", "edit"],
   "character-designer": [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep", "write", "edit"],
   "consistency-checker": [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep"],
-  "narrative-writer": [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep", "write", "edit", "bash"],
+  // DSH presets register bash off Windows and pwsh on Windows; the filter keeps whichever the host has.
+  "narrative-writer": [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep", "write", "edit", "bash", "pwsh"],
   "story-architect": [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep", "write", "edit"],
   // Oh Story 0.8.2 moved benchmark_style_load's procedure into agent-references/benchmark-style-load.md.
   "story-explorer": [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep"],
-  "story-researcher": ["read", "glob", "grep", "bash", "write", "web_search", "web_fetch"]
+  "story-researcher": ["read", "glob", "grep", "bash", "pwsh", "write", "web_search", "web_fetch"]
 };
 
 export function roleToolFilter(role: OhStoryRoleName): { readonly allow: readonly string[] } {
@@ -182,6 +194,7 @@ export async function createOhStoryRoleTool(
       const persona = personas.get(args.role);
       if (persona === undefined) throw new Error(`Oh Story Role ${args.role} is not bundled.`);
       const allowed = restrictableRoleTools(exec.agent.ctx.tools, exec.agent, roleToolFilter(args.role).allow);
+      assertRoleCanReadProject(args.role, allowed);
       const runtime = subagents ?? exec.agent.ctx.get("subagents");
       if (runtime === undefined) throw new Error("oh_story_role requires the DSH subagent runtime.");
       const run = await startRole(runtime, args.role, {

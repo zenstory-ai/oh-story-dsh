@@ -82,8 +82,14 @@ const existingPlaytestNotes = "# 试玩笔记\n\n第一次结算后，按钮反�
 const roleReference = "story-setup/references/agent-references/flow-drafting.md";
 const roleReferenceExcerpt = "日更批次控制（串行逐章，单轮最多 3 章）";
 const roleSmokePrompt = "ROLE_RUNTIME_SMOKE：必须调用 oh_story_role 的 narrative-writer，并返回子角色结果。";
-const roleChildPrompt = `ROLE_CHILD_SMOKE：必须先调用 oh_story_bundled_reference 读取 ${roleReference}，确认内容包含“${roleReferenceExcerpt}”，再回复指定验证文本。`;
-const roleChildReply = "ROLE_CHILD_RESULT：narrative-writer 子 Agent 已读取打包参考并完成。";
+const roleProjectFile = "正文/第001章_军宣新星.md";
+const roleProjectExcerpt = "江晨同志，欢迎你加入我们文工团。";
+const roleChildRequiredTools = [
+  "oh_story_bundled_reference", "read", "glob", "grep", "write", "edit",
+  process.platform === "win32" ? "pwsh" : "bash"
+] as const;
+const roleChildPrompt = `ROLE_CHILD_SMOKE：必须先调用 oh_story_bundled_reference 读取 ${roleReference}，再用 read 读取项目里的 ${roleProjectFile}，再回复指定验证文本。`;
+const roleChildReply = "ROLE_CHILD_RESULT：narrative-writer 子 Agent 已读取打包参考与项目正文并完成。";
 const roleParentReply = "ROLE_PARENT_RESULT：已收到 narrative-writer 子 Agent 结果。";
 const productionIntentSmokePrompt = "PRODUCTION_INTENT_SMOKE：必须调用 oh_story_production，聚焦 EP001 的 SHOT-EP001-008 生产目标。";
 const productionIntentReply = "PRODUCTION_INTENT_RESULT：生产目标聚焦意图已发送。";
@@ -223,19 +229,36 @@ async function startMockDeepSeek(): Promise<MockDeepSeek> {
       const roleChildTurn = serialized.includes(roleChildPrompt) && !serialized.includes(roleSmokePrompt);
       const hasToolResult = messages.slice(lastUserIndex + 1).some(isToolResult);
       let events: MessagesEvent[];
+      if (roleChildTurn) {
+        // DSH Web registers the file and shell tools in the preset scope, not globally (#167):
+        // the child must still be offered them, and the Role restriction must still hide oh_story_role.
+        const offered = ((payload as { readonly tools?: readonly { readonly name?: unknown }[] }).tools ?? [])
+          .map((tool) => tool.name).filter((name): name is string => typeof name === "string");
+        const missing = roleChildRequiredTools.filter((name) => !offered.includes(name));
+        if (missing.length > 0 || offered.includes("oh_story_role")) {
+          requests.push(`role-child-tools-mismatch:${JSON.stringify({ missing, offered })}`);
+          response.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: "narrative-writer child was offered the wrong tools", missing, offered }));
+          return;
+        }
+      }
       if (roleChildTurn && !hasToolResult) {
         requests.push("role-child-reference-start");
         events = messagesToolCall("call_oh_story_reference_smoke", "oh_story_bundled_reference", { reference: roleReference });
       } else if (roleChildTurn) {
-        // The child's own prompt quotes the excerpt, so only a successful tool result proves the read.
+        // The child's own prompt quotes neither excerpt, so only successful tool results prove the reads.
         const toolResults = JSON.stringify(messages.filter(isToolResult));
         if (!toolResults.includes(roleReferenceExcerpt) || /"is_error":true/u.test(toolResults)) {
           requests.push("role-child-reference-missing-result");
-          response.writeHead(422, { "content-type": "application/json" }).end('{"error":"bundled reference result was not returned to the child"}');
+          response.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: "bundled reference result was not returned to the child", toolResults }));
           return;
         }
-        requests.push("role-child-reference-resume");
-        events = messagesText([roleChildReply]);
+        if (!toolResults.includes(roleProjectExcerpt)) {
+          requests.push("role-child-read-start");
+          events = messagesToolCall("call_oh_story_role_read_smoke", "read", { file_path: roleProjectFile });
+        } else {
+          requests.push("role-child-read-resume");
+          events = messagesText([roleChildReply]);
+        }
       } else if ((mutationTurn || todoLayoutTurn || roleParentTurn || productionIntentTurn) && !hasToolResult) {
         const tool = roleParentTurn
           ? { id: "call_oh_story_role_smoke", name: "oh_story_role", args: { role: "narrative-writer", prompt: roleChildPrompt } }
@@ -964,7 +987,7 @@ async function main(): Promise<void> {
         || roleResult.isError === true
         || !serializedRoleEvents.includes(roleChildReply)
         || !serializedRoleEvents.includes(roleParentReply)
-        || JSON.stringify(roleTrace) !== JSON.stringify(["role-parent-start", "role-child-reference-start", "role-child-reference-resume", "role-parent-resume"])) {
+        || JSON.stringify(roleTrace) !== JSON.stringify(["role-parent-start", "role-child-reference-start", "role-child-read-start", "role-child-read-resume", "role-parent-resume"])) {
         throw new Error(`Packaged oh_story_role contract failed: ${JSON.stringify({ roleCalls, roleArguments, roleResult, roleTrace, eventTypes: roleEvents.map((event) => event.type), hasChildReply: serializedRoleEvents.includes(roleChildReply), hasParentReply: serializedRoleEvents.includes(roleParentReply) })}`);
       }
 
