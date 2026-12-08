@@ -1,6 +1,6 @@
 {
   "name": "@oh-story/dsh",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "description": "A DSH plugin for fiction, short-drama, interactive-game, and video-recap production",
   "keywords": [
     "deepseek-harness",
@@ -91,6 +91,7 @@
     "@deepseek-ai/dsh-fs": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
     "@deepseek-ai/dsh-host-webserver": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
     "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
+    "@deepseek-ai/dsh-scope": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
     "@deepseek-ai/dsh-session": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
     "@deepseek-ai/dsh-sandbox-policy": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
     "@deepseek-ai/dsh-skill": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0",
@@ -117,6 +118,7 @@
     "@deepseek-ai/dsh-fs": "0.2.2-rc.5",
     "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.5",
     "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-scope": "0.2.2-rc.5",
     "@deepseek-ai/dsh-session": "0.2.2-rc.5",
     "@deepseek-ai/dsh-sandbox-policy": "0.2.2-rc.5",
     "@deepseek-ai/dsh-skill": "0.2.2-rc.5",

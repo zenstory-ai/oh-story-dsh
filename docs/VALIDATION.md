@@ -1,6 +1,17 @@
 # Validation
 
-Candidate: `@oh-story/dsh` 0.1.31 on DeepSeek Harness `0.2.2-rc.5` (default) and `0.2.3-alpha.4` (alpha). Local aggregate acceptance passed on 2026-12-07.
+Candidate: `@oh-story/dsh` 0.1.32 on DeepSeek Harness `0.2.2-rc.5` (default) and `0.2.3-alpha.4` (alpha). Local aggregate acceptance passed on 2026-12-07.
+
+## 0.1.32 release evidence
+
+0.1.32 fixes #167: `oh_story_role` children on DSH Web / Desktop received only `oh_story_bundled_reference`, because the Role tool filter (since 0.1.28) also required each tool in the global view, while DSH Web registers the fs, search, and shell tools inside the Agent preset's scope. The filter now admits a tool the Agent sees and inherits from its enclosing scope (`scopeParentOf` from the new `@deepseek-ai/dsh-scope` peer, same range as the other DSH peers), Roles that use a shell list both `bash` and `pwsh`, and a project-reading Role fails fast when the preset offers no `read`. Upstream assets and the compatibility range are unchanged.
+
+### Local evidence
+
+- `scripts/native-dsh-smoke.ts` now asserts the tools the narrative-writer child is offered (`oh_story_bundled_reference`, `read`, `glob`, `grep`, `write`, `edit`, and the platform shell; never `oh_story_role`) and has the child `read` a project chapter. Before the fix `pnpm test:dsh` failed with the child offered only `oh_story_bundled_reference`; after it, `pnpm test:dsh` (`0.2.2-rc.5`) and `pnpm test:dsh:alpha` (`0.2.3-alpha.4`) returned `ok: true` with the Role trace `role-parent-start → role-child-reference-start → role-child-read-start → role-child-read-resume → role-parent-resume`.
+- `packages/dsh-plugin/tests/role-tool.test.ts` binds its Agents under a preset scope and models DSH Web's preset-scoped tools; 5 of its cases fail on the 0.1.31 filter, and dropping the enclosing-scope check fails both the own-scope case and the `role-tool-context` scope-local contract.
+- On 2026-12-07, `pnpm verify:release` and `node scripts/release.mjs check --tag v0.1.32` passed: lint, typecheck, 4/4 parity checks, DSH boundary (102 non-plugin files), 373 unit/contract tests across 41 files, build, and packaged real-Chrome E2E on both hosts (`ok: true`, `roleToolE2e: true`).
+- `pnpm test:dsh:real` was not run for this candidate (no DeepSeek credentials in the release environment); the change does not touch provider requests.
 
 ## 0.1.31 release evidence
 

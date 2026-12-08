@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Agent } from "@deepseek-ai/dsh-agent";
+import { bindScopeParent, type ScopeKey } from "@deepseek-ai/dsh-scope";
 import type { Session, SessionId } from "@deepseek-ai/dsh-session";
 import type { ToolExecution, ToolRunContext, ToolRuntime } from "@deepseek-ai/dsh-tools";
 import { describe, expect, it, vi } from "vitest";
@@ -18,7 +19,7 @@ function createRoleHarness(
     readonly output?: readonly { readonly type: "text"; readonly text: string }[];
     readonly stopReason?: "completed" | "max-tokens";
     readonly diagnostic?: string;
-    readonly availableTools?: (name: string) => unknown;
+    readonly availableTools?: (name: string, scope?: ScopeKey) => unknown;
   } = {}
 ) {
   const dispose = vi.fn(async () => {});
@@ -26,7 +27,7 @@ function createRoleHarness(
   const restrict = vi.fn();
   const childSession = { header: { cwd: "/books/demo" } } as unknown as Session;
   const listeners: Array<(payload: { readonly agent: Agent }) => void> = [];
-  const getTool = vi.fn(options.availableTools ?? (() => ({})));
+  const getTool = vi.fn(options.availableTools ?? presetScopedTools());
   const startActivation = vi.fn(async (spec: { readonly childId: SessionId }) => {
     const childAgent = {
       id: spec.childId,
@@ -39,6 +40,7 @@ function createRoleHarness(
             : undefined
       }
     } as unknown as Agent;
+    bindScopeParent(childAgent, presetScope);
     for (const listener of listeners) listener({ agent: childAgent });
     return {
       childId: spec.childId,
@@ -62,6 +64,7 @@ function createRoleHarness(
       }
     }
   } as unknown as Agent;
+  bindScopeParent(agent, presetScope);
   return {
     agent,
     childSession,
@@ -71,6 +74,25 @@ function createRoleHarness(
     startActivation,
     subagents: { startActivation } as unknown as OhStoryRoleSubagents
   };
+}
+
+/** The Agent preset scope every harness Agent is bound under, as DSH's preset registry binds them. */
+const presetScope: ScopeKey = {};
+
+/**
+ * Tool lookup shaped like DSH Web (#167): the global view holds only plugin tools, while
+ * the fs, search, and shell tools are registered inside the Agent preset's scope, so they
+ * resolve for the preset and every Agent under it. A POSIX preset registers bash; a
+ * Windows one registers pwsh. `agentOwn` tools exist only in each Agent's own scope.
+ */
+function presetScopedTools(shell: "bash" | "pwsh" = "bash", agentOwn: readonly string[] = []) {
+  const globalTools = new Set<string>([OH_STORY_REFERENCE_TOOL_NAME, OH_STORY_ROLE_TOOL_NAME]);
+  const presetTools = new Set<string>(["read", "glob", "grep", "write", "edit", "apply_patch", shell, "web_search", "web_fetch"]
+    .filter((name) => !agentOwn.includes(name)));
+  return (name: string, scope?: ScopeKey): unknown =>
+    globalTools.has(name)
+    || (scope !== undefined && presetTools.has(name))
+    || (scope !== undefined && scope !== presetScope && agentOwn.includes(name)) ? {} : undefined;
 }
 
 const roleRoot = resolve(import.meta.dirname, "../../knowledge/oh-story/roles");
@@ -91,12 +113,14 @@ const UPSTREAM_TOOLS: Readonly<Record<string, string>> = {
  *   story-setup/references/agent-references, which upstream reads with Read
  *   from the deployed skill directory and DSH serves as pinned plugin resources;
  * - web_search and web_fetch for story-researcher, whose body falls back to
- *   WebSearch/webReader when CDP is unavailable.
+ *   WebSearch/webReader when CDP is unavailable;
+ * - pwsh beside bash, because DSH presets register pwsh instead of bash on Windows.
  */
-function pluginExtras(role: string, body: string): readonly string[] {
+function pluginExtras(role: string, body: string, tools: readonly string[]): readonly string[] {
   return [
     ...body.includes("agent-references") ? [OH_STORY_REFERENCE_TOOL_NAME] : [],
-    ...role === "story-researcher" ? ["web_search", "web_fetch"] : []
+    ...role === "story-researcher" ? ["web_search", "web_fetch"] : [],
+    ...tools.includes("bash") ? ["pwsh"] : []
   ];
 }
 
@@ -125,10 +149,10 @@ describe("native Oh Story Role tool", () => {
     });
     expect(roleToolFilter("story-explorer")).toEqual({ allow: [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep"] });
     expect(roleToolFilter("narrative-writer")).toEqual({
-      allow: [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep", "write", "edit", "bash"]
+      allow: [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep", "write", "edit", "bash", "pwsh"]
     });
     expect(roleToolFilter("story-researcher")).toEqual({
-      allow: ["read", "glob", "grep", "bash", "write", "web_search", "web_fetch"]
+      allow: ["read", "glob", "grep", "bash", "pwsh", "write", "web_search", "web_fetch"]
     });
   });
 
@@ -145,7 +169,7 @@ describe("native Oh Story Role tool", () => {
       expect(tools.length, role).toBeGreaterThan(0);
       const allow = roleToolFilter(role).allow;
       expect(new Set(allow).size, role).toBe(allow.length);
-      expect([...allow].sort(), role).toEqual([...tools, ...pluginExtras(role, source.slice(match![0].length))].sort());
+      expect([...allow].sort(), role).toEqual([...tools, ...pluginExtras(role, source.slice(match![0].length), tools)].sort());
       for (const tool of disallowed) expect(allow, `${role} must not get ${tool}`).not.toContain(tool);
     }
   });
@@ -154,6 +178,7 @@ describe("native Oh Story Role tool", () => {
     // Oh Story 0.8.0: tools [Read, Glob, Grep, Write, Edit], disallowedTools [Bash].
     expect(roleToolFilter("chapter-extractor")).toEqual({ allow: ["read", "glob", "grep", "write", "edit"] });
     expect(roleToolFilter("chapter-extractor").allow).not.toContain("bash");
+    expect(roleToolFilter("chapter-extractor").allow).not.toContain("pwsh");
   });
 
   it("labels each child with its Role and records it on the child Session", async () => {
@@ -218,7 +243,7 @@ describe("native Oh Story Role tool", () => {
   it("removes unavailable bundled-reference access instead of promising unreadable Role references", async () => {
     const harness = createRoleHarness({
       output: [{ type: "text", text: "降级结果" }],
-      availableTools: (name) => name === OH_STORY_REFERENCE_TOOL_NAME ? undefined : {}
+      availableTools: (name, scope) => name === OH_STORY_REFERENCE_TOOL_NAME ? undefined : presetScopedTools()(name, scope)
     });
     const callId = "call-no-reference" as ToolRunContext["callId"];
     const tool = await createOhStoryRoleTool(harness.subagents);
@@ -261,8 +286,7 @@ describe("native Oh Story Role tool", () => {
     const harness = createRoleHarness({
       output: [],
       stopReason: "max-tokens",
-      diagnostic: "truncated",
-      availableTools: () => undefined
+      diagnostic: "truncated"
     });
     const callId = "call-2" as ToolRunContext["callId"];
     const tool = await createOhStoryRoleTool(harness.subagents);
@@ -278,7 +302,68 @@ describe("native Oh Story Role tool", () => {
       deferContext: vi.fn(),
       concludeTurn: vi.fn()
     })).rejects.toThrow(/max-tokens.*truncated/u);
-    expect(harness.restrict).toHaveBeenCalledWith({ allow: [] });
+    expect(harness.restrict).toHaveBeenCalledWith({ allow: [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep"] });
     expect(harness.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("grants the Windows preset's pwsh where bash is absent", async () => {
+    const harness = createRoleHarness({ availableTools: presetScopedTools("pwsh") });
+    const callId = "call-windows" as ToolRunContext["callId"];
+    const tool = await createOhStoryRoleTool(harness.subagents);
+    const execute = tool.execute as (args: { readonly role: "narrative-writer"; readonly prompt: string }, exec: ToolRunContext) => Promise<unknown>;
+    await execute({ role: "narrative-writer", prompt: "在 Windows 上起草正文" }, {
+      agent: harness.agent,
+      signal: new AbortController().signal,
+      callId,
+      rootCallId: callId,
+      name: OH_STORY_ROLE_TOOL_NAME,
+      arguments: {},
+      token: Symbol("tool") as ToolRunContext["token"],
+      deferContext: vi.fn(),
+      concludeTurn: vi.fn()
+    });
+    expect(harness.restrict).toHaveBeenCalledWith({
+      allow: [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob", "grep", "write", "edit", "pwsh", "apply_patch"]
+    });
+  });
+
+  it("leaves an Agent's own-scope tools out of the allow list, which DSH would reject", async () => {
+    const harness = createRoleHarness({ availableTools: presetScopedTools("bash", ["grep"]) });
+    const callId = "call-own-scope" as ToolRunContext["callId"];
+    const tool = await createOhStoryRoleTool(harness.subagents);
+    const execute = tool.execute as (args: { readonly role: "story-explorer"; readonly prompt: string }, exec: ToolRunContext) => Promise<unknown>;
+    await execute({ role: "story-explorer", prompt: "查询伏笔" }, {
+      agent: harness.agent,
+      signal: new AbortController().signal,
+      callId,
+      rootCallId: callId,
+      name: OH_STORY_ROLE_TOOL_NAME,
+      arguments: {},
+      token: Symbol("tool") as ToolRunContext["token"],
+      deferContext: vi.fn(),
+      concludeTurn: vi.fn()
+    });
+    expect(harness.restrict).toHaveBeenCalledWith({ allow: [OH_STORY_REFERENCE_TOOL_NAME, "read", "glob"] });
+  });
+
+  it("refuses to start a project-reading Role when the preset gives no read tool", async () => {
+    const harness = createRoleHarness({
+      availableTools: (name) => name === OH_STORY_REFERENCE_TOOL_NAME ? {} : undefined
+    });
+    const callId = "call-no-read" as ToolRunContext["callId"];
+    const tool = await createOhStoryRoleTool(harness.subagents);
+    const execute = tool.execute as (args: { readonly role: "consistency-checker"; readonly prompt: string }, exec: ToolRunContext) => Promise<unknown>;
+    await expect(execute({ role: "consistency-checker", prompt: "检查第 1 章" }, {
+      agent: harness.agent,
+      signal: new AbortController().signal,
+      callId,
+      rootCallId: callId,
+      name: OH_STORY_ROLE_TOOL_NAME,
+      arguments: {},
+      token: Symbol("tool") as ToolRunContext["token"],
+      deferContext: vi.fn(),
+      concludeTurn: vi.fn()
+    })).rejects.toThrow(/consistency-checker needs DSH's read tool/u);
+    expect(harness.startActivation).not.toHaveBeenCalled();
   });
 });
