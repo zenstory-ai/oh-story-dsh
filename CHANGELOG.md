@@ -13,7 +13,7 @@
 
 ## [0.1.33] - 2026-12-13
 
-本版本同步上游 Drama Skills `0.14.1`，并适配 DeepSeek Harness `0.3.0-rc.1`（npm `next`；默认线仍为 `0.2.2-rc.5`，`0.2.3-alpha.4` 继续支持；Oh Story `0.13.2`、NovelToGame `0.9.0`、video-recap-skills `0.9.0` 仍是最新发布版本）。另修复用 `apply_patch` 改写正文时长篇写作门禁不生效的问题。既有小说、短剧、游戏与视频项目无需迁移。
+本版本同步上游 Drama Skills `0.14.1`，并适配 DeepSeek Harness `0.3.0-rc.1`（npm `next`；默认线仍为 `0.2.2-rc.5`，`0.2.3-alpha.4` 继续支持；Oh Story `0.13.2`、NovelToGame `0.9.0`、video-recap-skills `0.9.0` 仍是最新发布版本）。另按插件架构审查做了一轮加固：短剧与视频解说的付费生成改由新工具 `oh_story_media_run` 传入 Key（此前 DSH 会把 Key 从 Agent 的 shell 中清掉）、同名 Skill 遮蔽插件版时给出提示、修复用 `apply_patch` 改写正文时长篇写作门禁不生效的问题，并收紧游戏试玩的源隔离。DSH `0.2.3` 线的下限升到 `alpha.4`，插件接口的错误格式改为 `{ code, message }`（直接调用 `/api/oh-story/*` 的脚本需调整）。既有小说、短剧、游戏与视频项目无需迁移。
 
 ### Added
 
