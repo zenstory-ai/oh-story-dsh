@@ -82,7 +82,8 @@ describe("oh_story_media_run", () => {
     expect(JSON.parse(result.stdout)).toEqual({ ARK_API_KEY: "[ARK_API_KEY redacted]", OPENAI_API_KEY: "[OPENAI_API_KEY redacted]", SEEDANCE_MODEL: "seedance-1" });
     expect(result.forwarded).toEqual(["OPENAI_API_KEY", "ARK_API_KEY"]);
     // A key the script echoes never reaches the model.
-    expect(result.stderr).toBe("echo:[OPENAI_API_KEY redacted]\n");
+    // Windows shells end the echoed line with CRLF; the redaction is what this pins.
+    expect(result.stderr.replace(/\r\n/gu, "\n")).toBe("echo:[OPENAI_API_KEY redacted]\n");
     expect(JSON.stringify(spawned.at(-1)?.argv)).not.toContain("sk-host-openai");
     expect(spawned.at(-1)?.cwd).toBe(probeRoot);
   });

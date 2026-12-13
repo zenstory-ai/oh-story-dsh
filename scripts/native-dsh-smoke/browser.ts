@@ -196,7 +196,20 @@ export async function workspaceInSidebar(page: Page, workspaceTitle: string): Pr
     }
   }
   await workspaceRow.waitFor({ state: "visible", timeout: 10_000 });
-  if (await workspaceRow.getAttribute("aria-expanded") !== "true") await workspaceRow.click();
+  // DSH may expand the active Workspace on its own right after navigation, so a single
+  // check-then-click can collapse a row that was just expanding. Converge on the expanded state.
+  const expandedWithin = async (milliseconds: number): Promise<boolean> => {
+    const deadline = Date.now() + milliseconds;
+    do {
+      if (await workspaceRow.getAttribute("aria-expanded") === "true") return true;
+      await page.waitForTimeout(100);
+    } while (Date.now() < deadline);
+    return false;
+  };
+  for (let attempt = 0; !await expandedWithin(attempt === 0 ? 750 : 2_000); attempt += 1) {
+    if (attempt === 4) throw new Error(`Workspace ${workspaceTitle} did not stay expanded in the DSH sidebar.`);
+    await workspaceRow.click();
+  }
   return workspaceRow;
 }
 
