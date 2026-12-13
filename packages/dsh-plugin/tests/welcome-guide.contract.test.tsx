@@ -1,7 +1,7 @@
 import { Context } from "@deepseek-ai/cordis";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { Config, readWelcomeGuideConfig } from "../src/index.js";
+import { Config, readWelcomeGuideConfig } from "../src/config.js";
 import {
   OhStoryPluginConfig,
   WELCOME_STARTERS,
@@ -68,7 +68,7 @@ describe("welcomeGuide Host Config contract", () => {
     expect(readWelcomeGuideConfig(disabled.welcomeGuide)).toBe(false);
 
     let live = true;
-    const volatileRef = { get: () => live };
+    const volatileRef = { get: () => live } as unknown as Config["welcomeGuide"];
     expect(readWelcomeGuideConfig(volatileRef)).toBe(true);
     live = false;
     expect(readWelcomeGuideConfig(volatileRef)).toBe(false);

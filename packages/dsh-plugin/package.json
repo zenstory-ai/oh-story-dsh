@@ -2,6 +2,7 @@
   "name": "@oh-story/dsh",
   "version": "0.1.33",
   "description": "A DSH plugin for fiction, short-drama, interactive-game, and video-recap production",
+  "icon": "./icon.svg",
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
@@ -32,7 +33,7 @@
   },
   "engines": {
     "node": ">=24.0.0",
-    "dsh": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0"
+    "dsh": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0"
   },
   "type": "module",
   "main": "./lib/index.js",
@@ -46,7 +47,8 @@
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "dsh": {
     "bundle": {
@@ -54,9 +56,12 @@
     },
     "client": {
       "inject": [
-        "@deepseek-ai/dsh-client-store",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-chat",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-ui-tool"
       ],
       "platform": "web"
@@ -64,7 +69,9 @@
   },
   "files": [
     "cordis.patch.yml",
+    "icon.svg",
     "lib/**/*",
+    "locale/*.json",
     "LICENSE",
     "README.md"
   ],
@@ -77,31 +84,13 @@
   },
   "license": "MIT",
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.1.0 || ^4.2.0-alpha.1",
-    "@deepseek-ai/dsh-agent": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-api-session-controller": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-client-store": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-chat": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-layout": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-session": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-client-ui-tool": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-fs": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-host-webserver": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-scope": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-session": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-sandbox-policy": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-skill": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-subagent": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-typert-registry": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/dsh-util-values": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
-    "@deepseek-ai/schemastery": "^3.19.0 || ^3.20.0-alpha.1",
-    "react": "^18.3.1 || ^19.0.0",
-    "react-dom": "^18.3.1 || ^19.0.0"
+    "@deepseek-ai/dsh-fs": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
+    "@deepseek-ai/dsh-scope": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
+    "@deepseek-ai/dsh-session": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
+    "@deepseek-ai/dsh-skill": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0",
+    "@deepseek-ai/schemastery": "^3.19.0 || ^3.20.0-alpha.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
@@ -118,9 +107,9 @@
     "@deepseek-ai/dsh-fs": "0.2.2-rc.5",
     "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.5",
     "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-sandbox-policy": "0.2.2-rc.5",
     "@deepseek-ai/dsh-scope": "0.2.2-rc.5",
     "@deepseek-ai/dsh-session": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-sandbox-policy": "0.2.2-rc.5",
     "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
     "@deepseek-ai/dsh-subagent": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",

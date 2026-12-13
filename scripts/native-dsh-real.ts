@@ -17,9 +17,10 @@ import {
   stopDshProcess,
   type HistoryEvent,
 } from "./native-dsh-helpers.js";
+import { defaultLine, loadHosts } from "./dsh-hosts.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dshVersion = process.argv[2] ?? process.env.DSH_TEST_VERSION ?? "0.2.2-rc.5";
+const dshVersion = process.argv[2] ?? process.env.DSH_TEST_VERSION ?? defaultLine(await loadHosts(repositoryRoot)).version;
 
 function run(command: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): void {
   const result = spawnSync(command, args, { cwd: repositoryRoot, env, encoding: "utf8", stdio: "pipe" });

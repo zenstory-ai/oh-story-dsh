@@ -31,6 +31,18 @@ DEEPSEEK_API_KEY_FILE=/path/to/key pnpm test:dsh:real
 
 测试脚本会使用独立的临时 DSH home 与作品目录，错误和日志均会脱敏；请勿把凭据写入仓库文件。
 
+## DSH 宿主线
+
+插件支持的 DeepSeek Harness 版本线只在根目录 [`dsh-hosts.json`](dsh-hosts.json) 声明：每条线写明经冒烟验证的精确版本、兼容范围（下限就是该版本）、Node 要求与对应的 `test:dsh*` 脚本；第一条是默认线，开发依赖与 `pnpm-workspace.yaml` 的 overrides 都钉在它上面。增删或升级宿主线时只改这个文件，然后：
+
+```bash
+pnpm hosts:write     # 生成 engines.dsh、peer 范围、devDependencies、workspace overrides、test:dsh* 脚本、CI 冒烟矩阵与 README 兼容说明
+pnpm install         # 更新 lockfile
+pnpm hosts:check     # pnpm verify 的一部分：任一生成位置或文档里的版本与 dsh-hosts.json 不一致即失败
+```
+
+宿主是否接纳插件只看 `engines.dsh`（声明了它，DSH 就忽略 peer 范围）。`peerDependencies` 只放 Host 包 `lib/index.js` 运行时真正导入、必须与 DSH 共享实例的包；纯类型、浏览器端（由 DSH 模块表提供）与 React 只放 `devDependencies`。构建会核对这两者，peer 未被导入或导入了未声明的包都会失败；浏览器包也会在构建时用桩 `__ModuleLoader__` 执行一遍，确认手写的注册 banner 有效、只请求 DSH 基线模块，且 `dsh.client.inject` 与客户端源码实际使用的 DSH 客户端包一致。
+
 ## 上游知识资产
 
 - Oh Story：`packages/knowledge/oh-story`

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { URL } from "node:url";
 import test from "node:test";
 
 import { declaredDshVersions, dshUpdates, planIssueActions, skillSets, skillUpdate } from "./upstream-updates.mjs";
@@ -15,24 +17,24 @@ test("a skill set is reported only when the latest release has commits the pin l
   assert.equal(skillUpdate(videoRecap, manifest, release("v0.6.2"), "diverged")?.version, "0.6.2");
 });
 
-test("DSH dist-tags on declared versions or range bounds are not updates", () => {
-  const declared = declaredDshVersions({
-    peerDependencies: { "@deepseek-ai/dsh-agent": ">=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-alpha.1 <0.2.2-0" },
-    devDependencies: { "@deepseek-ai/dsh-agent": "0.2.1-alpha.1" },
-  });
+const line = (id, version) => ({ id, version, range: `>=${version} <9.9.9-0`, node: ">=24.9.0", script: id === "default" ? "test:dsh" : `test:dsh:${id}`, ciLabel: version });
+
+test("declared DSH versions are exactly the host lines in dsh-hosts.json", () => {
+  const declared = declaredDshVersions({ lines: [line("default", "0.2.0-rc.2"), line("alpha", "0.2.1-alpha.1")] });
   assert.deepEqual([...declared].sort(), ["0.2.0-rc.2", "0.2.1-alpha.1"]);
   const updates = dshUpdates({ latest: "0.2.0", next: "0.2.0", alpha: "0.2.1-alpha.1", canary: "0.2.1-0" }, declared);
   assert.deepEqual(updates.map((update) => update.version), ["0.2.0", "0.2.1-0"]);
+  assert.throws(() => declaredDshVersions({ lines: [] }), /no host lines/);
 });
 
-test("three declared DSH lines: the rc line is covered, an older alpha on the same minor is not", () => {
-  const declared = declaredDshVersions({
-    peerDependencies: { "@deepseek-ai/dsh-agent": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0" },
-    devDependencies: { "@deepseek-ai/dsh-agent": "0.2.2-rc.5" },
-  });
-  assert.deepEqual([...declared].sort(), ["0.2.2-rc.5", "0.2.3-alpha.3", "0.3.0-rc.1"]);
+test("three declared DSH lines: a tested version is covered, an untested alpha is not", async () => {
+  const hosts = JSON.parse(await readFile(new URL("../dsh-hosts.json", import.meta.url), "utf8"));
+  const declared = declaredDshVersions(hosts);
+  assert.deepEqual([...declared].sort(), ["0.2.2-rc.5", "0.2.3-alpha.4", "0.3.0-rc.1"]);
   const updates = dshUpdates({ latest: "0.2.2-rc.5", next: "0.3.0-rc.1", alpha: "0.3.0-alpha.1" }, declared);
   assert.deepEqual(updates.map((update) => update.version), ["0.3.0-alpha.1"]);
+  // The dropped 0.2.3-alpha.3 lower bound is no longer a declared version.
+  assert.deepEqual(dshUpdates({ alpha: "0.2.3-alpha.3" }, declared).map((update) => update.version), ["0.2.3-alpha.3"]);
 });
 
 test("each dependency version opens one issue ever, and a newer skill release supersedes the open one", () => {

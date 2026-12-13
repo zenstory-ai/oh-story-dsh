@@ -18,10 +18,18 @@
 ### Added
 
 - **适配 DeepSeek Harness `0.3.0-rc.1`（npm `next`，[#172](https://github.com/zenstory-ai/oh-story-dsh/issues/172)）**：宿主兼容范围新增 `>=0.3.0-rc.1 <0.3.1-0`，默认线仍为 `0.2.2-rc.5`，`0.2.3-alpha.4` 继续支持。DSH 0.3.0 把工具的执行环境字段由 `environment` 改名为 `host`；插件的 `oh_story_role`、`oh_story_bundled_reference` 与短剧生产工具同时声明两种写法，会话选择了远程执行主机时不会再被 DSH 以 `HOST_UNSUPPORTED` 拒绝，写作门禁也能继续识别绑定到远程主机的写入、不拿本机文件去判断。与 DSH 自带的子代理一样，`oh_story_role` 派出的 Role 仍从本机开始运行，不继承父会话选择的远程主机。
+- DSH「插件」页现在显示 Oh Story 的中英文名称、简介与图标（`locale/en.json`、`locale/zh.json`、`icon.svg`），不再只显示 npm 包名；插件的三个配置项（`editorMaxBytes`、`trustedHosts`、`welcomeGuide`）补上中英文说明，`trustedHosts` 写明每加一项会让该地址获得哪些访问权限。
 
 ### Changed
 
+- **DSH `0.2.3` 线的兼容下限由 `0.2.3-alpha.3` 收窄为 `0.2.3-alpha.4`**：alpha.3 从未经过打包冒烟验证（两者的模型目录接口不同），npm `alpha` 也早已更新。`engines.dsh` 现为 `>=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0`；仍在用 DSH `0.2.3-alpha.3` 的用户请升级到 `0.2.3-alpha.4`，否则安装与启动时 DSH 会拒绝加载本插件。
+- npm 包的 `peerDependencies` 从 25 个减为 7 个，只保留 Host 运行时真正导入、必须与 DSH 共享实例的包（`dsh-fs`、`dsh-llm`、`dsh-scope`、`dsh-session`、`dsh-skill`、`dsh-tools` 与 Schemastery）；Cordis、浏览器端 DSH 包与 React 不再列为 peer。DSH 是否接纳插件仍只看 `engines.dsh`，安装方式不变。
+- 发布包不再附带上游 video-recap-skills 的 `CHANGELOG.md` 以及 NovelToGame、video-recap-skills 仓库根目录的 README（运行时从不读取）；Skill 内的参考文档与脚本不受影响。
 - 同步 [Drama Skills 0.14.1](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.1)（`fae8c424cfce276224f8368ae8c311e2225d3546`，12 Skills，[#170](https://github.com/zenstory-ai/oh-story-dsh/issues/170)）：`short-drama-video-prompts` 新增 HappyWan / happywan-prime 视频提示词模型卡（`happywan.md`，首尾帧与参考素材互斥、内置投产单任务最多 16 份参考）；`short-drama-produce` 新增生成服务内容审核拒绝的分流处理（拆分、改写或换参考都算新的付费任务，需重新确认）；`short-drama-develop` 按原著篇幅决定取材范围并在分集表记录 `source_chapters`；`short-drama-write` 明确一场戏只写一个时间、一个地点。
+
+### Removed
+
+- `@oh-story/dsh` 根入口只导出 Cordis 插件所需的 `name`、`inject`、`Config`、`apply` 与默认对象，不再导出 Skill provider、Role 工具、工作区路由、Drama 适配器等内部辅助函数与类型；这些从来不是公开接口，DSH 加载插件不受影响。
 
 ### Fixed
 

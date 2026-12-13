@@ -66,13 +66,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Generated from dsh-hosts.json by `pnpm hosts:write`; `pnpm hosts:check` fails on drift.
         include:
+          # dsh-hosts:begin smoke-matrix
           - label: current
             script: test:dsh
           - label: 0.2.3-alpha.4
             script: test:dsh:alpha
           - label: 0.3.0-rc.1
             script: test:dsh:next
+          # dsh-hosts:end
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

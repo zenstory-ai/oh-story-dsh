@@ -53,7 +53,9 @@ npx -y @deepseek-ai/dsh@0.2.2-rc.5 web
 
 Keep the terminal open; if the browser does not launch automatically, open the full `http://127.0.0.1:3080/?token=...` URL printed in the terminal (first-time login uses the `token` query parameter). Add a provider and API key under **Settings → Models** or export `DEEPSEEK_API_KEY` before launching; to browse local projects without an API key, click **Configure later** in the first-run guide.
 
-Use the **same DSH version** for both `plugin add` and `web` (`>=0.2.2-rc.5 <0.2.3-0`, `>=0.2.3-alpha.3 <0.2.4-0`, and `>=0.3.0-rc.1 <0.3.1-0` are supported; update both commands together if you run `0.2.3-alpha.4` or `0.3.0-rc.1`. For older DSH `<0.2.2-rc.5`, pin `@oh-story/dsh@0.1.28` or upgrade DSH).
+<!-- dsh-hosts:begin readme-en -->
+Use the **same DSH version** for both `plugin add` and `web` (`>=0.2.2-rc.5 <0.2.3-0`, `>=0.2.3-alpha.4 <0.2.4-0`, and `>=0.3.0-rc.1 <0.3.1-0` are supported; update both commands together if you run `0.2.3-alpha.4` or `0.3.0-rc.1`; `0.2.3-alpha.4` and `0.3.0-rc.1` need Node.js 24.22.3+ or 26.13.1+. For older DSH `<0.2.2-rc.5`, pin `@oh-story/dsh@0.1.28` or upgrade DSH).
+<!-- dsh-hosts:end -->
 
 <details>
 <summary>Install the prebuilt tarball from GitHub Releases</summary>

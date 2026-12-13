@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import { build, transform } from "esbuild";
 
 import { isLocalArtifactPath } from "../packages/dsh-plugin/build-path-policy.js";
 import { matchesExcludedPrefix } from "./asset-sync-utils.js";
 import { dramaPlatformGlue, dramaRoot } from "./drama-assets.js";
+import { clientSourcePackages, clientViolations, evaluateClientRegistration, peerViolations, type PluginManifest } from "./dsh-packaging.js";
 import { ohStoryPlatformGlue, ohStoryRoot } from "./knowledge-assets.js";
 import { novelToGameRoot } from "./novel-to-game-assets.js";
 import { videoRecapPlatformGlue, videoRecapRoot } from "./video-recap-assets.js";
@@ -22,6 +23,17 @@ const ohStoryBundleExcluded = [
 ];
 const dramaBundleExcluded = dramaPlatformGlue.map((entry) => `skills/${entry}`);
 const videoRecapBundleExcluded = videoRecapPlatformGlue.map((entry) => `skills/${entry}`);
+
+/**
+ * Upstream release history and repository READMEs at a knowledge root are not read by any Skill,
+ * Role or script at runtime; they only add weight to the tarball. Skill-local documents stay.
+ */
+function isKnowledgeRootDoc(bundledPath: string): boolean {
+  return /^(?:CHANGELOG|HISTORY|README)[^/]*\.md$/iu.test(bundledPath);
+}
+
+/** Unpacked `lib/` budget; the current build is ~9.3 MB, mostly pinned upstream knowledge and source maps. */
+const LIB_BYTES_BUDGET = 12_000_000;
 
 await rm(outputRoot, { recursive: true, force: true });
 await mkdir(outputRoot, { recursive: true });
@@ -89,6 +101,7 @@ await cp(ohStoryRoot, resolve(outputRoot, "oh-story"), {
   filter: (source) => {
     const bundledPath = relative(ohStoryRoot, source).replaceAll("\\", "/");
     return !isLocalArtifactPath(ohStoryRoot, source)
+      && !isKnowledgeRootDoc(bundledPath)
       && !matchesExcludedPrefix(bundledPath, ohStoryBundleExcluded);
   }
 });
@@ -98,6 +111,7 @@ await cp(dramaRoot, resolve(outputRoot, "drama"), {
   filter: (source) => {
     const bundledPath = relative(dramaRoot, source).replaceAll("\\", "/");
     return !isLocalArtifactPath(dramaRoot, source)
+      && !isKnowledgeRootDoc(bundledPath)
       && !matchesExcludedPrefix(bundledPath, dramaBundleExcluded);
   }
 });
@@ -105,6 +119,7 @@ await cp(dramaRoot, resolve(outputRoot, "drama"), {
 await cp(novelToGameRoot, resolve(outputRoot, "novel-to-game"), {
   recursive: true,
   filter: (source) => !isLocalArtifactPath(novelToGameRoot, source)
+    && !isKnowledgeRootDoc(relative(novelToGameRoot, source).replaceAll("\\", "/"))
 });
 
 await cp(videoRecapRoot, resolve(outputRoot, "video-recap"), {
@@ -112,6 +127,7 @@ await cp(videoRecapRoot, resolve(outputRoot, "video-recap"), {
   filter: (source) => {
     const bundledPath = relative(videoRecapRoot, source).replaceAll("\\", "/");
     return !isLocalArtifactPath(videoRecapRoot, source)
+      && !isKnowledgeRootDoc(bundledPath)
       && !matchesExcludedPrefix(bundledPath, videoRecapBundleExcluded);
   }
 });
@@ -159,4 +175,46 @@ for (const forbidden of ["react-dom.development", "react.development", "process.
 const clientBytes = Buffer.byteLength(clientBundle);
 if (clientBytes > 400_000) {
   throw new Error(`Browser bundle exceeds the 400 KB release budget: ${String(clientBytes)} bytes`);
+}
+
+const manifest = JSON.parse(await readFile(resolve(packageRoot, "package.json"), "utf8")) as PluginManifest & { readonly name: string };
+const peerProblems = peerViolations(hostBundle, manifest);
+if (peerProblems.length > 0) throw new Error(`Host bundle and peerDependencies disagree:\n${peerProblems.join("\n")}`);
+
+// The banner is hand-written: prove it registers one factory under the package name, then
+// materialize it against stub modules to learn exactly which module-table entries it requests.
+const registration = evaluateClientRegistration(clientBundle);
+if (registration.id !== manifest.name) {
+  throw new Error(`Browser bundle registers ${registration.id}, expected the package name ${manifest.name}.`);
+}
+if (registration.exports.name !== "oh-story" || typeof registration.exports.apply !== "function") {
+  throw new Error("Browser bundle factory must export the oh-story client plugin (name and apply).");
+}
+async function sourceFiles(directory: string): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = resolve(directory, entry.name);
+    if (entry.isDirectory()) files.push(...await sourceFiles(path));
+    else if (/\.tsx?$/u.test(entry.name)) files.push(await readFile(path, "utf8"));
+  }
+  return files;
+}
+const clientProblems = clientViolations(manifest, registration.requests, clientSourcePackages(await sourceFiles(resolve(packageRoot, "src/client"))));
+if (clientProblems.length > 0) throw new Error(`Browser bundle and dsh.client disagree:\n${clientProblems.join("\n")}`);
+
+for (const doc of ["video-recap/CHANGELOG.md", "video-recap/README.md", "novel-to-game/README.md"]) {
+  if (await access(resolve(outputRoot, doc)).then(() => true, () => false)) throw new Error(`Release bundle retained non-runtime upstream document: ${doc}`);
+}
+
+async function directoryBytes(directory: string): Promise<number> {
+  let total = 0;
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = resolve(directory, entry.name);
+    total += entry.isDirectory() ? await directoryBytes(path) : (await stat(path)).size;
+  }
+  return total;
+}
+const libBytes = await directoryBytes(outputRoot);
+if (libBytes > LIB_BYTES_BUDGET) {
+  throw new Error(`lib/ exceeds the ${String(LIB_BYTES_BUDGET)}-byte release budget: ${String(libBytes)} bytes. Exclude non-runtime files before raising the budget.`);
 }

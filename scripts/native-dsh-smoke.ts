@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, request as httpRequest, type Server as HttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,10 +19,12 @@ import {
   stopDshProcess,
   type HistoryEvent,
 } from "./native-dsh-helpers.js";
+import { defaultLine, loadHosts } from "./dsh-hosts.js";
+import { TARBALL_BYTES_BUDGET } from "./dsh-packaging.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // An explicit argument wins, so `test:dsh:alpha` / `test:dsh:next` always test the line they name.
-const dshVersion = process.argv[2] ?? process.env.DSH_TEST_VERSION ?? "0.2.2-rc.5";
+const dshVersion = process.argv[2] ?? process.env.DSH_TEST_VERSION ?? defaultLine(await loadHosts(repositoryRoot)).version;
 /** ChatFlow may wrap rows in its slot; nested process rows do not belong to the main tail. */
 const CHAT_FLOW_ROW_SELECTOR = ":is([data-chat-flow-key], [data-chat-running]):not([data-step-process-content] *)";
 const demoFramesDirectory = process.env.OH_STORY_DEMO_FRAMES_DIR;
@@ -665,8 +667,13 @@ async function main(): Promise<void> {
     const archive = spawnSync("tar", ["-tzf", archivePath], { cwd: repositoryRoot, encoding: "utf8", stdio: "pipe" });
     if (archive.status !== 0) throw new Error(`Could not inspect plugin tarball:\n${archive.stderr}`);
     const entries = new Set(archive.stdout.split(/\r?\n/u).filter((entry) => entry !== ""));
+    const tarballBytes = (await stat(archivePath)).size;
+    if (tarballBytes > TARBALL_BYTES_BUDGET) {
+      throw new Error(`Plugin tarball is ${String(tarballBytes)} bytes, over the ${String(TARBALL_BYTES_BUDGET)}-byte budget; exclude non-runtime files before raising it.`);
+    }
     for (const required of [
       "package/LICENSE", "package/README.md", "package/cordis.patch.yml", "package/package.json",
+      "package/icon.svg", "package/locale/en.json", "package/locale/zh.json",
       "package/lib/index.js", "package/lib/client.js", "package/lib/workbench.css", "package/lib/oh-story/manifest.json", "package/lib/drama/manifest.json",
       "package/lib/novel-to-game/manifest.json",
       "package/lib/video-recap/manifest.json",
@@ -688,6 +695,8 @@ async function main(): Promise<void> {
     ]) {
       if (!entries.has(required)) throw new Error(`Plugin tarball is missing ${required}.`);
     }
+    const rootDocs = [...entries].filter((entry) => /^package\/lib\/(?:oh-story|drama|novel-to-game|video-recap)\/(?:CHANGELOG|HISTORY|README)[^/]*\.md$/iu.test(entry));
+    if (rootDocs.length > 0) throw new Error(`Plugin tarball still bundles upstream root documents: ${rootDocs.join(", ")}`);
     // NovelToGame 0.7.0's example is a ~100 MB interactive film; upstream examples are not bundled.
     const bundledExamples = [...entries].filter((entry) => entry.startsWith("package/lib/novel-to-game/examples/"));
     if (bundledExamples.length > 0) throw new Error(`Plugin tarball still bundles NovelToGame examples: ${bundledExamples.slice(0, 3).join(", ")}`);
@@ -881,6 +890,11 @@ async function main(): Promise<void> {
       await firstRunPage.getByRole("button", { name: /^(?:Plugins|插件)$/u }).first().click();
       const pluginCardButton = firstRunPage.locator('[data-plugin-package="@oh-story/dsh"] button').first();
       await pluginCardButton.waitFor({ state: "visible", timeout: 20_000 });
+      // The card title comes from the package's locale/<lang>.json meta, not the npm name.
+      const pluginCardText = await firstRunPage.locator('[data-plugin-package="@oh-story/dsh"]').first().innerText();
+      if (!/Oh Story (?:创作工作台|creative workbenches)/u.test(pluginCardText)) {
+        throw new Error(`Plugins card does not show the locale display title: ${JSON.stringify(pluginCardText.slice(0, 200))}`);
+      }
       await pluginCardButton.click();
       const welcomeSwitch = firstRunPage.locator('[data-plugin-detail="@oh-story/dsh"] [data-plugin-config]')
         .getByRole("switch", { name: "空白会话欢迎引导" });

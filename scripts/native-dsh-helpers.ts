@@ -135,15 +135,15 @@ export interface ModelCatalogGroups {
 
 /**
  * DSH 0.2.3-alpha.4 moved the Host model catalog from `session/modelCatalog` to the
- * settings-controller `models/catalog` Remote. Supported hosts are the 0.2.2 line and
- * 0.2.3-alpha.3+, so only 0.2.2* and 0.2.3-alpha.3 still expose the session endpoint. The
+ * settings-controller `models/catalog` Remote. Of the supported lines (`dsh-hosts.json`) only the
+ * 0.2.2 line still exposes the session endpoint; drop this branch together with that line. The
  * version picks the endpoint because `rpc` waits out 404s while the Host starts.
  */
 export function modelCatalog(origin: string, dshVersion: string): Promise<ModelCatalogGroups> {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u.test(dshVersion)) {
     throw new Error(`DSH test version must be an exact version to choose the model catalog endpoint, got ${JSON.stringify(dshVersion)}.`);
   }
-  const legacy = dshVersion.startsWith("0.2.2") || dshVersion === "0.2.3-alpha.3";
+  const legacy = dshVersion.startsWith("0.2.2");
   return rpc<ModelCatalogGroups>(origin, legacy ? "session/modelCatalog" : "models/catalog", {});
 }
 

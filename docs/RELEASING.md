@@ -30,7 +30,10 @@ Trusted Publishing to:
    the default DSH `0.2.2-rc.5` line (`pnpm test:dsh`), the `0.2.3-alpha.4`
    line (`pnpm test:dsh:alpha`), and the `0.3.0-rc.1` line (`pnpm test:dsh:next`),
    all included in local `verify:release`; never claim support for a host line
-   from peer ranges or unit tests alone.
+   from `engines.dsh` ranges or unit tests alone. The supported lines live in
+   `dsh-hosts.json`; `pnpm hosts:check` (part of `pnpm verify`) fails when
+   `engines.dsh`, the peers, the smoke scripts, the CI matrix, or the README
+   compatibility sentences drift from it.
 3. Merge the release PR into `main` once all four required CI checks pass, then
    wait for the `main` push CI run on that exact merge commit to pass all four
    jobs.
