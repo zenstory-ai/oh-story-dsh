@@ -12,7 +12,10 @@
  * Each line's project also installs DSH's file-mutation tool packages, so after compiling, the run
  * checks that every tool argument the plugin's hooks read (`src/tool-arguments.ts`) still exists in
  * that line's installed tool schemas; the default line runs the same check in
- * `tests/tool-argument-contract.test.ts`.
+ * `tests/tool-argument-contract.test.ts`. It then boots that line's real `WebServer` and checks the
+ * plugin's game-preview handler answers ahead of DSH's route admission
+ * (`tests/support/preview-interception.ts`); the default line runs the same probe in
+ * `tests/preview-interception.test.ts`.
  *
  * Usage: `pnpm typecheck:hosts [line-id ...] [--update]`. `--update` refreshes the lockfiles after
  * `pnpm hosts:write` changed a line's version; the default is a frozen install.
@@ -29,6 +32,15 @@ import { COMPAT_ROOT, compatManifestPath, loadHosts, type HostLine } from "./dsh
 const root = resolve(import.meta.dirname, "..");
 const pluginSource = join(root, "packages/dsh-plugin/src");
 const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+const tsxCli = createRequire(import.meta.url).resolve("tsx/cli");
+const previewProbe = join(root, "packages/dsh-plugin/tests/support/preview-interception.ts");
+
+/** Runs the preview probe from the stage, so every DSH import resolves to the line's packages. */
+const PREVIEW_PROBE_RUNNER = `import { previewInterceptionProblems } from "./tests/support/preview-interception.js";
+const problems = await previewInterceptionProblems();
+process.stdout.write(JSON.stringify(problems));
+process.exit(0);
+`;
 
 function run(command: string, args: readonly string[], cwd: string): { readonly status: number; readonly output: string } {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", shell: process.platform === "win32" });
@@ -87,7 +99,20 @@ async function checkLine(line: HostLine, update: boolean): Promise<boolean> {
       process.stderr.write(`DSH ${line.version} (${line.id}): the tool argument contract is broken\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`);
       return false;
     }
-    process.stdout.write(`DSH ${line.version} (${line.id}): packages/dsh-plugin/src type-checks and the tool argument contract holds.\n`);
+    await cp(previewProbe, join(stage, "tests/support/preview-interception.ts"), { recursive: true });
+    await writeFile(join(stage, "preview-probe.mts"), PREVIEW_PROBE_RUNNER);
+    const probe = run(process.execPath, [tsxCli, join(stage, "preview-probe.mts")], stage);
+    let previewProblems: string[];
+    try {
+      previewProblems = probe.status === 0 ? JSON.parse(probe.output.trim().split("\n").at(-1) ?? "") as string[] : [`the probe exited ${String(probe.status)}: ${probe.output}`];
+    } catch {
+      previewProblems = [`the probe printed no result: ${probe.output}`];
+    }
+    if (previewProblems.length > 0) {
+      process.stderr.write(`DSH ${line.version} (${line.id}): the game-preview interception contract is broken\n${previewProblems.map((problem) => `  ${problem}`).join("\n")}\n`);
+      return false;
+    }
+    process.stdout.write(`DSH ${line.version} (${line.id}): packages/dsh-plugin/src type-checks; the tool argument and game-preview interception contracts hold.\n`);
     return true;
   } finally {
     await rm(stage, { recursive: true, force: true });

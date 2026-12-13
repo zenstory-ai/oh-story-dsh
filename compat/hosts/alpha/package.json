@@ -26,6 +26,7 @@
     "@deepseek-ai/dsh-settings": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-skill": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-subagent": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-subprocess": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-system-prompt": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-tool-fs": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-tool-skill": "0.2.3-alpha.4",

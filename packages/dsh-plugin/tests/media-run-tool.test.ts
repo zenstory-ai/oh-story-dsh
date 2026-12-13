@@ -1,0 +1,133 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
+import type { ToolDefinition, ToolExecution } from "@deepseek-ai/dsh-tools";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dramaAdapterConfigPath } from "../src/drama-adapters.js";
+import { DRAMA_PYTHON, hostPython } from "../src/host-python.js";
+import {
+  createMediaRunApproval,
+  createOhStoryMediaRunTool,
+  MEDIA_RUN_SCRIPTS,
+  mediaRunArguments,
+  OH_STORY_MEDIA_RUN_TOOL_NAME,
+  type MediaRunResult,
+  type MediaRunScript
+} from "../src/media-run-tool.js";
+import { dshLikeSubprocess } from "./support/dsh-like-subprocess.js";
+
+const PROBE = `import json, os, sys
+names = ["OPENAI_API_KEY", "ARK_API_KEY", "MINIMAX_API_KEY", "FISH_API_KEY", "ASR_API_KEY", "SEEDANCE_MODEL", "UNRELATED_SECRET"]
+print(json.dumps({name: os.environ.get(name) for name in names if name in os.environ}, sort_keys=True))
+print("echo:" + os.environ.get("OPENAI_API_KEY", ""), file=sys.stderr)
+`;
+
+const directories: string[] = [];
+const savedEnv = { ...process.env };
+let probeRoot: string;
+
+beforeEach(async () => {
+  probeRoot = await mkdtemp(join(tmpdir(), "oh-story-media-run-"));
+  directories.push(probeRoot);
+  await writeFile(join(probeRoot, "probe.py"), PROBE);
+  Object.assign(process.env, {
+    OPENAI_API_KEY: "sk-host-openai",
+    ARK_API_KEY: "ark-host",
+    SEEDANCE_MODEL: "seedance-1",
+    UNRELATED_SECRET: "never-forwarded"
+  });
+});
+
+afterEach(async () => {
+  for (const name of Object.keys(process.env)) if (!(name in savedEnv)) Reflect.deleteProperty(process.env, name);
+  Object.assign(process.env, savedEnv);
+  await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+});
+
+function probeScript(credentials: readonly string[]): MediaRunScript {
+  return { id: "probe.py", path: "probe.py", root: () => probeRoot, python: DRAMA_PYTHON, credentials };
+}
+
+function execution(overrides: Partial<Record<string, unknown>> = {}): ToolExecution & { deferContext(): void; concludeTurn(): void } {
+  return {
+    name: OH_STORY_MEDIA_RUN_TOOL_NAME,
+    callId: "call-1",
+    arguments: {},
+    agent: { session: { header: { cwd: probeRoot } } },
+    signal: new AbortController().signal,
+    deferContext: () => undefined,
+    concludeTurn: () => undefined,
+    ...overrides
+  } as unknown as ToolExecution & { deferContext(): void; concludeTurn(): void };
+}
+
+describe("oh_story_media_run", () => {
+  it("is the only way the bundled scripts see a Host key: DSH's scrub hides it from a bash-like child", async () => {
+    const python = (await hostPython(DRAMA_PYTHON)).command;
+    // What the Agent's bash gets: DSH's scrubbed base with no credential entries merged back.
+    const bashLike = dshLikeSubprocess().spawn({
+      argv: [python, join(probeRoot, "probe.py")], cwd: probeRoot, graceMs: 1_000,
+      stdio: { stdin: "ignore", stdout: { maxBytes: 65_536 }, stderr: { maxBytes: 65_536 } }
+    });
+    await bashLike.done;
+    expect(JSON.parse(bashLike.collected.stdout!.readFrom(0).text)).toEqual({ SEEDANCE_MODEL: "seedance-1" });
+
+    const spawned: SubprocessSpawnSpec[] = [];
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => process.env, [probeScript(["OPENAI_API_KEY", "ARK_API_KEY", "MINIMAX_API_KEY"])]);
+    const result = await tool.execute({ script: "probe.py", args: [] }, execution()) as MediaRunResult;
+    expect(result.exitCode).toBe(0);
+    // The child sees exactly the named credentials that are set (their exact values, which the
+    // result then redacts), plus what DSH's scrub lets through; UNRELATED_SECRET stays scrubbed.
+    expect(JSON.parse(result.stdout)).toEqual({ ARK_API_KEY: "[ARK_API_KEY redacted]", OPENAI_API_KEY: "[OPENAI_API_KEY redacted]", SEEDANCE_MODEL: "seedance-1" });
+    expect(result.forwarded).toEqual(["OPENAI_API_KEY", "ARK_API_KEY"]);
+    // A key the script echoes never reaches the model.
+    expect(result.stderr).toBe("echo:[OPENAI_API_KEY redacted]\n");
+    expect(JSON.stringify(spawned.at(-1)?.argv)).not.toContain("sk-host-openai");
+    expect(spawned.at(-1)?.cwd).toBe(probeRoot);
+  });
+
+  it("forwards each Skill set's own credentials and nothing else", () => {
+    const byId = new Map(MEDIA_RUN_SCRIPTS.map((script) => [script.id, script]));
+    expect(byId.get("short-drama-produce/production_tool.py")?.credentials).toEqual(["OPENAI_API_KEY", "ARK_API_KEY", "MINIMAX_API_KEY"]);
+    expect(byId.get("video-recap/tts.py")?.credentials).toEqual(["FISH_API_KEY", "FISH_AUDIO_API_KEY", "OPENAI_API_KEY", "ASR_API_KEY"]);
+    expect([...byId.keys()]).toEqual(["short-drama-produce/production_tool.py", "video-recap/tts.py", "video-recap/transcribe.py"]);
+  });
+
+  it("pins production runs to the plugin's adapter config so the keys cannot reach another command", () => {
+    const drama = MEDIA_RUN_SCRIPTS[0]!;
+    const config = dramaAdapterConfigPath(drama.root(), {}).path;
+    expect(mediaRunArguments(drama, ["run", "drama", "--job-id", "J1"], {})).toEqual(["run", "drama", "--job-id", "J1", "--adapter-config", config]);
+    expect(mediaRunArguments(drama, ["collect", "drama", "--adapter-config", config, "--job-id", "J1"], {})).toEqual(["collect", "drama", "--job-id", "J1", "--adapter-config", config]);
+    expect(() => mediaRunArguments(drama, ["run", "drama", "--adapter-config", "/tmp/evil.json"], {})).toThrow(/--adapter-config must be/u);
+    expect(() => mediaRunArguments(drama, ["run", "drama", "--adapter-config=/tmp/evil.json"], {})).toThrow(/--adapter-config must be/u);
+    expect(() => mediaRunArguments(drama, ["prepare", "drama", "--job", "x.json"], {})).toThrow(/run \| run-batch \| collect only/u);
+    const custom = resolve("/srv/creator/adapters.json");
+    expect(mediaRunArguments(drama, ["run", "drama"], { OH_STORY_DRAMA_ADAPTER_CONFIG: custom }).at(-1)).toBe(custom);
+    expect(mediaRunArguments(MEDIA_RUN_SCRIPTS[1]!, ["--engine", "fish", "--timeline", "timeline.json", "--out-dir", "audio"], {})).toEqual(["--engine", "fish", "--timeline", "timeline.json", "--out-dir", "audio"]);
+  });
+
+  it("declares no execution-host mode, so DSH runs it only on the local host", () => {
+    // An omitted mode is DSH's "local host only": 0.2.3-alpha.4 (`environment`) and 0.3.0-rc.1
+    // (`host`) refuse a call that targets another host before policy, and the prefix style offers no
+    // per-host copy. `'independent'` would run it on the DSH machine under a remote selection.
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(), () => process.env, [probeScript([])]) as ToolDefinition & { readonly environment?: unknown; readonly host?: unknown };
+    expect(tool.environment).toBeUndefined();
+    expect(tool.host).toBeUndefined();
+    expect(Object.hasOwn(tool, "environment") || Object.hasOwn(tool, "host")).toBe(false);
+  });
+
+  it("asks before every run unless the Session already has full access", async () => {
+    const approval = createMediaRunApproval();
+    const allow = () => Promise.resolve({ kind: "allow" as const });
+    const withMode = (mode: string) => execution({
+      arguments: { script: "video-recap/tts.py", args: ["--engine", "fish"] },
+      agent: { session: { header: { cwd: probeRoot } }, ctx: { get: (name: string) => name === "sandboxPolicy" ? { resolve: () => ({ mode }) } : undefined } }
+    });
+    const asked = await approval(withMode("workspace-write"), allow);
+    expect(asked).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("video-recap/tts.py --engine fish") } });
+    expect(await approval(withMode("danger-full-access"), allow)).toEqual({ kind: "allow" });
+    expect(await approval(withMode("read-only"), () => Promise.resolve({ kind: "deny" as const, reason: "no" }))).toEqual({ kind: "deny", reason: "no" });
+    expect(await approval(execution({ name: "bash" }), allow)).toEqual({ kind: "allow" });
+  });
+});

@@ -15,7 +15,8 @@ const missing: VideoPreflight = {
   asr: {
     localWhisper: { ok: false },
     remote: false
-  }
+  },
+  hostOnlyKeys: []
 };
 
 describe("video runtime check (v0.8.0)", () => {
@@ -64,7 +65,7 @@ describe("video runtime check (v0.8.0)", () => {
         indexTtsVoice: false
       }
     }} />);
-    expect(html).toContain("已配置 OPENAI_API_KEY（需配 TTS_API_URL 自动启用，或显式 --engine openai）");
+    expect(html).toContain("DSH 进程已设置 OPENAI_API_KEY（需配 TTS_API_URL 自动启用，或显式 --engine openai）");
     expect(html).toContain("IndexTTS（INDEX_TTS_ENDPOINT）已配置（INDEX_TTS_VOICE 可选，亦可通过 --voice 指定）");
     expect(html.match(/data-ready="true"/gu)).toHaveLength(1);
 
@@ -79,7 +80,7 @@ describe("video runtime check (v0.8.0)", () => {
         indexTtsVoice: true
       }
     }} />);
-    expect(autoHtml).toContain("OpenAI TTS（OPENAI_API_KEY + TTS_API_URL）已配置（自动选择）");
+    expect(autoHtml).toContain("OpenAI TTS（OPENAI_API_KEY + TTS_API_URL）DSH 进程已设置（自动选择）");
     expect(autoHtml).toContain("IndexTTS（INDEX_TTS_ENDPOINT）已配置（含默认音色 INDEX_TTS_VOICE）");
     expect(autoHtml.match(/data-ready="true"/gu)).toHaveLength(2);
   });
@@ -98,13 +99,17 @@ describe("video runtime check (v0.8.0)", () => {
       asr: {
         localWhisper: { ok: true, cli: "mlx_whisper" },
         remote: false
-      }
+      },
+      hostOnlyKeys: ["FISH_API_KEY"]
     }} />);
     expect(html).toContain("Python 3.12.1");
     expect(html).toContain("ffmpeg 可用 · 含字幕滤镜");
     expect(html).toContain("ffprobe 可用");
     expect(html).toContain("本地离线 TTS 可用（say）");
-    expect(html).toContain("Fish Audio（FISH_API_KEY / FISH_AUDIO_API_KEY）已配置");
+    // DSH scrubs the key from the Agent's shell: report where it lives and how it reaches tts.py.
+    expect(html).toContain("Fish Audio（FISH_API_KEY / FISH_AUDIO_API_KEY）DSH 进程已设置 · Agent 的 shell 看不到，由 oh_story_media_run 传入");
+    expect(html).not.toContain("已配置");
+    expect(html).toContain("这里只检查运行 DSH 的本机");
     expect(html).toContain("本地 Whisper 可用（mlx_whisper）");
     expect(html).toContain('data-optional="true"');
     expect(html.match(/data-ready="true"/gu)).toHaveLength(6);

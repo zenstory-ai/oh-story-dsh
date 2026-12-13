@@ -84,14 +84,14 @@ export ARK_API_KEY=... SEEDANCE_MODEL=...
 npx -y @deepseek-ai/dsh@0.2.2-rc.5 web
 ```
 
-短剧「制作详情」会列出各供应商是否就绪、缺哪个环境变量（只检查变量是否存在，不读取或回传密钥值）。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义适配器、超时或外部 `reference_roles`，把 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向自定义配置文件即可。参数范围见内置的 `short-drama-produce/references/builtin-providers.md`。
+DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 Agent 的 shell 里清掉，所以 Agent 在终端里看不到这些 Key。生成媒体时，Agent 改用插件的 `oh_story_media_run` 工具：它只运行内置的生成脚本，把对应 Key 直接传给这一个子进程，Key 不进对话、不落盘，输出里出现的 Key 也会被遮去；每次运行都要你确认（「完全访问」模式除外）；它只在运行 DSH 的本机运行，会话选了远程执行主机时 DSH 会拒绝它。短剧「制作详情」会列出各供应商是否就绪、缺哪个环境变量，并标出「DSH 进程已设置 · Agent 的 shell 看不到」的 Key（只检查变量是否存在，不读取或回传密钥值；只反映运行 DSH 的本机）。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义适配器、超时或外部 `reference_roles`，把 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向自定义配置文件即可。参数范围见内置的 `short-drama-produce/references/builtin-providers.md`。
 
 </details>
 
 <details>
 <summary>配置视频解说本地依赖（Python / ffmpeg）</summary>
 
-视频解说 0.9.0 默认本地优先运行，只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。如需云端转写或配音，再按需设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY` 或自托管 `INDEX_TTS_ENDPOINT`。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
+视频解说 0.9.0 默认本地优先运行，只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。如需云端转写或配音，再在启动 DSH 前按需设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY` 或自托管 `INDEX_TTS_ENDPOINT`；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
 
 </details>
 

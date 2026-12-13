@@ -394,6 +394,25 @@ async function rawStatus(target: string, headers: Readonly<Record<string, string
   });
 }
 
+/** GET over node:http (which, unlike fetch, sends a chosen Host) and return status and headers. */
+async function rawGet(target: string, headers: Readonly<Record<string, string>>): Promise<{ readonly status: number; readonly headers: Readonly<Record<string, string | string[] | undefined>> }> {
+  const url = new URL(target);
+  return new Promise((accept, reject) => {
+    const call = httpRequest({
+      host: url.hostname,
+      port: url.port,
+      path: `${url.pathname}${url.search}`,
+      method: "GET",
+      headers: { host: url.host, ...headers }
+    }, (response) => {
+      response.resume();
+      response.once("end", () => { accept({ status: response.statusCode ?? 0, headers: response.headers }); });
+    });
+    call.once("error", reject);
+    call.end();
+  });
+}
+
 async function ensureOpen(summary: ReturnType<Page["locator"]>): Promise<void> {
   const details = summary.locator("..");
   const open = await details.evaluate((element) => (element as HTMLDetailsElement).open);
@@ -1078,6 +1097,15 @@ async function main(): Promise<void> {
       || !generatedCsp.includes("/oh-story/game-preview/") || generatedCsp.includes("connect-src 'self'")) {
       throw new Error(`Workspace game preview route failed: ${String(generatedPreview.status)}.`);
     }
+    // On the DSH page's own authority a preview runs in an opaque origin; only the loopback alias
+    // the workbench frames it on keeps its own origin. No response grants CORS to every origin.
+    const aliasAuthority = `localhost:${new URL(origin).port}`;
+    const aliasPreview = await rawGet(`${origin}${generatedGame.previewUrl}`, { host: aliasAuthority, "sec-fetch-site": "cross-site", "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate" });
+    const aliasCsp = String(aliasPreview.headers["content-security-policy"] ?? "");
+    if (generatedCsp.includes("allow-same-origin") || generatedPreview.headers.get("access-control-allow-origin") !== null
+      || aliasPreview.status !== 200 || !aliasCsp.includes("allow-same-origin") || aliasPreview.headers["access-control-allow-origin"] !== undefined) {
+      throw new Error(`Game preview origin isolation is wrong: own-origin CSP ${generatedCsp}; alias ${String(aliasPreview.status)} CSP ${aliasCsp}.`);
+    }
     const plainWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(plainSession.sessionId)}`);
     const plainWorkspacePayload = await plainWorkspaceResponse.json() as {
       readonly files?: readonly unknown[];
@@ -1227,6 +1255,15 @@ async function main(): Promise<void> {
       if (status !== 403) {
         throw new Error(`Workspace route served an untrusted request (${label}): ${String(status)}.`);
       }
+    }
+    // The game preview's loopback alias origin must not reach the workbench API. A browser sends
+    // the host-only, SameSite=Strict auth cookie neither to the alias nor from a frame embedded
+    // under the DSH page; even if it did, DSH refuses the cross-site request.
+    const aliasApi = `http://localhost:${new URL(origin).port}/api/oh-story/config`;
+    const aliasAnonymous = await rawStatus(aliasApi, { origin: `http://localhost:${new URL(origin).port}`, "sec-fetch-site": "same-origin" });
+    const aliasWithCookie = await rawStatus(aliasApi, { cookie: authCookie, origin: `http://localhost:${new URL(origin).port}`, "sec-fetch-site": "cross-site" });
+    if (![401, 403].includes(aliasAnonymous) || ![401, 403].includes(aliasWithCookie)) {
+      throw new Error(`The game preview alias origin reached the workbench API: ${String(aliasAnonymous)} / ${String(aliasWithCookie)}.`);
     }
 
     // DSH preloads browser modules through combined `plugins/??a,b` URLs, so the plugin's own

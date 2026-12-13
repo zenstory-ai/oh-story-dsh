@@ -86,14 +86,14 @@ export ARK_API_KEY=... SEEDANCE_MODEL=...
 npx -y @deepseek-ai/dsh@0.2.2-rc.5 web
 ```
 
-**Production details** shows which vendors are ready and which variables are missing (checking presence only, never reading or returning secret values). The built-in `seedance` and `minimax-h3` profiles accept character voice references (`reference_audio`) by default; confirm that your configured model supports audio input. For custom adapters, timeouts, or external `reference_roles`, point `OH_STORY_DRAMA_ADAPTER_CONFIG` at your config file. See the bundled `short-drama-produce/references/builtin-providers.md` for parameter limits.
+DSH removes every environment variable whose name contains `KEY`, `TOKEN`, `SECRET` or `PASSWORD` from the Agent's shell, so the Agent cannot see these keys in a terminal. To generate media the Agent uses the plugin's `oh_story_media_run` tool instead: it runs only the bundled generation scripts and hands the matching keys to that one child process, so keys never enter the conversation or a file, and any key echoed in the output is masked; every run asks for your approval (except in full-access mode). It runs only on the machine running DSH, so DSH refuses it while the Session has selected a remote execution host. **Production details** shows which vendors are ready, which variables are missing, and which keys are "set on the DSH process · hidden from the Agent's shell" (checking presence only, never reading or returning secret values; it reflects the machine running DSH only). The built-in `seedance` and `minimax-h3` profiles accept character voice references (`reference_audio`) by default; confirm that your configured model supports audio input. For custom adapters, timeouts, or external `reference_roles`, point `OH_STORY_DRAMA_ADAPTER_CONFIG` at your config file. See the bundled `short-drama-produce/references/builtin-providers.md` for parameter limits.
 
 </details>
 
 <details>
 <summary>Local dependencies for the video-recap workbench (Python / ffmpeg)</summary>
 
-Video Recap 0.9.0 is local-first and only requires **Python 3.10+** and **ffmpeg / ffprobe** on `PATH` (for example `sudo apt install ffmpeg` on Debian/Ubuntu). For optional cloud ASR or TTS, export `ASR_API_URL` / `ASR_API_KEY`, `FISH_API_KEY` (or `FISH_AUDIO_API_KEY`), `OPENAI_API_KEY`, or self-hosted `INDEX_TTS_ENDPOINT`. When `ffmpeg` includes `libass`, subtitles are burned into the video.
+Video Recap 0.9.0 is local-first and only requires **Python 3.10+** and **ffmpeg / ffprobe** on `PATH` (for example `sudo apt install ffmpeg` on Debian/Ubuntu). For optional cloud ASR or TTS, export `ASR_API_URL` / `ASR_API_KEY`, `FISH_API_KEY` (or `FISH_AUDIO_API_KEY`), `OPENAI_API_KEY`, or self-hosted `INDEX_TTS_ENDPOINT` before starting DSH; `oh_story_media_run` hands these keys to the TTS and transcription scripts in the same way. When `ffmpeg` includes `libass`, subtitles are burned into the video.
 
 </details>
 

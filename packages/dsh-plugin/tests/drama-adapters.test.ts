@@ -1,11 +1,14 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
+import { visibleToAgentShell } from "../src/credential-env.js";
 import {
+  defaultAdapterConfigRoot,
   DRAMA_ADAPTER_ALIASES,
+  DRAMA_ADAPTER_CREDENTIALS,
   DRAMA_ADAPTER_CONFIG_ENV,
   DRAMA_ADAPTERS,
   dramaAdapterConfigDocument,
@@ -194,6 +197,35 @@ print("builtin video admitted; non-video and undeclared custom rejected; explici
       expect.objectContaining({ name: "MINIMAX_BASE_URL", configured: true })
     ]));
     expect(JSON.stringify(statuses)).not.toContain("sk-secret");
+  });
+
+  it("reports which configured variables DSH hides from the Agent's shell, using DSH's own scrub rule", async () => {
+    const statuses = dramaAdapterStatuses({ OPENAI_API_KEY: "sk", ARK_API_KEY: "ark", SEEDANCE_MODEL: "seedance-1" });
+    expect(statuses.find((status) => status.name === "openai-image")?.hostOnly).toEqual(["OPENAI_API_KEY"]);
+    // SEEDANCE_MODEL passes DSH's scrub, so only the key is host-only.
+    expect(statuses.find((status) => status.name === "seedance")?.hostOnly).toEqual(["ARK_API_KEY"]);
+    expect(statuses.find((status) => status.name === "minimax-h3")?.hostOnly).toEqual([]);
+    // The verdict is DSH's: a variable is host-only exactly when scrubbedParentEnv() drops it.
+    const { scrubbedParentEnv } = await import("@deepseek-ai/dsh-subprocess");
+    const saved = { ...process.env };
+    try {
+      Object.assign(process.env, { OPENAI_API_KEY: "sk", ARK_API_KEY: "ark", SEEDANCE_MODEL: "seedance-1", MINIMAX_VIDEO_MODEL: "h3" });
+      const child = scrubbedParentEnv();
+      for (const name of ["OPENAI_API_KEY", "ARK_API_KEY", "SEEDANCE_MODEL", "MINIMAX_VIDEO_MODEL"]) {
+        expect(visibleToAgentShell(name)).toBe(name in child);
+      }
+    } finally {
+      for (const name of Object.keys(process.env)) if (!(name in saved)) Reflect.deleteProperty(process.env, name);
+      Object.assign(process.env, saved);
+    }
+    expect(DRAMA_ADAPTER_CREDENTIALS).toEqual(["OPENAI_API_KEY", "ARK_API_KEY", "MINIMAX_API_KEY"]);
+  });
+
+  it("keeps the generated config out of /tmp on Linux, where DSH's bwrap sandbox mounts an empty /tmp", () => {
+    expect(defaultAdapterConfigRoot({ XDG_CACHE_HOME: "/home/a/.cache-x" }, "linux")).toBe("/home/a/.cache-x");
+    expect(defaultAdapterConfigRoot({}, "linux")).toBe(join(homedir(), ".cache"));
+    expect(defaultAdapterConfigRoot({ XDG_CACHE_HOME: "relative" }, "linux")).toBe(join(homedir(), ".cache"));
+    expect(defaultAdapterConfigRoot({}, "darwin")).toBe(tmpdir());
   });
 
   it("tells the produce Skill where the adapters are registered and which variables each needs", async () => {

@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
 
 const execFileAsync = promisify(execFile);
+const PROBE_TIMEOUT_MS = 5_000;
+const PROBE_OUTPUT_BYTES = 4 * 1_024 * 1_024;
+
+/** Run one probe command and return its combined output, or `undefined` when it cannot run or fails. */
+export type CommandProbe = (command: string, args: readonly string[]) => Promise<string | undefined>;
 
 export interface PythonProbe { readonly ok: boolean; readonly version?: string | undefined; readonly minimum: string }
 
@@ -12,11 +18,47 @@ export const DRAMA_PYTHON: PythonFloor = [3, 9];
 /** video-recap-skills documents Python 3.10 or newer. */
 export const VIDEO_PYTHON: PythonFloor = [3, 10];
 
+/** Probe with Node's `execFile`: the fallback for a Host composed without DSH's subprocess service. */
 export async function commandOutput(command: string, args: readonly string[]): Promise<string | undefined> {
   try {
-    const { stdout, stderr } = await execFileAsync(command, [...args], { encoding: "utf8", timeout: 5_000, maxBuffer: 4 * 1_024 * 1_024 });
+    const { stdout, stderr } = await execFileAsync(command, [...args], { encoding: "utf8", timeout: PROBE_TIMEOUT_MS, maxBuffer: PROBE_OUTPUT_BYTES });
     return `${stdout}${stderr}`.trim();
   } catch { return undefined; }
+}
+
+/**
+ * Probe through DSH's `ctx.subprocess`, the seam DSH's own tools spawn through: the child gets DSH's
+ * scrubbed environment and managed process range, so the probe sees what DSH's children see. The
+ * service and its spawn contract are identical on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.1.
+ */
+export function subprocessCommandOutput(subprocess: SubprocessRuntime, cwd = process.cwd()): CommandProbe {
+  return async (command, args) => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => { abort.abort(); }, PROBE_TIMEOUT_MS);
+    try {
+      const handle = subprocess.spawn({
+        argv: [command, ...args],
+        cwd,
+        stdio: { stdin: "ignore", stdout: { maxBytes: PROBE_OUTPUT_BYTES }, stderr: { maxBytes: PROBE_OUTPUT_BYTES } },
+        graceMs: 1_000,
+        signal: abort.signal
+      });
+      const outcome = await handle.done;
+      if (abort.signal.aborted || outcome.exitCode !== 0) return undefined;
+      const stdout = handle.collected.stdout?.readFrom(0).text ?? "";
+      const stderr = handle.collected.stderr?.readFrom(0).text ?? "";
+      return `${stdout}${stderr}`.trim();
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+/** The probe a Host plugin context should use: DSH's subprocess service when composed, else `execFile`. */
+export function hostCommandProbe(subprocess: SubprocessRuntime | undefined): CommandProbe {
+  return subprocess === undefined ? commandOutput : subprocessCommandOutput(subprocess);
 }
 
 /** Each upstream Skill set has its own floor, so the caller names the one it runs. */
@@ -38,7 +80,7 @@ export function pythonVersion(value: string | undefined, floor: PythonFloor): Py
  */
 export async function hostPython(
   floor: PythonFloor,
-  probe: (command: string, args: readonly string[]) => Promise<string | undefined> = commandOutput,
+  probe: CommandProbe = commandOutput,
   platform: NodeJS.Platform = process.platform
 ): Promise<{ readonly command: string; readonly probe: PythonProbe }> {
   const candidates: readonly { readonly command: string; readonly args: readonly string[] }[] = platform === "win32"

@@ -1,5 +1,6 @@
 import type { Volatile } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
+import { assertTrustedWorkspaceAuthority } from "./workspace-request-trust.js";
 
 /** DSH owns models, providers, presets, permissions, roots, runs, and sessions. */
 export interface Config {
@@ -31,8 +32,8 @@ export const Config: z<ConfigInput, Config> = z.object({
   ),
   trustedHosts: described(
     z.array(String).default([]),
-    "Extra Host authorities (host or host:port, without a scheme) trusted to load game preview files when a preview link is not bound to the requesting Host. Loopback names and the DSH bind address are always trusted; the workbench API follows DSH's own connection trustedHosts instead. Each entry lets pages addressed to that name read the playable builds in your workspaces, so list only names that reach this DSH server and that you control.",
-    "额外信任的 Host（只写 host 或 host:port，不带协议）：试玩预览链接未绑定当前 Host 时，只有这些地址能加载游戏试玩文件。回环地址与 DSH 监听地址始终受信任；工作台接口沿用 DSH 自身连接配置里的 trustedHosts。每加一项，以该地址访问的页面就能读取工作区中的试玩构建，只填写指向这台 DSH 服务、且由你控制的域名或地址。"
+    "Deprecated since 0.1.33 and ignored; it will be removed in the next release. Game previews and the workbench API both follow DSH's own client-connection trustedHosts: a preview link is bound to the Host DSH admitted when the workbench minted it. Entries must still be bare host or host:port authorities.",
+    "自 0.1.33 起弃用且不再生效，下一版删除。游戏试玩预览与工作台接口都只认 DSH 自身连接配置（client-connection）里的 trustedHosts：试玩链接绑定生成它时 DSH 已放行的 Host。现有条目仍须是不带协议的 host 或 host:port。"
   ),
   welcomeGuide: described(
     z.boolean().default(true).volatile(),
@@ -44,4 +45,18 @@ export const Config: z<ConfigInput, Config> = z.object({
 /** Read the live welcome-guide switch; an unmounted or legacy value keeps the guide on. */
 export function readWelcomeGuideConfig(value: Volatile<boolean> | undefined): boolean {
   return value?.get() ?? true;
+}
+
+/** The warning a profile that still sets the deprecated `trustedHosts` gets at plugin load. */
+export const TRUSTED_HOSTS_DEPRECATION =
+  "the oh-story trustedHosts option is deprecated since 0.1.33 and ignored; list remote authorities in DSH's client-connection trustedHosts instead";
+
+/**
+ * Deprecated in 0.1.33: game-preview tokens are always bound to a Host DSH's Connection admitted,
+ * so the list grants nothing. Entries are still validated, so a malformed profile fails as before,
+ * and a non-empty list logs one warning. Remove with the option in the next release.
+ */
+export function checkDeprecatedTrustedHosts(entries: readonly string[], warn: (message: string) => void): void {
+  for (const entry of entries) assertTrustedWorkspaceAuthority(entry);
+  if (entries.length > 0) warn(TRUSTED_HOSTS_DEPRECATION);
 }

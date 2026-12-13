@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { access, lstat, mkdir, rename, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
 
 /**
  * Drama Skills generates no media by itself and neither does DeepSeek: every
@@ -11,7 +12,8 @@ import { dirname, join, resolve } from "node:path";
  * every project. This module names the bundled adapters (five as of Drama
  * Skills 0.7.1, one per `provider_adapters.py` choice), registers them for the
  * current DSH host so the Agent has a file to pass, and reports which host
- * environment variables are present — never their values.
+ * environment variables are present — never their values — and which of them
+ * DSH hides from the Agent's shell (`credential-env.ts`).
  */
 /** Upstream job modalities with a bundled adapter; `tts` is spoken dialogue (MiniMax Speech). */
 export type DramaAdapterModality = "image" | "video" | "tts" | "music";
@@ -42,8 +44,14 @@ export interface DramaAdapterStatus {
   readonly name: string;
   readonly label: string;
   readonly modality: DramaAdapterModality;
+  /** Every required variable is set in the Host process environment. */
   readonly configured: boolean;
   readonly missing: readonly string[];
+  /**
+   * Required variables set on the Host that DSH scrubs from the Agent's shell: a script the Agent
+   * runs in bash never sees them, only `oh_story_media_run` forwards them.
+   */
+  readonly hostOnly: readonly string[];
   readonly optionalEnv?: readonly DramaAdapterOptionalEnvStatus[];
 }
 
@@ -188,6 +196,20 @@ export const DRAMA_ADAPTER_ALIASES: Readonly<Record<string, string>> = {
   "gpt-image-2": "openai-image"
 };
 
+/**
+ * Where the generated config lives. The Agent's sandboxed bash must be able to read it: DSH's Linux
+ * bwrap profile mounts the host root read-only but gives the command an ephemeral `/tmp`
+ * (`packages/sandbox/sandbox-local/README.md` on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.1), so a
+ * file under the Host's `/tmp` is invisible there. On Linux the file therefore goes to the user's
+ * cache directory; Seatbelt (macOS) and the Windows ACL rung leave reads unconfined, so the platform
+ * temporary directory stays readable there.
+ */
+export function defaultAdapterConfigRoot(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "linux") return tmpdir();
+  const cache = env.XDG_CACHE_HOME ?? "";
+  return cache.startsWith("/") ? cache : join(homedir(), ".cache");
+}
+
 /** Directory owned by this user: `/tmp` is world-writable on Linux, so the name carries the uid. */
 function generatedDirectory(temporaryRoot: string): string {
   const uid = process.getuid?.();
@@ -198,7 +220,7 @@ function generatedDirectory(temporaryRoot: string): string {
  * The generated file is keyed by the skill root so two DSH profiles running
  * different plugin installs never overwrite each other's registration.
  */
-export function dramaAdapterConfigPath(skillRoot: string, env: NodeJS.ProcessEnv = process.env, temporaryRoot = tmpdir()): DramaAdapterConfigLocation {
+export function dramaAdapterConfigPath(skillRoot: string, env: NodeJS.ProcessEnv = process.env, temporaryRoot = defaultAdapterConfigRoot(env)): DramaAdapterConfigLocation {
   const custom = env[DRAMA_ADAPTER_CONFIG_ENV] ?? "";
   if (custom !== "") return { path: resolve(custom), generated: false };
   const key = createHash("sha256").update(resolve(skillRoot)).digest("hex").slice(0, 12);
@@ -244,7 +266,8 @@ export async function ensureDramaAdapterConfig(
   skillRoot: string,
   options: { readonly python?: string; readonly env?: NodeJS.ProcessEnv; readonly temporaryRoot?: string } = {}
 ): Promise<DramaAdapterConfigLocation & { readonly ok: boolean }> {
-  const location = dramaAdapterConfigPath(skillRoot, options.env ?? process.env, options.temporaryRoot ?? tmpdir());
+  const env = options.env ?? process.env;
+  const location = dramaAdapterConfigPath(skillRoot, env, options.temporaryRoot ?? defaultAdapterConfigRoot(env));
   if (!location.generated) {
     return { ...location, ok: await access(location.path).then(() => true, () => false) };
   }
@@ -262,15 +285,20 @@ export async function ensureDramaAdapterConfig(
   }
 }
 
+/** Every variable a bundled adapter reads that DSH scrubs from the Agent's shell. */
+export const DRAMA_ADAPTER_CREDENTIALS: readonly string[] = [...new Set(DRAMA_ADAPTERS.flatMap((adapter) => [...adapter.requiredEnv, ...adapter.optionalEnv]))]
+  .filter((name) => !visibleToAgentShell(name));
+
 /** Presence only: a variable counts as configured when it is set and non-empty. */
 export function dramaAdapterStatuses(env: NodeJS.ProcessEnv = process.env): DramaAdapterStatus[] {
   return DRAMA_ADAPTERS.map((adapter) => {
-    const missing = adapter.requiredEnv.filter((name) => (env[name] ?? "") === "");
+    const missing = adapter.requiredEnv.filter((name) => !presentOnHost(name, env));
+    const hostOnly = adapter.requiredEnv.filter((name) => presentOnHost(name, env) && !visibleToAgentShell(name));
     const descriptors = ADAPTER_OPTIONAL_ENV_NOTES[adapter.name];
     const optionalEnv = descriptors?.map((item) => ({
       name: item.name,
       label: item.label,
-      configured: (env[item.name] ?? "") !== "",
+      configured: presentOnHost(item.name, env),
       note: item.note
     }));
     return {
@@ -279,6 +307,7 @@ export function dramaAdapterStatuses(env: NodeJS.ProcessEnv = process.env): Dram
       modality: adapter.modality,
       configured: missing.length === 0,
       missing,
+      hostOnly,
       ...(optionalEnv === undefined ? {} : { optionalEnv })
     };
   });

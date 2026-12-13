@@ -87,6 +87,7 @@ import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { createWorkbenchModesStore, resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { endpoint, handleTabKey, ohStoryEndpointUrl } from "./workbench-ui.js";
+import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
 
 const workbenchModesStore = createWorkbenchModesStore(workbenchPreferenceStorage());
 const WORKBENCH_STYLESHEET_ID = "oh-story-workbench-css";
@@ -514,10 +515,6 @@ function createWorkbenchStore() {
   });
 }
 
-class WorkspaceRequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
-}
-
 const STORY_AUXILIARY_GROUPS = new Set(["拆文库", "扫榜", "封面", "发布资料", "对标", "参考资料"]);
 
 const GROUP_ORDER: Readonly<Record<WorkbenchMode, readonly string[]>> = {
@@ -545,10 +542,8 @@ async function json<T>(response: Response): Promise<T> {
   const isJson = contentType.toLocaleLowerCase().includes("application/json");
   if (!response.ok) {
     if (isJson) {
-      const parsed = await response.json().catch(() => undefined) as { readonly error?: unknown } | undefined;
-      if (typeof parsed?.error === "string" && parsed.error.trim() !== "") {
-        throw new WorkspaceRequestError(response.status, parsed.error);
-      }
+      const body = routeErrorBody(await response.json().catch(() => undefined));
+      if (body !== undefined) throw new WorkspaceRequestError(response.status, body.message, body.code);
     }
     throw new WorkspaceRequestError(response.status, `请求失败（HTTP ${String(response.status)}）`);
   }
@@ -1809,7 +1804,7 @@ function CreativeWorkbench({
       }, 1800);
       reload();
     } catch (reason) {
-      if (reason instanceof WorkspaceRequestError && reason.status === 412) {
+      if (reason instanceof WorkspaceRequestError && reason.code === "oh-story/stale-version") {
         try {
           const theirs = await json<FilePayload>(await fetch(endpoint("file", sessionId, path)));
           setBuffers((current) => {

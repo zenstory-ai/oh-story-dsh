@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as hostEntry from "../src/index.js";
-import { Config } from "../src/config.js";
+import { checkDeprecatedTrustedHosts, Config, TRUSTED_HOSTS_DEPRECATION } from "../src/config.js";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 
@@ -41,12 +41,22 @@ describe("Config schema", () => {
     }
   });
 
-  it("states the trust that a trustedHosts entry grants", () => {
+  it("describes trustedHosts as deprecated and points to DSH's own option", () => {
     const description = Config.dict?.trustedHosts?.meta.description as Record<string, string>;
-    expect(description.en).toMatch(/always trusted/u);
-    expect(description.en).toMatch(/only names that reach this DSH server and that you control/u);
-    expect(description.zh).toMatch(/始终受信任/u);
-    expect(description.zh).toMatch(/由你控制/u);
+    expect(description.en).toMatch(/Deprecated since 0\.1\.33 and ignored/u);
+    expect(description.en).toMatch(/client-connection trustedHosts/u);
+    expect(description.zh).toMatch(/弃用且不再生效/u);
+    expect(description.zh).toMatch(/client-connection/u);
+  });
+
+  it("still accepts a deprecated trustedHosts list, warns once, and rejects malformed entries", () => {
+    const warnings: string[] = [];
+    checkDeprecatedTrustedHosts([], (message) => { warnings.push(message); });
+    expect(warnings).toEqual([]);
+    checkDeprecatedTrustedHosts(["studio.example.com", "studio.internal:3080"], (message) => { warnings.push(message); });
+    expect(warnings).toEqual([TRUSTED_HOSTS_DEPRECATION]);
+    expect(Config({ trustedHosts: ["studio.example.com"] }).trustedHosts).toEqual(["studio.example.com"]);
+    expect(() => { checkDeprecatedTrustedHosts(["https://studio.example.com"], () => undefined); }).toThrow(/bare host\[:port\] authority/u);
   });
 
   it("resolves defaults to the typed Host values", () => {

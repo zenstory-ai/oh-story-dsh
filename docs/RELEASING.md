@@ -35,7 +35,9 @@ Trusted Publishing to:
    `engines.dsh`, the peers, the smoke scripts, the CI matrix, the README
    compatibility sentences, or the `compat/hosts/<line>` type-check projects
    drift from it, and `pnpm typecheck:hosts` (also part of `pnpm verify`)
-   compiles the plugin source against every non-default line's own DSH types.
+   compiles the plugin source against every non-default line's own DSH types
+   and checks, on each line's real `WebServer`, that game previews are still
+   answered by the plugin ahead of DSH's route admission.
 3. Merge the release PR into `main` once all four required CI checks pass, then
    wait for the `main` push CI run on that exact merge commit to pass all four
    jobs.

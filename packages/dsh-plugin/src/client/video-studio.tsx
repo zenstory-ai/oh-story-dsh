@@ -10,6 +10,7 @@ import { VideoDocuments } from "./video-documents.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { endpoint, handleTabKey } from "./workbench-ui.js";
+import { routeErrorBody } from "./request-error.js";
 import {
   videoCanvasModel,
   videoCreativeDocuments,
@@ -767,13 +768,13 @@ function VideoWorkspace(props: VideoStudioProps & {
     setExporting(true);
     try {
       const response = await fetch(endpoint("file", sessionId, subtitleArtifact.path));
-      let payload: { readonly content?: string; readonly error?: string } | undefined;
+      let payload: { readonly content?: string } | undefined;
       try {
-        payload = await response.json() as { readonly content?: string; readonly error?: string };
+        payload = await response.json() as { readonly content?: string };
       } catch {
         payload = undefined;
       }
-      if (!response.ok || payload?.content === undefined) throw new Error(payload?.error ?? "字幕暂时无法导出");
+      if (!response.ok || payload?.content === undefined) throw new Error(routeErrorBody(payload)?.message ?? "字幕暂时无法导出");
       const url = URL.createObjectURL(new Blob([payload.content], { type: "application/x-subrip;charset=utf-8" }));
       const link = document.createElement("a"); link.href = url; link.download = `${project.title}.srt`; link.click(); globalThis.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
     } catch (reason) { setNotice(reason instanceof Error ? reason.message : String(reason)); }
