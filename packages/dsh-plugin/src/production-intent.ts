@@ -53,10 +53,18 @@ export type ValidatedProductionIntent =
       readonly prompt?: string | undefined;
     };
 
+/**
+ * An invalid production intent. This module is shared with the browser bundle, so it cannot import
+ * DSH's Host-side `ToolArgsError`; the oh_story_production tool rethrows this error as one.
+ */
+export class ProductionIntentError extends Error {
+  override readonly name = "ProductionIntentError";
+}
+
 function requiredText(value: string | undefined, field: string): string {
   const normalized = value?.trim();
-  if (!normalized) throw new Error(`oh_story_production ${field} is required for this action.`);
-  if (normalized.length > 512) throw new Error(`oh_story_production ${field} is too long.`);
+  if (!normalized) throw new ProductionIntentError(`oh_story_production ${field} is required for this action.`);
+  if (normalized.length > 512) throw new ProductionIntentError(`oh_story_production ${field} is too long.`);
   return normalized;
 }
 
@@ -68,10 +76,10 @@ export function validateProductionIntent(args: ProductionIntentArgs): ValidatedP
 export function validateProductionIntent(args: ProductionIntentArgs): ValidatedProductionIntent {
   const episode = args.episode.trim().replaceAll("\\", "/").replace(/\/$/u, "");
   if (!/^剧集\/EP\d{3,}$/u.test(episode)) {
-    throw new Error("oh_story_production episode must use the creator path form 剧集/EP001.");
+    throw new ProductionIntentError("oh_story_production episode must use the creator path form 剧集/EP001.");
   }
   if (args.action === "open_section") {
-    if (args.section === undefined) throw new Error("oh_story_production section is required for open_section.");
+    if (args.section === undefined) throw new ProductionIntentError("oh_story_production section is required for open_section.");
     return { action: args.action, episode, section: args.section };
   }
   if (args.action === "focus_target") {
@@ -79,9 +87,9 @@ export function validateProductionIntent(args: ProductionIntentArgs): ValidatedP
   }
   if (args.action === "set_sequence") {
     const shotIds = args.shotIds?.map((value) => value.trim()).filter((value) => value !== "") ?? [];
-    if (shotIds.length === 0) throw new Error("oh_story_production shotIds must contain at least one shot for set_sequence.");
+    if (shotIds.length === 0) throw new ProductionIntentError("oh_story_production shotIds must contain at least one shot for set_sequence.");
     if (shotIds.length > 500 || new Set(shotIds).size !== shotIds.length || shotIds.some((value) => !/^SHOT-[A-Z0-9-]+$/u.test(value))) {
-      throw new Error("oh_story_production shotIds must be unique canonical SHOT-* identifiers.");
+      throw new ProductionIntentError("oh_story_production shotIds must be unique canonical SHOT-* identifiers.");
     }
     return { action: args.action, episode, shotIds };
   }
@@ -89,9 +97,9 @@ export function validateProductionIntent(args: ProductionIntentArgs): ValidatedP
   // workbench already created, and defaulting here would silently reset a batch's count to 1.
   const expectedOutputs = args.expectedOutputs;
   if (expectedOutputs !== undefined && (!Number.isInteger(expectedOutputs) || expectedOutputs < 1 || expectedOutputs > 500)) {
-    throw new Error("oh_story_production expectedOutputs must be an integer between 1 and 500.");
+    throw new ProductionIntentError("oh_story_production expectedOutputs must be an integer between 1 and 500.");
   }
-  if (args.jobKind === undefined) throw new Error("oh_story_production jobKind is required for track_job.");
+  if (args.jobKind === undefined) throw new ProductionIntentError("oh_story_production jobKind is required for track_job.");
   const prompt = args.prompt?.trim();
   return {
     action: args.action,

@@ -1,0 +1,51 @@
+{
+  "$comment": "Single source of the DeepSeek Harness host lines this plugin supports. Edit here, then run `pnpm hosts:write`; `pnpm hosts:check` (part of `pnpm verify`) fails when any generated site drifts.",
+  "lines": [
+    {
+      "id": "default",
+      "version": "0.2.2-rc.5",
+      "range": ">=0.2.2-rc.5 <0.2.3-0",
+      "node": ">=24.9.0",
+      "npmTag": "latest",
+      "script": "test:dsh",
+      "ciLabel": "current"
+    },
+    {
+      "id": "alpha",
+      "version": "0.2.3-alpha.4",
+      "range": ">=0.2.3-alpha.4 <0.2.4-0",
+      "node": "^24.22.3 || >=26.13.1",
+      "script": "test:dsh:alpha",
+      "ciLabel": "0.2.3-alpha.4"
+    },
+    {
+      "id": "next",
+      "version": "0.3.0-rc.1",
+      "range": ">=0.3.0-rc.1 <0.3.1-0",
+      "node": "^24.22.3 || >=26.13.1",
+      "npmTag": "next",
+      "script": "test:dsh:next",
+      "ciLabel": "0.3.0-rc.1"
+    }
+  ],
+  "dev": {
+    "cordis": "4.1.0",
+    "schemastery": "3.19.0"
+  },
+  "peers": {
+    "dsh": [
+      "@deepseek-ai/dsh-fs",
+      "@deepseek-ai/dsh-llm",
+      "@deepseek-ai/dsh-scope",
+      "@deepseek-ai/dsh-session",
+      "@deepseek-ai/dsh-skill",
+      "@deepseek-ai/dsh-subagent",
+      "@deepseek-ai/dsh-subprocess",
+      "@deepseek-ai/dsh-system-prompt",
+      "@deepseek-ai/dsh-tools"
+    ],
+    "pinned": {
+      "@deepseek-ai/schemastery": "^3.19.0 || ^3.20.0-alpha.1"
+    }
+  }
+}

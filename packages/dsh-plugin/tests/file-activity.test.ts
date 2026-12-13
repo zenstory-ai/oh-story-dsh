@@ -16,6 +16,9 @@ import {
   openTurn,
   preferredWorkbenchFile,
   previewMutation,
+  runningToolCalls,
+  sameFileMutations,
+  sameRunningCalls,
   sameUndispatchedCalls,
   streamingAssistant,
   undispatchedCalls,
@@ -177,7 +180,9 @@ describe("official DSH file activity", () => {
           steps: [{ turn: 3, step: 2, data: { get: () => ({ status, turn: 3, step: 2, time: 1, blocks: [write, { kind: "text", text: "写入" }] }) } }]
         }]])
       },
-      legacy: { nodes: results.map((callId) => ({ kind: "tool-result", callId })) }
+      // A settled tool-call row's root carries `kind`; read from Chat's rows, not the legacy slice.
+      order: results.map((callId) => `tool:${callId}`),
+      nodes: { get: (key: string) => ({ kind: "tool-call", data: { root: { kind: "tool-result", callId: key.slice(5), subCalls: [] } } }) }
     }) as unknown as ChatSnapshot;
 
     const held = undispatchedCalls(chat("settled", "open"));
@@ -193,6 +198,35 @@ describe("official DSH file activity", () => {
     // A running Turn whose start fell outside the loaded history window reports `unknown`.
     expect(undispatchedCalls(chat("settled", "unknown")).map((call) => call.callId)).toEqual(["write-held"]);
     expect(sameUndispatchedCalls(held, undispatchedCalls(chat("settled", "open")))).toBe(true);
+  });
+
+  it("reads running calls from Chat's tool-call rows, as the legacy slice derives them", () => {
+    const running: RunningToolCall = { phase: "start", argsRaw: '{"file_path":"正文/a.md","content":"x"}', args: PartialArguments.fromText('{"file_path":"正文/a.md","content":"x"}'), callId: "run-1", name: "write", turn: 1, step: 1, time: 1, subCalls: [] };
+    const settled = { kind: "tool-result", callId: "done-1", subCalls: [] };
+    const rows = new Map<string, unknown>([
+      ["user:1", { kind: "user", data: {} }],
+      ["tool:done-1", { kind: "tool-call", data: { root: settled } }],
+      ["tool:run-1", { kind: "tool-call", data: { root: running } }]
+    ]);
+    const chat = { order: [...rows.keys()], nodes: { get: (key: string) => rows.get(key) } } as unknown as ChatSnapshot;
+    expect(runningToolCalls(chat)).toEqual([running]);
+    expect(sameRunningCalls(runningToolCalls(chat), [running])).toBe(true);
+    expect(sameRunningCalls([running], [{ ...running }])).toBe(false);
+  });
+
+  it("compares file mutations by what the workbench renders", () => {
+    const base = fileMutations([{ phase: "start", argsRaw: '{"file_path":"正文/a.md","content":"x"}', args: PartialArguments.fromText('{"file_path":"正文/a.md","content":"x"}'), callId: "c", name: "write", turn: 1, step: 1, time: 1, subCalls: [] }]);
+    const same = fileMutations([{ phase: "start", argsRaw: '{"file_path":"正文/a.md","content":"x"}', args: PartialArguments.fromText('{"file_path":"正文/a.md","content":"x"}'), callId: "c", name: "write", turn: 1, step: 1, time: 1, subCalls: [] }]);
+    const grown = fileMutations([{ phase: "start", argsRaw: '{"file_path":"正文/a.md","content":"xy"}', args: PartialArguments.fromText('{"file_path":"正文/a.md","content":"xy"}'), callId: "c", name: "write", turn: 1, step: 1, time: 1, subCalls: [] }]);
+    expect(sameFileMutations(base, same)).toBe(true);
+    expect(sameFileMutations(base, grown)).toBe(false);
+    expect(sameFileMutations(base, [])).toBe(false);
+    const [first] = base;
+    if (first === undefined) throw new Error("expected one file mutation");
+    // A key present on only one side is a change in either direction.
+    const extra = [{ ...first, extra: "x" }] as unknown as typeof base;
+    expect(sameFileMutations(base, extra)).toBe(false);
+    expect(sameFileMutations(extra, base)).toBe(false);
   });
 
   it("uses the latest durable DSH call when a fast call leaves the live window", () => {

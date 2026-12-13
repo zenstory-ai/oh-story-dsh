@@ -1,0 +1,236 @@
+/**
+ * `oh_story_media_run`: run one bundled upstream provider script with the Host's provider
+ * credentials in its environment.
+ *
+ * DSH scrubs every `*KEY*`/`*SECRET*`/`*TOKEN*`/`*PASSWORD*` variable from the children it starts,
+ * the Agent's bash included (`credential-env.ts`), so `production_tool.py run`, `tts.py --engine
+ * fish` or `transcribe.py --provider api` started from bash never see the key the creator exported.
+ * DSH's subprocess seam keeps an explicitly supplied `env` entry after its scrub
+ * (`SubprocessSpawnSpec.env`, identical on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.1), so this tool
+ * spawns through `ctx.subprocess` and supplies exactly the named credentials the bundled scripts
+ * read. The values never enter tool arguments, results (any echo is redacted), project files or
+ * the adapter config; only the child process sees them.
+ *
+ * The tool runs only allowlisted bundled scripts, and production runs use the plugin's adapter
+ * config, so the credentials cannot be steered to an arbitrary command. It runs on the DSH machine
+ * outside the shell sandbox, so every call is an approval request unless the Session already runs
+ * with full access, the same line DSH's bash draws for an unsandboxed command.
+ *
+ * The definition deliberately declares no execution-host mode (`environment` on 0.2.3-alpha.4,
+ * `host` on 0.3.0-rc.1): an omitted mode means "local host only", and DSH's tool pipeline refuses a
+ * call that targets another host with `ENVIRONMENT_UNSUPPORTED` / `HOST_UNSUPPORTED` before policy
+ * (`resolveCallEnvironment` / `resolveCallHost` in `core/tools/src/pipeline.ts`), while the prefix
+ * style never offers a per-host copy of it. The keys exist only on the local DSH process and the
+ * project files may live on the remote host, so the tool must never run under a remote selection.
+ * 0.2.2-rc.5 has no execution hosts, so every call there is local.
+ */
+import { join } from "node:path";
+import type { Context } from "@deepseek-ai/cordis";
+import type {} from "@deepseek-ai/dsh-sandbox-policy";
+import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
+import { defineTool, ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
+import { OH_STORY_MEDIA_RUN_TOOL_NAME, pickHostEnv, redactCredentials } from "./credential-env.js";
+import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "./drama-adapters.js";
+import { DRAMA_PYTHON, hostPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
+import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
+
+export { OH_STORY_MEDIA_RUN_TOOL_NAME };
+
+/** Video Recap credentials DSH scrubs: `tts.py` (Fish Audio, OpenAI) and `transcribe.py` (remote ASR). */
+export const VIDEO_RECAP_CREDENTIALS: readonly string[] = ["FISH_API_KEY", "FISH_AUDIO_API_KEY", "OPENAI_API_KEY", "ASR_API_KEY"];
+
+const DRAMA_RUN_COMMANDS = ["run", "run-batch", "collect"] as const;
+const OUTPUT_BYTES = 64 * 1_024;
+const GRACE_MS = 5_000;
+
+export interface MediaRunScript {
+  readonly id: string;
+  /** Path below the Skill-set root. */
+  readonly path: string;
+  readonly root: () => string;
+  readonly python: PythonFloor;
+  readonly credentials: readonly string[];
+}
+
+export const MEDIA_RUN_SCRIPTS: readonly MediaRunScript[] = [
+  {
+    id: "short-drama-produce/production_tool.py",
+    path: "short-drama-produce/scripts/production_tool.py",
+    root: defaultDramaSkillRoot,
+    python: DRAMA_PYTHON,
+    credentials: DRAMA_ADAPTER_CREDENTIALS
+  },
+  {
+    id: "video-recap/tts.py",
+    path: "video-recap/scripts/tts.py",
+    root: defaultVideoRecapSkillRoot,
+    python: VIDEO_PYTHON,
+    credentials: VIDEO_RECAP_CREDENTIALS
+  },
+  {
+    id: "video-recap/transcribe.py",
+    path: "video-recap/scripts/transcribe.py",
+    root: defaultVideoRecapSkillRoot,
+    python: VIDEO_PYTHON,
+    credentials: VIDEO_RECAP_CREDENTIALS
+  }
+];
+
+/**
+ * The argument list the script actually receives. Drama runs are limited to the adapter-calling
+ * subcommands and always use the plugin's adapter config (the creator's own config when
+ * `OH_STORY_DRAMA_ADAPTER_CONFIG` names one): a model-chosen config is an argv that would run with
+ * the credentials, so any other path is refused.
+ */
+export function mediaRunArguments(script: MediaRunScript, args: readonly string[], env: NodeJS.ProcessEnv = process.env): string[] {
+  if (args.some((value) => value.includes("\0"))) throw new ToolArgsError(["Arguments may not contain NUL characters."]);
+  if (script.id !== "short-drama-produce/production_tool.py") return [...args];
+  const command = args[0];
+  if (command === undefined || !(DRAMA_RUN_COMMANDS as readonly string[]).includes(command)) {
+    throw new ToolArgsError([`${OH_STORY_MEDIA_RUN_TOOL_NAME} runs production_tool.py ${DRAMA_RUN_COMMANDS.join(" | ")} only; run prepare, confirm, status and audit in the shell.`]);
+  }
+  const config = dramaAdapterConfigPath(script.root(), env).path;
+  const out: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const value = args[index]!;
+    if (value === "--adapter-config") {
+      const given = args[index + 1];
+      if (given !== config) throw new ToolArgsError([`--adapter-config must be ${config}.`]);
+      index += 1;
+      continue;
+    }
+    if (value.startsWith("--adapter-config=")) {
+      if (value.slice("--adapter-config=".length) !== config) throw new ToolArgsError([`--adapter-config must be ${config}.`]);
+      continue;
+    }
+    out.push(value);
+  }
+  return [...out, "--adapter-config", config];
+}
+
+function scriptById(scripts: readonly MediaRunScript[], id: string): MediaRunScript {
+  const script = scripts.find((candidate) => candidate.id === id);
+  if (script === undefined) throw new ToolArgsError([`Unknown script ${id}.`]);
+  return script;
+}
+
+export interface MediaRunResult {
+  readonly script: string;
+  /** Absent when the process ended on a signal. */
+  readonly exitCode?: number;
+  readonly signal?: string;
+  readonly stdout: string;
+  readonly stderr: string;
+  /** Credential names forwarded into the child (never their values). */
+  readonly forwarded: string[];
+}
+
+function tail(text: string, lossy: boolean): string {
+  return lossy ? `[earlier output truncated]\n${text}` : text;
+}
+
+export function createOhStoryMediaRunTool(
+  subprocess: () => SubprocessRuntime,
+  env: () => NodeJS.ProcessEnv = () => process.env,
+  scripts: readonly MediaRunScript[] = MEDIA_RUN_SCRIPTS
+): ToolDefinition {
+  return defineTool({
+    name: OH_STORY_MEDIA_RUN_TOOL_NAME,
+    description: `Run a bundled provider script that needs the creator's API keys: short-drama-produce/production_tool.py (run, run-batch, collect), video-recap/tts.py, or video-recap/transcribe.py. DSH removes *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variables from shell commands, so these scripts cannot see the creator's keys when run in the shell; this tool starts them on the DSH machine with the keys set on the DSH process, in the Session's working directory. Pass the script's own arguments; production runs always use the bundled adapter config. Keys never appear in the arguments or the result. Run prepare/confirm/status/audit and every key-free script in the shell as usual.`,
+    parameters: {
+      script: { type: "string", required: true, enum: scripts.map((candidate) => candidate.id), description: "The bundled script to run." },
+      args: { type: "array", required: true, items: { type: "string" }, description: "The script's own arguments, exactly as on its command line (project paths relative to the Session's working directory)." }
+    },
+    output: {
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          script: { type: "string", required: true },
+          exitCode: { type: "integer" },
+          signal: { type: "string" },
+          stdout: { type: "string", required: true },
+          stderr: { type: "string", required: true },
+          forwarded: { type: "array", required: true, items: { type: "string" } }
+        }
+      },
+      render: (_args, value) => [{
+        type: "text",
+        text: [
+          `${value.script} exited with ${value.exitCode === undefined ? `signal ${value.signal ?? "unknown"}` : String(value.exitCode)}.`,
+          `Keys passed from the DSH process: ${value.forwarded.length === 0 ? "none set" : value.forwarded.join(", ")}.`,
+          value.stdout === "" ? "" : `stdout:\n${value.stdout}`,
+          value.stderr === "" ? "" : `stderr:\n${value.stderr}`
+        ].filter((line) => line !== "").join("\n")
+      }]
+    },
+    isConcurrencySafe: () => false,
+    async execute(args, exec): Promise<MediaRunResult> {
+      const cwd = exec.agent?.session.header.cwd;
+      if (cwd === undefined) throw new ToolArgsError(["The Session has no working directory."]);
+      const script = scriptById(scripts, args.script);
+      const hostEnv = env();
+      const argv = mediaRunArguments(script, args.args, hostEnv);
+      const runtime = subprocess();
+      const python = await hostPython(script.python, subprocessCommandOutput(runtime, cwd));
+      if (!python.probe.ok) {
+        throw new Error(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`);
+      }
+      const credentials = pickHostEnv(script.credentials, hostEnv);
+      const handle = runtime.spawn({
+        argv: [python.command, join(script.root(), script.path), ...argv],
+        cwd,
+        stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
+        graceMs: GRACE_MS,
+        signal: exec.signal,
+        env: credentials
+      });
+      const outcome = await handle.done;
+      const stdout = handle.collected.stdout?.readFrom(0);
+      const stderr = handle.collected.stderr?.readFrom(0);
+      return {
+        script: script.id,
+        ...(outcome.exitCode === null ? {} : { exitCode: outcome.exitCode }),
+        ...(outcome.signal === null ? {} : { signal: outcome.signal }),
+        stdout: redactCredentials(tail(stdout?.text ?? "", stdout?.lossy ?? false), credentials),
+        stderr: redactCredentials(tail(stderr?.text ?? "", stderr?.lossy ?? false), credentials),
+        forwarded: Object.keys(credentials)
+      };
+    }
+  });
+}
+
+/**
+ * Escalate every call to an approval unless the Session runs with full access: the script runs
+ * outside the shell sandbox with credentials, exactly what DSH's bash asks about. `ask` is part of
+ * `PreToolDecision` on all three lines; a `never` approval policy turns it into a rejection, as it
+ * does for bash.
+ */
+export function createMediaRunApproval() {
+  return async (exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision> => {
+    if (exec.name !== OH_STORY_MEDIA_RUN_TOOL_NAME) return next();
+    const decision = await next();
+    if (decision.kind !== "allow") return decision;
+    const session = exec.agent?.session;
+    const mode = session === undefined ? undefined : exec.agent?.ctx.get("sandboxPolicy")?.resolve({ session }).mode;
+    if (mode === "danger-full-access") return decision;
+    const args = exec.arguments as { readonly script?: unknown; readonly args?: unknown } | undefined;
+    const command = [typeof args?.script === "string" ? args.script : "?", ...(Array.isArray(args?.args) ? args.args.map(String) : [])].join(" ");
+    return {
+      kind: "ask",
+      reason: `Run ${command} on the DSH machine with the creator's provider keys, outside the shell sandbox.`,
+      displayReason: {
+        en: `Run ${command} on this machine with your provider API keys (outside the shell sandbox).`,
+        zh: `在本机用你的供应商 API Key 运行 ${command}（不经过 shell 沙箱）。`
+      }
+    };
+  };
+}
+
+/** Register the tool and its approval while DSH's subprocess service is composed. */
+export function registerOhStoryMediaRunTool(context: Context): void {
+  void context.inject(["subprocess"], (child) => {
+    child.tools.register(createOhStoryMediaRunTool(() => child.subprocess));
+    child.on("tools/pre-execute", createMediaRunApproval());
+  });
+}

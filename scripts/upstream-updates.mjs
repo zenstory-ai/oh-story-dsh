@@ -31,16 +31,10 @@ export function githubSlug(repository) {
   return `${match[1]}/${match[2]}`;
 }
 
-/** Exact DSH versions this repository declares and tests; `-0` range bounds are not versions. */
-export function declaredDshVersions(pluginPackage) {
-  const versions = new Set();
-  const peer = pluginPackage.peerDependencies?.["@deepseek-ai/dsh-agent"] ?? "";
-  for (const [version] of peer.matchAll(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?/g)) {
-    if (!version.endsWith("-0")) versions.add(version);
-  }
-  const dev = pluginPackage.devDependencies?.["@deepseek-ai/dsh-agent"];
-  if (dev) versions.add(dev);
-  return versions;
+/** Exact DSH versions this repository declares and smoke-tests: one per line of `dsh-hosts.json`. */
+export function declaredDshVersions(hosts) {
+  invariant(Array.isArray(hosts?.lines) && hosts.lines.length > 0, "dsh-hosts.json lists no host lines");
+  return new Set(hosts.lines.map((line) => line.version));
 }
 
 /** A skill set is behind only when the latest release tag contains commits the pin lacks. */
@@ -131,8 +125,8 @@ function dshIssueBody(version, tags, declared) {
     "### 适配清单",
     "",
     "- [ ] 逐个对比插件引用的 `@deepseek-ai/dsh-*` 包在新旧版本间的产物差异，确认插件读写的接口没有变",
-    "- [ ] 更新 `packages/dsh-plugin/package.json` 的 peer 范围与 devDependencies、`pnpm-workspace.yaml` 的 overrides 与 `minimumReleaseAgeExclude`、`scripts/native-dsh-smoke.ts` / `scripts/native-dsh-real.ts` 的 `dshVersion`",
-    "- [ ] 更新 README / README_EN / 包 README / `docs/RELEASING.md` 的安装命令与 `docs/VALIDATION.md` 的目标版本",
+    "- [ ] 在 `dsh-hosts.json` 增改宿主线后运行 `pnpm hosts:write`（生成 `engines.dsh`、peer 范围、devDependencies、workspace overrides、`test:dsh*` 脚本、CI 冒烟矩阵与 README 兼容说明），再 `pnpm install` 更新 lockfile",
+    "- [ ] 默认线变化时更新 README / README_EN / 包 README / `docs/RELEASING.md` 的安装命令（`pnpm hosts:check` 会指出过期版本）与 `docs/VALIDATION.md` 的目标版本",
     "- [ ] `pnpm verify` 与 `pnpm test:dsh` 全绿",
     "",
     "不打算跟进这个版本就关闭本 issue，之后不会再为它提醒。",
@@ -204,7 +198,7 @@ export async function collectUpdates(github, fetchDistTags) {
     process.stdout.write(`${set.name}: pinned ${manifest.upstream.releaseVersion ?? manifest.upstream.commit.slice(0, 12)}, latest ${release.tag_name} (${status})\n`);
     if (update) updates.push(update);
   }
-  const declared = declaredDshVersions(await readJson("packages/dsh-plugin/package.json"));
+  const declared = declaredDshVersions(await readJson("dsh-hosts.json"));
   const distTags = await fetchDistTags();
   process.stdout.write(`DeepSeek Harness: declared ${[...declared].join(", ")}; npm ${JSON.stringify(distTags)}\n`);
   updates.push(...dshUpdates(distTags, declared));

@@ -13,7 +13,7 @@ const assets = "http://127.0.0.1:4000/oh-story/game-preview/ https://127.0.0.1:4
 
 describe("game preview security boundary", () => {
   it("confines every preview response, not only HTML documents, and allows https loopback ancestors", () => {
-    const policy = previewContentSecurityPolicy(assets);
+    const policy = previewContentSecurityPolicy(assets, true);
     // A scripted .svg is an active document; without a per-response policy it would inherit the
     // iframe's script permission while losing every restriction the HTML document carries.
     expect(policy).toContain("sandbox allow-scripts");
@@ -26,8 +26,16 @@ describe("game preview security boundary", () => {
     );
   });
 
+  it("keeps the preview's own origin only when it runs on a loopback alias", () => {
+    expect(previewContentSecurityPolicy(assets, true)).toContain("sandbox allow-scripts allow-forms allow-modals allow-downloads allow-same-origin;");
+    // On the DSH page's own authority (and every remote deployment) game script runs opaque, so it
+    // can never act as the DSH page.
+    expect(previewContentSecurityPolicy(assets, false)).toContain("sandbox allow-scripts allow-forms allow-modals allow-downloads;");
+    expect(previewContentSecurityPolicy(assets, false)).not.toContain("allow-same-origin");
+  });
+
   it("confines the workspace API to the preview asset prefix", () => {
-    const connect = previewContentSecurityPolicy(assets).split("; ").find((part) => part.startsWith("connect-src "));
+    const connect = previewContentSecurityPolicy(assets, true).split("; ").find((part) => part.startsWith("connect-src "));
     expect(connect).toBe(`connect-src ${assets}`);
     expect(connect).not.toContain("/oh-story/workspace");
     expect(connect).not.toContain("/oh-story/file");
@@ -109,7 +117,7 @@ describe("signed game preview capability token", () => {
     expect(() => verifyPreviewToken(`${tokenA}x`, secret, now)).toThrow();
     expect(() => verifyPreviewToken("unsigned-token", secret, now)).toThrow();
 
-    const expired = mintPreviewToken(secret, { sessionId: "session-1", root: "game-adaptations/demo", exp: Math.floor(now / 1_000) - 1 }, now);
+    const expired = mintPreviewToken(secret, { sessionId: "session-1", root: "game-adaptations/demo", host: "127.0.0.1:3080", exp: Math.floor(now / 1_000) - 1 }, now);
     expect(() => verifyPreviewToken(expired, secret, now)).toThrow("已过期");
   });
 });

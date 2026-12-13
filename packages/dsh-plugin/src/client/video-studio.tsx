@@ -10,6 +10,7 @@ import { VideoDocuments } from "./video-documents.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { endpoint, handleTabKey } from "./workbench-ui.js";
+import { routeErrorBody } from "./request-error.js";
 import {
   videoCanvasModel,
   videoCreativeDocuments,
@@ -430,7 +431,6 @@ export interface VideoStudioProps {
   readonly tab: VideoWorkspaceTab;
   readonly hidden: boolean;
   readonly paneId: string;
-  readonly labelledBy: string;
   readonly onProject: (id: string) => void;
   readonly onTab: (tab: VideoWorkspaceTab) => void;
   readonly onWorkbench: (mode: WorkbenchMode) => void;
@@ -482,7 +482,7 @@ export function VideoStudio(props: VideoStudioProps) {
   const tabs = ["preview", "canvas", "docs"] as const;
   const labels = { preview: "预览", canvas: "创作画布", docs: "文稿" };
   const detailsFileReadError = props.editor.selected === undefined ? undefined : props.fileReadError;
-  return <main ref={studioRef} id={props.paneId} className="oh-video-studio" role="tabpanel" aria-labelledby={props.labelledBy} hidden={props.hidden} data-chat-open={props.chatOpen} data-narrow={narrow || undefined}>
+  return <main ref={studioRef} id={props.paneId} className="oh-video-studio" hidden={props.hidden} data-oh-chat-open={props.chatOpen} data-narrow={narrow || undefined}>
     <header className="oh-video-toolbar">
       <div className="oh-workbench-cluster">
         <WorkbenchModeTabs className="oh-video-mode-tabs" current="video" modes={props.workbenchModes} onSelect={props.onWorkbench} />
@@ -767,13 +767,13 @@ function VideoWorkspace(props: VideoStudioProps & {
     setExporting(true);
     try {
       const response = await fetch(endpoint("file", sessionId, subtitleArtifact.path));
-      let payload: { readonly content?: string; readonly error?: string } | undefined;
+      let payload: { readonly content?: string } | undefined;
       try {
-        payload = await response.json() as { readonly content?: string; readonly error?: string };
+        payload = await response.json() as { readonly content?: string };
       } catch {
         payload = undefined;
       }
-      if (!response.ok || payload?.content === undefined) throw new Error(payload?.error ?? "字幕暂时无法导出");
+      if (!response.ok || payload?.content === undefined) throw new Error(routeErrorBody(payload)?.message ?? "字幕暂时无法导出");
       const url = URL.createObjectURL(new Blob([payload.content], { type: "application/x-subrip;charset=utf-8" }));
       const link = document.createElement("a"); link.href = url; link.download = `${project.title}.srt`; link.click(); globalThis.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
     } catch (reason) { setNotice(reason instanceof Error ? reason.message : String(reason)); }

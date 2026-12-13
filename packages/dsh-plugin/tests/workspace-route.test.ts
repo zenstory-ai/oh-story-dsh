@@ -1,10 +1,11 @@
+import { createHmac } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
-import type { FileSystem, FsDirEntry, FsInfo, FsPathInfo, FsTarget, FsVersion } from "@deepseek-ai/dsh-fs";
+import { FsError, type FileSystem, type FsDirEntry, type FsInfo, type FsPathInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPreviewTokenSecret,
@@ -14,7 +15,8 @@ import {
   registerWorkspaceRoute,
   resetWorkbenchStylesheetCache,
   WORKBENCH_CSS_API_PATH,
-  type WorkspacePayload
+  type WorkspacePayload,
+  type WorkspaceRouteOptions
 } from "../src/workspace-route.js";
 
 const tempDirs: string[] = [];
@@ -88,10 +90,21 @@ function createHarness(
   fs: FileSystem,
   options: {
     readonly previewSecret?: Uint8Array;
+    readonly header?: Readonly<Record<string, unknown>>;
+    readonly skillShadows?: WorkspaceRouteOptions["skillShadows"];
+    /** Sessions with a live Agent in `ctx.agents` (default: sess-1). */
+    readonly live?: readonly string[];
+    /** Replace the `agent` lookup, e.g. to reject with a DSH RemoteError. */
+    readonly lookup?: (id: string) => Promise<unknown>;
+    /** The Host's `clientModules` service, when the test stands one in. */
+    readonly clientModules?: unknown;
   } = {}
 ) {
   let handler!: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
-  const disposeSpy = vi.fn();
+  const cleanups: Array<() => void | Promise<void>> = [];
+  const dispose = async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  };
   const fetchRoutes = new Map<string, RegisteredFetchRoute>();
   const indexInjectListeners: Array<(table: unknown[]) => void> = [];
   const requestListeners: Array<(req: IncomingMessage, res: ServerResponse, next: () => Promise<void>) => Promise<void>> = [];
@@ -104,27 +117,36 @@ function createHarness(
     }
   };
   const agent = {
-    session: { header: { cwd } },
+    session: { header: { cwd, ...options.header } },
     ctx: {
       get: (key: string) => key === "fs" ? fs : key === "sandboxPolicy" ? { resolve: () => ({ mode: "workspace-write" }) } : undefined
     }
   };
+  const live = new Set(options.live ?? ["sess-1"]);
+  const lookupResolve = vi.fn(options.lookup ?? (async (id: string) => id === "sess-1" ? agent : undefined));
   const context = {
+    get: (key: string) => key === "agents" ? { get: (id: string) => live.has(id) ? agent : undefined } : key === "clientModules" ? options.clientModules : undefined,
     effect: (fn: () => (() => void | Promise<void>) | void) => {
       const cleanup = fn();
-      if (cleanup !== undefined) disposeSpy.mockImplementation(cleanup);
+      if (cleanup !== undefined) cleanups.push(cleanup);
     },
     on: (event: string, listener: (...args: unknown[]) => unknown) => {
       if (event === "webserver/index-inject") indexInjectListeners.push(listener as (table: unknown[]) => void);
       if (event === "webserver/request") requestListeners.push(listener as (req: IncomingMessage, res: ServerResponse, next: () => Promise<void>) => Promise<void>);
       return () => {};
     },
-    get: (key: string) => key === "connection" ? connection : undefined,
+    // Cordis runs an optional `inject` callback once the service exists; this Host always has it.
+    inject: (deps: readonly string[], callback: (child: unknown) => void) => {
+      if (deps.length === 1 && deps[0] === "connection") callback({ connection, effect: context.effect });
+      return Promise.resolve();
+    },
     logger: () => ({ error: vi.fn() }),
     typert: {
-      lookups: new Map([["agent", { resolve: vi.fn(async (id: string) => id === "sess-1" ? agent : undefined) }]])
+      lookups: new Map([["agent", { resolve: lookupResolve }]])
     },
     webServer: {
+      host: "127.0.0.1",
+      protocol: "http:",
       register: (route: { readonly handler: typeof handler }) => {
         handler = route.handler;
         return vi.fn();
@@ -132,7 +154,11 @@ function createHarness(
     }
   } as unknown as Context;
   const previewSecret = options.previewSecret ?? createPreviewTokenSecret();
-  registerWorkspaceRoute(context, { maxBytes: 1_048_576, previewTokenSecret: previewSecret });
+  registerWorkspaceRoute(context, {
+    maxBytes: 1_048_576,
+    previewTokenSecret: previewSecret,
+    ...(options.skillShadows === undefined ? {} : { skillShadows: options.skillShadows })
+  });
 
   async function invoke(method: string, url: string, headers: Record<string, string> = {}): Promise<MockResponse> {
     const request = Object.assign(new EventEmitter(), {
@@ -178,7 +204,7 @@ function createHarness(
     const parsed = new URL(url, "http://127.0.0.1:3080");
     const route = fetchRoutes.get(parsed.pathname);
     if (route === undefined) {
-      return { status: 404, headers: {}, body: Buffer.from(JSON.stringify({ error: "Not found" })) };
+      return { status: 404, headers: {}, body: Buffer.from(JSON.stringify({ code: "test/not-registered", message: "Not found" })) };
     }
     const reqHeaders = new Headers({ host: "127.0.0.1:3080", ...headers });
     const res = await route.fetch(new Request(parsed.toString(), { method, headers: reqHeaders }));
@@ -188,7 +214,7 @@ function createHarness(
     return { status: res.status, headers: responseHeaders, body };
   }
 
-  return { invoke, invokeApi, previewSecret, connection, fetchRoutes, indexInjectListeners, requestListeners, dispose: disposeSpy };
+  return { invoke, invokeApi, previewSecret, connection, fetchRoutes, indexInjectListeners, requestListeners, dispose, lookupResolve, live };
 }
 
 describe("workspace route security, media, scanning, and preflight", () => {
@@ -212,6 +238,61 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const payload = JSON.parse(apiWorkspace.body.toString("utf8")) as WorkspacePayload;
     expect(payload.truncated).toBe(false);
     expect(payload.files.map((file) => file.path)).toEqual(["正文/第001章.md"]);
+  });
+
+  it("serves the shadowed-Skill report for a top-level session's Agent and workspace", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-shadows-"));
+    tempDirs.push(root);
+    const report = { complete: true, shadows: [{ name: "story", provider: "skill-filesystem", source: "project-agents", path: `${root}/.agents/skills/story/SKILL.md`, target: `${root}/.agents/skills/story` }] };
+    const skillShadows = vi.fn(async () => report);
+    const harness = createHarness(root, makeLocalFs(root), { skillShadows });
+    const response = await harness.invokeApi("GET", "/api/oh-story/skill-shadows?sessionId=sess-1");
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body.toString("utf8"))).toEqual(report);
+    expect(skillShadows).toHaveBeenCalledWith(expect.objectContaining({ session: expect.objectContaining({ header: expect.objectContaining({ cwd: root }) }) }), root, expect.any(AbortSignal));
+    expect((await harness.invokeApi("GET", "/api/oh-story/skill-shadows?sessionId=missing")).status).toBe(404);
+    expect((await harness.invokeApi("GET", "/api/oh-story/skill-shadows")).status).toBe(400);
+    expect(skillShadows).toHaveBeenCalledOnce();
+
+    const child = createHarness(root, makeLocalFs(root), { skillShadows, header: { origin: "subagent", parentSession: "parent" } });
+    expect((await child.invokeApi("GET", "/api/oh-story/skill-shadows?sessionId=sess-1")).status).toBe(403);
+    expect(skillShadows).toHaveBeenCalledOnce();
+  });
+
+  it("registers the API only through the injected connection service and withdraws it on dispose", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-dispose-"));
+    tempDirs.push(root);
+    const harness = createHarness(root, makeLocalFs(root));
+    expect([...harness.fetchRoutes.keys()].sort()).toEqual([
+      "/api/oh-story/config",
+      "/api/oh-story/drama-preflight",
+      "/api/oh-story/file",
+      "/api/oh-story/media",
+      "/api/oh-story/skill-shadows",
+      "/api/oh-story/video-preflight",
+      WORKBENCH_CSS_API_PATH,
+      "/api/oh-story/workspace"
+    ].sort());
+    await harness.dispose();
+    expect(harness.fetchRoutes.size).toBe(0);
+  });
+
+  // DSH 0.3.0 adds origin "rewind": a rewind child (left by the removed 0.3.0-alpha.1 rewind
+  // bundle) names its source as parentSession but is listed and used like an ordinary Session.
+  // Subagent and side children stay closed, also when no parent is recorded.
+  it.each([
+    [{ origin: "rewind", parentSession: "sess-0" }, 200],
+    [{ origin: "subagent", parentSession: "sess-0" }, 403],
+    [{ origin: "side", parentSession: "sess-0" }, 403],
+    [{ origin: "side" }, 403],
+    [{ origin: "subagent" }, 403],
+    [{ parentSession: "sess-0" }, 403]
+  ])("opens the creative editor by Session origin %o", async (header, status) => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-origin-"));
+    tempDirs.push(root);
+    const harness = createHarness(root, makeLocalFs(root), { header });
+    const response = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1");
+    expect(response.status).toBe(status);
   });
 
   it("serves signed-token game previews to opaque-origin iframes with HTML error bridge and Range 206 audio/video", async () => {
@@ -273,10 +354,109 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const expiredToken = mintPreviewToken(harness.previewSecret, {
       sessionId: "sess-1",
       root: "game-adaptations/demo",
+      host: "127.0.0.1:3080",
       exp: Math.floor(Date.now() / 1_000) - 5
     });
     const expiredRes = await harness.invoke("GET", `/oh-story/game-preview/${expiredToken}/index.html`);
     expect(expiredRes.status).toBe(401);
+  });
+
+  it("never wakes an Agent for a preview, keeps the preview opaque except on a loopback alias, and refuses unbound tokens", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-preview-live-"));
+    tempDirs.push(root);
+    const appDir = join(root, "game-adaptations", "demo", "build", "app");
+    await mkdir(appDir, { recursive: true });
+    await writeFile(join(appDir, "index.html"), "<!doctype html><html><head></head><body>OK</body></html>");
+    const harness = createHarness(root, makeLocalFs(root));
+    const ws = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1");
+    const previewUrl = (JSON.parse(ws.body.toString("utf8")) as WorkspacePayload).games[0]?.previewUrl;
+    expect(previewUrl).toBeDefined();
+    harness.lookupResolve.mockClear();
+
+    // M10: the DSH page's own authority gets an opaque document; the loopback alias keeps its origin.
+    const sameOrigin = await harness.invoke("GET", previewUrl!, { host: "127.0.0.1:3080" });
+    expect(sameOrigin.status).toBe(200);
+    expect(String(sameOrigin.headers["content-security-policy"])).not.toContain("allow-same-origin");
+    expect(sameOrigin.headers["access-control-allow-origin"]).toBeUndefined();
+    const alias = await harness.invoke("GET", previewUrl!, { host: "localhost:3080", "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" });
+    expect(alias.status).toBe(200);
+    expect(String(alias.headers["content-security-policy"])).toContain("allow-same-origin");
+    expect(alias.headers["access-control-allow-origin"]).toBeUndefined();
+    // Only an opaque-origin requester gets a CORS grant, and only for its own opaque origin.
+    const opaque = await harness.invoke("GET", previewUrl!, { host: "127.0.0.1:3080", origin: "null" });
+    expect(opaque.headers["access-control-allow-origin"]).toBe("null");
+
+    // M11: serving a preview never goes through the resuming `agent` lookup.
+    expect(harness.lookupResolve).not.toHaveBeenCalled();
+    harness.live.clear();
+    const cold = await harness.invoke("GET", previewUrl!, { host: "localhost:3080" });
+    expect(cold.status).toBe(409);
+    expect(JSON.parse(cold.body.toString("utf8"))).toEqual({ code: "oh-story/session-not-live", message: expect.stringContaining("未打开") });
+    expect(harness.lookupResolve).not.toHaveBeenCalled();
+
+    // A token without a bound Host (as minted before 0.1.33) is refused.
+    const payload = Buffer.from(JSON.stringify({ s: "sess-1", r: "game-adaptations/demo", exp: Math.floor(Date.now() / 1_000) + 3_600 })).toString("base64url");
+    const signature = createHmac("sha256", harness.previewSecret).update(payload).digest().toString("base64url");
+    const unbound = await harness.invoke("GET", `/oh-story/game-preview/${payload}.${signature}/index.html`, { host: "127.0.0.1:3080" });
+    expect(unbound.status).toBe(403);
+    expect(JSON.parse(unbound.body.toString("utf8")).code).toBe("oh-story/preview-token-invalid");
+  });
+
+  it("mints no preview link without a Host to bind it to", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-preview-nohost-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "game-adaptations", "demo", "build", "app"), { recursive: true });
+    await writeFile(join(root, "game-adaptations", "demo", "build", "app", "index.html"), "<!doctype html>");
+    const harness = createHarness(root, makeLocalFs(root));
+    const route = harness.fetchRoutes.get("/api/oh-story/workspace")!;
+    const response = await route.fetch(new Request("http://127.0.0.1:3080/api/oh-story/workspace?sessionId=sess-1", { headers: { host: "bad host" } }));
+    const game = (await response.json() as WorkspacePayload).games[0];
+    expect(game?.previewReady).toBe(true);
+    expect(game?.previewUrl).toBeUndefined();
+  });
+
+  it("answers every error as { code: 'oh-story/<reason>', message } and maps DSH lookup failures to their HTTP meaning", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-errors-"));
+    tempDirs.push(root);
+    const harness = createHarness(root, makeLocalFs(root));
+    const missingPath = await harness.invokeApi("GET", "/api/oh-story/file?sessionId=sess-1");
+    expect(missingPath.status).toBe(400);
+    expect(JSON.parse(missingPath.body.toString("utf8"))).toEqual({ code: "oh-story/bad-request", message: "缺少文件路径。" });
+    const unknown = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=nobody");
+    expect(JSON.parse(unknown.body.toString("utf8"))).toEqual({ code: "oh-story/session-not-found", message: "DSH 会话不存在。" });
+    const notPreview = await harness.invoke("GET", "/oh-story/elsewhere");
+    expect(JSON.parse(notPreview.body.toString("utf8")).code).toBe("oh-story/route-not-found");
+
+    const remoteError = (code: string) => Object.assign(new Error(code), { isDSHRemoteError: true, code });
+    for (const [code, status, reason] of [
+      ["session/not-found", 404, "session-not-found"],
+      ["session/agent-busy", 409, "session-busy"],
+      ["session/writer-held", 409, "session-writer-held"],
+      ["gateway/internal", 503, "session-unavailable"]
+    ] as const) {
+      const failing = createHarness(root, makeLocalFs(root), { lookup: () => Promise.reject(remoteError(code)) });
+      const response = await failing.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1");
+      expect(response.status, code).toBe(status);
+      expect(JSON.parse(response.body.toString("utf8")).code, code).toBe(`oh-story/${reason}`);
+    }
+    // A save that lost a race answers the code the editor's conflict view keys on.
+    await mkdir(join(root, "正文"), { recursive: true });
+    await writeFile(join(root, "正文", "第001章.md"), "# 一\n");
+    const racing = makeLocalFs(root);
+    Object.assign(racing, { writeText: vi.fn(() => Promise.reject(new FsError("changed", "FS_NOT_OBSERVED"))) });
+    const raced = createHarness(root, racing);
+    const save = raced.fetchRoutes.get("/api/oh-story/file")!;
+    const conflict = await save.fetch(new Request(`http://127.0.0.1:3080/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("正文/第001章.md")}`, {
+      method: "PUT",
+      headers: { host: "127.0.0.1:3080", "content-type": "application/json" },
+      body: JSON.stringify({ content: "# 二\n", baseVersion: "1:1" })
+    }));
+    expect(conflict.status).toBe(412);
+    expect((await conflict.json() as { code: string }).code).toBe("oh-story/stale-version");
+
+    // An error that is not DSH's RemoteError is not mistaken for a missing Session.
+    const plain = createHarness(root, makeLocalFs(root), { lookup: () => Promise.reject(Object.assign(new Error("x"), { code: "session/not-found" })) });
+    expect((await plain.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).status).toBe(503);
   });
 
   it("rejects symlinks and dotfiles in creativeTarget and uses readByteRange for remote media ranges", async () => {
@@ -387,9 +567,12 @@ describe("workspace route security, media, scanning, and preflight", () => {
       asr: {
         localWhisper: { ok: true, cli: "faster-whisper" },
         remote: true
-      }
+      },
+      // Every set key is one DSH scrubs from the Agent's shell; names only, never values.
+      hostOnlyKeys: ["FISH_AUDIO_API_KEY", "OPENAI_API_KEY", "ASR_API_KEY"]
     });
     expect("credentials" in status).toBe(false);
+    expect(JSON.stringify(status)).not.toContain("sk-openai");
 
     // OpenAI auto-select requires both OPENAI_API_KEY and TTS_API_URL; IndexTTS rejects userinfo `@` and non-http(s);
     // whisper-cli requires WHISPER_MODEL_PATH to be an existing regular file.
@@ -457,6 +640,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",
+      "/api/oh-story/skill-shadows",
       "/api/oh-story/video-preflight",
       WORKBENCH_CSS_API_PATH,
       "/api/oh-story/workspace"
@@ -663,7 +847,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(previewStatus).toBe(200);
     expect(Buffer.concat(chunks).toString("utf8")).toContain("OK");
 
-    // 2. index-inject always emits canonical api/oh-story/workbench.css.
+    // 2. index-inject emits canonical api/oh-story/workbench.css on a Host without module stylesheets.
     const injected: unknown[] = [];
     for (const listener of harness.indexInjectListeners) listener(injected);
     expect(injected).toContainEqual(expect.objectContaining({
@@ -680,5 +864,22 @@ describe("workspace route security, media, scanning, and preflight", () => {
     } finally {
       resetWorkbenchStylesheetCache();
     }
+  });
+
+  it("links the workbench stylesheet only on hosts whose renderer ignores meta().stylesheets", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-css-inject-"));
+    const injected = (clientModules: unknown): unknown[] => {
+      const harness = createHarness(root, makeLocalFs(root), { clientModules });
+      const table: unknown[] = [];
+      for (const listener of harness.indexInjectListeners) listener(table);
+      return table;
+    };
+    const link = expect.objectContaining({ html: expect.stringContaining('id="oh-story-workbench-css"') });
+    // 0.2.2-rc.5: `clientModules` has graph() but no graphFor(); its loader ignores meta.
+    expect(injected({ graph: () => ({}) })).toContainEqual(link);
+    expect(injected(undefined)).toContainEqual(link);
+    // 0.2.3-alpha.4 and 0.3.0-rc.1: the renderer installs the meta stylesheet itself.
+    expect(injected({ graph: () => ({}), graphFor: () => ({}) })).toEqual([]);
+    await rm(root, { recursive: true, force: true });
   });
 });

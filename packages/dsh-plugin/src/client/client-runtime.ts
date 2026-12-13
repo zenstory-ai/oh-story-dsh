@@ -1,0 +1,101 @@
+import { createContext, useContext } from "react";
+import { WelcomeGuideController } from "./welcome-guide.js";
+import { workbenchPreferenceStorage } from "./workbench-presence.js";
+import { createWorkbenchModesStore } from "./workbench-settings.js";
+
+/** What one Session's workbench tells the blank-home welcome guide rendered in its Conversation. */
+export interface HeroWelcomeEntry {
+  readonly suppress: boolean;
+  readonly workspaceWelcomeGuide?: boolean | undefined;
+  readonly focusChat?: ((prompt: string) => boolean) | undefined;
+}
+
+const NO_HERO_WELCOME: HeroWelcomeEntry = { suppress: false };
+
+/**
+ * Per-Session welcome state. Each Conversation's welcome frame reads only its own Session's entry:
+ * one Session (or a second copy of the workbench) suppressing its welcome never hides another's.
+ */
+export class HeroWelcomeRegistry {
+  private readonly entries = new Map<string, HeroWelcomeEntry>();
+  private readonly listeners = new Set<() => void>();
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  /** The entry the Session's workbench published, or the neutral entry when it has none. */
+  get(sessionId: string | undefined): HeroWelcomeEntry {
+    return sessionId === undefined ? NO_HERO_WELCOME : this.entries.get(sessionId) ?? NO_HERO_WELCOME;
+  }
+
+  set(sessionId: string, entry: HeroWelcomeEntry): void {
+    const current = this.entries.get(sessionId);
+    if (current !== undefined && current.suppress === entry.suppress
+      && current.workspaceWelcomeGuide === entry.workspaceWelcomeGuide && current.focusChat === entry.focusChat) return;
+    this.entries.set(sessionId, entry);
+    this.notify();
+  }
+
+  delete(sessionId: string): void {
+    if (this.entries.delete(sessionId)) this.notify();
+  }
+
+  private notify(): void {
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
+/**
+ * A most-recently-used map that keeps at most `limit` Sessions' entries.
+ *
+ * DSH 0.1.7 binds session-scoped Store instances to the Session binding's generation and drops
+ * them when that generation is released or rebound, which a Session switch is enough to do, and
+ * a mounted slot can be handed a fresh instance. The workbench keeps unsaved drafts, production
+ * jobs and layout in its Store, so each plugin instance holds one of these and restores it into
+ * every fresh Store instance.
+ */
+export class SessionMemoryCache<T> {
+  private readonly values = new Map<string, T>();
+
+  constructor(private readonly limit: number) {}
+
+  get(sessionId: string): T | undefined {
+    return this.values.get(sessionId);
+  }
+
+  remember(sessionId: string, value: T): void {
+    this.values.delete(sessionId);
+    this.values.set(sessionId, value);
+    while (this.values.size > this.limit) {
+      const oldest = this.values.keys().next().value;
+      if (oldest === undefined) break;
+      this.values.delete(oldest);
+    }
+  }
+}
+
+/** Every piece of client state that outlives one render, created once per `apply`. */
+export interface ClientRuntime {
+  readonly workbenchModes: ReturnType<typeof createWorkbenchModesStore>;
+  readonly welcome: WelcomeGuideController;
+  readonly heroWelcome: HeroWelcomeRegistry;
+}
+
+export function createClientRuntime(): ClientRuntime {
+  return {
+    workbenchModes: createWorkbenchModesStore(workbenchPreferenceStorage()),
+    welcome: new WelcomeGuideController(),
+    heroWelcome: new HeroWelcomeRegistry()
+  };
+}
+
+export const ClientRuntimeContext = createContext<ClientRuntime | undefined>(undefined);
+
+/** The runtime of the `apply` that registered the rendering component. */
+export function useClientRuntime(): ClientRuntime {
+  const runtime = useContext(ClientRuntimeContext);
+  if (runtime === undefined) throw new Error("oh-story client component rendered outside its plugin runtime.");
+  return runtime;
+}

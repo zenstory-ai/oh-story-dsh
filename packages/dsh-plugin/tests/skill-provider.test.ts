@@ -1,8 +1,17 @@
-import { readFile, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { renderSkillContent } from "@deepseek-ai/dsh-skill";
 import { describe, expect, it } from "vitest";
-import { createDramaSkillProvider, createNovelToGameSkillProvider, createOhStorySkillProvider, createVideoRecapSkillProvider, parseBundledSkill } from "../src/skill-provider.js";
+import {
+  createDramaSkillProvider,
+  createNovelToGameSkillProvider,
+  createOhStorySkillProvider,
+  createVideoRecapSkillProvider,
+  DSH_NATIVE_SKILLS,
+  parseBundledSkill
+} from "../src/skill-provider.js";
+import { markdownSection, REVIEWED_NATIVE_SKILLS, REVIEWED_UPSTREAM_SECTIONS, reviewedUpstreamProblems, sha256 } from "./support/reviewed-upstream.js";
 
 const skillRoot = resolve(import.meta.dirname, "../../knowledge/oh-story/skills");
 const dramaRoot = resolve(import.meta.dirname, "../../knowledge/drama/skills");
@@ -244,6 +253,82 @@ describe("Oh Story bundled skill provider", () => {
     expect(parsed.userInvocable).toBe(false);
   });
 
+  it("parses frontmatter as YAML, as DSH's own providers do", () => {
+    // A line-based reader kept the doubled quote and dropped nothing; YAML unescapes it.
+    const parsed = parseBundledSkill("---\nname: quoted-skill\ndescription: 'It''s: a \"quoted\" line'\nmetadata: {\"openclaw\": {\"source\": \"x\"}}\n---\n---\n# Body\n");
+    expect(parsed.description).toBe("It's: a \"quoted\" line");
+    expect(parsed.content).toBe("---\n# Body\n");
+    expect(() => parseBundledSkill("---\nname: [unclosed\ndescription: x\n---\n")).toThrow();
+    expect(() => parseBundledSkill("---\n- a list\n---\n")).toThrow(/mapping/u);
+  });
+
+  it("skips a malformed SKILL.md, reports it, and marks the catalog incomplete", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-skills-"));
+    try {
+      await mkdir(join(root, "good-skill"));
+      await writeFile(join(root, "good-skill/SKILL.md"), "---\nname: good-skill\ndescription: works\n---\n# Good\n");
+      await mkdir(join(root, "bad-skill"));
+      await writeFile(join(root, "bad-skill/SKILL.md"), "---\nname: bad-skill\ndescription: [unclosed\n---\n# Bad\n");
+      const skipped: string[] = [];
+      const provider = createVideoRecapSkillProvider(root, { onSkip: (path) => { skipped.push(path); } });
+      const observation = await provider.list({});
+      expect(Array.isArray(observation)).toBe(false);
+      expect(observation).toMatchObject({ complete: false, candidates: [{ name: "good-skill" }] });
+      expect(skipped).toEqual([join(root, "bad-skill/SKILL.md")]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("publishes the plugin's own description for every Skill whose body DSH replaces", async () => {
+    const provider = createOhStorySkillProvider(skillRoot);
+    const listed = await provider.list({});
+    if (!Array.isArray(listed)) throw new Error("Expected a complete bundled catalog.");
+    const replaced = Object.keys(DSH_NATIVE_SKILLS).sort();
+    expect(replaced).toEqual(["browser-cdp", "story", "story-long-scan", "story-setup", "story-short-scan"]);
+    for (const name of replaced) {
+      const native = DSH_NATIVE_SKILLS[name]!;
+      const candidate = listed.find((value) => value.name === name)!;
+      const upstream = parseBundledSkill(await readFile(resolve(skillRoot, name, "SKILL.md"), "utf8")).description;
+      expect(candidate.description, name).toBe(native.description);
+      expect(native.description, name).not.toBe(upstream);
+      expect(Buffer.byteLength(native.description), name).toBeLessThan(Buffer.byteLength(upstream));
+      const loaded = await provider.get(candidate, {});
+      expect(loaded?.description, name).toBe(native.description);
+      expect(loaded?.content.endsWith(native.body), name).toBe(true);
+      // The replaced bodies refuse these; the catalog must not promise them.
+      for (const promise of ["Dashboard", "检查更新", "auth tokens", "CDP (Chrome", "Claude Code", "Antigravity"]) {
+        expect(native.description, `${name}: ${promise}`).not.toContain(promise);
+      }
+    }
+    expect(listed.find((value) => value.name === "story-long-write")?.description)
+      .toBe(parseBundledSkill(await readFile(resolve(skillRoot, "story-long-write/SKILL.md"), "utf8")).description);
+  });
+
+  it("pins the upstream SKILL.md files that DSH_NATIVE_SKILLS replaces, so a sync forces a re-review", async () => {
+    expect(Object.keys(REVIEWED_NATIVE_SKILLS).sort()).toEqual(Object.keys(DSH_NATIVE_SKILLS).map((name) => `${name}/SKILL.md`).sort());
+    for (const [path, pinned] of Object.entries(REVIEWED_NATIVE_SKILLS)) {
+      expect(sha256(await readFile(resolve(skillRoot, path))), `${path} changed upstream: re-review its DSH_NATIVE_SKILLS replacement (body and description), then update REVIEWED_NATIVE_SKILLS`).toBe(pinned);
+    }
+  });
+
+  it("stops an Oh Story sync when upstream text a bridge restates has changed", async () => {
+    const [section] = REVIEWED_UPSTREAM_SECTIONS;
+    const root = await mkdtemp(join(tmpdir(), "oh-story-upstream-"));
+    try {
+      const file = join(root, section!.path);
+      await mkdir(resolve(file, ".."), { recursive: true });
+      expect(await reviewedUpstreamProblems(root)).toEqual([expect.stringContaining("no longer has")]);
+      // The pin covers the section only: edits elsewhere in the template do not need a review.
+      const reviewed = "# 模板\n\n" + "## 与作者协作\n\n- 规则一\n\n## 其他\n\n正文\n";
+      expect(markdownSection(reviewed, section!.heading)).toBe("## 与作者协作\n\n- 规则一");
+      await writeFile(file, reviewed);
+      expect(await reviewedUpstreamProblems(root)).toEqual([expect.stringContaining("changed upstream")]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("rejects candidate paths outside the packaged skill root", async () => {
     const provider = createOhStorySkillProvider(skillRoot);
     await expect(provider.get({
@@ -348,9 +433,10 @@ describe("Drama Skills bundled provider", () => {
     expect(edit?.content).toContain("The native production sequence accepts video and accepted keyframe images");
     expect(edit?.content).toContain("edit_tool.py check --plan-only can pre-check the cut list on paper");
     expect(edit?.content).toContain("This stage never generates footage");
-    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2 video prompt dialect cards.
+    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2 video prompt dialect cards; 0.14.1 adds HappyWan.
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/kling-4.0.md"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/magi-2.md"), "utf8")).resolves.toMatch(/\S/u);
+    await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/happywan.md"), "utf8")).resolves.toMatch(/\S/u);
   });
 });
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -7,19 +7,20 @@ import { parseEnv } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import {
-  authorizeDsh,
-  freePort,
+  installDsh,
   isolateFirstUseWorkspace,
   modelCatalog,
   rpc,
   runPnpm,
   sessionEvents,
+  startDshWeb,
   stopDshProcess,
   type HistoryEvent,
 } from "./native-dsh-helpers.js";
+import { defaultLine, loadHosts } from "./dsh-hosts.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dshVersion = process.env.DSH_TEST_VERSION ?? "0.2.2-rc.5";
+const dshVersion = process.argv[2] ?? process.env.DSH_TEST_VERSION ?? defaultLine(await loadHosts(repositoryRoot)).version;
 
 function run(command: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): void {
   const result = spawnSync(command, args, { cwd: repositoryRoot, env, encoding: "utf8", stdio: "pipe" });
@@ -78,7 +79,6 @@ async function main(): Promise<void> {
   const installation = join(temporaryRoot, "dsh");
   const dshHome = join(temporaryRoot, "home");
   const projectRoot = join(temporaryRoot, "novel");
-  const origin = `http://127.0.0.1:${String(await freePort())}`;
   const logs: string[] = [];
   const redact = (value: string): string => value.replaceAll(apiKey, "[REDACTED]");
   let child: ChildProcess | undefined;
@@ -109,28 +109,16 @@ async function main(): Promise<void> {
     ]);
     const before = await treeDigest(projectRoot);
     runPnpm(repositoryRoot, ["--filter", "@oh-story/dsh", "pack", "--pack-destination", packDirectory]);
-    await mkdir(installation, { recursive: true });
-    await writeFile(join(installation, "package.json"), `${JSON.stringify({ private: true, dependencies: { "@deepseek-ai/dsh": dshVersion } }, null, 2)}\n`);
-    await writeFile(join(installation, "pnpm-workspace.yaml"), [
-      "packages:", "  - .", "nodeLinker: hoisted", "minimumReleaseAge: 0", "allowBuilds:",
-      "  '@deepseek-ai/dsh-subprocess-local': true", "  '@google/genai': false", "  koffi: true",
-      "  node-addon-require-builtin: false", "  node-pty: true", "  protobufjs: false", ""
-    ].join("\n"));
-    try { runPnpm(repositoryRoot, ["--dir", installation, "install", "--offline"]); }
-    catch { runPnpm(repositoryRoot, ["--dir", installation, "install"]); }
-    const dshBin = join(installation, "node_modules", "@deepseek-ai", "dsh", "lib", "bin.js");
+    const dshBin = await installDsh(repositoryRoot, installation, dshVersion);
     const tarball = (await readdir(packDirectory)).find((entry) => entry.endsWith(".tgz"));
     if (tarball === undefined) throw new Error("Plugin pack did not create a tarball.");
     // DSH also loads Skills from ~/.agents/skills and prefers them over a plugin's; keep the run on the packed plugin.
     const env = { ...process.env, DEEPSEEK_API_KEY: apiKey, DSH_HOME: dshHome, DSH_AGENTS_HOME: join(temporaryRoot, "agents"), DSH_TELEMETRY_DISABLED: "1" };
     run(process.execPath, [dshBin, "plugin", "--profile", "web", "add", join(packDirectory, tarball)], env);
     await isolateFirstUseWorkspace(dshHome, join(temporaryRoot, "documents"));
-    child = spawn(process.execPath, [dshBin, "web", "--no-open", "--port", new URL(origin).port], {
-      cwd: repositoryRoot, env, stdio: ["ignore", "pipe", "pipe"]
-    });
-    child.stdout?.on("data", (chunk: Buffer) => logs.push(chunk.toString("utf8")));
-    child.stderr?.on("data", (chunk: Buffer) => logs.push(chunk.toString("utf8")));
-    await authorizeDsh(origin, logs);
+    const dsh = await startDshWeb(dshBin, repositoryRoot, env, logs);
+    child = dsh.child;
+    const origin = dsh.origin;
 
     const workspace = await rpc<{ readonly workspace: { readonly workspaceId: string } }>(origin, "workspace/create", { request: { path: projectRoot } });
     const session = await rpc<{ readonly sessionId: string }>(origin, "session/create", { request: { workspaceId: workspace.workspace.workspaceId } });

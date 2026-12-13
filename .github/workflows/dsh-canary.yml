@@ -1,0 +1,82 @@
+name: DSH canary
+
+# Smokes DeepSeek Harness versions that npm already tags but dsh-hosts.json does not declare yet,
+# so host drift shows up here before a user reports it. Advisory only: it is not a required check
+# and never edits the repository; declaring a line stays a reviewed change (`pnpm hosts:write`).
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: dsh-canary
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+
+jobs:
+  plan:
+    name: Find undeclared DSH dist-tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      found: ${{ steps.plan.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: plan
+        run: pnpm exec tsx scripts/dsh-canary.ts plan
+
+  smoke:
+    name: Canary DSH Web smoke (${{ matrix.label }})
+    needs: plan
+    if: needs.plan.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Ensure Chrome for the official DSH Web smoke
+        run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chrome
+      - name: Admit DSH ${{ matrix.version }} in this checkout only
+        run: pnpm exec tsx scripts/dsh-canary.ts widen "${{ matrix.version }}"
+      - name: Pack plugin and run DSH Web smoke on ${{ matrix.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pack_dir="$(mktemp -d)"
+          trap 'rm -rf "$pack_dir"' EXIT
+          pnpm --filter @oh-story/dsh pack --pack-destination "$pack_dir"
+          tarball="$(find "$pack_dir" -maxdepth 1 -name '*.tgz' | head -n 1)"
+          test -f "$tarball"
+          OH_STORY_PACKED_TARBALL="$tarball" pnpm exec tsx scripts/native-dsh-smoke.ts "${{ matrix.version }}"
+      - name: Upload canary failure artifacts (${{ matrix.label }})
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: dsh-canary-${{ matrix.label }}
+          path: test-results/native-dsh-smoke/
+          if-no-files-found: ignore
+          retention-days: 14

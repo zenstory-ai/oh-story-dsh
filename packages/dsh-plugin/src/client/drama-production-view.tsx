@@ -414,7 +414,9 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
                 ? <small>缺 {adapter.missing.map((name) => <code key={name}>{name}</code>)}</small>
                 : needsModel
                   ? <small>需指定模型或设置 {missingModels.map((item) => <code key={item.name}>{item.name}</code>)}</small>
-                  : <small>已配置</small>}
+                  : adapter.hostOnly.length > 0
+                    ? <small data-host-only="">DSH 进程已设置 · Agent 的 shell 看不到 {adapter.hostOnly.map((name) => <code key={name}>{name}</code>)}，生成时由 <code>oh_story_media_run</code> 传入</small>
+                    : <small>已配置</small>}
               {optionalEnv.length > 0 && <div className="oh-story-provider-optional-env">
                 {optionalEnv.map((envItem) => <span key={envItem.name} className="oh-story-provider-env-item" data-configured={envItem.configured || undefined}>
                   <code>{envItem.name}</code>
@@ -425,7 +427,7 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
             </li>;
           })}
         </ul>
-        <p>DeepSeek 只负责写剧本、分镜和提示词，图片、视频、语音与配乐由上方供应商接口生成。请在启动 DSH 前通过宿主机环境变量配置所需 Key{!anyConfigured ? "（当前均未配置，调用外部接口前会先停下提醒）" : ""}，变量说明见 README「媒体 API」一节。</p>
+        <p>DeepSeek 只负责写剧本、分镜和提示词，图片、视频、语音与配乐由上方供应商接口生成。请在启动 DSH 前通过宿主机环境变量配置所需 Key{!anyConfigured ? "（当前均未配置，调用外部接口前会先停下提醒）" : ""}，变量说明见 README「媒体 API」一节。DSH 会从 Agent 的 shell 中移除名字含 KEY、SECRET、TOKEN、PASSWORD 的变量，所以付费生成由插件的 <code>oh_story_media_run</code> 工具在本机运行并传入这些 Key。以上为运行 DSH 的本机检测结果，Session 选了远程执行主机时不代表远程机器。</p>
         <footer>
           <span>媒体接口配置{preflight.adapterConfig.generated ? "（自动登记）" : "（自定义）"}{preflight.adapterConfig.ok ? "" : " · 写入失败"}</span>
           <code title={preflight.adapterConfig.path}>{adapterFile}</code>

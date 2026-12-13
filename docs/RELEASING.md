@@ -27,10 +27,17 @@ Trusted Publishing to:
 1. Update the root and package versions, installation examples, and
    `CHANGELOG.md`.
 2. Run `pnpm verify:release` locally. Keep fresh packaged Chrome E2E runs on
-   both the default DSH `0.2.2-rc.5` line (`pnpm test:dsh`) and the
-   `0.2.3-alpha.4` line (`pnpm test:dsh:alpha`, both included in local
-   `verify:release`); never claim support for a host line from peer ranges or
-   unit tests alone.
+   the default DSH `0.2.2-rc.5` line (`pnpm test:dsh`), the `0.2.3-alpha.4`
+   line (`pnpm test:dsh:alpha`), and the `0.3.0-rc.1` line (`pnpm test:dsh:next`),
+   all included in local `verify:release`; never claim support for a host line
+   from `engines.dsh` ranges or unit tests alone. The supported lines live in
+   `dsh-hosts.json`; `pnpm hosts:check` (part of `pnpm verify`) fails when
+   `engines.dsh`, the peers, the smoke scripts, the CI matrix, the README
+   compatibility sentences, or the `compat/hosts/<line>` type-check projects
+   drift from it, and `pnpm typecheck:hosts` (also part of `pnpm verify`)
+   compiles the plugin source against every non-default line's own DSH types
+   and checks, on each line's real `WebServer`, that game previews are still
+   answered by the plugin ahead of DSH's route admission.
 3. Merge the release PR into `main` once all four required CI checks pass, then
    wait for the `main` push CI run on that exact merge commit to pass all four
    jobs.
@@ -95,13 +102,14 @@ that requires investigation rather than overwriting published artifacts.
 Wait until npm serves the new version before announcing the release:
 
 ```bash
-VERSION=0.1.32
+VERSION=0.1.33
 npm view "@oh-story/dsh@$VERSION" version dist.integrity
 npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.2.2-rc.5 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
 ```
 
 After the default `0.2.2-rc.5` smoke passes, repeat the isolated install and
-browser check on `@deepseek-ai/dsh@0.2.3-alpha.4`; never mix DSH versions inside a single profile.
+browser check on `@deepseek-ai/dsh@0.2.3-alpha.4` and `@deepseek-ai/dsh@0.3.0-rc.1`; never mix DSH
+versions inside a single profile.
 
 The GitHub Release tarball provides a registry-independent install path:
 

@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { build, transform } from "esbuild";
 
 import { isLocalArtifactPath } from "../packages/dsh-plugin/build-path-policy.js";
 import { matchesExcludedPrefix } from "./asset-sync-utils.js";
 import { dramaPlatformGlue, dramaRoot } from "./drama-assets.js";
+import { clientSourcePackages, clientViolations, evaluateClientRegistration, peerViolations, type PluginManifest } from "./dsh-packaging.js";
 import { ohStoryPlatformGlue, ohStoryRoot } from "./knowledge-assets.js";
 import { novelToGameRoot } from "./novel-to-game-assets.js";
 import { videoRecapPlatformGlue, videoRecapRoot } from "./video-recap-assets.js";
@@ -23,12 +25,25 @@ const ohStoryBundleExcluded = [
 const dramaBundleExcluded = dramaPlatformGlue.map((entry) => `skills/${entry}`);
 const videoRecapBundleExcluded = videoRecapPlatformGlue.map((entry) => `skills/${entry}`);
 
+/**
+ * Upstream release history and repository READMEs at a knowledge root are not read by any Skill,
+ * Role or script at runtime; they only add weight to the tarball. Skill-local documents stay.
+ */
+function isKnowledgeRootDoc(bundledPath: string): boolean {
+  return /^(?:CHANGELOG|HISTORY|README)[^/]*\.md$/iu.test(bundledPath);
+}
+
+/** Unpacked `lib/` budget; the current build is ~9.3 MB, mostly pinned upstream knowledge and source maps. */
+const LIB_BYTES_BUDGET = 12_000_000;
+
 await rm(outputRoot, { recursive: true, force: true });
 await mkdir(outputRoot, { recursive: true });
 
-// Emit a single minified external stylesheet for the workbench + tool cards so Wave 2b
-// can serve it via `/api/oh-story/workbench.css` instead of
-// inlining ~135 KB of CSS into `lib/client.js`.
+// One minified stylesheet for the workbench and tool cards, delivered two ways:
+// - DSH 0.2.3-alpha.4 and later install the client registration's `meta().stylesheets` as a
+//   `<style data-plugin data-path>` when the module materializes, so the bundle carries it;
+// - DSH 0.2.2-rc.5's loader ignores `meta`, so `lib/workbench.css` is still served at
+//   `/api/oh-story/workbench.css` and linked (exit: drop the file and the route with 0.2.2 support).
 const workbenchCssFiles = [
   resolve(packageRoot, "src/client/plugin.css"),
   resolve(packageRoot, "src/client/game-canvas.css"),
@@ -56,11 +71,34 @@ await build({
   sourcemap: true,
   treeShaking: true,
   packages: "bundle",
-  external: ["@deepseek-ai/*"]
+  external: ["@deepseek-ai/*"],
+  // Bundled CommonJS dependencies (yaml requires `process` and `buffer`) reach Node builtins through
+  // esbuild's `__require` shim, which throws in an ES module unless a real `require` is in scope.
+  banner: { js: "import { createRequire as __ohStoryCreateRequire } from \"node:module\";\nconst require = __ohStoryCreateRequire(import.meta.url);" }
 });
 
 const hostEntry = resolve(outputRoot, "index.js");
 await writeFile(hostEntry, (await readFile(hostEntry, "utf8")).replace(/[\t ]+$/gmu, ""));
+
+// DSH imports the Host entry as an ES module; a load-time failure there disables the whole plugin
+// while every unit test (which runs `src/`) still passes. Import the built file the way DSH does.
+const hostImport = spawnSync(process.execPath, [
+  "--input-type=module",
+  "-e",
+  `const plugin = await import(${JSON.stringify(pathToFileURL(hostEntry).href)}); if (typeof plugin.apply !== "function" || typeof plugin.name !== "string") throw new Error("Host entry must export name and apply.");`
+], { cwd: packageRoot, encoding: "utf8" });
+if (hostImport.status !== 0) {
+  throw new Error(`Built Host entry fails to import as an ES module:\n${hostImport.stderr.slice(0, 1200)}`);
+}
+
+/**
+ * A JavaScript string literal for build-time text spliced into the client banner. JSON escaping
+ * plus `<`, `>`, `/` and the two line separators, so the embedded stylesheet can never close a
+ * script element or end the statement early, whatever the CSS contains.
+ */
+function jsStringLiteral(value: string): string {
+  return JSON.stringify(value).replace(/[<>/\u2028\u2029]/gu, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
 
 await build({
   entryPoints: [resolve(packageRoot, "src/client/index.tsx")],
@@ -75,7 +113,7 @@ await build({
   define: { "process.env.NODE_ENV": '"production"' },
   minify: true,
   external: ["@deepseek-ai/*", "react", "react/jsx-runtime", "react-dom", "react-dom/client"],
-  banner: { js: "window.__ModuleLoader__.load({id:\"@oh-story/dsh\",factory:(require)=>{var module={exports:{}};var exports=module.exports;" },
+  banner: { js: `window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"workbench.css":{text:()=>${jsStringLiteral(minifiedWorkbenchCss.code)}}}}),factory:(require)=>{var module={exports:{}};var exports=module.exports;` },
   footer: { js: ";return module.exports;}});" }
 });
 
@@ -89,6 +127,7 @@ await cp(ohStoryRoot, resolve(outputRoot, "oh-story"), {
   filter: (source) => {
     const bundledPath = relative(ohStoryRoot, source).replaceAll("\\", "/");
     return !isLocalArtifactPath(ohStoryRoot, source)
+      && !isKnowledgeRootDoc(bundledPath)
       && !matchesExcludedPrefix(bundledPath, ohStoryBundleExcluded);
   }
 });
@@ -98,6 +137,7 @@ await cp(dramaRoot, resolve(outputRoot, "drama"), {
   filter: (source) => {
     const bundledPath = relative(dramaRoot, source).replaceAll("\\", "/");
     return !isLocalArtifactPath(dramaRoot, source)
+      && !isKnowledgeRootDoc(bundledPath)
       && !matchesExcludedPrefix(bundledPath, dramaBundleExcluded);
   }
 });
@@ -105,6 +145,7 @@ await cp(dramaRoot, resolve(outputRoot, "drama"), {
 await cp(novelToGameRoot, resolve(outputRoot, "novel-to-game"), {
   recursive: true,
   filter: (source) => !isLocalArtifactPath(novelToGameRoot, source)
+    && !isKnowledgeRootDoc(relative(novelToGameRoot, source).replaceAll("\\", "/"))
 });
 
 await cp(videoRecapRoot, resolve(outputRoot, "video-recap"), {
@@ -112,6 +153,7 @@ await cp(videoRecapRoot, resolve(outputRoot, "video-recap"), {
   filter: (source) => {
     const bundledPath = relative(videoRecapRoot, source).replaceAll("\\", "/");
     return !isLocalArtifactPath(videoRecapRoot, source)
+      && !isKnowledgeRootDoc(bundledPath)
       && !matchesExcludedPrefix(bundledPath, videoRecapBundleExcluded);
   }
 });
@@ -156,7 +198,57 @@ for (const forbidden of ["react-dom.development", "react.development", "process.
     throw new Error(`Browser bundle retained development runtime code: ${forbidden}`);
   }
 }
-const clientBytes = Buffer.byteLength(clientBundle);
+// The budget is for the script: the stylesheet the registration carries is budgeted on its own.
+const stylesheetBytes = Buffer.byteLength(JSON.stringify(minifiedWorkbenchCss.code));
+const clientBytes = Buffer.byteLength(clientBundle) - stylesheetBytes;
 if (clientBytes > 400_000) {
-  throw new Error(`Browser bundle exceeds the 400 KB release budget: ${String(clientBytes)} bytes`);
+  throw new Error(`Browser bundle exceeds the 400 KB release budget: ${String(clientBytes)} bytes of script`);
+}
+if (stylesheetBytes > 200_000) {
+  throw new Error(`Workbench stylesheet exceeds the 200 KB release budget: ${String(stylesheetBytes)} bytes`);
+}
+
+const manifest = JSON.parse(await readFile(resolve(packageRoot, "package.json"), "utf8")) as PluginManifest & { readonly name: string };
+const peerProblems = peerViolations(hostBundle, manifest);
+if (peerProblems.length > 0) throw new Error(`Host bundle and peerDependencies disagree:\n${peerProblems.join("\n")}`);
+
+// The banner is hand-written: prove it registers one factory under the package name, then
+// materialize it against stub modules to learn exactly which module-table entries it requests.
+const registration = evaluateClientRegistration(clientBundle);
+if (registration.id !== manifest.name) {
+  throw new Error(`Browser bundle registers ${registration.id}, expected the package name ${manifest.name}.`);
+}
+if (registration.exports.name !== "oh-story" || typeof registration.exports.apply !== "function") {
+  throw new Error("Browser bundle factory must export the oh-story client plugin (name and apply).");
+}
+if (registration.stylesheets.get("workbench.css") !== minifiedWorkbenchCss.code) {
+  throw new Error("Browser bundle registration must carry lib/workbench.css as meta().stylesheets[\"workbench.css\"].");
+}
+async function sourceFiles(directory: string): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = resolve(directory, entry.name);
+    if (entry.isDirectory()) files.push(...await sourceFiles(path));
+    else if (/\.tsx?$/u.test(entry.name)) files.push(await readFile(path, "utf8"));
+  }
+  return files;
+}
+const clientProblems = clientViolations(manifest, registration.requests, clientSourcePackages(await sourceFiles(resolve(packageRoot, "src/client"))));
+if (clientProblems.length > 0) throw new Error(`Browser bundle and dsh.client disagree:\n${clientProblems.join("\n")}`);
+
+for (const doc of ["video-recap/CHANGELOG.md", "video-recap/README.md", "novel-to-game/README.md"]) {
+  if (await access(resolve(outputRoot, doc)).then(() => true, () => false)) throw new Error(`Release bundle retained non-runtime upstream document: ${doc}`);
+}
+
+async function directoryBytes(directory: string): Promise<number> {
+  let total = 0;
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = resolve(directory, entry.name);
+    total += entry.isDirectory() ? await directoryBytes(path) : (await stat(path)).size;
+  }
+  return total;
+}
+const libBytes = await directoryBytes(outputRoot);
+if (libBytes > LIB_BYTES_BUDGET) {
+  throw new Error(`lib/ exceeds the ${String(LIB_BYTES_BUDGET)}-byte release budget: ${String(libBytes)} bytes. Exclude non-runtime files before raising the budget.`);
 }

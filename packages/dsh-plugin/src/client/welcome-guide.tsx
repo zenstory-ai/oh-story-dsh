@@ -247,7 +247,7 @@ export function WelcomeGuide({
         <li>配置模型：输入框右下角显示模型名即可开始对话；只浏览和编辑已有稿件无需 API Key。</li>
       </ol>
     </details>
-    <p className="oh-story-welcome-note">提示：新建作品请使用支持技能的会话模式（默认 <code>Standard</code> 或 <code>PTC</code>；<code>Minimal</code> 模式不加载插件技能）。不需要引导时可点击右上角「关闭欢迎引导」，日后可在「插件 → @oh-story/dsh」或配置项 <code>welcomeGuide</code> 中重新开启。</p>
+    <p className="oh-story-welcome-note">提示：新建作品请使用支持技能的会话模式（默认 <code>Standard</code> 或 <code>PTC</code>；<code>Minimal</code> 模式不加载插件技能）。不需要引导时可点击右上角「关闭欢迎引导」，日后可在「插件 → Oh Story 创作工作台」或配置项 <code>welcomeGuide</code> 中重新开启。</p>
   </section>;
 }
 

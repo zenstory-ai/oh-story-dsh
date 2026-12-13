@@ -3,17 +3,18 @@ import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { scopeParentOf, type ScopeKey } from "@deepseek-ai/dsh-scope";
 import type { ContentBlock } from "@deepseek-ai/dsh-llm";
-import type { Session, SessionId } from "@deepseek-ai/dsh-session";
+import type { SessionId } from "@deepseek-ai/dsh-session";
 import type { SubagentResult } from "@deepseek-ai/dsh-subagent";
+import { PERSONA_PREFIX_SECTION } from "@deepseek-ai/dsh-system-prompt";
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
-import { defineTool, type ToolDefinition } from "@deepseek-ai/dsh-tools";
-import { independentTool } from "./tool-environment.js";
+import { defineTool, ToolArgsError, type ToolDefinition } from "@deepseek-ai/dsh-tools";
+import { independentTool } from "./dsh-compat.js";
 import {
   bundledReferenceGuard,
   createOhStoryReferenceTool,
   OH_STORY_REFERENCE_TOOL_NAME
 } from "./reference-tool.js";
-import { markOhStoryRoleSession, observeOhStoryRoleDescriptor, ohStoryRoleLabel, ohStoryRoleOfSession } from "./role-identity.js";
+import { markOhStoryRoleSession, ohStoryRoleLabel, ohStoryRoleOfSession, UNRECOGNIZED_OH_STORY_ROLE } from "./role-identity.js";
 import { OH_STORY_ROLE_NAMES, loadBundledRolePersonas, type OhStoryRoleName } from "./role-provider.js";
 
 export const OH_STORY_ROLE_TOOL_NAME = "oh_story_role";
@@ -29,7 +30,6 @@ interface RoleStartRequest {
 
 interface RoleRun {
   readonly id: string;
-  readonly localAgent?: { readonly session: Session };
   readonly result: Promise<SubagentResult>;
   dispose(): Promise<void>;
 }
@@ -51,29 +51,90 @@ export interface OhStoryRoleSubagents {
   }>;
 }
 
-const configuredRoleAgents = new WeakSet<Agent>();
+/** The plugin's named logger, as `context.logger("oh-story")` returns it. */
+export interface RoleToolLogger {
+  warn(format: unknown, ...args: unknown[]): void;
+}
 
 /**
- * Filter requested role tools to names `agent` both sees and inherits. DSH's
- * `tools.restrict({ allow })` throws on a name registered only in the Agent's own
- * scope, and accepts names from the global layer or any enclosing scope. DSH Web
- * disables the global fs, search, and shell rows and registers them in the Agent
- * preset's scope, which encloses every Agent bound to it, so the enclosing scope's
- * view (not the global view) decides what the Agent inherits (#167).
+ * Per-Agent Role wiring owned by one plugin instance. DSH's extension practice
+ * (`dsh-doc/references/practices.md` "Stability", 0.2.2-rc.5 through 0.3.0-rc.1): register per-agent
+ * behaviour on `agent.ctx` inside one `agent.ctx.effect()`, so the Agent's disposal removes it, and
+ * keep that disposer, keyed by Agent, in the plugin's own effect, because unloading the plugin does
+ * not dispose `agent.ctx` registrations by itself. {@link dispose} is that plugin-side release.
  */
-function restrictableRoleTools(
-  tools: { get?(name: string, scope?: ScopeKey): unknown } | undefined,
-  agent: Agent | undefined,
-  requested: readonly string[]
-): readonly string[] {
-  if (typeof tools?.get !== "function") return requested;
-  // DSH 0.2.3+ exposes apply_patch alongside edit; grant it to roles that allow edit when present on the host.
-  const expanded = requested.includes("edit") && !requested.includes("apply_patch")
-    ? [...requested, "apply_patch"]
-    : requested;
-  const enclosing = agent === undefined ? undefined : scopeParentOf(agent);
-  return expanded.filter((name) => tools.get!(name, agent) !== undefined && tools.get!(name, enclosing) !== undefined);
+export class RoleAgents {
+  private readonly configured = new Map<Agent, () => Promise<void>>();
+  private readonly reportedFiltered = new Set<string>();
+
+  constructor(private readonly logger?: RoleToolLogger) {}
+
+  /**
+   * Filter requested role tools to names `agent` both sees and inherits. DSH's
+   * `tools.restrict({ allow })` throws on a name registered only in the Agent's own
+   * scope, and accepts names from the global layer or any enclosing scope. DSH Web
+   * disables the global fs, search, and shell rows and registers them in the Agent
+   * preset's scope, which encloses every Agent bound to it, so the enclosing scope's
+   * view (not the global view) decides what the Agent inherits (#167). A listed name
+   * the host does not offer is logged once per Role, so a renamed DSH tool does not
+   * silently shrink a Role.
+   */
+  restrictable(
+    tools: { get?(name: string, scope?: ScopeKey): unknown } | undefined,
+    agent: Agent | undefined,
+    role: OhStoryRoleName,
+    requested: readonly string[]
+  ): readonly string[] {
+    if (typeof tools?.get !== "function") return requested;
+    // DSH 0.2.3+ exposes apply_patch alongside edit; grant it to roles that allow edit when present on the host.
+    const expanded = requested.includes("edit") && !requested.includes("apply_patch")
+      ? [...requested, "apply_patch"]
+      : requested;
+    const enclosing = agent === undefined ? undefined : scopeParentOf(agent);
+    const allowed = expanded.filter((name) => tools.get!(name, agent) !== undefined && tools.get!(name, enclosing) !== undefined);
+    // apply_patch is offered only where the host has it, and bash/pwsh are alternatives by platform.
+    const missing = requested.filter((name) => !allowed.includes(name) && !OPTIONAL_ROLE_TOOLS.has(name));
+    for (const name of missing) {
+      const key = `${role}\u0000${name}`;
+      if (this.reportedFiltered.has(key)) continue;
+      this.reportedFiltered.add(key);
+      this.logger?.warn("Role %s runs without tool %s: this Session's Agent preset does not offer it.", role, name);
+    }
+    return allowed;
+  }
+
+  configure(agent: Agent, role: OhStoryRoleName, persona: string, allow: readonly string[]): void {
+    if (this.configured.has(agent)) return;
+    const systemPrompt = agent.ctx.get("systemPrompt");
+    const tools = agent.ctx.get("tools");
+    if (systemPrompt === undefined || tools === undefined) throw new Error("Oh Story Role requires the DSH prompt and tool services.");
+    const restriction = this.restrictable(tools, agent, role, allow);
+    const configured = this.configured;
+    const dispose = agent.ctx.effect(function* roleWiring() {
+      yield systemPrompt.section({
+        name: PERSONA_PREFIX_SECTION,
+        order: systemPrompt.getSectionOrder("DEPLOYMENT_PERSONA_PREFIX"),
+        text: persona,
+        // Role bodies are upstream Markdown taken verbatim, never a prompt-variable template.
+        interpolate: false
+      });
+      yield tools.restrict({ allow: restriction });
+      yield () => { configured.delete(agent); };
+    }, `oh-story: ${role} Role`);
+    this.configured.set(agent, dispose);
+    markOhStoryRoleSession(agent.session, role);
+  }
+
+  /** Release every live Role's persona and restriction (plugin unload or hot replacement). */
+  async dispose(): Promise<void> {
+    const disposers = [...this.configured.values()];
+    this.configured.clear();
+    await Promise.all(disposers.map((dispose) => dispose()));
+  }
 }
+
+/** Requested Role tools whose absence is expected on some hosts and not worth a warning. */
+const OPTIONAL_ROLE_TOOLS: ReadonlySet<string> = new Set(["bash", "pwsh"]);
 
 /** Fail the call instead of starting a Role that cannot read the project it was asked about. */
 function assertRoleCanReadProject(role: OhStoryRoleName, allowed: readonly string[]): void {
@@ -81,28 +142,19 @@ function assertRoleCanReadProject(role: OhStoryRoleName, allowed: readonly strin
   throw new Error(`Oh Story Role ${role} needs DSH's read tool, but this Session's Agent preset does not provide it. Switch to a preset with file tools (such as standard) and retry.`);
 }
 
-function configureRoleAgent(agent: Agent, role: OhStoryRoleName, persona: string, allow: readonly string[]): void {
-  if (configuredRoleAgents.has(agent)) return;
-  const systemPrompt = agent.ctx.get("systemPrompt");
-  const tools = agent.ctx.get("tools");
-  if (systemPrompt === undefined || tools === undefined) throw new Error("Oh Story Role requires the DSH prompt and tool services.");
-  systemPrompt.section({
-    name: "deployment:persona-prefix",
-    order: systemPrompt.getSectionOrder("DEPLOYMENT_PERSONA_PREFIX"),
-    text: persona
-  });
-  tools.restrict({ allow: restrictableRoleTools(tools, agent, allow) });
-  markOhStoryRoleSession(agent.session, role);
-  configuredRoleAgents.add(agent);
-}
-
-async function startRole(runtime: OhStoryRoleSubagents, role: OhStoryRoleName, request: RoleStartRequest): Promise<RoleRun> {
+async function startRole(
+  runtime: OhStoryRoleSubagents,
+  roleAgents: RoleAgents,
+  role: OhStoryRoleName,
+  request: RoleStartRequest,
+  logger?: RoleToolLogger
+): Promise<RoleRun> {
   // Configure this reserved child in agent/created, which DSH awaits before admitting its first model request.
   const childId = randomUUID() as SessionId;
   let configured = false;
   const unobserve = request.parent.ctx.on("agent/created", ({ agent }) => {
     if (agent.id !== childId) return;
-    configureRoleAgent(agent, role, request.persona, request.toolFilter.allow);
+    roleAgents.configure(agent, role, request.persona, request.toolFilter.allow);
     configured = true;
   }, { global: true });
   try {
@@ -126,7 +178,9 @@ async function startRole(runtime: OhStoryRoleSubagents, role: OhStoryRoleName, r
       return disposal ??= activation.dispose();
     };
     // startActivation's signal covers admission only; the caller owns later cancellation.
-    const cancel = (): void => { void dispose().catch(() => {}); };
+    const cancel = (): void => {
+      void dispose().catch((error: unknown) => { logger?.warn("disposing the canceled %s Role failed: %s", role, error); });
+    };
     request.signal.addEventListener("abort", cancel, { once: true });
     if (request.signal.aborted) cancel();
     return { id: activation.childId, result: activation.result, dispose };
@@ -155,11 +209,19 @@ function resultText(output: readonly ContentBlock[]): string {
   return output.map((block) => block.type === "text" ? block.text : JSON.stringify(block)).join("\n");
 }
 
+export interface OhStoryRoleToolOptions {
+  /** The plugin instance's Role wiring; a standalone tool keeps its own. */
+  readonly roleAgents?: RoleAgents;
+  readonly logger?: RoleToolLogger;
+}
+
 export async function createOhStoryRoleTool(
   subagents?: OhStoryRoleSubagents,
-  loadedPersonas?: ReadonlyMap<OhStoryRoleName, string>
+  loadedPersonas?: ReadonlyMap<OhStoryRoleName, string>,
+  options: OhStoryRoleToolOptions = {}
 ): Promise<ToolDefinition> {
   const personas = loadedPersonas ?? await loadBundledRolePersonas();
+  const roleAgents = options.roleAgents ?? new RoleAgents(options.logger);
   return independentTool(defineTool({
     name: OH_STORY_ROLE_TOOL_NAME,
     description: "Run one focused Oh Story specialist as a child of the current DSH Agent. The child inherits DSH model, workspace, permissions, lifecycle, and UI.",
@@ -192,12 +254,12 @@ export async function createOhStoryRoleTool(
     async execute(args, exec) {
       if (exec.agent === undefined) throw new Error("oh_story_role requires a calling DSH Agent.");
       const persona = personas.get(args.role);
-      if (persona === undefined) throw new Error(`Oh Story Role ${args.role} is not bundled.`);
-      const allowed = restrictableRoleTools(exec.agent.ctx.tools, exec.agent, roleToolFilter(args.role).allow);
+      if (persona === undefined) throw new ToolArgsError([`Oh Story Role ${args.role} is not bundled.`]);
+      const allowed = roleAgents.restrictable(exec.agent.ctx.tools, exec.agent, args.role, roleToolFilter(args.role).allow);
       assertRoleCanReadProject(args.role, allowed);
       const runtime = subagents ?? exec.agent.ctx.get("subagents");
       if (runtime === undefined) throw new Error("oh_story_role requires the DSH subagent runtime.");
-      const run = await startRole(runtime, args.role, {
+      const run = await startRole(runtime, roleAgents, args.role, {
         // DSH persists this label in the child's subagent/descriptor; the
         // native hooks read the Role back from it before the child's first tool call.
         label: ohStoryRoleLabel(args.role),
@@ -207,8 +269,7 @@ export async function createOhStoryRoleTool(
         toolFilter: { allow: allowed },
         maxDepth: 1,
         signal: exec.signal
-      });
-      if (run.localAgent !== undefined) markOhStoryRoleSession(run.localAgent.session, args.role);
+      }, options.logger);
       try {
         const result = await run.result;
         if (result.stopReason !== "completed") {
@@ -227,26 +288,29 @@ export async function createOhStoryRoleTool(
 }
 
 export async function registerOhStoryRoleTool(context: Context): Promise<void> {
+  const logger = context.logger("oh-story");
   const [personas, referenceDefinition] = await Promise.all([
     loadBundledRolePersonas(),
     createOhStoryReferenceTool()
   ]);
-  const definition = await createOhStoryRoleTool(context.subagents, personas);
+  const roleAgents = new RoleAgents(logger);
+  const definition = await createOhStoryRoleTool(context.subagents, personas, { roleAgents, logger });
   if (context.fiber?.uid === null) return;
+  context.effect(() => () => roleAgents.dispose(), "oh-story: Role wiring");
   context.tools.register(referenceDefinition);
   context.tools.guard(bundledReferenceGuard(referenceDefinition, context.tools));
   // Managed children remain in DSH's durable catalog. Reapply the same Role on
   // a resumed child, whose descriptor already exists instead of being appended.
   context.on("agent/created", ({ agent }) => {
-    const events = agent.session.ownEvents();
-    for (const event of events) observeOhStoryRoleDescriptor(agent.session, event);
     const role = ohStoryRoleOfSession(agent.session);
     if (role === undefined) return;
+    if (role === UNRECOGNIZED_OH_STORY_ROLE) {
+      logger.warn("child Session %s carries an oh-story Role label the plugin does not recognize; its file mutations are denied.", agent.session.id);
+      return;
+    }
     const persona = personas.get(role);
     if (persona === undefined) return;
-    const tools = agent.ctx.get("tools");
-    const allow = restrictableRoleTools(tools, agent, roleToolFilter(role).allow);
-    configureRoleAgent(agent, role, persona, allow);
+    roleAgents.configure(agent, role, persona, roleToolFilter(role).allow);
   });
   let dispose: (() => void) | undefined;
   const mount = (): void => { dispose ??= context.tools.register(definition); };

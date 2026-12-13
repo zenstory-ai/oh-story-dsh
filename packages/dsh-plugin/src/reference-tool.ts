@@ -1,7 +1,7 @@
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { defineTool, type ToolDefinition, type ToolGuard, type ToolRuntime } from "@deepseek-ai/dsh-tools";
-import { independentTool } from "./tool-environment.js";
+import { defineTool, ToolArgsError, type ToolDefinition, type ToolGuard, type ToolRuntime } from "@deepseek-ai/dsh-tools";
+import { independentTool } from "./dsh-compat.js";
 import { defaultBundledSkillRoot } from "./skill-provider.js";
 
 export const OH_STORY_REFERENCE_TOOL_NAME = "oh_story_bundled_reference";
@@ -75,10 +75,10 @@ export async function createOhStoryReferenceTool(
       }]
     },
     isConcurrencySafe: () => true,
-    async execute(args) {
+    async execute(args, exec) {
       const path = byName.get(args.reference);
-      if (path === undefined) throw new Error(`Oh Story reference is not bundled: ${args.reference}`);
-      return { reference: args.reference, content: await readFile(path, "utf8") };
+      if (path === undefined) throw new ToolArgsError([`Oh Story reference is not bundled: ${args.reference}`]);
+      return { reference: args.reference, content: await readFile(path, { encoding: "utf8", signal: exec.signal }) };
     }
   }));
 }
@@ -90,6 +90,6 @@ export function bundledReferenceGuard(
 ): ToolGuard {
   return (execution) => execution.name === OH_STORY_REFERENCE_TOOL_NAME
     && tools.get(OH_STORY_REFERENCE_TOOL_NAME, execution.agent) !== definition
-    ? "The pinned Oh Story reference tool was shadowed in this Agent scope."
+    ? { reason: "The pinned Oh Story reference tool was shadowed in this Agent scope.", info: { name: "OhStoryPolicy", code: "OH_STORY_REFERENCE_SHADOWED" } }
     : undefined;
 }

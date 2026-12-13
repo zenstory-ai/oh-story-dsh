@@ -307,6 +307,7 @@ describe("production sequence view", () => {
             modality: "image",
             configured: true,
             missing: [],
+            hostOnly: ["OPENAI_API_KEY"],
             optionalEnv: [
               { name: "OPENAI_IMAGE_MODEL", label: "默认图片模型", configured: false, note: "未设置时需在任务参数显式指定模型" }
             ]
@@ -316,7 +317,8 @@ describe("production sequence view", () => {
             label: "Seedance",
             modality: "video",
             configured: true,
-            missing: []
+            missing: [],
+            hostOnly: ["ARK_API_KEY"]
           }
         ]
       }}
@@ -333,6 +335,10 @@ describe("production sequence view", () => {
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('id="oh-story-production-details" class="oh-story-production-details" role="region"');
     expect(html).toContain("需指定模型或设置 <code>OPENAI_IMAGE_MODEL</code>");
+    // A key DSH scrubs from the Agent's shell is never reported as plainly "configured".
+    expect(html).toContain("Agent 的 shell 看不到 <code>ARK_API_KEY</code>");
+    expect(html).not.toContain("<small>已配置</small>");
+    expect(html).toContain("oh_story_media_run");
     expect(html).toContain('class="oh-story-provider-optional-env"');
     expect(html).toContain("未设置时需在任务参数显式指定模型");
     expect(html).toContain('id="oh-story-production-environment"');
@@ -417,8 +423,8 @@ describe("production sequence view", () => {
         python: { ok: true, version: "3.12.0", minimum: "3.9" },
         adapterConfig: { path: "/tmp/drama-adapters.json", generated: true, ok: true },
         adapters: [
-          { name: "openai-image", label: "OpenAI Image", modality: "image", configured: false, missing: ["OPENAI_API_KEY"] },
-          { name: "seedance", label: "Seedance", modality: "video", configured: false, missing: ["ARK_API_KEY"] }
+          { name: "openai-image", label: "OpenAI Image", modality: "image", configured: false, missing: ["OPENAI_API_KEY"], hostOnly: [] },
+          { name: "seedance", label: "Seedance", modality: "video", configured: false, missing: ["ARK_API_KEY"], hostOnly: [] }
         ]
       }}
       diagnostics={[]}

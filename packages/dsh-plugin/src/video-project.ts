@@ -544,13 +544,32 @@ export function summarizeVideoProject(
     nextArtifact = cutMode ? "clip_plan.json" : "narration.json";
   }
 
+  // Two subtitle files can share a name in different folders (a draft and the burned-in copy);
+  // their labels then name as many parent folders as it takes to tell them apart, so the list
+  // never shows two identical entries.
+  const subtitlePathsByName = new Map<string, string[]>();
+  for (const file of projectFiles) {
+    const name = file.path.split("/").at(-1) ?? "";
+    if (!SUBTITLE_EXTENSIONS.has(extname(name).toLocaleLowerCase())) continue;
+    subtitlePathsByName.set(name, [...(subtitlePathsByName.get(name) ?? []), file.path]);
+  }
+  const subtitleName = (path: string, name: string): string => {
+    const siblings = (subtitlePathsByName.get(name) ?? []).filter((other) => other !== path);
+    if (siblings.length === 0) return name;
+    const segments = path.split("/");
+    for (let depth = 2; depth < segments.length; depth += 1) {
+      const suffix = segments.slice(-depth).join("/");
+      if (siblings.every((other) => other !== suffix && !other.endsWith(`/${suffix}`))) return suffix;
+    }
+    return path;
+  };
   const artifacts = projectFiles.flatMap((file): VideoArtifactSummary[] => {
     const name = file.path.split("/").at(-1) ?? "";
     const meta = ARTIFACT_META[name];
     if (meta !== undefined) return [{ ...meta, path: file.path, version: file.version }];
     const extension = extname(name).toLocaleLowerCase();
-    if (extension === ".srt") return [{ label: `SRT 字幕（${name}）`, kind: "subtitle", path: file.path, version: file.version }];
-    if (extension === ".ass") return [{ label: `ASS 字幕（${name}）`, kind: "subtitle", path: file.path, version: file.version }];
+    if (extension === ".srt") return [{ label: `SRT 字幕（${subtitleName(file.path, name)}）`, kind: "subtitle", path: file.path, version: file.version }];
+    if (extension === ".ass") return [{ label: `ASS 字幕（${subtitleName(file.path, name)}）`, kind: "subtitle", path: file.path, version: file.version }];
     return [];
   }).sort((left, right) => left.path.localeCompare(right.path, "zh-Hans-CN"));
 

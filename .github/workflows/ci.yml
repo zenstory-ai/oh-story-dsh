@@ -29,6 +29,10 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+          # `pnpm verify` runs `pnpm typecheck:hosts`, which installs each compat/hosts/<line> project.
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            compat/hosts/*/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
 
@@ -66,11 +70,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Generated from dsh-hosts.json by `pnpm hosts:write`; `pnpm hosts:check` fails on drift.
         include:
+          # dsh-hosts:begin smoke-matrix
           - label: current
             script: test:dsh
           - label: 0.2.3-alpha.4
             script: test:dsh:alpha
+          - label: 0.3.0-rc.1
+            script: test:dsh:next
+          # dsh-hosts:end
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -93,6 +102,16 @@ jobs:
           tarball="$(find "$pack_dir" -maxdepth 1 -name '*.tgz' | head -n 1)"
           test -f "$tarball"
           OH_STORY_PACKED_TARBALL="$tarball" pnpm "${{ matrix.script }}"
+      # Each failing scenario leaves error.txt, trace.zip (open with `pnpm exec playwright show-trace`),
+      # page screenshots and its console log under test-results/native-dsh-smoke/<version>/<scenario>/.
+      - name: Upload smoke failure artifacts (${{ matrix.label }})
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: native-dsh-smoke-${{ matrix.label }}
+          path: test-results/native-dsh-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
 
   native-dsh:
     name: Packaged DSH Web integration

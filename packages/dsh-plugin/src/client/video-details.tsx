@@ -3,6 +3,7 @@ import type { VideoCheckItemStatus, VideoQualityReviewHint } from "../video-proj
 import { endpoint } from "./workbench-ui.js";
 import { createDialogBackdropGuard } from "./workbench-settings-panel.js";
 import { VideoEnvironment } from "./video-environment.js";
+import { routeErrorBody } from "./request-error.js";
 import { videoDocumentTitle, videoRange, videoTime, type VideoProject } from "./video-workspace-model.js";
 
 const CHECK_STATUS_LABEL: Readonly<Record<VideoCheckItemStatus, string>> = {
@@ -102,13 +103,13 @@ export function VideoDetails({
     setContent(undefined);
     setError(undefined);
     void fetch(endpoint("file", sessionId, artifact.path), { signal: controller.signal }).then(async (response) => {
-      let payload: { readonly content?: string; readonly error?: string } | undefined;
+      let payload: { readonly content?: string } | undefined;
       try {
-        payload = await response.json() as { readonly content?: string; readonly error?: string };
+        payload = await response.json() as { readonly content?: string };
       } catch {
         payload = undefined;
       }
-      if (!response.ok) throw new Error(payload?.error ?? `暂时无法读取制作记录（HTTP ${String(response.status)}）`);
+      if (!response.ok) throw new Error(routeErrorBody(payload)?.message ?? `暂时无法读取制作记录（HTTP ${String(response.status)}）`);
       if (!controller.signal.aborted) setContent(payload?.content ?? "");
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));

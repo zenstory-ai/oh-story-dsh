@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
+import * as trust from "../src/workspace-request-trust.js";
 import {
   assertTrustedWorkspaceAuthority,
   isBoundPreviewAssetRequest,
-  isTrustedPreviewAssetRequest,
-  isTrustedPreviewNavigation,
-  isTrustedWorkspaceRequest,
+  isLoopbackAliasRequest,
   normalizePreviewAuthority
 } from "../src/workspace-request-trust.js";
 
@@ -13,26 +12,27 @@ function request(headers: Record<string, string | undefined>) {
 }
 
 describe("workspace browser trust", () => {
-  it("accepts loopback and explicitly trusted same-origin authorities", () => {
-    expect(isTrustedWorkspaceRequest(request({ host: "127.0.0.1:3080" }), [])).toBe(true);
-    expect(isTrustedWorkspaceRequest(request({
-      host: "studio.internal:3080",
-      origin: "http://studio.internal:3080",
-      "sec-fetch-site": "same-origin"
-    }), ["studio.internal:3080"])).toBe(true);
+  it("keeps no trust list of its own: DSH's Connection decides which Hosts mint preview tokens", () => {
+    // The forked Host/Origin fence (and its plugin-level trustedHosts list) is gone; only the
+    // Host-bound token check and the deprecated option's syntax validation remain.
+    expect(Object.keys(trust).sort()).toEqual([
+      "assertTrustedWorkspaceAuthority",
+      "isBoundPreviewAssetRequest",
+      "isLoopbackAliasRequest",
+      "normalizePreviewAuthority"
+    ]);
   });
 
-  it("rejects DNS-rebinding, cross-site and opaque-origin requests", () => {
-    expect(isTrustedWorkspaceRequest(request({ host: "evil.example:3080" }), [])).toBe(false);
-    expect(isTrustedWorkspaceRequest(request({
-      host: "localhost:3080",
-      origin: "http://evil.example"
-    }), [])).toBe(false);
-    expect(isTrustedWorkspaceRequest(request({
-      host: "localhost:3080",
-      "sec-fetch-site": "cross-site"
-    }), [])).toBe(false);
-    expect(isTrustedWorkspaceRequest(request({ host: "localhost:3080", origin: "null" }), [])).toBe(false);
+  it("isolates a preview only on a loopback alias of the minting Host, never on the DSH page's own or a remote authority", () => {
+    expect(isLoopbackAliasRequest(request({ host: "localhost:3080" }), "127.0.0.1:3080")).toBe(true);
+    expect(isLoopbackAliasRequest(request({ host: "127.0.0.1:3080" }), "localhost:3080")).toBe(true);
+    // Same authority as the DSH page: the preview must stay opaque.
+    expect(isLoopbackAliasRequest(request({ host: "127.0.0.1:3080" }), "127.0.0.1:3080")).toBe(false);
+    // A remote deployment has no alias.
+    expect(isLoopbackAliasRequest(request({ host: "studio.example.com" }), "studio.example.com")).toBe(false);
+    expect(isLoopbackAliasRequest(request({ host: "localhost:3080" }), "studio.example.com:3080")).toBe(false);
+    expect(isLoopbackAliasRequest(request({ host: "localhost:9999" }), "127.0.0.1:3080")).toBe(false);
+    expect(isLoopbackAliasRequest(request({}), "127.0.0.1:3080")).toBe(false);
   });
 
   it("validates configured authorities without widening malformed entries", () => {
@@ -40,68 +40,6 @@ describe("workspace browser trust", () => {
     for (const entry of ["studio.internal/path", "user@studio.internal", " studio.internal", "studio.internal:"]) {
       expect(() => { assertTrustedWorkspaceAuthority(entry); }).toThrow(/bare host\[:port\] authority/u);
     }
-  });
-
-  it("allows only loopback cross-origin preview navigations, not opaque subresource reads", () => {
-    expect(isTrustedPreviewNavigation(request({
-      host: "localhost:3080",
-      "sec-fetch-site": "cross-site",
-      "sec-fetch-mode": "navigate",
-      "sec-fetch-dest": "iframe"
-    }), [])).toBe(true);
-    expect(isTrustedPreviewNavigation(request({
-      host: "localhost:3080",
-      origin: "null",
-      "sec-fetch-site": "cross-site",
-      "sec-fetch-mode": "cors",
-      "sec-fetch-dest": "script"
-    }), [])).toBe(false);
-    expect(isTrustedPreviewNavigation(request({
-      host: "evil.example:3080",
-      "sec-fetch-site": "cross-site",
-      "sec-fetch-mode": "navigate",
-      "sec-fetch-dest": "iframe"
-    }), [])).toBe(false);
-  });
-
-  it("matches DSH bindHost, HTTPS default-port normalization, and http(s) origin scheme rules", () => {
-    expect(isTrustedWorkspaceRequest(request({
-      host: "192.168.1.20:3080",
-      origin: "http://192.168.1.20:3080"
-    }), [], "192.168.1.20", "http:")).toBe(true);
-    expect(isTrustedWorkspaceRequest(request({
-      host: "studio.internal:443",
-      origin: "https://studio.internal"
-    }), ["studio.internal"], undefined, "https:")).toBe(true);
-    expect(isTrustedWorkspaceRequest(request({
-      host: "127.0.0.1:3080",
-      origin: "ftp://127.0.0.1:3080"
-    }), [])).toBe(false);
-  });
-
-  it("permits opaque-origin signed-token preview subresources while rejecting external origins and DNS rebinding", () => {
-    expect(isTrustedPreviewAssetRequest(request({
-      host: "[::1]:3080",
-      origin: "null",
-      "sec-fetch-site": "cross-site",
-      "sec-fetch-mode": "cors",
-      "sec-fetch-dest": "script"
-    }), [])).toBe(true);
-    expect(isTrustedPreviewAssetRequest(request({
-      host: "127.0.0.1:3080",
-      origin: "https://localhost:3080",
-      "sec-fetch-site": "cross-site"
-    }), [])).toBe(true);
-    expect(isTrustedPreviewAssetRequest(request({
-      host: "localhost:3080",
-      origin: "https://evil.example",
-      "sec-fetch-site": "cross-site"
-    }), [])).toBe(false);
-    expect(isTrustedPreviewAssetRequest(request({
-      host: "evil.example:3080",
-      origin: "null",
-      "sec-fetch-site": "cross-site"
-    }), [])).toBe(false);
   });
 
   it("authorizes Host-bound preview tokens for remote authorities and loopback aliases while rejecting rebinding and third-party origins", () => {
@@ -148,9 +86,7 @@ describe("workspace browser trust", () => {
     ];
     for (const host of payloads) {
       expect(normalizePreviewAuthority(host), host).toBeUndefined();
-      expect(isTrustedWorkspaceRequest(request({ host }), []), host).toBe(false);
       expect(isBoundPreviewAssetRequest(request({ host }), "127.0.0.1:3080"), host).toBe(false);
-      expect(isTrustedPreviewAssetRequest(request({ host, origin: "null" }), []), host).toBe(false);
       expect(() => { assertTrustedWorkspaceAuthority(host); }, host).toThrow(/bare host\[:port\] authority/u);
     }
   });
