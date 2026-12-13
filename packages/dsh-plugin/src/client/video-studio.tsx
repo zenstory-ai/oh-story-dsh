@@ -431,7 +431,6 @@ export interface VideoStudioProps {
   readonly tab: VideoWorkspaceTab;
   readonly hidden: boolean;
   readonly paneId: string;
-  readonly labelledBy: string;
   readonly onProject: (id: string) => void;
   readonly onTab: (tab: VideoWorkspaceTab) => void;
   readonly onWorkbench: (mode: WorkbenchMode) => void;
@@ -483,7 +482,7 @@ export function VideoStudio(props: VideoStudioProps) {
   const tabs = ["preview", "canvas", "docs"] as const;
   const labels = { preview: "预览", canvas: "创作画布", docs: "文稿" };
   const detailsFileReadError = props.editor.selected === undefined ? undefined : props.fileReadError;
-  return <main ref={studioRef} id={props.paneId} className="oh-video-studio" role="tabpanel" aria-labelledby={props.labelledBy} hidden={props.hidden} data-chat-open={props.chatOpen} data-narrow={narrow || undefined}>
+  return <main ref={studioRef} id={props.paneId} className="oh-video-studio" hidden={props.hidden} data-oh-chat-open={props.chatOpen} data-narrow={narrow || undefined}>
     <header className="oh-video-toolbar">
       <div className="oh-workbench-cluster">
         <WorkbenchModeTabs className="oh-video-mode-tabs" current="video" modes={props.workbenchModes} onSelect={props.onWorkbench} />

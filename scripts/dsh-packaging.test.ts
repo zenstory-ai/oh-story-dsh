@@ -76,6 +76,14 @@ test("the hand-written banner registers one factory whose requests are recorded"
   assert.equal(registration.exports.name, "oh-story");
 });
 
+test("meta stylesheets are produced the way DSH 0.2.3-alpha.4+ renderers read them", () => {
+  const withMeta = 'window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"workbench.css":{text:()=>".a{color:red}"}}}),factory:(require)=>{var module={exports:{}};var exports=module.exports;';
+  const registration = evaluateClientRegistration(`${withMeta}exports.name="oh-story";${footer}`);
+  assert.deepEqual([...registration.stylesheets], [["workbench.css", ".a{color:red}"]]);
+  assert.equal(evaluateClientRegistration(`${banner}${footer}`).stylesheets.size, 0);
+  assert.throws(() => evaluateClientRegistration('window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"x.css":{}}}),factory:()=>({})});'), /no text producer/u);
+});
+
 test("a bundle that skips or doubles the registration fails", () => {
   assert.throws(() => evaluateClientRegistration('var registered=false;'), /registered 0 modules/u);
   assert.throws(() => evaluateClientRegistration(`${banner}${footer}${banner}${footer}`), /registered 2 modules/u);

@@ -9,7 +9,7 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
   readonly onSelect: (mode: WorkbenchMode) => void;
   readonly modes?: readonly WorkbenchMode[] | undefined;
 }) {
-  return <div className={className} role="tablist" aria-label="创作工作台">
+  return <div className={className} role="tablist" aria-label="创作工作台" data-oh-story-mode-tabs="">
     {modes.map((mode) => <button
       type="button"
       role="tab"

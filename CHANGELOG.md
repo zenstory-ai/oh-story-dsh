@@ -18,7 +18,7 @@
 ### Added
 
 - **适配 DeepSeek Harness `0.3.0-rc.1`（npm `next`，[#172](https://github.com/zenstory-ai/oh-story-dsh/issues/172)）**：宿主兼容范围新增 `>=0.3.0-rc.1 <0.3.1-0`，默认线仍为 `0.2.2-rc.5`，`0.2.3-alpha.4` 继续支持。DSH 0.3.0 把工具的执行环境字段由 `environment` 改名为 `host`；插件的 `oh_story_role`、`oh_story_bundled_reference` 与短剧生产工具同时声明两种写法，会话选择了远程执行主机时不会再被 DSH 以 `HOST_UNSUPPORTED` 拒绝，写作门禁也能继续识别绑定到远程主机的写入、不拿本机文件去判断。与 DSH 自带的子代理一样，`oh_story_role` 派出的 Role 仍从本机开始运行，不继承父会话选择的远程主机。
-- 模型加载的 Skill 若被项目或用户目录里的同名副本遮蔽（例如上游 `story-setup` 为其他宿主放进 `.agents/skills/story` 的那份），DSH 会先弹出审批，写明实际将加载的副本路径，以及想用 DSH 改造版时应重命名或删除的目录；批准即照常加载该副本。插件同时提供 `GET /api/oh-story/skill-shadows?sessionId=<id>`，列出当前会话里被遮蔽的插件 Skill。
+- 模型加载的 Skill 若被项目或用户目录里的同名副本遮蔽（例如上游 `story-setup` 为其他宿主放进 `.agents/skills/story` 的那份），DSH 会先弹出审批，写明实际将加载的副本路径，以及想用 DSH 改造版时应重命名或删除的目录；批准即照常加载该副本。插件同时提供 `GET /api/oh-story/skill-shadows?sessionId=<id>`，列出当前会话里被遮蔽的插件 Skill；打开的创作工作台左下角会据此提示哪个 Skill 将加载哪份副本、该重命名或删除哪个目录（DSH 本次 Skill 发现不完整时注明结果可能不全），可关闭。
 - DSH「插件」页现在显示 Oh Story 的中英文名称、简介与图标（`locale/en.json`、`locale/zh.json`、`icon.svg`），不再只显示 npm 包名；插件的三个配置项（`editorMaxBytes`、`trustedHosts`、`welcomeGuide`）补上中英文说明。
 - **新增 `oh_story_media_run` 工具，短剧与视频解说的付费生成终于拿得到 Key**：DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 Agent 的 shell 中清掉，所以此前在启动 DSH 前导出的 `ARK_API_KEY`、`MINIMAX_API_KEY`、`OPENAI_API_KEY`、`FISH_API_KEY`、`ASR_API_KEY` 等，Agent 在终端里运行生成脚本时一个也读不到。现在短剧 `run` / `run-batch` / `collect` 与视频解说的云端配音（`tts.py`）、远程转写（`transcribe.py`）改由这个工具运行：它只运行内置脚本，把该脚本用到的 Key 直接传给这一个子进程，Key 不进对话、不写文件，输出里出现的 Key 会被遮去；每次运行都需你确认（「完全访问」模式除外）。Key 只在运行 DSH 的本机，所以会话选择了远程执行主机时，DSH 会拒绝这个工具，需切回本机再生成。
 
@@ -32,6 +32,8 @@
 - 游戏试玩预览只在本机回环别名（`127.0.0.1` ↔ `localhost`）上保留独立源与 `localStorage`；在 DSH 页面同源或远程部署上，试玩页一律运行在不透明源沙箱里，游戏脚本无法以 DSH 页面的身份行事。响应不再对所有来源返回 `Access-Control-Allow-Origin: *`，只对不透明源请求返回 `null`。
 - 打开游戏试玩不再唤醒未打开的会话：会话的 Agent 未在运行时，试玩地址返回 409 并提示先在 DSH 中打开该会话。
 - 发布包不再附带上游 video-recap-skills 的 `CHANGELOG.md` 以及 NovelToGame、video-recap-skills 仓库根目录的 README（运行时从不读取）；Skill 内的参考文档与脚本不受影响。
+- 在 DSH `0.2.3-alpha.4` 与 `0.3.0-rc.1` 上，工作台样式随插件脚本一起由 DSH 安装，不再单独请求 `/api/oh-story/workbench.css`，首次打开不会先出现无样式的工作台；DSH `0.2.2-rc.5` 仍沿用原来的样式表链接。
+- 窄屏下游戏、视频与小说工作台的「制作 / 对话」切换改为一组按下状态按钮：读屏软件读出当前按下的一项，用 Tab 与 Enter/空格切换（不再用左右方向键）；插件也不再给 DSH 自己的对话区加 `tabpanel` 角色与 id。
 - 同步 [Drama Skills 0.14.1](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.1)（`fae8c424cfce276224f8368ae8c311e2225d3546`，12 Skills，[#170](https://github.com/zenstory-ai/oh-story-dsh/issues/170)）：`short-drama-video-prompts` 新增 HappyWan / happywan-prime 视频提示词模型卡（`happywan.md`，首尾帧与参考素材互斥、内置投产单任务最多 16 份参考）；`short-drama-produce` 新增生成服务内容审核拒绝的分流处理（拆分、改写或换参考都算新的付费任务，需重新确认）；`short-drama-develop` 按原著篇幅决定取材范围并在分集表记录 `source_chapters`；`short-drama-write` 明确一场戏只写一个时间、一个地点。
 
 ### Deprecated
@@ -52,6 +54,7 @@
 - 标记为 Oh Story Role、却无法确认是哪个 Role 的子 Agent（Role 名未知或子 Agent 记录损坏），不再被当作普通子 Agent 放行，而是禁止改动文件。
 - 插件停用或更新时，已运行的 Role 子 Agent 的人设与工具限制会一并撤除。
 - 修复 Linux 上 DSH 用 bubblewrap 沙箱运行命令时，短剧生成脚本读不到插件写在系统临时目录的内置适配器配置（沙箱里的 `/tmp` 是独立的空目录）。配置在 Linux 上改写到 `$XDG_CACHE_HOME`（未设置时为 `~/.cache`）下；macOS 与 Windows 不变。
+- 修复同时打开多个会话（或一个会话已有创作文件、工作台已打开）时，另一个空白会话里的使用引导被一起隐藏的问题：每个会话的引导现在只看本会话的状态。
 - 拆文助手的写入围栏不再受其他插件监听器顺序的影响：即使排在前面的插件直接放行写入，文件名与目录不符的写入仍会被拒绝。
 
 ## [0.1.32] - 2026-12-07

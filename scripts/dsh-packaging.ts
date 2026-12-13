@@ -109,6 +109,8 @@ export interface ClientRegistration {
   readonly id: string;
   readonly requests: ReadonlySet<string>;
   readonly exports: Record<string, unknown>;
+  /** `meta().stylesheets` text by path, as DSH 0.2.3-alpha.4 and later produce it; empty without `meta`. */
+  readonly stylesheets: ReadonlyMap<string, string>;
 }
 
 /** A callable, constructible stand-in for any module export the factory touches while loading. */
@@ -132,7 +134,7 @@ export function evaluateClientRegistration(clientBundle: string): ClientRegistra
   const window = { __ModuleLoader__: { load: (registration: unknown) => { registrations.push(registration); } } };
   runInNewContext(clientBundle, { window, console }, { filename: "lib/client.js" });
   if (registrations.length !== 1) throw new Error(`lib/client.js registered ${String(registrations.length)} modules with __ModuleLoader__.load; expected exactly one.`);
-  const registration = registrations[0] as { id?: unknown; factory?: unknown };
+  const registration = registrations[0] as { id?: unknown; factory?: unknown; meta?: unknown };
   if (typeof registration.id !== "string" || typeof registration.factory !== "function") {
     throw new Error("lib/client.js must register { id: string, factory: (require) => exports } with __ModuleLoader__.load.");
   }
@@ -140,5 +142,16 @@ export function evaluateClientRegistration(clientBundle: string): ClientRegistra
   const factory = registration.factory as (require: (specifier: string) => unknown) => unknown;
   const exports = factory((specifier) => { requests.add(specifier); return permissiveStub(); });
   if (typeof exports !== "object" || exports === null) throw new Error("lib/client.js factory did not return a module exports object.");
-  return { id: registration.id, requests, exports: exports as Record<string, unknown> };
+  const stylesheets = new Map<string, string>();
+  if (registration.meta !== undefined) {
+    if (typeof registration.meta !== "function") throw new Error("lib/client.js registration meta must be a function.");
+    const meta = (registration.meta as () => { readonly stylesheets?: Record<string, { readonly text?: unknown }> })();
+    for (const [path, descriptor] of Object.entries(meta.stylesheets ?? {})) {
+      if (typeof descriptor.text !== "function") throw new Error(`lib/client.js meta stylesheet ${path} has no text producer.`);
+      const text = (descriptor.text as (context: { asset(reference: string): string }) => unknown)({ asset: (reference) => reference });
+      if (typeof text !== "string") throw new Error(`lib/client.js meta stylesheet ${path} did not produce text.`);
+      stylesheets.set(path, text);
+    }
+  }
+  return { id: registration.id, requests, exports: exports as Record<string, unknown>, stylesheets };
 }

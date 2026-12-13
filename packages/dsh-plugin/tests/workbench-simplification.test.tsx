@@ -41,7 +41,6 @@ function renderVideo(project: VideoProject | undefined, overrides: { readonly ru
     tab={overrides.tab ?? "preview"}
     hidden={false}
     paneId="pane"
-    labelledBy="label"
     onProject={vi.fn()}
     onTab={vi.fn()}
     onWorkbench={vi.fn()}

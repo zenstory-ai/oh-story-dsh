@@ -39,9 +39,11 @@ const LIB_BYTES_BUDGET = 12_000_000;
 await rm(outputRoot, { recursive: true, force: true });
 await mkdir(outputRoot, { recursive: true });
 
-// Emit a single minified external stylesheet for the workbench + tool cards so Wave 2b
-// can serve it via `/api/oh-story/workbench.css` instead of
-// inlining ~135 KB of CSS into `lib/client.js`.
+// One minified stylesheet for the workbench and tool cards, delivered two ways:
+// - DSH 0.2.3-alpha.4 and later install the client registration's `meta().stylesheets` as a
+//   `<style data-plugin data-path>` when the module materializes, so the bundle carries it;
+// - DSH 0.2.2-rc.5's loader ignores `meta`, so `lib/workbench.css` is still served at
+//   `/api/oh-story/workbench.css` and linked (exit: drop the file and the route with 0.2.2 support).
 const workbenchCssFiles = [
   resolve(packageRoot, "src/client/plugin.css"),
   resolve(packageRoot, "src/client/game-canvas.css"),
@@ -102,7 +104,7 @@ await build({
   define: { "process.env.NODE_ENV": '"production"' },
   minify: true,
   external: ["@deepseek-ai/*", "react", "react/jsx-runtime", "react-dom", "react-dom/client"],
-  banner: { js: "window.__ModuleLoader__.load({id:\"@oh-story/dsh\",factory:(require)=>{var module={exports:{}};var exports=module.exports;" },
+  banner: { js: `window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"workbench.css":{text:()=>${JSON.stringify(minifiedWorkbenchCss.code)}}}}),factory:(require)=>{var module={exports:{}};var exports=module.exports;` },
   footer: { js: ";return module.exports;}});" }
 });
 
@@ -187,9 +189,14 @@ for (const forbidden of ["react-dom.development", "react.development", "process.
     throw new Error(`Browser bundle retained development runtime code: ${forbidden}`);
   }
 }
-const clientBytes = Buffer.byteLength(clientBundle);
+// The budget is for the script: the stylesheet the registration carries is budgeted on its own.
+const stylesheetBytes = Buffer.byteLength(JSON.stringify(minifiedWorkbenchCss.code));
+const clientBytes = Buffer.byteLength(clientBundle) - stylesheetBytes;
 if (clientBytes > 400_000) {
-  throw new Error(`Browser bundle exceeds the 400 KB release budget: ${String(clientBytes)} bytes`);
+  throw new Error(`Browser bundle exceeds the 400 KB release budget: ${String(clientBytes)} bytes of script`);
+}
+if (stylesheetBytes > 200_000) {
+  throw new Error(`Workbench stylesheet exceeds the 200 KB release budget: ${String(stylesheetBytes)} bytes`);
 }
 
 const manifest = JSON.parse(await readFile(resolve(packageRoot, "package.json"), "utf8")) as PluginManifest & { readonly name: string };
@@ -204,6 +211,9 @@ if (registration.id !== manifest.name) {
 }
 if (registration.exports.name !== "oh-story" || typeof registration.exports.apply !== "function") {
   throw new Error("Browser bundle factory must export the oh-story client plugin (name and apply).");
+}
+if (registration.stylesheets.get("workbench.css") !== minifiedWorkbenchCss.code) {
+  throw new Error("Browser bundle registration must carry lib/workbench.css as meta().stylesheets[\"workbench.css\"].");
 }
 async function sourceFiles(directory: string): Promise<string[]> {
   const files: string[] = [];

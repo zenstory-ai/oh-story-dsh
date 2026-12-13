@@ -216,10 +216,53 @@ export function undispatchedCalls(chat: ChatSnapshot): UndispatchedCall[] {
   }
   if (calls.length === 0) return calls;
   const settled = new Set<string>();
-  for (const node of chat.legacy.nodes) {
-    if (node.kind === "tool-result") settled.add(node.callId);
+  for (const root of toolCallRoots(chat)) {
+    if ("kind" in root) settled.add(root.callId);
   }
   return calls.filter((call) => !settled.has(call.callId));
+}
+
+/**
+ * The root block of every visible tool-call row, in Chat order.
+ *
+ * Read from Chat's own rows rather than the `legacy` compatibility slice. On 0.2.2-rc.5,
+ * 0.2.3-alpha.4 and 0.3.0-rc.1 alike, the legacy slice is built from every tool-call node
+ * (`chat-snapshot-builder.ts`, `case 'tool-call'`), while `order` holds only visible nodes
+ * (`orderedVisibleChatNodes` / `isVisibleChatNode`). This reader therefore drops the hidden rows the
+ * legacy slice kept: interrupted calls still `preparing` and rows whose state lost its root. Those
+ * were stale "running" entries, so dropping them is intended. The Chat publishes no typed reader for
+ * a row's payload outside its own package, so the root is read structurally.
+ */
+export function toolCallRoots(chat: ChatSnapshot): ToolCallBlock[] {
+  const roots: ToolCallBlock[] = [];
+  for (const key of chat.order) {
+    const node = chat.nodes.get(key);
+    if (node?.kind !== "tool-call") continue;
+    const root = (node.data as { readonly root?: ToolCallBlock }).root;
+    if (root !== undefined) roots.push(root);
+  }
+  return roots;
+}
+
+/** Tool calls still running, in Chat order: the roots that have no result yet. */
+export function runningToolCalls(chat: ChatSnapshot): RunningToolCall[] {
+  return toolCallRoots(chat).filter((root): root is RunningToolCall => !("kind" in root));
+}
+
+/** Same running calls by identity, so a selector re-renders only when the set changes. */
+export function sameRunningCalls(left: readonly RunningToolCall[], right: readonly RunningToolCall[]): boolean {
+  return left.length === right.length && left.every((call, index) => call === right[index]);
+}
+
+/** Same file mutations as far as the workbench renders them: target, stage and streamed arguments. */
+export function sameFileMutations(left: readonly FileMutationActivity[], right: readonly FileMutationActivity[]): boolean {
+  return left.length === right.length && left.every((activity, index) => {
+    const other = right[index];
+    if (other === undefined) return false;
+    // Compare over both sides' keys so an optional field present on only one side counts as a change.
+    const keys = new Set([...Object.keys(activity), ...Object.keys(other)] as (keyof FileMutationActivity)[]);
+    return [...keys].every((key) => activity[key] === other[key]);
+  });
 }
 
 export function sameUndispatchedCalls(left: readonly UndispatchedCall[], right: readonly UndispatchedCall[]): boolean {

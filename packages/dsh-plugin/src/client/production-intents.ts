@@ -39,3 +39,8 @@ export function settledProductionIntents(chat: ChatSnapshot): SettledProductionI
   }
   return output;
 }
+
+/** A settled call's intent never changes, so the same call ids in the same order are the same list. */
+export function sameSettledProductionIntents(left: readonly SettledProductionIntent[], right: readonly SettledProductionIntent[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry.callId === right[index]?.callId);
+}

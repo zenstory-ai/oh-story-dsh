@@ -1,14 +1,14 @@
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import { defineStore } from "@deepseek-ai/dsh-client-store";
-import type { IConversation, PartialAssistant, RunningToolCall } from "@deepseek-ai/dsh-client-ui-conversation/client";
+import type { IConversation, RunningToolCall } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { PropsRenderSlots, PropsRuntime, PropsStore } from "@deepseek-ai/dsh-client-ui-slots";
 import type { ToolCallViewProps } from "@deepseek-ai/dsh-client-ui-tool/client";
-import { Component, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { Component, createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   adjacentStoryChapters,
@@ -23,13 +23,15 @@ import {
   workbenchWithWork,
   preferredWorkbenchFile,
   previewMutation,
-  sameUndispatchedCalls,
+  runningToolCalls,
+  sameFileMutations,
+  sameRunningCalls,
   SHORT_STORY_FILES,
   streamingAssistant,
   undispatchedCalls,
   workbenchLabel,
   workbenchModeForPath,
-  type UndispatchedCall,
+  type FileMutationActivity,
   type WorkbenchMode
 } from "./file-activity.js";
 import { buildFileTree, type FileTreeNode } from "./file-tree.js";
@@ -58,13 +60,12 @@ import { createPendingJob, type
   type ProductionQueueEntry,
   type ProductionSequenceItem
 } from "./production-runtime.js";
-import { settledProductionIntents, type SettledProductionIntent } from "./production-intents.js";
+import { sameSettledProductionIntents, settledProductionIntents, type SettledProductionIntent } from "./production-intents.js";
 import { OH_STORY_PRODUCTION_TOOL_NAME } from "../production-intent.js";
 import { VideoStudio, type VideoProject, type VideoWorkspaceTab } from "./video-studio.js";
 import {
   hasCreativeProject,
   readWorkbenchPreference,
-  resolveWelcomeGuideEnabled,
   resolveWorkbenchOpen,
   workbenchPreferenceStorage,
   writeWorkbenchPreference,
@@ -72,8 +73,6 @@ import {
 } from "./workbench-presence.js";
 import {
   OhStoryPluginConfig,
-  WelcomeGuide,
-  WelcomeGuideController,
   type WelcomeConfigForm
 } from "./welcome-guide.js";
 import { GameCanvas } from "./game-canvas.js";
@@ -84,138 +83,16 @@ import { videoCreativeDocuments } from "./video-workspace-model.js";
 import { appendRuntimeError, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, previewUrls } from "./game-preview-state.js";
 import { focusChatContext } from "./chat-context.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
-import { createWorkbenchModesStore, resolveVisibleWorkbench } from "./workbench-settings.js";
+import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
-import { endpoint, handleTabKey, ohStoryEndpointUrl } from "./workbench-ui.js";
+import { endpoint, handleTabKey } from "./workbench-ui.js";
 import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
+import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
+import { OnceWorkbenchStylesheet } from "./workbench-stylesheet.js";
+import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
+import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
+import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
 
-const workbenchModesStore = createWorkbenchModesStore(workbenchPreferenceStorage());
-const WORKBENCH_STYLESHEET_ID = "oh-story-workbench-css";
-const MAX_STYLESHEET_RETRIES = 3;
-
-function scheduleWorkbenchStylesheetRetry(doc: Document, failedLink: HTMLLinkElement, attempt: number): void {
-  if (attempt >= MAX_STYLESHEET_RETRIES || failedLink.dataset.ohStoryCssRetrying === "1") return;
-  failedLink.dataset.ohStoryCssRetrying = "1";
-  const baseUrl = ohStoryEndpointUrl("workbench.css");
-  globalThis.setTimeout(() => {
-    if (doc.head == null) return;
-    const current = doc.getElementById(WORKBENCH_STYLESHEET_ID);
-    if (current !== null && current !== failedLink) return;
-    if (current !== null) current.remove();
-    const nextAttempt = attempt + 1;
-    const next = doc.createElement("link");
-    next.id = WORKBENCH_STYLESHEET_ID;
-    next.rel = "stylesheet";
-    next.dataset.ohStoryCssRetries = String(nextAttempt);
-    const retryUrl = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}retry=${String(nextAttempt)}`;
-    next.href = retryUrl;
-    attachWorkbenchStylesheetListeners(doc, next, nextAttempt);
-    doc.head.appendChild(next);
-  }, 600 * (attempt + 1));
-}
-
-function attachWorkbenchStylesheetListeners(doc: Document, link: HTMLLinkElement, attempt: number): void {
-  if (link.dataset.ohStoryCssObserved === "1") return;
-  link.dataset.ohStoryCssObserved = "1";
-  link.addEventListener("load", () => {
-    link.dataset.ohStoryCssState = "loaded";
-  }, { once: true });
-  link.addEventListener("error", () => {
-    link.dataset.ohStoryCssState = "error";
-    scheduleWorkbenchStylesheetRetry(doc, link, attempt);
-  }, { once: true });
-}
-
-/**
- * Ensure the shared external workbench stylesheet is linked once in `<head>`.
- * DSH's `webserver/index-inject` injects `#oh-story-workbench-css` on initial HTML load;
- * this fallback handles dynamic plugin reloads, non-injected hosts, and transient 401/503 retries
- * without bundling CSS into JS.
- */
-function ensureWorkbenchStylesheet(doc: Document | null | undefined): void {
-  if (doc?.head == null || typeof doc.getElementById !== "function" || typeof doc.createElement !== "function") return;
-  const existing = doc.getElementById(WORKBENCH_STYLESHEET_ID);
-  if (existing !== null) {
-    if (existing instanceof HTMLLinkElement) {
-      if (existing.dataset.ohStoryCssState === "loaded" || existing.sheet !== null) {
-        existing.dataset.ohStoryCssState = "loaded";
-        return;
-      }
-      const retries = Number.parseInt(existing.dataset.ohStoryCssRetries ?? "0", 10) || 0;
-      if (existing.dataset.ohStoryCssState === "error") {
-        scheduleWorkbenchStylesheetRetry(doc, existing, retries);
-        return;
-      }
-      attachWorkbenchStylesheetListeners(doc, existing, retries);
-      const perf = typeof globalThis.performance === "object" && typeof globalThis.performance.getEntriesByName === "function"
-        ? globalThis.performance.getEntriesByName(existing.href)
-        : [];
-      if (doc.readyState === "complete" && existing.sheet === null && perf.length > 0) {
-        existing.dataset.ohStoryCssState = "error";
-        scheduleWorkbenchStylesheetRetry(doc, existing, retries);
-      }
-    }
-    return;
-  }
-  const link = doc.createElement("link");
-  link.id = WORKBENCH_STYLESHEET_ID;
-  link.rel = "stylesheet";
-  link.dataset.ohStoryCssRetries = "0";
-  link.href = ohStoryEndpointUrl("workbench.css");
-  attachWorkbenchStylesheetListeners(doc, link, 0);
-  doc.head.appendChild(link);
-}
-
-function useWorkbenchStylesheet(doc?: Document | null): void {
-  useLayoutEffect(() => {
-    ensureWorkbenchStylesheet(doc ?? (typeof globalThis.document === "object" ? globalThis.document : undefined));
-  }, [doc]);
-}
-
-function OnceWorkbenchStylesheet() {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    ensureWorkbenchStylesheet(ref.current?.ownerDocument ?? (typeof globalThis.document === "object" ? globalThis.document : undefined));
-  }, []);
-  return <span ref={ref} className="oh-story-bridge-marker" aria-hidden />;
-}
-
-interface SessionHeroWelcomeEntry {
-  readonly suppress: boolean;
-  readonly workspaceWelcomeGuide?: boolean | undefined;
-  readonly focusChat?: ((prompt: string) => boolean) | undefined;
-}
-
-const sessionHeroWelcomeState = new Map<string, SessionHeroWelcomeEntry>();
-const heroWelcomeListeners = new Set<() => void>();
-let heroWelcomeSnapshot: SessionHeroWelcomeEntry = { suppress: false };
-
-function publishHeroWelcomeSnapshot(): void {
-  let suppress = false;
-  let workspaceWelcomeGuide: boolean | undefined;
-  let focusChat: ((prompt: string) => boolean) | undefined;
-  for (const entry of sessionHeroWelcomeState.values()) {
-    if (entry.suppress) suppress = true;
-    if (entry.workspaceWelcomeGuide !== undefined) workspaceWelcomeGuide = entry.workspaceWelcomeGuide;
-    if (entry.focusChat !== undefined) focusChat = entry.focusChat;
-  }
-  if (
-    heroWelcomeSnapshot.suppress === suppress
-    && heroWelcomeSnapshot.workspaceWelcomeGuide === workspaceWelcomeGuide
-    && heroWelcomeSnapshot.focusChat === focusChat
-  ) return;
-  heroWelcomeSnapshot = { suppress, workspaceWelcomeGuide, focusChat };
-  for (const listener of heroWelcomeListeners) listener();
-}
-
-function subscribeHeroWelcome(listener: () => void): () => void {
-  heroWelcomeListeners.add(listener);
-  return () => { heroWelcomeListeners.delete(listener); };
-}
-
-function getHeroWelcomeSnapshot(): SessionHeroWelcomeEntry {
-  return heroWelcomeSnapshot;
-}
 
 function countCreativeWords(text: string): number {
   const cjk = text.match(/[\u4E00-\u9FFF\u3400-\u4DBF]/gu)?.length ?? 0;
@@ -280,8 +157,6 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
 interface ConfigFormsService {
   get(entryId: string): WelcomeConfigForm;
 }
-
-let activeWelcomeGuideController = new WelcomeGuideController();
 
 interface WorkspaceFile {
   readonly path: string;
@@ -365,27 +240,15 @@ function applyUpdate<T>(current: T, update: Update<T>): T {
   return typeof update === "function" ? (update as (value: T) => T)(current) : update;
 }
 
-/**
- * DSH 0.1.7 binds session-scoped Store instances to the Session binding's generation and drops
- * them when that generation is released or rebound, which a Session switch is enough to do, and
- * a mounted slot can be handed a fresh instance. The workbench keeps unsaved drafts, production
- * jobs and layout in its Store, and those lived for the page before, so the plugin holds its own
- * page-lifetime copy and restores it into every fresh instance.
- */
+/** Unsaved drafts, production jobs and layout survive a fresh Store instance through this cache; see {@link SessionMemoryCache}. */
 const MAX_SESSION_MEMORY = 32;
-const workbenchMemoryBySession = new Map<string, WorkbenchMemory>();
+const WorkbenchMemoryContext = createContext<SessionMemoryCache<WorkbenchMemory> | undefined>(undefined);
 
-function rememberSessionMemory(sessionId: string, memory: WorkbenchMemory): void {
-  workbenchMemoryBySession.delete(sessionId);
-  workbenchMemoryBySession.set(sessionId, memory);
-  while (workbenchMemoryBySession.size > MAX_SESSION_MEMORY) {
-    const oldest = workbenchMemoryBySession.keys().next().value;
-    if (oldest === undefined) break;
-    workbenchMemoryBySession.delete(oldest);
-  }
+function useWorkbenchMemoryCache(): SessionMemoryCache<WorkbenchMemory> {
+  const cache = useContext(WorkbenchMemoryContext);
+  if (cache === undefined) throw new Error("oh-story workbench rendered outside its plugin runtime.");
+  return cache;
 }
-
-const NO_UNDISPATCHED_CALLS: readonly UndispatchedCall[] = [];
 
 function createWorkbenchStore() {
   return defineStore({
@@ -557,7 +420,11 @@ async function json<T>(response: Response): Promise<T> {
   }
 }
 
-function FileTreeNodes({
+/**
+ * One level of the workbench file tree. Memoized with stable callbacks and a memoized tree, so a
+ * streamed Agent token that changes nothing the tree shows does not re-render every file row.
+ */
+const FileTreeNodes = memo(function FileTreeNodes({
   nodes,
   depth,
   expanded,
@@ -612,7 +479,16 @@ function FileTreeNodes({
       />
     </details>;
   })}</>;
+});
+
+/** A callback whose identity never changes but which always runs the latest render's closure. */
+function useStableCallback<Args extends unknown[], Result>(callback: (...args: Args) => Result): (...args: Args) => Result {
+  const latest = useRef(callback);
+  useLayoutEffect(() => { latest.current = callback; });
+  return useCallback((...args: Args) => latest.current(...args), []);
 }
+
+const EMPTY_FILE_TREE: readonly FileTreeNode[] = [];
 
 /** How often the workspace is re-listed while the Session runs; see {@link useWorkspace}. */
 const LIVE_WORKSPACE_REFRESH_MS = 4_000;
@@ -885,7 +761,7 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
   </div>;
 }
 
-function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectId, hidden, onGameTab, onGameProject, paneId, labelledBy, onWorkbench, workbenchModes, onWorkbenchSettings, onCollapse, onRefresh, fileReadError, onRetryRead, resolveImageSrc, justSaved, editor, canvasByProject, onCanvasChange, chatOpen, onChatOpen, onContinueInChat }: {
+function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectId, hidden, onGameTab, onGameProject, paneId, onWorkbench, workbenchModes, onWorkbenchSettings, onCollapse, onRefresh, fileReadError, onRetryRead, resolveImageSrc, justSaved, editor, canvasByProject, onCanvasChange, chatOpen, onChatOpen, onContinueInChat }: {
   readonly workspace: WorkspacePayload;
   readonly workspaceError?: string | undefined;
   readonly building: boolean;
@@ -895,7 +771,6 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
   readonly onGameTab: (tab: GameWorkspaceTab) => void;
   readonly onGameProject: (id: string) => void;
   readonly paneId: string;
-  readonly labelledBy: string;
   readonly onWorkbench: (mode: WorkbenchMode) => void;
   readonly workbenchModes: readonly WorkbenchMode[];
   readonly onWorkbenchSettings: () => void;
@@ -952,7 +827,7 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
   const canvasDocumentsReady = project === undefined || gameCreativeDocuments(project, workspace.files).every(({ path }) => editor.buffers[path] !== undefined || editor.errors[path] !== undefined);
   const tabLabels = { preview: "试玩", canvas: "创作画布", design: "文稿" } as const;
   const tabs = ["preview", "canvas", "design"] as const;
-  return <main ref={studioRef} id={paneId} className="oh-game-studio" role="tabpanel" aria-labelledby={labelledBy} hidden={hidden}>
+  return <main ref={studioRef} id={paneId} className="oh-game-studio" hidden={hidden}>
     <header className="oh-game-toolbar">
       <div className="oh-workbench-cluster"><WorkbenchModeTabs className="oh-game-mode-tabs" current="game" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onWorkbenchSettings} /><button className="oh-workbench-collapse" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={onCollapse}>×</button></div>
       <label className="oh-game-project" title="切换项目将重新载入试玩"><span>游戏项目</span><select aria-label="游戏项目；切换将重新载入试玩" value={project?.id ?? ""} onChange={(event) => { onGameProject(event.target.value); }}><option value="">新建游戏想法</option>{workspace.games.length > 0 && <optgroup label="我的项目">{workspace.games.map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</optgroup>}</select></label>
@@ -975,8 +850,7 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
 function CreativeWorkbench({
   sessionId,
   runningCalls,
-  partial,
-  undispatched,
+  activities,
   settledMutation,
   settledMutationTurn,
   liveTurn,
@@ -1001,8 +875,8 @@ function CreativeWorkbench({
 }: {
   readonly sessionId: string;
   readonly runningCalls: readonly RunningToolCall[];
-  readonly partial: PartialAssistant | null;
-  readonly undispatched: readonly UndispatchedCall[];
+  /** Active file mutations, selected in the bridge so a streamed token re-renders only when one changes. */
+  readonly activities: readonly FileMutationActivity[];
   readonly settledMutation: string | undefined;
   /** Turn of {@link settledMutation}; only a write from a Turn this mount saw open is followed. */
   readonly settledMutationTurn: number | undefined;
@@ -1021,10 +895,8 @@ function CreativeWorkbench({
   readonly compactLayout: boolean;
   readonly creativeProject: boolean;
 } & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "cancelProduction" | "removeQueuedProduction">) {
-  const activities = useMemo(
-    () => fileMutations(runningCalls, partial, undispatched),
-    [partial, runningCalls, undispatched]
-  );
+  const runtime = useClientRuntime();
+  const skillShadows = useSkillShadows(sessionId, sessionRunning);
   const normalizedActivities = useMemo(() => activities.flatMap((activity) => {
     const path = creativeRelativePath(activity.path, workspace?.cwd);
     return path === undefined ? [] : [{ activity, path }];
@@ -1144,7 +1016,7 @@ function CreativeWorkbench({
     followWorkbenchTabFocus.current = false;
     // Drama moves the same navigation into its workspace toolbar. Keep keyboard
     // focus on the newly mounted selected tab, not its detached predecessor.
-    const tabs = surfaceRef.current?.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="创作工作台"] [role="tab"][aria-selected="true"]');
+    const tabs = surfaceRef.current?.querySelectorAll<HTMLButtonElement>('[data-oh-story-mode-tabs] [role="tab"][aria-selected="true"]');
     Array.from(tabs ?? []).find((tab) => tab.getClientRects().length > 0)?.focus();
   }, [workbench]);
   const setWorkbenchPreference = actions.setWorkbenchPreference;
@@ -1162,7 +1034,6 @@ function CreativeWorkbench({
   const compactStudioId = `${compactTabsId}-studio-panel`;
   const compactVideoStudioId = `${compactTabsId}-video-studio-panel`;
   const compactStoryId = `${compactTabsId}-story-panel`;
-  const compactChatId = `${compactTabsId}-chat-panel`;
   const navRef = useRef<HTMLElement>(null);
   const activityBases = useRef(new Map<string, { readonly path: string; readonly base: string }>());
   const previousSignals = useRef<ReadonlySet<string>>(new Set());
@@ -1744,29 +1615,6 @@ function CreativeWorkbench({
     return () => { sessionSurface.removeEventListener("click", followOfficialFileLink, true); };
   }, [actions, normalizedActivities.length, open, revealPath, workspace]);
 
-  useEffect(() => {
-    if (workbench !== "game" && workbench !== "video" && workbench !== "story") return;
-    const surface = surfaceRef.current;
-    const sessionSurface = surface?.parentElement;
-    const chat = Array.from(sessionSurface?.children ?? []).find((child) => child !== surface && child instanceof HTMLElement);
-    if (!(chat instanceof HTMLElement)) return;
-    const previous = {
-      id: chat.id,
-      role: chat.getAttribute("role"),
-      labelledBy: chat.getAttribute("aria-labelledby")
-    };
-    chat.id = compactChatId;
-    chat.setAttribute("role", "tabpanel");
-    chat.setAttribute("aria-labelledby", `${compactTabsId}-chat-tab`);
-    return () => {
-      chat.id = previous.id;
-      if (previous.role === null) chat.removeAttribute("role");
-      else chat.setAttribute("role", previous.role);
-      if (previous.labelledBy === null) chat.removeAttribute("aria-labelledby");
-      else chat.setAttribute("aria-labelledby", previous.labelledBy);
-    };
-  }, [compactChatId, compactTabsId, workbench]);
-
   const savePath = useCallback(async (path: string) => {
     if (saveLocks.current.has(path)) return;
     const submitted = buffersRef.current[path];
@@ -1851,7 +1699,7 @@ function CreativeWorkbench({
     const saveShortcut = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== "s") return;
-      if (event.target instanceof Element && event.target.closest("[data-composer-seat]") !== null) return;
+      if (insideComposer(event.target)) return;
       if ((workbench === "video" && videoTab !== "docs") || (workbench === "game" && (gameTab !== "design" || activeGame?.id === undefined))) return;
       if ((workbench === "story" || workbench === "drama") && (dramaCanvasActive || editorMode === "production")) return;
       if (selected === undefined) return;
@@ -1901,6 +1749,7 @@ function CreativeWorkbench({
       groupRank(left) - groupRank(right) || left.localeCompare(right, "zh-Hans-CN")
     ));
   }, [activityPath, buffers, workbench, workspace]);
+  const groupTrees = useMemo(() => new Map(groups.map(([directory, files]) => [directory, buildFileTree(files, directory)])), [groups]);
 
   useEffect(() => {
     if (!compactLayout || workbench !== "story" || !storyFilesOpen) return;
@@ -1928,7 +1777,7 @@ function CreativeWorkbench({
   const selectWorkbench = (next: WorkbenchMode): void => {
     if (!workbenchModes.includes(next)) return;
     const focused = surfaceRef.current?.ownerDocument.activeElement;
-    followWorkbenchTabFocus.current = focused?.closest('[role="tablist"][aria-label="创作工作台"]') !== null && focused?.closest('[role="tablist"][aria-label="创作工作台"]') !== undefined;
+    followWorkbenchTabFocus.current = focused?.closest("[data-oh-story-mode-tabs]") != null;
     initialWorkbenchFor.current = workspace?.cwd;
     setWorkbench(next);
     if (next === "game" || next === "video") {
@@ -1942,7 +1791,7 @@ function CreativeWorkbench({
     else revealPath(target);
   };
   const changeWorkbenchModes = (modes: readonly WorkbenchMode[]): void => {
-    workbenchModesStore.set(workspace?.cwd, modes);
+    runtime.workbenchModes.set(workspace?.cwd, modes);
     const next = resolveVisibleWorkbench(workbench, modes);
     if (next !== workbench) selectWorkbench(next);
   };
@@ -2120,9 +1969,10 @@ function CreativeWorkbench({
   );
   const hasChapterNav = workbench === "story" && (chapterNav.prev !== undefined || chapterNav.next !== undefined);
   const justSavedSelected = !dirty && !saving && savedPathNotice !== undefined && savedPathNotice === selected;
-  const toggleGroup = (key: string, open: boolean): void => {
+  const toggleGroup = useStableCallback((key: string, open: boolean): void => {
     setExpanded((current) => ({ ...current, [key]: open }));
-  };
+  });
+  const selectTreeFile = useStableCallback((path: string): void => { openDramaDocument(path); });
 
   if (!open) {
     // Without creative work there is nothing to reveal, so the plugin leaves the
@@ -2148,6 +1998,7 @@ function CreativeWorkbench({
 
   return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-workbench={workbench} data-drama-pane={dramaPane} data-drama-files={dramaFilesOpen ? "open" : "closed"} data-drama-chat={dramaChatOpen ? "open" : "closed"} data-story-files={storyFilesOpen ? "open" : "closed"}>
     <OnceWorkbenchStylesheet />
+    <SkillShadowBanner key={sessionId} report={skillShadows} />
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
     {manualChatContext !== undefined && <aside className="oh-story-context-fallback" aria-live="polite" aria-label="带到 Chat 的讨论内容">
       <header><strong>讨论内容已保留</strong><button type="button" aria-label="关闭讨论内容" onClick={() => { setManualChatContext(undefined); }}>×</button></header>
@@ -2156,20 +2007,18 @@ function CreativeWorkbench({
       {contextCopyStatus !== undefined && <p role="status">{contextCopyStatus}</p>}
       <details><summary>查看选中内容</summary><pre>{manualChatContext}</pre></details>
     </aside>}
-    {(workbench === "game" || workbench === "video" || workbench === "story") && <div className="oh-game-mobile-switcher" role="tablist" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : "窄屏小说工作台"}>
+    {/* A pair of pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the
+        plugin neither owns nor relabels, so it cannot be a tabpanel of a plugin tablist. */}
+    {(workbench === "game" || workbench === "video" || workbench === "story") && <div className="oh-game-mobile-switcher" role="group" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : "窄屏小说工作台"}>
       {(["studio", "chat"] as const).map((pane) => <button
         type="button"
-        role="tab"
         key={pane}
-        id={`${compactTabsId}-${pane}-tab`}
-        aria-controls={pane === "chat" ? compactChatId : workbench === "game" ? compactStudioId : workbench === "video" ? compactVideoStudioId : compactStoryId}
-        aria-selected={compactPane === pane}
-        tabIndex={compactPane === pane ? 0 : -1}
-        onKeyDown={(event) => { handleTabKey(event, ["studio", "chat"] as const, compactPane, selectCompactPane); }}
+        aria-controls={pane === "chat" ? undefined : workbench === "game" ? compactStudioId : workbench === "video" ? compactVideoStudioId : compactStoryId}
+        aria-pressed={compactPane === pane}
         onClick={() => { selectCompactPane(pane); }}
       >{pane === "studio" ? (workbench === "story" ? "文稿" : "制作") : "对话"}</button>)}
     </div>}
-    {workbench === "game" && workspace === undefined && <main id={compactStudioId} className="oh-game-studio" role={compactLayout ? "tabpanel" : undefined} aria-labelledby={compactLayout ? `${compactTabsId}-studio-tab` : undefined}><div className={`oh-game-design-empty${error === undefined ? " oh-loading-state" : ""}`}>{error ?? "正在连接游戏工作台…"}</div></main>}
+    {workbench === "game" && workspace === undefined && <main id={compactStudioId} className="oh-game-studio"><div className={`oh-game-design-empty${error === undefined ? " oh-loading-state" : ""}`}>{error ?? "正在连接游戏工作台…"}</div></main>}
     {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label="游戏工作台" onCollapse={() => { applyWorkbenchPreference("closed"); }}><GameStudio
           workspace={workspace}
           workspaceError={error}
@@ -2180,7 +2029,6 @@ function CreativeWorkbench({
           onGameTab={setGameTab}
           onGameProject={setGameProjectId}
           paneId={compactStudioId}
-          labelledBy={`${compactTabsId}-studio-tab`}
           onWorkbench={selectWorkbench}
           workbenchModes={workbenchModes}
           onWorkbenchSettings={() => { setSettingsOpen(true); }}
@@ -2197,7 +2045,7 @@ function CreativeWorkbench({
           onChatOpen={setGameChatVisible}
           onContinueInChat={continueGameInChat}
         /></WorkbenchErrorBoundary>}
-    {workbench === "video" && workspace === undefined && <main id={compactVideoStudioId} className="oh-video-studio" role={compactLayout ? "tabpanel" : undefined} aria-labelledby={compactLayout ? `${compactTabsId}-studio-tab` : undefined}><div className={`oh-video-preview-empty${error === undefined ? " oh-loading-state" : ""}`}>{error ?? "正在连接视频工作台…"}</div></main>}
+    {workbench === "video" && workspace === undefined && <main id={compactVideoStudioId} className="oh-video-studio"><div className={`oh-video-preview-empty${error === undefined ? " oh-loading-state" : ""}`}>{error ?? "正在连接视频工作台…"}</div></main>}
     {workspace !== undefined && videoStudioMounted && <WorkbenchErrorBoundary label="视频工作台" onCollapse={() => { applyWorkbenchPreference("closed"); }}><VideoStudio
           sessionId={sessionId}
           projects={workspace.videos}
@@ -2213,7 +2061,6 @@ function CreativeWorkbench({
           tab={videoTab}
           hidden={workbench !== "video"}
           paneId={compactVideoStudioId}
-          labelledBy={`${compactTabsId}-studio-tab`}
           onProject={setVideoProjectId}
           onTab={setVideoTab}
           onWorkbench={selectWorkbench}
@@ -2253,7 +2100,7 @@ function CreativeWorkbench({
           return <details className="oh-story-file-group" key={directory} open={groupOpen} onToggle={(event) => { toggleGroup(directory, event.currentTarget.open); }}>
             <summary>{directory}<span>{files.length}</span></summary>
             <FileTreeNodes
-              nodes={buildFileTree(files, directory)}
+              nodes={groupTrees.get(directory) ?? EMPTY_FILE_TREE}
               depth={1}
               expanded={expanded}
               selected={selected}
@@ -2261,7 +2108,7 @@ function CreativeWorkbench({
               dirtyPaths={dirtyPaths}
               missingPaths={missingPaths}
               onToggle={toggleGroup}
-              onSelect={openDramaDocument}
+              onSelect={selectTreeFile}
             />
           </details>;
         })}
@@ -2269,8 +2116,6 @@ function CreativeWorkbench({
     </aside>
     <main
       id={workbench === "story" ? compactStoryId : undefined}
-      role={workbench === "story" && compactLayout ? "tabpanel" : undefined}
-      aria-labelledby={workbench === "story" && compactLayout ? `${compactTabsId}-studio-tab` : undefined}
       className="oh-story-editor"
       data-drama-canvas={dramaCanvasActive || undefined}
     >
@@ -2458,12 +2303,13 @@ function CreativeSplitBridge(props: WorkbenchSlotProps) {
 /** Restore this Session's workbench memory into a fresh Store before anything reads it. */
 function SessionWorkbenchMemory(props: WorkbenchSlotProps) {
   const { sessionId, useStore, actions } = props;
+  const memory = useWorkbenchMemoryCache();
   const hydrated = useStore((state) => state.hydrated);
   // Nothing renders from a fresh instance: its initial state would be mirrored over the saved
   // copy, and the workbench's own effects would act on an empty selection.
   useLayoutEffect(() => {
-    if (!hydrated) actions.restore(workbenchMemoryBySession.get(sessionId));
-  }, [actions, hydrated, sessionId]);
+    if (!hydrated) actions.restore(memory.get(sessionId));
+  }, [actions, hydrated, memory, sessionId]);
   return hydrated ? <>
     <WorkbenchMemoryMirror sessionId={sessionId} useStore={useStore} />
     <SessionWorkbenchBridge {...props} />
@@ -2472,24 +2318,38 @@ function SessionWorkbenchMemory(props: WorkbenchSlotProps) {
 
 /** Keeps the page-lifetime copy current without re-rendering the workbench on every edit. */
 function WorkbenchMemoryMirror({ sessionId, useStore }: Pick<WorkbenchSlotProps, "sessionId" | "useStore">) {
+  const cache = useWorkbenchMemoryCache();
   const memory = useStore((state) => state);
   useEffect(() => {
-    rememberSessionMemory(sessionId, memory);
-  }, [memory, sessionId]);
+    cache.remember(sessionId, memory);
+  }, [cache, memory, sessionId]);
   return null;
 }
 
+/** Attributes the bridge writes on DSH's scrollport while the workbench is open; all removed on close. */
+const SCROLLER_LAYOUT_DATASET = [
+  "ohStoryLayout", "ohStoryWorkbench", "ohStudioPane", "ohGameChat", "ohVideoChat",
+  "ohDramaChat", "ohDramaFiles", "ohStoryFiles", "ohStorySidebar"
+] as const;
+
 /** Mount beside the official conversation without replacing Chat or Composer. */
 function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProjection, useChat, useStore, actions, sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction }: WorkbenchSlotProps) {
+  const runtime = useClientRuntime();
   const marker = useRef<HTMLSpanElement>(null);
   const anchorRef = useRef<HTMLElement | null>(null);
   const [target, setTarget] = useState<HTMLElement>();
-  const runningCalls = useChat((snapshot) => snapshot.legacy.runningCalls);
-  const partial = useChat((snapshot) => streamingAssistant(snapshot.timeline));
-  const undispatched = useChat((snapshot) => undispatchedCalls(snapshot), sameUndispatchedCalls);
+  // Narrow Chat selectors: the workbench re-renders when a file mutation, a settled write or a
+  // production intent changes, not on every streamed token of an ordinary reply.
+  const runningCalls = useChat(runningToolCalls, sameRunningCalls);
+  const mutations = useChat((snapshot) => {
+    const running = runningToolCalls(snapshot);
+    const partial = streamingAssistant(snapshot.timeline);
+    return { live: fileMutations(running, partial, undispatchedCalls(snapshot)), bare: fileMutations(running, partial) };
+  }, (left, right) => sameFileMutations(left.live, right.live) && sameFileMutations(left.bare, right.bare));
   const settledMutation = useChat((snapshot) => latestSettledMutation(snapshot));
   const settledMutationTurn = useChat((snapshot) => latestSettledMutationTurn(snapshot));
   const liveTurn = useChat((snapshot) => openTurn(snapshot));
+  const productionIntents = useChat(settledProductionIntents, sameSettledProductionIntents);
   const selectedWorkbench = useStore((memory) => memory.workbench);
   const gamePane = useStore((memory) => memory.gamePane);
   const gameChatOpen = useStore((memory) => memory.gameChatOpen);
@@ -2501,17 +2361,18 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const storyFilesOpen = useStore((memory) => memory.storyFilesOpen);
   const storySidebarCollapsed = useStore((memory) => memory.storySidebarCollapsed);
   const sessionRunning = useSession((snapshot) => snapshot.running);
+  // A Turn outside the loaded window reports `unknown`; its calls count only while the Session runs.
+  const activities = sessionRunning ? mutations.live : mutations.bare;
   const inboxRows = useProjection("inbox", (inbox) => inbox?.["next-turn"]);
   const pendingSubmissions = useSession((snapshot) => snapshot.pendingSubmissions);
   const productionQueue = useMemo(() => productionQueueFromInbox(
     inboxRows,
     new Set(pendingSubmissions.filter((item) => item.placement === "transcript").map((item) => item.requestId))
   ), [inboxRows, pendingSubmissions]);
-  const chat = useChat((snapshot) => snapshot);
-  const productionIntents = useMemo(() => settledProductionIntents(chat), [chat]);
   const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning);
-  const subscribeModes = useCallback((notify: () => void) => workbenchModesStore.subscribe(workspace?.cwd, notify), [workspace?.cwd]);
-  const getModes = useCallback(() => workbenchModesStore.get(workspace?.cwd), [workspace?.cwd]);
+  const modesStore = runtime.workbenchModes;
+  const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(workspace?.cwd, notify), [modesStore, workspace?.cwd]);
+  const getModes = useCallback(() => modesStore.get(workspace?.cwd), [modesStore, workspace?.cwd]);
   const workbenchModes = useSyncExternalStore(subscribeModes, getModes);
   const workbench = resolveVisibleWorkbench(selectedWorkbench, workbenchModes);
   useLayoutEffect(() => {
@@ -2519,7 +2380,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   }, [actions, selectedWorkbench, workbench]);
   const chosenPreference = useStore((memory) => memory.workbenchPreference);
   const creativeProject = hasCreativeProject(workspace);
-  const welcomeController = activeWelcomeGuideController;
+  const welcomeController = runtime.welcome;
   // DSH 0.1.7 opens a fresh home straight into a blank Session in its default workspace, so
   // "no Session yet" no longer marks a first launch. A blank Session without creative work does.
   const sessionBlank = useSessions((state) => state.byId[sessionId]?.blank === true);
@@ -2539,29 +2400,24 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const open = resolveWorkbenchOpen(preference, creativeProject);
   const [compactLayout, setCompactLayout] = useState(false);
   const startWelcomePrompt = useCallback((prompt: string): boolean => focusProductionChat(prompt), [focusProductionChat]);
+  const heroWelcome = runtime.heroWelcome;
   useLayoutEffect(() => {
     const suppress = !sessionBlank || workspaceLoading || workspace === undefined || creativeProject || open;
-    sessionHeroWelcomeState.set(sessionId, {
+    heroWelcome.set(sessionId, {
       suppress,
       workspaceWelcomeGuide: workspace?.welcomeGuide,
       focusChat: startWelcomePrompt
     });
-    publishHeroWelcomeSnapshot();
-    return () => {
-      sessionHeroWelcomeState.delete(sessionId);
-      publishHeroWelcomeSnapshot();
-    };
-  }, [creativeProject, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
+  }, [creativeProject, heroWelcome, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
+  useLayoutEffect(() => () => { heroWelcome.delete(sessionId); }, [heroWelcome, sessionId]);
   useLayoutEffect(() => {
     const doc = marker.current?.ownerDocument;
     if (doc === undefined) return;
     anchorRef.current = null;
     let bodyObserver: MutationObserver | undefined;
     let detachObserver: MutationObserver | undefined;
-    // DSH 0.1.7 renders the same conversation content inside the right sidebar's subagent
-    // chats, so only this Session's main column is a valid seat. DSH 0.2.2-rc.2 wraps the
-    // scroll container in the conversation.hero.frame slot, so it is a descendant, not a child.
-    const selector = `[data-conversation-content][data-conversation-session="${CSS.escape(sessionId)}"]:not([data-sidebar-chat] *) [data-conversation-scroll] > [data-slot='conversation.session']`;
+    // DSH renders the same conversation content inside the right sidebar's subagent chats, so
+    // only this Session's main column is a valid seat (see findSessionSlot).
     const watchForDetach = (anchor: HTMLElement): void => {
       detachObserver?.disconnect();
       detachObserver = new MutationObserver(() => {
@@ -2579,8 +2435,8 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     };
     const locate = (): void => {
       if (anchorRef.current?.isConnected === true) return;
-      const anchor = doc.querySelector<HTMLElement>(selector);
-      if (anchor === null) return;
+      const anchor = findSessionSlot(doc, sessionId);
+      if (anchor === undefined) return;
       anchorRef.current = anchor;
       bodyObserver?.disconnect();
       bodyObserver = undefined;
@@ -2600,6 +2456,17 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       detachObserver?.disconnect();
     };
   }, [sessionId]);
+  // The plugin's stylesheets select only plugin-owned attributes; tag the DSH elements they lay out.
+  useLayoutEffect(() => {
+    const scroller = target?.parentElement;
+    if (target === undefined || scroller === undefined || scroller === null) return;
+    target.setAttribute(OWNED.sessionSlot, "");
+    scroller.setAttribute(OWNED.scroller, "");
+    return () => {
+      target.removeAttribute(OWNED.sessionSlot);
+      scroller.removeAttribute(OWNED.scroller);
+    };
+  }, [target]);
   useLayoutEffect(() => {
     const scroller = target?.parentElement;
     if (scroller === undefined || scroller === null) return;
@@ -2624,7 +2491,13 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
         scroller.style.removeProperty("--oh-story-seam-right");
       };
     }
-    const composerSeat = (): HTMLElement | null => scroller.querySelector(":scope > [data-composer-seat]");
+    scroller.setAttribute(OWNED.open, "");
+    const tagged = new Set<Element>();
+    const tag = (element: Element | null, attribute: string): void => {
+      if (element === null || element.hasAttribute(attribute)) return;
+      element.setAttribute(attribute, "");
+      tagged.add(element);
+    };
     // The seat overlaps the Chat column here, so a reader parked at the tail has
     // to be carried across every layout pass; losing the tail does not merely
     // scroll it out of sight, it leaves the last lines behind the Composer.
@@ -2638,7 +2511,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     let parked = parkedAtTail();
     let drivenAt = 0;
     const markDriven = (event: Event): void => {
-      if (event.target instanceof Node && composerSeat()?.contains(event.target) === true) return;
+      if (event.target instanceof Node && composerSeatOf(scroller)?.contains(event.target) === true) return;
       // A button click (for example switching the editor preview) is not a
       // scrollbar drag. Its subsequent reflow must not release the Chat tail.
       if (event.type === "pointerdown" && event.target !== scroller) return;
@@ -2662,14 +2535,16 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       } else {
         scroller.style.removeProperty("--oh-story-compact-bar-height");
       }
-      // Publish the seat's measured height beside --dsh-composer-height rather
-      // than over it, so writing a variable DSH also owns can never turn into a
+      // Publish the seat's measured height beside DSH's own composer-height variable
+      // rather than over it, so writing a variable DSH also owns can never turn into a
       // resize duel. DSH 0.1.2 grew the seat with the streaming Todo panel while
       // its variable reported the bare input height, and DSH 0.2.3-alpha.4
       // resets its variable to a registered 152px on the seat and inside the
       // transcript, so rules evaluated there read this measurement instead.
       // Publish only a real measurement: a valid 0px would override every CSS fallback.
-      const seatHeight = composerSeat()?.getBoundingClientRect().height ?? 0;
+      const seat = composerSeatOf(scroller);
+      tag(seat, OWNED.composer);
+      const seatHeight = seat?.getBoundingClientRect().height ?? 0;
       if (seatHeight > 0) scroller.style.setProperty("--oh-story-composer-height", `${String(seatHeight)}px`);
       else scroller.style.removeProperty("--oh-story-composer-height");
       scroller.dataset.ohStoryWorkbench = workbench;
@@ -2694,13 +2569,15 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     // bridge. The flow is observed because a resized Chat keeps re-wrapping for
     // several frames afterwards: pinning once against the height the first frame
     // reports leaves the reader behind the Composer again once it settles.
-    let flowObserved = false;
+    let flow: Element | null = null;
     const observePanes = (): void => {
-      const flow = scroller.querySelector("[data-chat-flow]:not([data-step-process-content])");
-      flowObserved = flow !== null;
+      flow = topChatFlowOf(scroller);
+      tag(flow, OWNED.chatFlow);
+      const seat = composerSeatOf(scroller);
+      tag(seat, OWNED.composer);
       const dramaToolbar = scroller.querySelector(".oh-drama-workspace-toolbar");
       const storyCompactBar = scroller.querySelector(".oh-story-compact-bar");
-      for (const pane of [composerSeat(), flow, dramaToolbar, storyCompactBar]) {
+      for (const pane of [seat, flow, dramaToolbar, storyCompactBar]) {
         if (pane === null || observed.has(pane)) continue;
         observed.add(pane);
         observer.observe(pane);
@@ -2716,8 +2593,11 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     const seats = new MutationObserver(() => { observePanes(); publishLayout(); });
     seats.observe(scroller, { childList: true });
     // The flow mounts below the seat's level, and streaming mutates it token by
-    // token: watch the subtree only until it has been found once.
-    const panes = new MutationObserver(() => { if (!flowObserved) observePanes(); });
+    // token: look for it again only while the one found last is not connected.
+    const panes = new MutationObserver(() => {
+      if (flow?.isConnected === true) return;
+      observePanes();
+    });
     panes.observe(scroller, { childList: true, subtree: true });
     return () => {
       panes.disconnect();
@@ -2727,19 +2607,16 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       }
       observer.disconnect();
       seats.disconnect();
+      scroller.removeAttribute(OWNED.open);
+      for (const element of tagged) {
+        element.removeAttribute(OWNED.composer);
+        element.removeAttribute(OWNED.chatFlow);
+      }
       scroller.style.removeProperty("--oh-story-scroll-height");
       scroller.style.removeProperty("--oh-drama-toolbar-height");
       scroller.style.removeProperty("--oh-story-compact-bar-height");
       scroller.style.removeProperty("--oh-story-composer-height");
-      delete scroller.dataset.ohStoryLayout;
-      delete scroller.dataset.ohStoryWorkbench;
-      delete scroller.dataset.ohStudioPane;
-      delete scroller.dataset.ohGameChat;
-      delete scroller.dataset.ohVideoChat;
-      delete scroller.dataset.ohDramaChat;
-      delete scroller.dataset.ohDramaFiles;
-      delete scroller.dataset.ohStoryFiles;
-      delete scroller.dataset.ohStorySidebar;
+      for (const key of SCROLLER_LAYOUT_DATASET) delete scroller.dataset[key];
     };
   }, [dramaChatOpen, dramaFilesOpen, gameChatOpen, gamePane, open, storyFilesOpen, storyPane, storySidebarCollapsed, target, videoChatOpen, videoPane, workbench]);
   return <>
@@ -2747,8 +2624,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     {target === undefined ? null : createPortal(<CreativeWorkbench
       sessionId={sessionId}
       runningCalls={runningCalls}
-      partial={partial}
-      undispatched={sessionRunning ? undispatched : NO_UNDISPATCHED_CALLS}
+      activities={activities}
       settledMutation={settledMutation}
       settledMutationTurn={settledMutationTurn}
       liveTurn={liveTurn}
@@ -2775,39 +2651,6 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
 }
 
 type WorkbenchSeatProps = PropsRuntime<"shell.overlay"> & PropsRenderSlots<"oh-story.workspace">;
-
-/**
- * Official DSH `conversation.hero.frame` HOC layer: renders WelcomeGuide directly inside
- * the standalone blank-home conversation without any `document.body` MutationObserver or portal,
- * keeping `[data-conversation-scroll]` a direct flex child of `.body`.
- */
-function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; readonly children?: ReactNode }) {
-  useWorkbenchStylesheet();
-  const welcomeController = activeWelcomeGuideController;
-  const welcomeSnapshot = useSyncExternalStore(welcomeController.subscribe, welcomeController.getSnapshot, welcomeController.getSnapshot);
-  const sessionHero = useSyncExternalStore(subscribeHeroWelcome, getHeroWelcomeSnapshot, getHeroWelcomeSnapshot);
-  useEffect(() => {
-    if (hero) welcomeController.ensureFallbackHostConfig();
-  }, [hero, welcomeController]);
-  const welcomeEnabled = resolveWelcomeGuideEnabled({
-    formStatus: welcomeSnapshot.formStatus,
-    hostValue: welcomeSnapshot.hostValue,
-    writable: welcomeSnapshot.writable,
-    optimisticValue: welcomeSnapshot.optimisticValue,
-    localPreference: welcomeSnapshot.localPreference,
-    workspaceWelcomeGuide: sessionHero.workspaceWelcomeGuide ?? welcomeSnapshot.fallbackHostValue
-  });
-  const showWelcome = hero && !sessionHero.suppress && welcomeEnabled;
-  return <>
-    {showWelcome && <WelcomeGuide
-      dismissing={welcomeSnapshot.saving}
-      error={welcomeSnapshot.error}
-      onDismiss={() => { void welcomeController.setEnabled(false); }}
-      onStartPrompt={sessionHero.focusChat}
-    />}
-    {children}
-  </>;
-}
 
 function WorkbenchSeat({ SessionProvider, renderSlot }: WorkbenchSeatProps) {
   return <SessionProvider>{renderSlot("oh-story.workspace", {})}</SessionProvider>;
@@ -2863,8 +2706,14 @@ function ProductionToolView({ block, inspect }: ToolCallViewProps) {
 
 /** Register only official DSH surfaces; the split bridge never replaces Chat. */
 export function apply(context: ClientContext): void {
-  const controller = new WelcomeGuideController();
-  activeWelcomeGuideController = controller;
+  // Everything that outlives a render belongs to this plugin instance: a reload, a second
+  // instance or a test gets its own welcome form, mode choices, Session memory and file targets.
+  const runtime = createClientRuntime();
+  const memory = new SessionMemoryCache<WorkbenchMemory>(MAX_SESSION_MEMORY);
+  const controller = runtime.welcome;
+  const withRuntime = (node: ReactNode): ReactNode => <ClientRuntimeContext.Provider value={runtime}>
+    <WorkbenchMemoryContext.Provider value={memory}>{node}</WorkbenchMemoryContext.Provider>
+  </ClientRuntimeContext.Provider>;
   void context.inject(["configForms"], (child) => {
     const configForms = child.get("configForms") as ConfigFormsService | undefined;
     if (configForms === undefined) return;
@@ -2878,14 +2727,14 @@ export function apply(context: ClientContext): void {
   context.slots.inject("conversation.hero.frame", () => context.slots.register({
     name: "conversation.hero.frame",
     id: "oh-story-welcome"
-  }, HeroWelcomeFrame));
+  }, (props: { readonly hero: boolean; readonly children?: ReactNode }) => withRuntime(<HeroWelcomeFrame {...props} />)));
   context.slots.inject("shell.overlay", () => {
     const disposeSeat = context.slots.register({
       name: "shell.overlay",
       id: "oh-story-workspace",
       order: -100,
       children: { "oh-story.workspace": { kind: "single", scope: "session" } }
-    }, WorkbenchSeat);
+    }, (props: WorkbenchSeatProps) => withRuntime(<WorkbenchSeat {...props} />));
     const disposeWorkbench = context.slots.register({
       name: "oh-story.workspace",
       store: createWorkbenchStore,
@@ -2909,7 +2758,7 @@ export function apply(context: ClientContext): void {
           removeQueuedProduction: (itemId: string) => conversation.updateQueue(itemId as Parameters<IConversation["updateQueue"]>[0], { kind: "remove" })
         };
       }
-    }, CreativeSplitBridge);
+    }, (props: WorkbenchSlotProps) => withRuntime(<CreativeSplitBridge {...props} />));
     return [disposeSeat, disposeWorkbench];
   });
   context.slots.inject("tool.call.toolview", () => context.slots.register({

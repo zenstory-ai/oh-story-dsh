@@ -20,6 +20,24 @@ import {
   type HistoryEvent,
 } from "./native-dsh-helpers.js";
 import { roleToolFilter } from "../packages/dsh-plugin/src/role-tool.js";
+import {
+  CHAT_FLOW,
+  CHAT_FLOW_KEY,
+  CHAT_RUNNING,
+  COMPOSER_SEAT,
+  CONVERSATION_CONTENT,
+  CONVERSATION_SESSION_ATTRIBUTE,
+  CONVERSATION_VARIANT_ATTRIBUTE,
+  MODULE_STYLE_PATH_ATTRIBUTE,
+  MODULE_STYLE_PLUGIN_ATTRIBUTE,
+  ONBOARDING_OVERLAY,
+  owned,
+  OWNED,
+  SESSION_SLOT,
+  SIDEBAR_CHAT,
+  STEP_PROCESS,
+  STEP_PROCESS_CONTENT
+} from "../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { defaultLine, loadHosts } from "./dsh-hosts.js";
 import { TARBALL_BYTES_BUDGET } from "./dsh-packaging.js";
 
@@ -27,7 +45,32 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // An explicit argument wins, so `test:dsh:alpha` / `test:dsh:next` always test the line they name.
 const dshVersion = process.argv[2] ?? process.env.DSH_TEST_VERSION ?? defaultLine(await loadHosts(repositoryRoot)).version;
 /** ChatFlow may wrap rows in its slot; nested process rows do not belong to the main tail. */
-const CHAT_FLOW_ROW_SELECTOR = ":is([data-chat-flow-key], [data-chat-running]):not([data-step-process-content] *)";
+const CHAT_FLOW_ROW_SELECTOR = `:is(${CHAT_FLOW_KEY}, ${CHAT_RUNNING}):not(${STEP_PROCESS_CONTENT} *)`;
+/** The scrollport, Composer seat, session slot and transcript column as the workbench bridge tags them. */
+const WORKBENCH_SCROLLER = owned(OWNED.scroller);
+const WORKBENCH_SESSION_SLOT = owned(OWNED.sessionSlot);
+
+/**
+ * The narrow-layout 制作/对话 switch is a group of two pressed-state toggles. The studio toggle
+ * controls a plugin element; the conversation toggle controls nothing by id, because DSH's Chat
+ * is not the plugin's to relabel — and the plugin leaves DSH's Chat root without tab semantics.
+ */
+async function compactSwitchContract(page: Page, studio: Locator, chat: Locator): Promise<Record<string, unknown>> {
+  const controlled = await studio.getAttribute("aria-controls");
+  const studioTarget = controlled === null ? null : page.locator(`[id=${JSON.stringify(controlled)}]`);
+  return {
+    studioControlsPlugin: studioTarget !== null && await studioTarget.evaluate((element) => element.closest(".oh-story-split-surface") !== null),
+    chatControlsNothing: await chat.getAttribute("aria-controls") === null,
+    pressed: [await studio.getAttribute("aria-pressed"), await chat.getAttribute("aria-pressed")],
+    chatRootUntouched: await page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)[role="tabpanel"]`).count() === 0
+  };
+}
+
+function compactSwitchHolds(contract: Record<string, unknown>): boolean {
+  const pressed = contract.pressed as readonly (string | null)[];
+  return contract.studioControlsPlugin === true && contract.chatControlsNothing === true && contract.chatRootUntouched === true
+    && pressed.filter((value) => value === "true").length === 1 && pressed.every((value) => value === "true" || value === "false");
+}
 const demoFramesDirectory = process.env.OH_STORY_DEMO_FRAMES_DIR;
 const gameEvidenceDirectory = process.env.OH_STORY_GAME_E2E_DIR;
 const dramaEvidenceDirectory = process.env.OH_STORY_DRAMA_E2E_DIR;
@@ -437,7 +480,7 @@ async function expandTurnProcesses(page: Page): Promise<void> {
   // wrapper that is hidden while the group is not grouped.
   const collapsed = page.locator([
     'button[data-turn-process][aria-expanded="false"]',
-    '[data-step-process] > div:not([hidden]) > button[aria-controls][aria-expanded="false"]'
+    `${STEP_PROCESS} > div:not([hidden]) > button[aria-controls][aria-expanded="false"]`
   ].join(", "));
   // Each click re-renders the flow, so re-resolve the first collapsed toggle every round.
   for (let round = 0; round < 32 && await collapsed.count() > 0; round += 1) {
@@ -488,7 +531,7 @@ async function assertChatAnchorContract(
   expectedLayout: "wide" | "medium" | "compact"
 ): Promise<void> {
   await page.waitForFunction((layout) => (
-    document.querySelector("[data-conversation-scroll]")?.getAttribute("data-oh-story-layout") === layout
+    document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === layout
   ), expectedLayout);
   const anchor = chat.locator(`${CHAT_FLOW_ROW_SELECTOR}:visible`).last();
   let measurement: {
@@ -779,9 +822,21 @@ async function main(): Promise<void> {
     const welcome = firstRunPage.getByRole("region", { name: "Oh Story 使用引导" });
     await welcome.waitFor({ state: "visible", timeout: 20_000 });
     const apiPrefix = "api/oh-story";
-    const workbenchStylesheetHref = await firstRunPage.locator("link#oh-story-workbench-css").getAttribute("href");
-    if (workbenchStylesheetHref === null || !workbenchStylesheetHref.includes(`${apiPrefix}/workbench.css`)) {
-      throw new Error(`Expected static workbench stylesheet link (${apiPrefix}/workbench.css) in head, found: ${String(workbenchStylesheetHref)}`);
+    // DSH 0.2.3-alpha.4+ installs the registration's meta().stylesheets as <style data-plugin data-path>,
+    // and the client then drops the index-injected link; 0.2.2-rc.5 ignores meta and keeps the link.
+    const metaStylesheets = !dshVersion.startsWith("0.2.2-");
+    const installedStyle = firstRunPage.locator(`style[${MODULE_STYLE_PLUGIN_ATTRIBUTE}="@oh-story/dsh"][${MODULE_STYLE_PATH_ATTRIBUTE}="workbench.css"]`);
+    const workbenchLink = firstRunPage.locator("link#oh-story-workbench-css");
+    if (metaStylesheets) {
+      const styleLength = await installedStyle.evaluate((element) => element.textContent.length, undefined, { timeout: 10_000 });
+      if (styleLength < 10_000 || await workbenchLink.count() !== 0) {
+        throw new Error(`Expected the renderer-installed workbench <style> and no link, found ${String(styleLength)} chars and ${String(await workbenchLink.count())} link(s).`);
+      }
+    } else {
+      const workbenchStylesheetHref = await workbenchLink.getAttribute("href");
+      if (workbenchStylesheetHref === null || !workbenchStylesheetHref.includes(`${apiPrefix}/workbench.css`) || await installedStyle.count() !== 0) {
+        throw new Error(`Expected static workbench stylesheet link (${apiPrefix}/workbench.css) in head, found: ${String(workbenchStylesheetHref)}`);
+      }
     }
     const stylesheetResponse = await dshFetch(`${origin}/${apiPrefix}/workbench.css`);
     if (!stylesheetResponse.ok || !(stylesheetResponse.headers.get("content-type") ?? "").includes("text/css")) {
@@ -874,8 +929,8 @@ async function main(): Promise<void> {
       await firstRunPage.getByRole("treeitem").filter({ hasText: /^(?:Default workspace|默认工作区)/u }).first().hover();
       await firstRunPage.getByRole("button", { name: /^(?:New session in Default workspace|在“默认工作区”中新建会话)$/u }).click();
       await welcome.waitFor({ state: "visible", timeout: 10_000 });
-      const selectedSessionId = await welcome.evaluate((guide) =>
-        guide.closest("[data-conversation-content]")?.getAttribute("data-conversation-session"));
+      const selectedSessionId = await welcome.evaluate((guide, [content, attribute]) =>
+        guide.closest(content)?.getAttribute(attribute), [CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE] as const);
       const firstRunSessions = await rpc<{ readonly items: readonly { readonly sessionId: string; readonly blank: boolean; readonly cwd?: string }[] }>(origin, "session/list", { _request: {} });
       const selectedSession = firstRunSessions.items.find((item) => item.sessionId === selectedSessionId);
       const defaultWorkspacePath = await realpath(join(temporaryRoot, "documents", "deepseek-harness", "default-workspace"));
@@ -897,7 +952,7 @@ async function main(): Promise<void> {
         throw new Error(`Expected welcomeGuide: false in ${profilePatchPath}, found:\n${disabledPatch}`);
       }
       await firstRunPage.reload({ waitUntil: "networkidle" });
-      await firstRunPage.locator("[data-conversation-content]").first().waitFor({ state: "visible", timeout: 20_000 });
+      await firstRunPage.locator(CONVERSATION_CONTENT).first().waitFor({ state: "visible", timeout: 20_000 });
       if (await welcome.count() !== 0) {
         throw new Error("Welcome guide reappeared on a blank Session after welcomeGuide was disabled and the page reloaded.");
       }
@@ -936,10 +991,10 @@ async function main(): Promise<void> {
       await firstRunPage.getByRole("treeitem").filter({ hasText: /^(?:Default workspace|默认工作区)/u }).first().hover();
       await firstRunPage.getByRole("button", { name: /^(?:New session in Default workspace|在“默认工作区”中新建会话)$/u }).click();
       await welcome.waitFor({ state: "visible", timeout: 10_000 });
-      const reenabledSessionId = await welcome.evaluate((guide) =>
-        guide.closest("[data-conversation-content]")?.getAttribute("data-conversation-session"));
+      const reenabledSessionId = await welcome.evaluate((guide, [content, attribute]) =>
+        guide.closest(content)?.getAttribute(attribute), [CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE] as const);
       if (reenabledSessionId === null || reenabledSessionId === undefined) {
-        throw new Error("Expected a data-conversation-session on the re-enabled blank Session.");
+        throw new Error("Expected a Session id on the re-enabled blank Session's Conversation.");
       }
       await prepareSession(origin, reenabledSessionId, "你好", "通用 · 首次启动");
       await welcome.waitFor({ state: "detached", timeout: 10_000 });
@@ -954,7 +1009,7 @@ async function main(): Promise<void> {
       || await firstRunPage.getByRole("button", { name: "展开项目文稿", exact: true }).getAttribute("aria-expanded") !== "false"
       || await firstRunPage.getByRole("button", { name: "展开原生 Chat", exact: true }).getAttribute("aria-expanded") !== "false"
       || await firstRunPage.locator(".oh-story-canvas article").count() < 12
-      || await firstRunPage.locator('[data-slot="conversation.session"] > :not(.oh-story-split-surface)').count() !== 1) {
+      || await firstRunPage.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).count() !== 1) {
       throw new Error("A drama Session without Agent UI intent did not default to canvas with files and native Chat collapsed.");
     }
     try {
@@ -978,7 +1033,7 @@ async function main(): Promise<void> {
         }));
         const shell = document.querySelector(".oh-story-canvas-shell")?.getBoundingClientRect();
         const split = document.querySelector(".oh-story-split-surface")?.getBoundingClientRect();
-        const sessionSlot = document.querySelector('[data-slot="conversation.session"]')?.getBoundingClientRect();
+        const sessionSlot = document.querySelector("[data-oh-story-session-slot]")?.getBoundingClientRect();
         return { bounds, shell, split, sessionSlot, cards, innerWidth: window.innerWidth, innerHeight: window.innerHeight };
       });
       throw new Error(`${error instanceof Error ? error.message : String(error)}\nCanvas diagnostics: ${JSON.stringify(diag)}`, { cause: error });
@@ -1317,7 +1372,7 @@ async function main(): Promise<void> {
           await button.click();
         } catch { /* the step may already be persisted */ }
       }
-      await page.locator('[class*="onboardingOverlay"]').waitFor({ state: "detached", timeout: 10_000 }).catch(() => undefined);
+      await page.locator(ONBOARDING_OVERLAY).waitFor({ state: "detached", timeout: 10_000 }).catch(() => undefined);
       await selectSession(page, storyWorkspace.workspace.title, storySessionTitle);
       const blankSession = page.getByRole("button", { name: /^(?:New session|新建会话)$/u }).filter({ visible: true }).first();
       try { await blankSession.waitFor({ state: "visible", timeout: 10_000 }); }
@@ -1341,8 +1396,8 @@ async function main(): Promise<void> {
       // claim every conversation: a workspace with no creative project keeps the
       // official layout, the workbench arrives with the first creative file, and
       // the creator can hand the layout back at any time (#29).
-      const layoutScroller = page.locator("[data-conversation-scroll]");
-      const layoutChat = page.locator('[data-slot="conversation.session"] > :not(.oh-story-split-surface)').first();
+      const layoutScroller = page.locator(WORKBENCH_SCROLLER);
+      const layoutChat = page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).first();
       const chatWidth = async (): Promise<number> => {
         const box = await layoutChat.boundingBox();
         if (box === null) throw new Error("The official Chat column was not measurable.");
@@ -1531,7 +1586,7 @@ async function main(): Promise<void> {
           const button = document.querySelector(`button[data-file-path=${JSON.stringify(path)}]`);
           return button === null || !button.checkVisibility();
         }, agentMutationPath);
-        const officialWriteFile = page.locator('[data-slot="conversation.session"] button').filter({ hasText: new RegExp(`^${agentMutationPath}$`, "u") }).first();
+        const officialWriteFile = page.locator(`${SESSION_SLOT} button`).filter({ hasText: new RegExp(`^${agentMutationPath}$`, "u") }).first();
         // DSH 0.1.2 keeps off-screen Chat flow items at zero height, so bring the row in before reading it.
         await expandTurnProcesses(page);
         await officialWriteFile.waitFor({ state: "visible", timeout: 10_000 });
@@ -1761,10 +1816,10 @@ async function main(): Promise<void> {
       await generatedFrame.locator("#play:enabled").waitFor({ state: "visible", timeout: 10_000 });
       await generatedIframe.evaluate((element) => {
         element.setAttribute("data-e2e-instance", "generated-preserved");
-        element.closest('[data-slot="conversation.session"]')?.setAttribute("data-e2e-anchor", "game-before-input");
+        element.closest("[data-oh-story-session-slot]")?.setAttribute("data-e2e-anchor", "game-before-input");
         element.closest(".oh-story-split-surface")?.setAttribute("data-e2e-surface", "game-before-input");
       });
-      const nativeGameChat = page.locator('[data-slot="conversation.session"] > :not(.oh-story-split-surface)').first();
+      const nativeGameChat = page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).first();
       await nativeGameChat.waitFor({ state: "attached", timeout: 10_000 });
       await nativeGameChat.evaluate((element) => { element.setAttribute("data-game-native-smoke", "persistent"); });
       const closeGameChat = gameStudio.getByRole("button", { name: "收起原生 Chat", exact: true });
@@ -1794,7 +1849,7 @@ async function main(): Promise<void> {
           }, button),
           project: await projectSelect.inputValue(),
           tabs: await gameTabs.getByRole("tab", { selected: true }).allTextContents(),
-          anchors: await page.locator('[data-slot="conversation.session"]').evaluateAll((elements) => elements.map((element) => element.getAttribute("data-e2e-anchor"))),
+          anchors: await page.locator(SESSION_SLOT).evaluateAll((elements) => elements.map((element) => element.getAttribute("data-e2e-anchor"))),
           surfaces: await page.locator(".oh-story-split-surface").evaluateAll((elements) => elements.map((element) => element.getAttribute("data-e2e-surface"))),
           frames: await page.locator("iframe").evaluateAll((elements) => elements.map((element) => ({
             src: element.src, marker: element.getAttribute("data-e2e-instance"), title: element.title,
@@ -1822,7 +1877,7 @@ async function main(): Promise<void> {
       await generatedPlay.click();
       await requireGeneratedInput("after initial click");
 
-      const gameComposer = page.locator('[data-composer-seat] textarea, [data-composer-seat] [contenteditable="true"]').first();
+      const gameComposer = page.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
       const protectedGameDraft = "先保留这段游戏讨论草稿";
       await gameComposer.fill(protectedGameDraft);
       if (await gameStudio.getByText(/试玩笔记|正在创作|看看创作画布|Oh Story/u).count() !== 0) {
@@ -1866,9 +1921,9 @@ async function main(): Promise<void> {
       if (briefLeft === movedBriefLeft) throw new Error("Keyboard canvas editing did not move the selected game document.");
 
       const assertActiveWorkbench = async (expected: string): Promise<void> => {
-        await page.waitForFunction((mode) => document.querySelector("[data-conversation-scroll]")?.getAttribute("data-oh-story-workbench") === mode, expected);
+        await page.waitForFunction((mode) => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-workbench") === mode, expected);
         await page.evaluate(() => new Promise<void>((accept) => { requestAnimationFrame(() => { requestAnimationFrame(() => { accept(); }); }); }));
-        const actual = await page.locator("[data-conversation-scroll]").getAttribute("data-oh-story-workbench");
+        const actual = await page.locator(WORKBENCH_SCROLLER).getAttribute("data-oh-story-workbench");
         if (actual !== expected) throw new Error(`A hidden document workspace stole navigation: expected ${expected}, got ${String(actual)}`);
       };
       await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
@@ -1960,8 +2015,8 @@ async function main(): Promise<void> {
       const gameFrame = page.frameLocator(`iframe[title="《${altGameTitle}》可试玩预览"]`);
       const startGame = gameFrame.locator("#start:enabled");
       await startGame.waitFor({ state: "visible", timeout: 30_000 });
-      const gameScroller = page.locator("[data-conversation-scroll]");
-      const gameChat = page.locator('[data-slot="conversation.session"] > :not(.oh-story-split-surface)');
+      const gameScroller = page.locator(WORKBENCH_SCROLLER);
+      const gameChat = page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`);
       const expandGameChat = gameStudio.getByRole("button", { name: "展开原生 Chat", exact: true });
       if (await expandGameChat.isVisible()) await expandGameChat.click();
       await gameStudio.getByRole("button", { name: "收起原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
@@ -2006,15 +2061,12 @@ async function main(): Promise<void> {
       await assertElementFocused(fullscreenButton, "Exiting fullscreen did not restore focus to the fullscreen control.");
 
       await page.setViewportSize({ width: 500, height: 900 });
-      await page.waitForFunction(() => document.querySelector("[data-conversation-scroll]")?.getAttribute("data-oh-story-layout") === "compact");
-      const compactGameTabs = page.getByRole("tablist", { name: "窄屏游戏工作台" });
+      await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === "compact");
+      const compactGameTabs = page.getByRole("group", { name: "窄屏游戏工作台" });
       await compactGameTabs.waitFor({ state: "visible", timeout: 10_000 });
-      const compactStudioTab = compactGameTabs.getByRole("tab", { name: "制作", exact: true });
-      const compactChatTab = compactGameTabs.getByRole("tab", { name: "对话", exact: true });
-      const compactAria = await Promise.all([compactStudioTab, compactChatTab].map(async (tab) => {
-        const controlled = await tab.getAttribute("aria-controls");
-        return controlled !== null && await page.locator(`[id=${JSON.stringify(controlled)}]`).getAttribute("role") === "tabpanel";
-      }));
+      const compactStudioTab = compactGameTabs.getByRole("button", { name: "制作", exact: true });
+      const compactChatTab = compactGameTabs.getByRole("button", { name: "对话", exact: true });
+      const compactAria = await compactSwitchContract(page, compactStudioTab, compactChatTab);
       const compactGameOverflow = await page.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - document.documentElement.clientWidth);
       const compactGameBoxes = await Promise.all([
         gameStudio.boundingBox(),
@@ -2023,7 +2075,7 @@ async function main(): Promise<void> {
         gameTabs.boundingBox(),
         compactGameTabs.boundingBox()
       ]);
-      if (compactAria.some((value) => !value) || compactGameOverflow > 1 || compactGameBoxes.some((box) => box === null)
+      if (!compactSwitchHolds(compactAria) || compactGameOverflow > 1 || compactGameBoxes.some((box) => box === null)
         || compactGameBoxes.some((box) => box !== null && (box.x < -1 || box.x + box.width > 501))) {
         throw new Error(`500px Game Studio clipped controls or broke its tab contract: ${JSON.stringify({ compactAria, compactGameOverflow, compactGameBoxes })}`);
       }
@@ -2037,7 +2089,7 @@ async function main(): Promise<void> {
       const compactModes = await compactGameModeTabs.boundingBox();
       if (compactSwitcher === null || compactModes === null || compactModes.x + compactModes.width > compactSwitcher.x) throw new Error("500px workbench tabs ran under the 制作/对话 switch.");
       await compactChatTab.click();
-      const composer = page.locator('[data-composer-seat] textarea, [data-composer-seat] [contenteditable="true"]').first();
+      const composer = page.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
       await composer.waitFor({ state: "visible", timeout: 10_000 });
       await composer.fill("窄屏对话草稿");
       if (!await composer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value === "窄屏对话草稿" : element.textContent === "窄屏对话草稿")) {
@@ -2059,7 +2111,7 @@ async function main(): Promise<void> {
       await gameOpening.waitFor({ state: "visible", timeout: 10_000 });
       await captureGameEvidence(page, "game-studio-compact");
       await page.setViewportSize({ width: 1_440, height: 900 });
-      await page.waitForFunction(() => document.querySelector("[data-conversation-scroll]")?.getAttribute("data-oh-story-layout") === "wide");
+      await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === "wide");
       await gameStudio.getByRole("tab", { name: "小说", exact: true }).click();
       await storyTree.waitFor({ state: "visible", timeout: 10_000 });
       await page.getByRole("tablist", { name: "创作工作台" }).getByRole("tab", { name: "游戏", exact: true }).click();
@@ -2081,7 +2133,7 @@ async function main(): Promise<void> {
         // Diagnose this click against that instance, not the discarded first one.
         await generatedIframe.evaluate((element) => {
           element.setAttribute("data-e2e-instance", "generated-return-input");
-          element.closest('[data-slot="conversation.session"]')?.setAttribute("data-e2e-anchor", "game-return-input");
+          element.closest("[data-oh-story-session-slot]")?.setAttribute("data-e2e-anchor", "game-return-input");
           element.closest(".oh-story-split-surface")?.setAttribute("data-e2e-surface", "game-return-input");
         });
         inputBeforeClick = await generatedInputState();
@@ -2132,7 +2184,7 @@ async function main(): Promise<void> {
       const recapPlayer = videoStudio.locator(".oh-video-player-stage > video");
       await recapPlayer.waitFor({ state: "visible", timeout: 10_000 });
       await page.waitForFunction(() => (document.querySelector(".oh-video-studio video") as HTMLVideoElement | null)?.readyState !== 0);
-      if (await page.locator("[data-conversation-scroll]").getAttribute("data-oh-story-workbench") !== "video") throw new Error("Video Studio did not claim the native conversation layout.");
+      if (await page.locator(WORKBENCH_SCROLLER).getAttribute("data-oh-story-workbench") !== "video") throw new Error("Video Studio did not claim the native conversation layout.");
       await prepareDemoSurface(page);
       await captureDemoFrame(page, "video", 1);
       if (await videoStudio.getByText(/视频解说|段落概览|在画布里看故事|讨论这一段|边看画面|文稿用于定位|完整文稿|已载入/u).count() !== 0 || await videoStudio.locator(".oh-video-player-caption").count() !== 0) {
@@ -2313,9 +2365,9 @@ async function main(): Promise<void> {
       await videoTabs.getByRole("tab", { name: "预览", exact: true }).click();
       if (await recapPlayer.getAttribute("data-video-native-smoke") !== "tabs-preserved") throw new Error("Returning to Preview replaced the loaded video.");
       await videoChatToggle.click();
-      const nativeVideoChat = page.locator('[data-slot="conversation.session"] > :not(.oh-story-split-surface)').first();
+      const nativeVideoChat = page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).first();
       await nativeVideoChat.waitFor({ state: "visible", timeout: 10_000 });
-      const videoComposer = page.locator('[data-composer-seat] textarea, [data-composer-seat] [contenteditable="true"]').first();
+      const videoComposer = page.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
       await videoComposer.fill("先保留这段视频讨论草稿");
       await videoChatToggle.click();
       await videoSegment.getByRole("button", { name: "讨论第 1 段", exact: true }).click();
@@ -2387,18 +2439,15 @@ async function main(): Promise<void> {
 
       await recapPlayer.evaluate((element) => { element.setAttribute("data-video-native-smoke", "compact-preserved"); });
       await page.setViewportSize({ width: 500, height: 900 });
-      await page.waitForFunction(() => document.querySelector("[data-conversation-scroll]")?.getAttribute("data-oh-story-layout") === "compact");
-      const compactVideoTabs = page.getByRole("tablist", { name: "窄屏视频工作台" });
+      await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === "compact");
+      const compactVideoTabs = page.getByRole("group", { name: "窄屏视频工作台" });
       await compactVideoTabs.waitFor({ state: "visible", timeout: 10_000 });
-      const compactVideoStudioTab = compactVideoTabs.getByRole("tab", { name: "制作", exact: true });
-      const compactVideoChatTab = compactVideoTabs.getByRole("tab", { name: "对话", exact: true });
-      const compactVideoAria = await Promise.all([compactVideoStudioTab, compactVideoChatTab].map(async (tab) => {
-        const controlled = await tab.getAttribute("aria-controls");
-        return controlled !== null && await page.locator(`[id=${JSON.stringify(controlled)}]`).getAttribute("role") === "tabpanel";
-      }));
+      const compactVideoStudioTab = compactVideoTabs.getByRole("button", { name: "制作", exact: true });
+      const compactVideoChatTab = compactVideoTabs.getByRole("button", { name: "对话", exact: true });
+      const compactVideoAria = await compactSwitchContract(page, compactVideoStudioTab, compactVideoChatTab);
       const compactVideoOverflow = await page.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - document.documentElement.clientWidth);
       const compactVideoBoxes = await Promise.all([videoStudio.boundingBox(), videoStudio.locator(".oh-video-toolbar").boundingBox(), videoProject.boundingBox(), videoTabs.boundingBox(), compactVideoTabs.boundingBox()]);
-      if (compactVideoAria.some((value) => !value) || compactVideoOverflow > 1 || compactVideoBoxes.some((box) => box === null)
+      if (!compactSwitchHolds(compactVideoAria) || compactVideoOverflow > 1 || compactVideoBoxes.some((box) => box === null)
         || compactVideoBoxes.some((box) => box !== null && (box.x < -1 || box.x + box.width > 501))) {
         throw new Error(`500px Video Studio clipped controls or broke its tab contract: ${JSON.stringify({ compactVideoAria, compactVideoOverflow, compactVideoBoxes })}`);
       }
@@ -2407,22 +2456,22 @@ async function main(): Promise<void> {
       if (!compactVideoToolbar || !compactVideoProject || !compactVideoViews || compactVideoToolbar.height > 110 || Math.abs(compactVideoProject.y + compactVideoProject.height / 2 - compactVideoViews.y - compactVideoViews.height / 2) > 4) {
         throw new Error(`500px Video Studio stacked its project and view controls: ${JSON.stringify(compactVideoBoxes)}`);
       }
-      await compactVideoStudioTab.focus();
-      await compactVideoStudioTab.press("ArrowRight");
+      await compactVideoChatTab.focus();
+      await compactVideoChatTab.press("Enter");
       await videoComposer.waitFor({ state: "visible", timeout: 10_000 });
       await videoComposer.fill("窄屏视频对话草稿");
-      await compactVideoChatTab.press("ArrowLeft");
+      await compactVideoStudioTab.press("Enter");
       await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
-      await compactVideoStudioTab.press("ArrowRight");
+      await compactVideoChatTab.press("Enter");
       if (await videoComposer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value : element.textContent) !== "窄屏视频对话草稿") {
         throw new Error("500px 制作/对话 switching lost the video Composer draft.");
       }
       await videoComposer.fill("");
-      await compactVideoChatTab.press("ArrowLeft");
+      await compactVideoStudioTab.press("Enter");
       await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
       if (await recapPlayer.getAttribute("data-video-native-smoke") !== "compact-preserved") throw new Error("Compact Video Studio/Chat switching remounted the video player.");
       await page.setViewportSize({ width: 1_440, height: 900 });
-      await page.waitForFunction(() => document.querySelector("[data-conversation-scroll]")?.getAttribute("data-oh-story-layout") === "wide");
+      await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === "wide");
       await videoTabs.getByRole("tab", { name: "预览", exact: true }).click();
       if (await videoChatToggle.getAttribute("aria-expanded") !== "true") await videoChatToggle.click();
       await videoComposer.waitFor({ state: "visible", timeout: 10_000 });
@@ -2460,8 +2509,8 @@ async function main(): Promise<void> {
       const episodeSelector = page.getByRole("combobox", { name: "选择短剧剧集" });
       const dramaSurface = page.locator('.oh-story-split-surface[data-workbench="drama"]');
       const dramaTreeShell = dramaSurface.locator(".oh-story-tree");
-      const dramaScroller = page.locator('[data-conversation-scroll][data-oh-story-workbench="drama"]');
-      const nativeDramaChat = page.locator('[data-slot="conversation.session"] > :not(.oh-story-split-surface)').first();
+      const dramaScroller = page.locator(`${WORKBENCH_SCROLLER}[data-oh-story-workbench="drama"]`);
+      const nativeDramaChat = page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).first();
       await productionTabs.waitFor({ state: "visible", timeout: 10_000 });
       await dramaScroller.waitFor({ state: "attached", timeout: 10_000 });
       await nativeDramaChat.waitFor({ state: "attached", timeout: 10_000 });
@@ -2502,7 +2551,7 @@ async function main(): Promise<void> {
         || await nativeDramaChat.getAttribute("data-native-smoke-mount") !== "persistent") {
         throw new Error(`Collapsing native Chat did not preserve its DOM while giving canvas more room: ${JSON.stringify({ closedCanvasBox, openedCanvasBox })}`);
       }
-      const dramaComposer = page.locator('[data-composer-seat] textarea, [data-composer-seat] [contenteditable="true"]').first();
+      const dramaComposer = page.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
       await dramaComposer.waitFor({ state: "visible", timeout: 10_000 });
       const protectedChatDraft = "保留这段创作草稿，不要让画布操作覆盖";
       await dramaComposer.fill(protectedChatDraft);
@@ -2541,7 +2590,7 @@ async function main(): Promise<void> {
       if (!useRealDeepSeek) await page.getByText(dramaReply, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
       if (await page.getByText("This turn failed", { exact: false }).isVisible()) throw new Error("Drama Chat contains a failed turn.");
       if (!useRealDeepSeek) {
-        const scroller = page.locator("[data-conversation-scroll]");
+        const scroller = page.locator(WORKBENCH_SCROLLER);
         await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
         // A long answer read to the end must stay readable across a resize. The
         // seat overlaps the Chat column, so a reader carried out of the tail by a
@@ -2553,12 +2602,12 @@ async function main(): Promise<void> {
           await page.setViewportSize(size);
           await page.waitForTimeout(400);
           const tail = await page.evaluate((marker) => {
-            const scroll = Array.from(document.querySelectorAll<HTMLElement>("[data-conversation-scroll]"))
+            const scroll = Array.from(document.querySelectorAll<HTMLElement>("[data-oh-story-scroller]"))
               .find((element) => element.dataset.ohStoryWorkbench === "drama" && element.getBoundingClientRect().width > 0);
             const seat = scroll === undefined
               ? undefined
-              : Array.from(scroll.children).find((element): element is HTMLElement => element instanceof HTMLElement && element.hasAttribute("data-composer-seat"));
-            const flow = scroll?.querySelector<HTMLElement>("[data-chat-flow]:not([data-step-process-content])");
+              : Array.from(scroll.children).find((element): element is HTMLElement => element instanceof HTMLElement && element.hasAttribute("data-oh-story-composer"));
+            const flow = scroll?.querySelector<HTMLElement>("[data-oh-story-chat-flow]");
             if (scroll === undefined || seat === undefined || flow == null) return { found: false };
             const marked = Array.from(flow.querySelectorAll<HTMLElement>("*"))
               .find((element) => element.children.length === 0 && (element.textContent ?? "").includes(marker));
@@ -2580,7 +2629,7 @@ async function main(): Promise<void> {
         // The same carry must not become a leash: a reader who scrolled up to
         // re-read stays where they put themselves when the layout changes.
         const held = await page.evaluate(() => {
-          const scroll = Array.from(document.querySelectorAll<HTMLElement>("[data-conversation-scroll]"))
+          const scroll = Array.from(document.querySelectorAll<HTMLElement>("[data-oh-story-scroller]"))
             .find((element) => element.dataset.ohStoryWorkbench === "drama" && element.getBoundingClientRect().width > 0);
           if (scroll === undefined) return undefined;
           scroll.dispatchEvent(new WheelEvent("wheel", { deltaY: -600, bubbles: true }));
@@ -2590,7 +2639,7 @@ async function main(): Promise<void> {
         await page.setViewportSize({ width: 1_200, height: 820 });
         await page.waitForTimeout(400);
         const stillHeld = await page.evaluate(() => {
-          const scroll = Array.from(document.querySelectorAll<HTMLElement>("[data-conversation-scroll]"))
+          const scroll = Array.from(document.querySelectorAll<HTMLElement>("[data-oh-story-scroller]"))
             .find((element) => element.dataset.ohStoryWorkbench === "drama" && element.getBoundingClientRect().width > 0);
           return scroll === undefined ? undefined : { top: Math.round(scroll.scrollTop), fromBottom: Math.round(scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight) };
         });
@@ -2603,7 +2652,7 @@ async function main(): Promise<void> {
         // Composer submission returns to the tail), so come back down the way that reader would
         // before checking what the streaming Todo covers.
         await page.evaluate(() => {
-          const scroll = Array.from(document.querySelectorAll<HTMLElement>("[data-conversation-scroll]"))
+          const scroll = Array.from(document.querySelectorAll<HTMLElement>("[data-oh-story-scroller]"))
             .find((element) => element.dataset.ohStoryWorkbench === "drama" && element.getBoundingClientRect().width > 0);
           if (scroll === undefined) return;
           scroll.dispatchEvent(new WheelEvent("wheel", { deltaY: 100_000, bubbles: true }));
@@ -2615,18 +2664,18 @@ async function main(): Promise<void> {
         await todo.waitFor({ state: "visible", timeout: 30_000 });
         await todo.getByRole("button").click();
         await todo.locator("li").last().waitFor({ state: "attached", timeout: 20_000 });
-        const measureTodoLayout = () => page.evaluate((rowSelector) => {
-          const scroller = Array.from(document.querySelectorAll<HTMLElement>("[data-conversation-scroll]"))
+        const measureTodoLayout = () => page.evaluate(({ rowSelector, flowSelector, flowKeyAttribute }) => {
+          const scroller = Array.from(document.querySelectorAll<HTMLElement>("[data-oh-story-scroller]"))
             .find((element) => element.dataset.ohStoryWorkbench === "drama" && element.getBoundingClientRect().width > 0);
-          const flow = scroller?.querySelector<HTMLElement>("[data-chat-flow]:not([data-step-process-content])");
+          const flow = scroller?.querySelector<HTMLElement>("[data-oh-story-chat-flow]");
           const seat = scroller === undefined
             ? undefined
-            : Array.from(scroller.children).find((element): element is HTMLElement => element instanceof HTMLElement && element.hasAttribute("data-composer-seat"));
+            : Array.from(scroller.children).find((element): element is HTMLElement => element instanceof HTMLElement && element.hasAttribute("data-oh-story-composer"));
           // DSH may retain hidden/folding rows or auxiliary nodes at the end.
           // Measure the final rendered row in this flow, including its running status.
           const tail = flow === null || flow === undefined ? undefined : Array.from(
             flow.querySelectorAll<HTMLElement>(rowSelector)
-          ).filter((element) => element.closest("[data-chat-flow]") === flow
+          ).filter((element) => element.closest(flowSelector) === flow
             && element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0).at(-1);
           if (!(tail instanceof HTMLElement) || seat === undefined || flow === null || flow === undefined || scroller === undefined) {
             return { ready: false, scroller: scroller !== undefined, flow: flow !== null && flow !== undefined, seat: seat !== undefined, tail: tail?.tagName };
@@ -2646,11 +2695,11 @@ async function main(): Promise<void> {
             tailBottom: Math.round(tailBox.bottom),
             viewportTop: Math.round(scrollBox.top),
             viewportBottom: Math.round(scrollBox.bottom),
-            tailFlowKey: tail.getAttribute("data-chat-flow-key"),
+            tailFlowKey: tail.getAttribute(flowKeyAttribute),
             tail: `${tail.tagName}.${tail.className}`,
             fromBottom: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight)
           };
-        }, CHAT_FLOW_ROW_SELECTOR);
+        }, { rowSelector: CHAT_FLOW_ROW_SELECTOR, flowSelector: CHAT_FLOW, flowKeyAttribute: CHAT_FLOW_KEY.slice(1, -1) });
         let todoLayout = await measureTodoLayout();
         for (const deadline = Date.now() + 10_000; !todoLayout.ready && Date.now() < deadline;) {
           await page.waitForTimeout(100);
@@ -2839,7 +2888,7 @@ async function main(): Promise<void> {
         }
         await productionTabs.getByRole("tab", { name: "生成记录", exact: true }).click();
         await page.locator(".oh-story-task-board article").first().waitFor({ state: "visible", timeout: 10_000 });
-        await page.locator('[data-slot="conversation.session"]').getByText("/short-drama-produce", { exact: false }).last()
+        await page.locator(SESSION_SLOT).getByText("/short-drama-produce", { exact: false }).last()
           .waitFor({ state: "visible", timeout: 20_000 });
         await page.getByText("等待确认", { exact: true })
           .waitFor({ state: "visible", timeout: 10_000 });
@@ -2965,7 +3014,7 @@ async function main(): Promise<void> {
         await page.setViewportSize({ width: 1_440, height: 900 });
         await page.getByRole("button", { name: "展开原生 Chat", exact: true }).click();
         await composeButton.click();
-        await page.locator('[data-slot="conversation.session"]').getByText("IMG-ZHOUBOSEN-SHEET · 静帧", { exact: false }).last()
+        await page.locator(SESSION_SLOT).getByText("IMG-ZHOUBOSEN-SHEET · 静帧", { exact: false }).last()
           .waitFor({ state: "visible", timeout: 10_000 });
         const compositionTask = page.locator(".oh-story-task-board article").filter({ hasText: "成片" }).first();
         await compositionTask.getByRole("button", { name: "停止当前生成", exact: true })
@@ -3032,9 +3081,9 @@ async function main(): Promise<void> {
       }
       const treeBox = await page.locator(".oh-story-tree").boundingBox();
       const editorBox = await page.locator(".oh-story-editor").boundingBox();
-      const chatLocator = page.locator('[data-slot="conversation.session"] > :not(.oh-story-split-surface)');
+      const chatLocator = page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`);
       const chatBox = await chatLocator.boundingBox();
-      const composerLocator = page.locator("[data-composer-seat]");
+      const composerLocator = page.locator(COMPOSER_SEAT);
       const composerBox = await composerLocator.boundingBox();
       if (treeBox === null || editorBox === null || chatBox === null || composerBox === null) throw new Error("Missing three-column layout box.");
       const geometry = {
@@ -3045,7 +3094,7 @@ async function main(): Promise<void> {
       if (!geometry.ordered || !geometry.composerInsideChat || geometry.widths.some((width) => width < 120)) {
         throw new Error(`Invalid three-column geometry: ${JSON.stringify(geometry)}`);
       }
-      const scrollerLocator = page.locator("[data-conversation-scroll]");
+      const scrollerLocator = page.locator(WORKBENCH_SCROLLER);
       if (await scrollerLocator.getAttribute("data-oh-story-layout") !== "wide") {
         throw new Error("Workbench did not derive its wide layout from the conversation container.");
       }
@@ -3205,19 +3254,24 @@ async function main(): Promise<void> {
       // Compact modal behavior is covered above. Return to desktop before sidebar
       // navigation, whose compact sheet closes asynchronously after each selection.
       await page.setViewportSize({ width: 1_440, height: 900 });
-      await page.waitForFunction(() => document.querySelector("[data-conversation-scroll]")?.getAttribute("data-oh-story-layout") === "wide");
+      await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === "wide");
       const preferenceWorkspace = await workspaceInSidebar(page, plainWorkspace.workspace.title);
       await preferenceWorkspace.hover();
       await page.getByRole("button", { name: `New session in ${plainWorkspace.workspace.title}`, exact: true })
         .or(page.getByRole("button", { name: `在“${plainWorkspace.workspace.title}”中新建会话`, exact: true })).click();
       // Blank Sessions have no Session hierarchy header. Observe the mounted
       // conversation identity and selected sidebar row instead.
-      await page.waitForFunction((previousId) => {
-        const content = Array.from(document.querySelectorAll<HTMLElement>("[data-conversation-content]:not([data-sidebar-chat] *)"))
-          .find((element) => element.getClientRects().length > 0);
-        const id = content?.getAttribute("data-conversation-session");
+      // The main Conversation, as dsh-dom-contract's isMainConversation decides it (inlined: this runs in the page).
+      await page.waitForFunction(({ previousId, contentSelector, sessionAttribute, variantAttribute, sidebarChat }) => {
+        const content = Array.from(document.querySelectorAll<HTMLElement>(contentSelector))
+          .find((element) => {
+            const variant = element.getAttribute(variantAttribute);
+            const main = variant !== null ? variant === "main" : element.closest(sidebarChat) === null;
+            return main && element.getClientRects().length > 0;
+          });
+        const id = content?.getAttribute(sessionAttribute);
         return id !== undefined && id !== null && id !== previousId;
-      }, plainSession.sessionId);
+      }, { previousId: plainSession.sessionId, contentSelector: CONVERSATION_CONTENT, sessionAttribute: CONVERSATION_SESSION_ATTRIBUTE, variantAttribute: CONVERSATION_VARIANT_ATTRIBUTE, sidebarChat: SIDEBAR_CHAT });
       await page.getByRole("treeitem", { selected: true }).filter({ hasText: /^(?:New Session|新会话)$/iu }).first()
         .waitFor({ state: "visible", timeout: 10_000 });
       await visibleWorkbenchTabs.getByRole("tab", { name: "短剧", selected: true, exact: true }).waitFor({ state: "visible", timeout: 10_000 });

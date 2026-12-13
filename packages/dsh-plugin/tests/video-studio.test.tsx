@@ -340,7 +340,6 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       tab="preview"
       hidden={false}
       paneId="pane"
-      labelledBy="tab"
       onProject={vi.fn()}
       onTab={vi.fn()}
       onWorkbench={vi.fn()}
@@ -404,7 +403,6 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       tab="preview"
       hidden={false}
       paneId="pane"
-      labelledBy="tab"
       onProject={vi.fn()}
       onTab={vi.fn()}
       onWorkbench={vi.fn()}
@@ -434,7 +432,6 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       tab="preview"
       hidden={false}
       paneId="pane"
-      labelledBy="tab"
       onProject={vi.fn()}
       onTab={vi.fn()}
       onWorkbench={vi.fn()}
@@ -466,7 +463,6 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       tab="docs"
       hidden={false}
       paneId="pane"
-      labelledBy="tab"
       onProject={vi.fn()}
       onTab={vi.fn()}
       onWorkbench={vi.fn()}
