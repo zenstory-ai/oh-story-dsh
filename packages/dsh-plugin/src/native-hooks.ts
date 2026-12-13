@@ -4,7 +4,7 @@ import { boundContextSummary, createUserMessage, type ContextFormed } from "@dee
 import type {} from "@deepseek-ai/dsh-session";
 import type { PostToolDecision, PreToolDecision, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { observeOhStoryRoleDescriptor, ohStoryRoleOfSession } from "./role-identity.js";
-import { boundToEnvironment } from "./tool-environment.js";
+import { baseToolName, boundToEnvironment } from "./tool-environment.js";
 
 declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
@@ -39,7 +39,8 @@ function mutationPaths(name: string, args: unknown): string[] {
   const record = argumentRecord(args);
   if (!MUTATION_TOOLS.has(name) || record === undefined) return [];
   if (name === "apply_patch") {
-    return typeof record.patch === "string" ? patchTargetPaths(record.patch) : [];
+    // DSH's apply_patch takes the patch text as `input` on every supported line (0.2.2-rc.5 through 0.3.0-rc.1).
+    return typeof record.input === "string" ? patchTargetPaths(record.input) : [];
   }
   if (name === "str_replace_editor") {
     if (!new Set(["create", "str_replace", "insert"]).has(String(record.command))) return [];
@@ -136,7 +137,7 @@ type StoryFileSystem = Pick<FileSystem, "resolve" | "contains" | "stat" | "listD
 
 async function storyMutations(exec: ToolExecution, fs: StoryFileSystem): Promise<ResolvedStoryMutation[]> {
   const cwd = exec.agent?.session.header.cwd;
-  const paths = mutationPaths(exec.name, exec.arguments);
+  const paths = mutationPaths(baseToolName(exec), exec.arguments);
   if (cwd === undefined || paths.length === 0) return [];
   const results: ResolvedStoryMutation[] = [];
   const seen = new Set<string>();
@@ -478,7 +479,7 @@ export async function decideChapterExtractorWrite(
   exec: ToolExecution,
   next: () => Promise<PreToolDecision>
 ): Promise<PreToolDecision> {
-  if (ohStoryRoleOfSession(exec.agent?.session) !== "chapter-extractor" || !isFileMutationCall(exec.name, exec.arguments)) {
+  if (ohStoryRoleOfSession(exec.agent?.session) !== "chapter-extractor" || !isFileMutationCall(baseToolName(exec), exec.arguments)) {
     return next();
   }
   const fs = boundToEnvironment(exec) ? undefined : exec.agent?.ctx.get("fs");
@@ -487,7 +488,7 @@ export async function decideChapterExtractorWrite(
   if (fs === undefined || cwd === undefined) {
     return { kind: "deny", reason: `Oh Story 阻止 chapter-extractor 写入：无法确认项目目录。${ANALYSIS_INPUT_RULE}` };
   }
-  const paths = mutationPaths(exec.name, exec.arguments);
+  const paths = mutationPaths(baseToolName(exec), exec.arguments);
   if (paths.length === 0) {
     const reason = await validateAnalysisInputWrite(fs, cwd, undefined, exec.signal);
     return reason === undefined ? next() : { kind: "deny", reason };

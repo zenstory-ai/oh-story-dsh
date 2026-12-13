@@ -88,6 +88,7 @@ function createHarness(
   fs: FileSystem,
   options: {
     readonly previewSecret?: Uint8Array;
+    readonly header?: Readonly<Record<string, unknown>>;
   } = {}
 ) {
   let handler!: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -104,7 +105,7 @@ function createHarness(
     }
   };
   const agent = {
-    session: { header: { cwd } },
+    session: { header: { cwd, ...options.header } },
     ctx: {
       get: (key: string) => key === "fs" ? fs : key === "sandboxPolicy" ? { resolve: () => ({ mode: "workspace-write" }) } : undefined
     }
@@ -212,6 +213,24 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const payload = JSON.parse(apiWorkspace.body.toString("utf8")) as WorkspacePayload;
     expect(payload.truncated).toBe(false);
     expect(payload.files.map((file) => file.path)).toEqual(["正文/第001章.md"]);
+  });
+
+  // DSH 0.3.0 adds origin "rewind": a rewind child (left by the removed 0.3.0-alpha.1 rewind
+  // bundle) names its source as parentSession but is listed and used like an ordinary Session.
+  // Subagent and side children stay closed, also when no parent is recorded.
+  it.each([
+    [{ origin: "rewind", parentSession: "sess-0" }, 200],
+    [{ origin: "subagent", parentSession: "sess-0" }, 403],
+    [{ origin: "side", parentSession: "sess-0" }, 403],
+    [{ origin: "side" }, 403],
+    [{ origin: "subagent" }, 403],
+    [{ parentSession: "sess-0" }, 403]
+  ])("opens the creative editor by Session origin %o", async (header, status) => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-origin-"));
+    tempDirs.push(root);
+    const harness = createHarness(root, makeLocalFs(root), { header });
+    const response = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1");
+    expect(response.status).toBe(status);
   });
 
   it("serves signed-token game previews to opaque-origin iframes with HTML error bridge and Range 206 audio/video", async () => {

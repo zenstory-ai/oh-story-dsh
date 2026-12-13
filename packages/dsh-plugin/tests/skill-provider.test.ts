@@ -348,9 +348,10 @@ describe("Drama Skills bundled provider", () => {
     expect(edit?.content).toContain("The native production sequence accepts video and accepted keyframe images");
     expect(edit?.content).toContain("edit_tool.py check --plan-only can pre-check the cut list on paper");
     expect(edit?.content).toContain("This stage never generates footage");
-    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2 video prompt dialect cards.
+    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2 video prompt dialect cards; 0.14.1 adds HappyWan.
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/kling-4.0.md"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/magi-2.md"), "utf8")).resolves.toMatch(/\S/u);
+    await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/happywan.md"), "utf8")).resolves.toMatch(/\S/u);
   });
 });
 

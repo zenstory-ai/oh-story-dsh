@@ -11,6 +11,25 @@
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-13
+
+本版本同步上游 Drama Skills `0.14.1`，并适配 DeepSeek Harness `0.3.0-rc.1`（npm `next`；默认线仍为 `0.2.2-rc.5`，`0.2.3-alpha.4` 继续支持；Oh Story `0.13.2`、NovelToGame `0.9.0`、video-recap-skills `0.9.0` 仍是最新发布版本）。另修复用 `apply_patch` 改写正文时长篇写作门禁不生效的问题。既有小说、短剧、游戏与视频项目无需迁移。
+
+### Added
+
+- **适配 DeepSeek Harness `0.3.0-rc.1`（npm `next`，[#172](https://github.com/zenstory-ai/oh-story-dsh/issues/172)）**：宿主兼容范围新增 `>=0.3.0-rc.1 <0.3.1-0`，默认线仍为 `0.2.2-rc.5`，`0.2.3-alpha.4` 继续支持。DSH 0.3.0 把工具的执行环境字段由 `environment` 改名为 `host`；插件的 `oh_story_role`、`oh_story_bundled_reference` 与短剧生产工具同时声明两种写法，会话选择了远程执行主机时不会再被 DSH 以 `HOST_UNSUPPORTED` 拒绝，写作门禁也能继续识别绑定到远程主机的写入、不拿本机文件去判断。与 DSH 自带的子代理一样，`oh_story_role` 派出的 Role 仍从本机开始运行，不继承父会话选择的远程主机。
+
+### Changed
+
+- 同步 [Drama Skills 0.14.1](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.1)（`fae8c424cfce276224f8368ae8c311e2225d3546`，12 Skills，[#170](https://github.com/zenstory-ai/oh-story-dsh/issues/170)）：`short-drama-video-prompts` 新增 HappyWan / happywan-prime 视频提示词模型卡（`happywan.md`，首尾帧与参考素材互斥、内置投产单任务最多 16 份参考）；`short-drama-produce` 新增生成服务内容审核拒绝的分流处理（拆分、改写或换参考都算新的付费任务，需重新确认）；`short-drama-develop` 按原著篇幅决定取材范围并在分集表记录 `source_chapters`；`short-drama-write` 明确一场戏只写一个时间、一个地点。
+
+### Fixed
+
+- 修复升级到 DSH `0.3.0-rc.1` 后，早先用 `0.3.0-alpha.1` 回退功能产生的会话（`origin: rewind`，DSH 已移除回退入口但保留这些会话）打不开创作编辑器、被当成子 Agent 会话拒绝的问题。
+- 旁路会话（side）在未记录父会话时也不再能打开创作编辑器，与子 Agent 会话一致。
+- 修复模型用 `apply_patch` 改写正文时，长篇写作门禁（缺细纲、追踪文件损坏时阻止落章）与写后提醒完全不生效，拆文助手用 `apply_patch` 写批次输入文件也总被误拒的问题。插件此前读错了 DSH `apply_patch` 的参数名（DSH 用 `input`），自 0.1.29 起一直存在。
+- 启用 DSH 实验性执行主机插件的 `prefix` 模式时，带主机前缀的写入工具（如 `build_write`）不再绕过拆文助手的写入围栏。
+
 ## [0.1.32] - 2026-12-07
 
 本版本修复 DSH Web / Desktop 上 Oh Story Roles 读不到项目文件的问题。上游 Skills 与宿主兼容范围不变（默认 `0.2.2-rc.5`，并适配 `0.2.3-alpha.4`），既有作品无需迁移，更新插件后新开会话即可生效。
@@ -598,7 +617,10 @@
 - 提供 13 个 Oh Story 小说 Skills、7 个专业 Roles 与 10 个 Drama Skills。
 - 提供文件树、Markdown/JSONL 编辑预览与官方 DSH Chat 同屏的三栏工作台。
 
-[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.30...HEAD
+[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.33...HEAD
+[0.1.33]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.32...v0.1.33
+[0.1.32]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.31...v0.1.32
+[0.1.31]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.30...v0.1.31
 [0.1.30]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.29...v0.1.30
 [0.1.29]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.28...v0.1.29
 [0.1.28]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.27...v0.1.28

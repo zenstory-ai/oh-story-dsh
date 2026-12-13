@@ -758,7 +758,10 @@ async function workspaceRealmForSession(context: Context, rawId: string, signal?
     throw new WorkspaceHttpError(404, "DSH 会话不可用。");
   }
   if (agent === undefined) throw new WorkspaceHttpError(404, "DSH 会话不可用。");
-  if (agent.session.header.parentSession !== undefined || agent.session.header.origin === "subagent") {
+  // Subagent and side children never get the editor, with or without a recorded parent. A rewind
+  // child left by DSH 0.3.0-alpha.1 names its source as parentSession but is an ordinary Session.
+  const header = agent.session.header as { readonly parentSession?: unknown; readonly origin?: string };
+  if (header.origin === "subagent" || header.origin === "side" || (header.parentSession !== undefined && header.origin !== "rewind")) {
     throw new WorkspaceHttpError(403, "子 Agent 会话不开放创作编辑器。");
   }
   const cwd = agent.session.header.cwd;

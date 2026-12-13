@@ -240,12 +240,20 @@ describe("native DSH prose guards", () => {
     await expect(validateStoryMutation(localDshFs(), mutation)).resolves.toBeUndefined();
   });
 
-  it("leaves environment-bound writes to DSH instead of judging them against host files", async () => {
+  // DSH 0.2.3-alpha.4 binds the call through `environment`; 0.3.0 renamed it to `host`.
+  it.each(["environment", "host"])("leaves %s-bound writes to DSH instead of judging them against host files", async (field) => {
     const root = await project();
     const agent = agentOn(root, localDshFs());
-    const bound = { ...execution("write", { file_path: "正文/第002章.md", content: "x" }, agent), environment: { id: "remote" } } as ToolExecution;
+    const bound = { ...execution("write", { file_path: "正文/第002章.md", content: "x" }, agent), [field]: { id: "remote" } } as ToolExecution;
     await expect(decideStoryMutation(bound, async () => ({ kind: "allow" }))).resolves.toEqual({ kind: "allow" });
     expect(agent?.ctx.get).not.toHaveBeenCalled();
+  });
+
+  it("resolves chapter paths of a derived write through definition.origin", async () => {
+    const root = await project();
+    const agent = agentOn(root, localDshFs());
+    const derived = { ...execution("x_write", { file_path: "正文/第002章.md", content: "x" }, agent), definition: { name: "x_write", origin: { name: "write" } } } as unknown as ToolExecution;
+    await expect(decideStoryMutation(derived, async () => ({ kind: "allow" }))).resolves.toEqual({ kind: "deny", reason: outlineDenial(2, "大纲") });
   });
 
   it("preserves DSH's downstream permission decision instead of forcing ask", async () => {
@@ -388,13 +396,31 @@ describe("chapter-extractor write fence", () => {
     expect(statSpy).not.toHaveBeenCalled();
   });
 
-  it("keeps the extractor fence closed for writes bound to a remote environment", async () => {
+  it.each(["environment", "host"])("keeps the extractor fence closed for writes bound to a remote %s", async (field) => {
     const root = await analysisProject();
     const extractor = agentOn(root, localDshFs(), roleSession(root, "oh-story:chapter-extractor"));
     const next = vi.fn(allow);
-    const bound = { ...execution("write", { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor), environment: { id: "remote" } } as ToolExecution;
+    const bound = { ...execution("write", { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor), [field]: { id: "remote" } } as ToolExecution;
     await expect(decideChapterExtractorWrite(bound, next)).resolves.toMatchObject({ kind: "deny", reason: expect.stringContaining("无法确认项目目录") });
     expect(next).not.toHaveBeenCalled();
+  });
+
+  // DSH's exec-host `prefix` style offers per-host copies such as `build_write`, derived through
+  // `definition.origin`; the fence follows that chain instead of the call name.
+  it.each(["environment", "host"])("keeps the extractor fence closed for host-prefixed copies bound through %s", async (field) => {
+    const root = await analysisProject();
+    const extractor = agentOn(root, localDshFs(), roleSession(root, "oh-story:chapter-extractor"));
+    const derived = (name: string) => ({ name: `build_${name}`, origin: { name } });
+    for (const name of ["write", "edit", "apply_patch"]) {
+      const next = vi.fn(allow);
+      const bound = { ...execution(`build_${name}`, { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor), definition: derived(name), [field]: { id: "build" } } as unknown as ToolExecution;
+      await expect(decideChapterExtractorWrite(bound, next), name).resolves.toMatchObject({ kind: "deny" });
+      expect(next, name).not.toHaveBeenCalled();
+    }
+    const read = vi.fn(allow);
+    const boundRead = { ...execution("build_read", { file_path: "正文/第001章.md" }, extractor), definition: derived("read"), [field]: { id: "build" } } as unknown as ToolExecution;
+    await expect(decideChapterExtractorWrite(boundRead, read)).resolves.toEqual({ kind: "allow" });
+    expect(read).toHaveBeenCalledOnce();
   });
 
   it("identifies the extractor from its DSH subagent descriptor and fences only its file mutations", async () => {
@@ -550,6 +576,20 @@ describe("registered native hooks", () => {
     } finally {
       await context.fiber.dispose();
     }
+  });
+
+  it.each(["environment", "host"])("skips the post-write reminder for writes bound to a remote %s", async (field) => {
+    const handlers = registered();
+    const postExecute = handlers.get("tools/post-execute")![0]!;
+    const downstream = { kind: "accept" } as PostToolDecision;
+    const book = await project();
+    await writeFile(join(book, "追踪", "_tracking-state.json"), VALID_TRACKING_STATE);
+    await mkdir(join(book, "正文"));
+    await writeFile(join(book, "正文", "第001章.md"), CLEAN_CHAPTER);
+    const agent = agentOn(book, localDshFs());
+    const bound = { ...execution("write", { file_path: "正文/第001章.md", content: "x" }, agent), [field]: { id: "remote" } } as ToolExecution;
+    await expect(postExecute(bound, { isError: false }, async () => downstream)).resolves.toBe(downstream);
+    expect(agent?.ctx.get).not.toHaveBeenCalled();
   });
 
   it("reminds the writer to commit Tracking with upstream scripts at chapter close, never by hand", async () => {
@@ -812,16 +852,16 @@ describe("registered native hooks", () => {
     const handlers = registered();
     const main = agentOn(root, localDshFs());
     const missingPatch = "*** Begin Patch\n*** Add File: 正文/第011章.md\n+# 第十一章\n*** End Patch\n";
-    await expect(preExecute(handlers, execution("apply_patch", { patch: missingPatch }, main)))
+    await expect(preExecute(handlers, execution("apply_patch", { input: missingPatch }, main)))
       .resolves.toEqual({ kind: "deny", reason: outlineDenial(11, "大纲") });
 
     const validPatch = "*** Begin Patch\n*** Add File: 正文/第005章.md\n+# 第五章\n*** End Patch\n";
-    await expect(preExecute(handlers, execution("apply_patch", { patch: validPatch }, main)))
+    await expect(preExecute(handlers, execution("apply_patch", { input: validPatch }, main)))
       .resolves.toEqual({ kind: "allow" });
 
     // chapter-extractor must also be fenced when using apply_patch.
     const extractor = agentOn(root, localDshFs(), roleSession(root, "oh-story:chapter-extractor"));
-    await expect(preExecute(handlers, execution("apply_patch", { patch: validPatch }, extractor)))
+    await expect(preExecute(handlers, execution("apply_patch", { input: validPatch }, extractor)))
       .resolves.toMatchObject({ kind: "deny", reason: expect.stringContaining("chapter-extractor") });
 
     // post-execute reminder fires on apply_patch prose mutations too.
@@ -829,7 +869,7 @@ describe("registered native hooks", () => {
     await writeFile(join(root, "正文", "第005章.md"), CLEAN_CHAPTER);
     const postExecute = handlers.get("tools/post-execute")![0]!;
     const decision = await postExecute(
-      execution("apply_patch", { patch: validPatch }, main),
+      execution("apply_patch", { input: validPatch }, main),
       { isError: false },
       async () => ({ kind: "accept" } as PostToolDecision)
     ) as PostToolDecision & { readonly additionalContexts?: readonly unknown[] };

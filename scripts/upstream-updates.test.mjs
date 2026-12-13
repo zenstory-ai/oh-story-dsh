@@ -25,6 +25,16 @@ test("DSH dist-tags on declared versions or range bounds are not updates", () =>
   assert.deepEqual(updates.map((update) => update.version), ["0.2.0", "0.2.1-0"]);
 });
 
+test("three declared DSH lines: the rc line is covered, an older alpha on the same minor is not", () => {
+  const declared = declaredDshVersions({
+    peerDependencies: { "@deepseek-ai/dsh-agent": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.3 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0" },
+    devDependencies: { "@deepseek-ai/dsh-agent": "0.2.2-rc.5" },
+  });
+  assert.deepEqual([...declared].sort(), ["0.2.2-rc.5", "0.2.3-alpha.3", "0.3.0-rc.1"]);
+  const updates = dshUpdates({ latest: "0.2.2-rc.5", next: "0.3.0-rc.1", alpha: "0.3.0-alpha.1" }, declared);
+  assert.deepEqual(updates.map((update) => update.version), ["0.3.0-alpha.1"]);
+});
+
 test("each dependency version opens one issue ever, and a newer skill release supersedes the open one", () => {
   const v062 = skillUpdate(videoRecap, manifest, release("v0.6.2"), "ahead");
   const v063 = skillUpdate(videoRecap, manifest, release("v0.6.3"), "ahead");

@@ -71,6 +71,8 @@ jobs:
             script: test:dsh
           - label: 0.2.3-alpha.4
             script: test:dsh:alpha
+          - label: 0.3.0-rc.1
+            script: test:dsh:next
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
