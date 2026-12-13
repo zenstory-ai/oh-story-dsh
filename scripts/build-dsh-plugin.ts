@@ -91,6 +91,15 @@ if (hostImport.status !== 0) {
   throw new Error(`Built Host entry fails to import as an ES module:\n${hostImport.stderr.slice(0, 1200)}`);
 }
 
+/**
+ * A JavaScript string literal for build-time text spliced into the client banner. JSON escaping
+ * plus `<`, `>`, `/` and the two line separators, so the embedded stylesheet can never close a
+ * script element or end the statement early, whatever the CSS contains.
+ */
+function jsStringLiteral(value: string): string {
+  return JSON.stringify(value).replace(/[<>/\u2028\u2029]/gu, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 await build({
   entryPoints: [resolve(packageRoot, "src/client/index.tsx")],
   outfile: resolve(outputRoot, "client.js"),
@@ -104,7 +113,7 @@ await build({
   define: { "process.env.NODE_ENV": '"production"' },
   minify: true,
   external: ["@deepseek-ai/*", "react", "react/jsx-runtime", "react-dom", "react-dom/client"],
-  banner: { js: `window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"workbench.css":{text:()=>${JSON.stringify(minifiedWorkbenchCss.code)}}}}),factory:(require)=>{var module={exports:{}};var exports=module.exports;` },
+  banner: { js: `window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"workbench.css":{text:()=>${jsStringLiteral(minifiedWorkbenchCss.code)}}}}),factory:(require)=>{var module={exports:{}};var exports=module.exports;` },
   footer: { js: ";return module.exports;}});" }
 });
 
