@@ -44,7 +44,7 @@ Status: implemented
 - DSH `0.2.3-alpha.3` 用户需升级到 alpha.4，否则 DSH 拒绝加载插件（CHANGELOG `Changed`）。
 - 插件开始依赖 `inject` 列出的七个客户端行先到达；其中任一行加载失败时，DSH 会把插件客户端一起标为依赖失败。这些都是 DSH Web 的核心界面包，它们失败时工作台本来也无法使用。
 - 若以后 Host 包新增对某个 DSH 包的值导入，构建会要求把它加进 `dsh-hosts.json` 的 `peers.dsh`；反之删除导入也必须同步删除 peer。
-- `typecheck` 仍只覆盖默认线的类型；跨线类型矩阵属于评审 M1，不在本次范围。
+- `typecheck` 仍只覆盖默认线的类型；跨线类型矩阵（评审 M1）见 [2026-12-13-dsh-host-type-matrix-and-compat.md](2026-12-13-dsh-host-type-matrix-and-compat.md)，其 compat 项目的 DSH 版本也由本文件生成。
 
 ## Verification
 

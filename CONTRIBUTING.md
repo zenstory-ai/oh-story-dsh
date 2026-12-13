@@ -16,7 +16,7 @@ pnpm install --frozen-lockfile
 测试按开销和外部依赖分为三层：
 
 ```bash
-pnpm verify          # 静态检查、类型、资产完整性、边界、单测与构建
+pnpm verify          # 静态检查、类型（含各宿主线类型矩阵）、资产完整性、边界、单测与构建
 pnpm test:contract   # 使用真实 Cordis Context/Fiber 验证跨作用域服务契约
 pnpm test:dsh        # 打包并安装到隔离的官方 DSH Web，验证 Session、Skills、Role 与 UI
 pnpm verify:release  # 发布门禁：verify + 原生 DSH Web 集成测试
@@ -39,7 +39,14 @@ DEEPSEEK_API_KEY_FILE=/path/to/key pnpm test:dsh:real
 pnpm hosts:write     # 生成 engines.dsh、peer 范围、devDependencies、workspace overrides、test:dsh* 脚本、CI 冒烟矩阵与 README 兼容说明
 pnpm install         # 更新 lockfile
 pnpm hosts:check     # pnpm verify 的一部分：任一生成位置或文档里的版本与 dsh-hosts.json 不一致即失败
+pnpm typecheck:hosts --update   # 某条非默认线换了版本后，刷新它的类型检查项目 lockfile
 ```
+
+### 类型矩阵
+
+`pnpm typecheck` 只能用默认线的 DSH 类型编译，因为 workspace overrides 把所有 `@deepseek-ai/dsh-*` 钉在默认线。其余每条线在 `compat/hosts/<line id>/` 有一个独立的类型检查项目：自带 `pnpm-workspace.yaml`（成为独立的 pnpm 根，不读仓库的 overrides）和 lockfile，`devDependencies` 由 `pnpm hosts:write` 按插件的 `@deepseek-ai/dsh-*` 开发依赖与该线版本生成，Cordis、Schemastery 与 React 类型由项目自己钉。`pnpm typecheck:hosts`（`pnpm verify` 的一部分）对每个项目做 frozen 安装，把 `packages/dsh-plugin/src` 复制到临时目录并链接该项目的 `node_modules`，再用插件的编译选项编译；可传线 id 只查一条，如 `pnpm typecheck:hosts next`。新增非默认线时，复制一个已有线的目录、改目录名，再运行 `pnpm hosts:write` 与 `pnpm typecheck:hosts --update`；`pnpm hosts:check` 会对缺失的项目和已不在 `dsh-hosts.json` 里的项目报错。
+
+某个 DSH API 在各线上的类型或行为不同时，差异只放进 `packages/dsh-plugin/src/dsh-compat.ts`：每个 shim 写明服务哪条线、何时可以删除。各线一致的 DSH 类型直接导入；只为类型而依赖的 DSH 包（如 `dsh-client-connection`、`dsh-settings`）放在 `devDependencies`，用 `import type {}` 引入，运行时仍通过 `context.inject([...])` 可选注入。`dsh-llm-retry` 也是开发依赖：DSH 发布的 `dsh-client-ui-conversation` 类型引用它却只把它列为自己的开发依赖，不装它 `ConversationNode` 就无法解析。
 
 宿主是否接纳插件只看 `engines.dsh`（声明了它，DSH 就忽略 peer 范围）。`peerDependencies` 只放 Host 包 `lib/index.js` 运行时真正导入、必须与 DSH 共享实例的包；纯类型、浏览器端（由 DSH 模块表提供）与 React 只放 `devDependencies`。构建会核对这两者，peer 未被导入或导入了未声明的包都会失败；浏览器包也会在构建时用桩 `__ModuleLoader__` 执行一遍，确认手写的注册 banner 有效、只请求 DSH 基线模块，且 `dsh.client.inject` 与客户端源码实际使用的 DSH 客户端包一致。
 
@@ -65,7 +72,7 @@ pnpm assets:check
 
 ## CI 分层
 
-- `CI / Quality gate`：在 Ubuntu 上运行完整的固定门禁 `pnpm verify`。
+- `CI / Quality gate`：在 Ubuntu 上运行完整的固定门禁 `pnpm verify`，其中包括对每条宿主线的类型矩阵 `pnpm typecheck:hosts`。
 - `CI / Portability`：在 macOS 26 Intel 与 Windows 上运行类型检查、资产校验、单测与构建，验证跨平台路径处理。为保持分支保护规则名称不变，macOS 检查项仍叫 `Portability (macos-latest)`，实际 runner 指定为 `macos-26-intel`（并非 GitHub 的 Arm64 `macos-latest` 镜像）。
 - `CI / Packaged DSH Web integration`：打出 tarball 装入官方 DSH Web，并用 Chrome 验证能力目录、工作区安全边界与工作台界面。
 - `Real Provider`：手动触发的官方接口兼容性检查，凭据预检与实测分属两个独立 Job。配置 `DEEPSEEK_API_KEY` 时实测 Job 执行，未配置时跳过；汇总区分 `EXECUTED_AND_PASSED`、`EXECUTED_AND_FAILED`、`SKIPPED_NO_CREDENTIAL`、`PREFLIGHT_FAILED` 与 `PROVIDER_JOB_NOT_COMPLETED` 五种状态，只有 `EXECUTED_AND_PASSED` 会让工作流通过，其余状态一律判为失败。

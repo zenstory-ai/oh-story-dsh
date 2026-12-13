@@ -216,9 +216,8 @@ export function undispatchedCalls(chat: ChatSnapshot): UndispatchedCall[] {
   }
   if (calls.length === 0) return calls;
   const settled = new Set<string>();
-  for (const node of chat.legacy.nodes as readonly unknown[]) {
-    const value = node as { readonly kind?: unknown; readonly callId?: unknown };
-    if (value.kind === "tool-result" && typeof value.callId === "string") settled.add(value.callId);
+  for (const node of chat.legacy.nodes) {
+    if (node.kind === "tool-result") settled.add(node.callId);
   }
   return calls.filter((call) => !settled.has(call.callId));
 }

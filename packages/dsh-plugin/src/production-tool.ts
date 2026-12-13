@@ -1,6 +1,6 @@
 import type { Context } from "@deepseek-ai/cordis";
 import { defineTool, type ToolDefinition } from "@deepseek-ai/dsh-tools";
-import { independentTool } from "./tool-environment.js";
+import { independentTool } from "./dsh-compat.js";
 import {
   OH_STORY_PRODUCTION_TOOL_NAME,
   PRODUCTION_INTENT_ACTIONS,

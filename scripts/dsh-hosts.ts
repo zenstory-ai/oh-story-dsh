@@ -2,9 +2,10 @@
  * `dsh-hosts.json` is the single source of the DeepSeek Harness host lines the plugin supports.
  * This script derives every site that repeats them — `engines.dsh`, the peer ranges, the
  * development pins, the `test:dsh*` scripts, the CI smoke matrix, the workspace overrides and the
- * README compatibility sentences — and either rewrites them (`--write`) or fails on drift (default).
+ * README compatibility sentences, the per-line type-check projects under `compat/hosts/` — and
+ * either rewrites them (`--write`) or fails on drift (default).
  */
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -226,6 +227,60 @@ function stringify(value: Json): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+/** Every non-default line has a type-check project that `pnpm typecheck:hosts` compiles `src` in. */
+export const COMPAT_ROOT = "compat/hosts";
+
+export function compatManifestPath(line: HostLine): string {
+  return `${COMPAT_ROOT}/${line.id}/package.json`;
+}
+
+/**
+ * A line's type-check project installs exactly the DSH packages the plugin compiles against
+ * (its `@deepseek-ai/dsh-*` devDependencies), at that line's version. Other entries — the line's
+ * Cordis, Schemastery and React typings — are the project's own and stay as they are.
+ */
+export function applyCompatManifest(manifest: Json, line: HostLine, pluginManifest: Json): Json {
+  const own = Object.entries((manifest.devDependencies as Dict | undefined) ?? {}).filter(([name]) => !name.startsWith("@deepseek-ai/dsh-"));
+  const dsh = Object.keys((pluginManifest.devDependencies as Dict | undefined) ?? {})
+    .filter((name) => name.startsWith("@deepseek-ai/dsh-"))
+    .map((name): [string, string] => [name, line.version]);
+  return { ...manifest, name: `oh-story-dsh-typecheck-${line.id}`, devDependencies: sortedDict([...own, ...dsh]) };
+}
+
+async function readOptional(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+/** Drift in `compat/hosts/<id>/package.json`, plus missing projects and projects for undeclared lines. */
+async function syncCompat(root: string, hosts: HostsFile, write: boolean): Promise<string[]> {
+  const problems: string[] = [];
+  const pluginManifest = JSON.parse(await readFile(resolve(root, "packages/dsh-plugin/package.json"), "utf8")) as Json;
+  const typed = hosts.lines.slice(1);
+  for (const line of typed) {
+    const path = compatManifestPath(line);
+    const current = await readOptional(resolve(root, path));
+    if (current === undefined) {
+      problems.push(`${path} is missing: every non-default line needs a type-check project (copy another line's directory, then run pnpm hosts:write and pnpm typecheck:hosts --update)`);
+      continue;
+    }
+    const expected = stringify(applyCompatManifest(JSON.parse(current) as Json, line, pluginManifest));
+    if (expected === current) continue;
+    if (write) await writeFile(resolve(root, path), expected);
+    else problems.push(`${path} drifted from dsh-hosts.json (run pnpm hosts:write, then pnpm typecheck:hosts --update to refresh its lockfile)`);
+  }
+  const declared = new Set(typed.map((line) => line.id));
+  const present = await readdir(resolve(root, COMPAT_ROOT), { withFileTypes: true }).catch(() => []);
+  for (const entry of present) {
+    if (entry.isDirectory() && !declared.has(entry.name)) problems.push(`${COMPAT_ROOT}/${entry.name} types a line dsh-hosts.json no longer declares (delete it)`);
+  }
+  return problems;
+}
+
 export interface Site {
   readonly path: string;
   readonly render: (current: string, hosts: HostsFile) => string;
@@ -260,6 +315,8 @@ export async function syncHosts(root: string, write: boolean): Promise<string[]>
     if (write) await writeFile(path, expected);
     else problems.push(`${site.path} drifted from dsh-hosts.json (run pnpm hosts:write)`);
   }
+  // After SITES, so a written plugin manifest is the one the compat projects follow.
+  problems.push(...await syncCompat(root, hosts, write));
   for (const doc of PROSE) {
     problems.push(...proseViolations(doc.path, await readFile(resolve(root, doc.path), "utf8"), hosts, doc.installMustBeDefault));
   }

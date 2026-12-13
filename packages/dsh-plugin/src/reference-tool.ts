@@ -1,7 +1,7 @@
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { defineTool, type ToolDefinition, type ToolGuard, type ToolRuntime } from "@deepseek-ai/dsh-tools";
-import { independentTool } from "./tool-environment.js";
+import { independentTool } from "./dsh-compat.js";
 import { defaultBundledSkillRoot } from "./skill-provider.js";
 
 export const OH_STORY_REFERENCE_TOOL_NAME = "oh_story_bundled_reference";

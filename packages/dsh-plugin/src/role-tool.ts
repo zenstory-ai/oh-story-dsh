@@ -7,7 +7,7 @@ import type { Session, SessionId } from "@deepseek-ai/dsh-session";
 import type { SubagentResult } from "@deepseek-ai/dsh-subagent";
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
 import { defineTool, type ToolDefinition } from "@deepseek-ai/dsh-tools";
-import { independentTool } from "./tool-environment.js";
+import { independentTool } from "./dsh-compat.js";
 import {
   bundledReferenceGuard,
   createOhStoryReferenceTool,

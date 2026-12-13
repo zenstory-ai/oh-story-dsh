@@ -29,6 +29,10 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+          # `pnpm verify` runs `pnpm typecheck:hosts`, which installs each compat/hosts/<line> project.
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            compat/hosts/*/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
 

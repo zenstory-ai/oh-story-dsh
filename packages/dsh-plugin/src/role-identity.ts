@@ -28,7 +28,9 @@ const roleSessions = new WeakMap<Session, OhStoryRoleName>();
  */
 export function observeOhStoryRoleDescriptor(session: Session, event: SessionEvent): void {
   if (event.type !== "subagent/descriptor" || roleSessions.has(session)) return;
-  const role = roleFromLabel((event.data as { readonly label?: unknown }).label);
+  // `subagent/descriptor` is declared in SessionEventMap by @deepseek-ai/dsh-subagent on every
+  // supported line, so the type test narrows `event.data` to SubagentDescriptorData.
+  const role = roleFromLabel(event.data.label);
   if (role !== undefined) roleSessions.set(session, role);
 }
 

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { FsError, type FileSystem, type FsInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
+import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
 import type {} from "@deepseek-ai/dsh-host-webserver";
 import type { SandboxPolicyService } from "@deepseek-ai/dsh-sandbox-policy";
 import { SessionId } from "@deepseek-ai/dsh-session";
@@ -29,6 +30,7 @@ import {
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
+import { isChildSessionHeader, onWebServerRequest, registerAnonymousWebRoute } from "./dsh-compat.js";
 import { commandOutput, DRAMA_PYTHON, hostPython, VIDEO_PYTHON, type PythonProbe } from "./host-python.js";
 import { defaultDramaSkillRoot } from "./skill-provider.js";
 import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary } from "./video-project.js";
@@ -74,21 +76,6 @@ export interface WorkspaceRouteOptions {
   readonly welcomeGuide?: () => boolean;
   /** Optional override for signed game-preview tokens (defaults to a per-mount random 32-byte key). */
   readonly previewTokenSecret?: Uint8Array;
-}
-
-/** Structural contract for DSH `@deepseek-ai/dsh-client-connection` exact Fetch routes. */
-interface ConnectionFetchRouteSpec {
-  readonly path: string;
-  readonly methods: readonly ("GET" | "HEAD" | "POST")[];
-  readonly requestBody: "buffered" | "streaming";
-  readonly fetch: (request: Request) => Promise<Response>;
-}
-
-/** Structural contract for DSH's `@deepseek-ai/dsh-client-connection` service. */
-interface ConnectionFetchService {
-  readonly fetch?: {
-    register(route: ConnectionFetchRouteSpec): () => Promise<void> | void;
-  } | undefined;
 }
 
 /** Host-process capability probe for Video Recap 0.8.0 (local-first; zero MiMo dependencies). */
@@ -753,6 +740,7 @@ async function workspaceRealmForSession(context: Context, rawId: string, signal?
   if (lookup === undefined) throw new WorkspaceHttpError(503, "DSH Agent lookup 当前不可用。");
   let agent: Agent | undefined;
   try {
+    // `typert.lookups.get(key)` is untyped on every supported line; the `agent` key resolves an Agent.
     agent = await lookup.resolve(SessionId(rawId)) as Agent | undefined;
   } catch {
     throw new WorkspaceHttpError(404, "DSH 会话不可用。");
@@ -760,8 +748,7 @@ async function workspaceRealmForSession(context: Context, rawId: string, signal?
   if (agent === undefined) throw new WorkspaceHttpError(404, "DSH 会话不可用。");
   // Subagent and side children never get the editor, with or without a recorded parent. A rewind
   // child left by DSH 0.3.0-alpha.1 names its source as parentSession but is an ordinary Session.
-  const header = agent.session.header as { readonly parentSession?: unknown; readonly origin?: string };
-  if (header.origin === "subagent" || header.origin === "side" || (header.parentSession !== undefined && header.origin !== "rewind")) {
+  if (isChildSessionHeader(agent.session.header)) {
     throw new WorkspaceHttpError(403, "子 Agent 会话不开放创作编辑器。");
   }
   const cwd = agent.session.header.cwd;
@@ -1515,11 +1502,10 @@ async function handleGamePreview(
       return;
     }
     const parsed = parsePreviewTarget(url.pathname, previewSecret);
-    const webServer = context.get("webServer") as { readonly host?: string; readonly protocol?: "http:" | "https:" } | undefined;
-    const protocol = webServer?.protocol ?? "http:";
+    const { host: bindHost, protocol } = context.webServer;
     const trusted = parsed.verified.host !== undefined
       ? isBoundPreviewAssetRequest(request, parsed.verified.host, protocol)
-      : isTrustedPreviewAssetRequest(request, options.trustedHosts ?? [], webServer?.host, protocol);
+      : isTrustedPreviewAssetRequest(request, options.trustedHosts ?? [], bindHost, protocol);
     if (!trusted) {
       throw new WorkspaceHttpError(403, "请求来源不受信任。");
     }
@@ -1537,7 +1523,7 @@ function buildConnectionFetchRoutes(
   context: Context,
   options: WorkspaceRouteOptions,
   previewSecret: Uint8Array
-): readonly ConnectionFetchRouteSpec[] {
+): readonly ConnectionFetchRoute[] {
   return [
     {
       path: "/api/oh-story/config",
@@ -1600,66 +1586,50 @@ export function registerWorkspaceRoute(context: Context, options: WorkspaceRoute
   // Pre-warm the static CSS hash so `webserver/index-inject` emits a versioned `<link>` immediately.
   void loadWorkbenchStylesheet().catch(() => undefined);
 
-  const registerFetchRoutesOn = (conn: ConnectionFetchService): (() => Promise<void>) | undefined => {
-    const fetchService = conn.fetch;
-    if (fetchService === undefined || typeof fetchService.register !== "function") return undefined;
-    const disposers = fetchRoutes.map((route) => fetchService.register(route));
-    return async () => {
-      await Promise.all(disposers.map((dispose) => Promise.resolve(dispose()).catch(() => undefined)));
-    };
-  };
+  // `connection` is optional: the plugin still loads on a Host without it, and the routes follow
+  // the service across restarts. The type-only import above types it; nothing loads at runtime.
+  void context.inject(["connection"], (connCtx) => {
+    connCtx.effect(() => {
+      const disposers = fetchRoutes.map((route) => connCtx.connection.fetch.register(route));
+      return async () => {
+        await Promise.all(disposers.map((dispose) => dispose().catch(() => undefined)));
+      };
+    }, "oh-story: DSH connection.fetch API");
+  });
 
-  if (typeof (context as { inject?: unknown }).inject === "function") {
-    void context.inject(["connection"] as never, (connCtx: Context) => {
-      const conn = connCtx.get("connection") as ConnectionFetchService | undefined;
-      if (conn?.fetch?.register === undefined) return;
-      connCtx.effect(() => registerFetchRoutesOn(conn) ?? (() => {}), "oh-story: DSH connection.fetch API");
+  context.on("webserver/index-inject", (table) => {
+    const baseHref = "api/oh-story/workbench.css";
+    const href = cachedWorkbenchStylesheet !== undefined
+      ? `${baseHref}?v=${cachedWorkbenchStylesheet.version}`
+      : baseHref;
+    table.push({
+      kind: "html",
+      placement: "head",
+      html: `<link id="oh-story-workbench-css" rel="stylesheet" href="${href}">`
     });
-  }
-
-  if (typeof (context as { on?: unknown }).on === "function") {
-    context.on("webserver/index-inject", (table) => {
-      const baseHref = "api/oh-story/workbench.css";
-      const href = cachedWorkbenchStylesheet !== undefined
-        ? `${baseHref}?v=${cachedWorkbenchStylesheet.version}`
-        : baseHref;
-      table.push({
-        kind: "html",
-        placement: "head",
-        html: `<link id="oh-story-workbench-css" rel="stylesheet" href="${href}">`
-      });
-    });
-    // DSH 0.2.3+ rejects `Sec-Fetch-Site: cross-site` in `webserver/authorize` before named
-    // routes run, even when `auth: "anonymous"`. Sandboxed game previews intentionally load on
-    // the loopback alias origin (127.0.0.1 ↔ localhost) to isolate `localStorage` from DSH and
-    // enforce their own Host-bound HMAC capability token + Origin fence in `handleGamePreview`.
-    (context.on as (
-      event: string,
-      listener: (request: IncomingMessage, response: ServerResponse, next: () => Promise<void>) => Promise<void>
-    ) => void)("webserver/request", async (request, response, next) => {
-      const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-      if (!pathname.startsWith("/oh-story/game-preview/")) {
-        await next();
-        return;
-      }
-      await handleGamePreview(context, request, response, options, previewSecret);
-    });
-  }
+  });
+  // DSH 0.2.3+ rejects `Sec-Fetch-Site: cross-site` in `webserver/authorize` before named
+  // routes run, even when `auth: "anonymous"`. Sandboxed game previews intentionally load on
+  // the loopback alias origin (127.0.0.1 ↔ localhost) to isolate `localStorage` from DSH and
+  // enforce their own Host-bound HMAC capability token + Origin fence in `handleGamePreview`.
+  onWebServerRequest(context, async (request, response, next) => {
+    const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (!pathname.startsWith("/oh-story/game-preview/")) {
+      await next();
+      return;
+    }
+    await handleGamePreview(context, request, response, options, previewSecret);
+  });
 
   context.effect(() => {
-    const disposeWeb = context.webServer.register({
+    const disposeWeb = registerAnonymousWebRoute(context, {
       kind: "prefix",
       path: "/oh-story/game-preview",
       auth: "anonymous",
       handler: (request, response) => handleGamePreview(context, request, response, options, previewSecret)
-    } as Parameters<typeof context.webServer.register>[0]);
-    const directConn = typeof (context as { inject?: unknown }).inject === "function"
-      ? undefined
-      : context.get("connection") as ConnectionFetchService | undefined;
-    const disposeConn = directConn !== undefined ? registerFetchRoutesOn(directConn) : undefined;
-    return async () => {
+    });
+    return () => {
       disposeWeb();
-      await disposeConn?.();
       resetPreflightCaches();
     };
   }, "oh-story: DSH-session workspace API");

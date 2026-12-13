@@ -92,7 +92,10 @@ function createHarness(
   } = {}
 ) {
   let handler!: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
-  const disposeSpy = vi.fn();
+  const cleanups: Array<() => void | Promise<void>> = [];
+  const dispose = async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  };
   const fetchRoutes = new Map<string, RegisteredFetchRoute>();
   const indexInjectListeners: Array<(table: unknown[]) => void> = [];
   const requestListeners: Array<(req: IncomingMessage, res: ServerResponse, next: () => Promise<void>) => Promise<void>> = [];
@@ -113,19 +116,25 @@ function createHarness(
   const context = {
     effect: (fn: () => (() => void | Promise<void>) | void) => {
       const cleanup = fn();
-      if (cleanup !== undefined) disposeSpy.mockImplementation(cleanup);
+      if (cleanup !== undefined) cleanups.push(cleanup);
     },
     on: (event: string, listener: (...args: unknown[]) => unknown) => {
       if (event === "webserver/index-inject") indexInjectListeners.push(listener as (table: unknown[]) => void);
       if (event === "webserver/request") requestListeners.push(listener as (req: IncomingMessage, res: ServerResponse, next: () => Promise<void>) => Promise<void>);
       return () => {};
     },
-    get: (key: string) => key === "connection" ? connection : undefined,
+    // Cordis runs an optional `inject` callback once the service exists; this Host always has it.
+    inject: (deps: readonly string[], callback: (child: unknown) => void) => {
+      if (deps.length === 1 && deps[0] === "connection") callback({ connection, effect: context.effect });
+      return Promise.resolve();
+    },
     logger: () => ({ error: vi.fn() }),
     typert: {
       lookups: new Map([["agent", { resolve: vi.fn(async (id: string) => id === "sess-1" ? agent : undefined) }]])
     },
     webServer: {
+      host: "127.0.0.1",
+      protocol: "http:",
       register: (route: { readonly handler: typeof handler }) => {
         handler = route.handler;
         return vi.fn();
@@ -189,7 +198,7 @@ function createHarness(
     return { status: res.status, headers: responseHeaders, body };
   }
 
-  return { invoke, invokeApi, previewSecret, connection, fetchRoutes, indexInjectListeners, requestListeners, dispose: disposeSpy };
+  return { invoke, invokeApi, previewSecret, connection, fetchRoutes, indexInjectListeners, requestListeners, dispose };
 }
 
 describe("workspace route security, media, scanning, and preflight", () => {
@@ -213,6 +222,23 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const payload = JSON.parse(apiWorkspace.body.toString("utf8")) as WorkspacePayload;
     expect(payload.truncated).toBe(false);
     expect(payload.files.map((file) => file.path)).toEqual(["正文/第001章.md"]);
+  });
+
+  it("registers the API only through the injected connection service and withdraws it on dispose", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-dispose-"));
+    tempDirs.push(root);
+    const harness = createHarness(root, makeLocalFs(root));
+    expect([...harness.fetchRoutes.keys()].sort()).toEqual([
+      "/api/oh-story/config",
+      "/api/oh-story/drama-preflight",
+      "/api/oh-story/file",
+      "/api/oh-story/media",
+      "/api/oh-story/video-preflight",
+      WORKBENCH_CSS_API_PATH,
+      "/api/oh-story/workspace"
+    ].sort());
+    await harness.dispose();
+    expect(harness.fetchRoutes.size).toBe(0);
   });
 
   // DSH 0.3.0 adds origin "rewind": a rewind child (left by the removed 0.3.0-alpha.1 rewind

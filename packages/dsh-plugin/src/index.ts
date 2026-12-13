@@ -1,5 +1,6 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-host-webserver";
+import type {} from "@deepseek-ai/dsh-settings";
 import type {} from "@deepseek-ai/dsh-skill";
 import type {} from "@deepseek-ai/dsh-subagent";
 import type {} from "@deepseek-ai/dsh-tools";
@@ -16,19 +17,16 @@ import { assertTrustedWorkspaceAuthority } from "./workspace-request-trust.js";
 export const name = "oh-story";
 export const inject = ["skills", "subagents", "tools", "typert", "webServer"];
 
-interface SettingsPolicyService {
-  configure(presentation: { readonly auto?: boolean }, owner?: Context["fiber"]): () => void;
-}
-
 export { Config };
 
 /** Mount only domain contributions into the current DSH process. */
 export async function apply(context: Context, config: Config): Promise<void> {
   const trustedHosts = config.trustedHosts;
   for (const entry of trustedHosts) assertTrustedWorkspaceAuthority(entry);
+  // Optional: hosts without the settings service still load the plugin. The type-only import above
+  // gives `settings` its DSH type; nothing from @deepseek-ai/dsh-settings is loaded at runtime.
   void context.inject(["settings"], (child) => {
-    const settings = child.get("settings") as SettingsPolicyService | undefined;
-    if (settings !== undefined) child.effect(() => settings.configure({ auto: false }, context.fiber));
+    child.effect(() => child.settings.configure({ auto: false }, context.fiber));
   });
   context.skills.registerProvider(() => createOhStorySkillProvider());
   context.skills.registerProvider(() => createDramaSkillProvider());

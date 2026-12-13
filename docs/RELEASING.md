@@ -32,8 +32,10 @@ Trusted Publishing to:
    all included in local `verify:release`; never claim support for a host line
    from `engines.dsh` ranges or unit tests alone. The supported lines live in
    `dsh-hosts.json`; `pnpm hosts:check` (part of `pnpm verify`) fails when
-   `engines.dsh`, the peers, the smoke scripts, the CI matrix, or the README
-   compatibility sentences drift from it.
+   `engines.dsh`, the peers, the smoke scripts, the CI matrix, the README
+   compatibility sentences, or the `compat/hosts/<line>` type-check projects
+   drift from it, and `pnpm typecheck:hosts` (also part of `pnpm verify`)
+   compiles the plugin source against every non-default line's own DSH types.
 3. Merge the release PR into `main` once all four required CI checks pass, then
    wait for the `main` push CI run on that exact merge commit to pass all four
    jobs.

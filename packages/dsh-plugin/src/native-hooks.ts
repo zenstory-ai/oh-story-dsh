@@ -4,7 +4,7 @@ import { boundContextSummary, createUserMessage, type ContextFormed } from "@dee
 import type {} from "@deepseek-ai/dsh-session";
 import type { PostToolDecision, PreToolDecision, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { observeOhStoryRoleDescriptor, ohStoryRoleOfSession } from "./role-identity.js";
-import { baseToolName, boundToEnvironment } from "./tool-environment.js";
+import { baseToolName, boundToEnvironment } from "./dsh-compat.js";
 
 declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {

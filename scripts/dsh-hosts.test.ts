@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
 import {
   applyCi,
+  applyCompatManifest,
   applyPluginManifest,
   applyRootScripts,
   applyWorkspace,
+  compatManifestPath,
   compatSentence,
   engineRange,
   loadHosts,
@@ -118,7 +120,9 @@ test("hand-written prose may only name declared lines, and READMEs install the d
 test("check mode reports drift and write mode repairs every generated site", async () => {
   const scratch = await mkdtemp(join(tmpdir(), "dsh-hosts-"));
   try {
-    for (const path of ["dsh-hosts.json", "docs/RELEASING.md", ...SITES.map((site) => site.path)]) {
+    const hosts = await loadHosts(root);
+    const compat = hosts.lines.slice(1).map(compatManifestPath);
+    for (const path of ["dsh-hosts.json", "docs/RELEASING.md", ...SITES.map((site) => site.path), ...compat]) {
       await cp(join(root, path), join(scratch, path), { recursive: true });
     }
     const pluginManifest = join(scratch, "packages/dsh-plugin/package.json");
@@ -128,6 +132,44 @@ test("check mode reports drift and write mode repairs every generated site", asy
     assert.deepEqual(await syncHosts(scratch, false), ["packages/dsh-plugin/package.json drifted from dsh-hosts.json (run pnpm hosts:write)"]);
     assert.deepEqual(await syncHosts(scratch, true), []);
     assert.deepEqual(await syncHosts(scratch, false), []);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+});
+
+test("each non-default line's type-check project pins the plugin's DSH dev packages to that line", () => {
+  const plugin = { devDependencies: { "@deepseek-ai/dsh-tools": "0.3.0", "@deepseek-ai/dsh-settings": "0.3.0", "@deepseek-ai/cordis": "4.2.0", react: "18.3.1" } };
+  const compat = applyCompatManifest({
+    name: "stale",
+    private: true,
+    devDependencies: { "@deepseek-ai/dsh-tools": "0.3.0", "@deepseek-ai/dsh-removed": "0.3.0", "@deepseek-ai/cordis": "4.3.0", "@types/react": "18.3.28" }
+  }, twoLines.lines[1]!, plugin);
+  assert.deepEqual(compat, {
+    name: "oh-story-dsh-typecheck-next",
+    private: true,
+    devDependencies: {
+      "@deepseek-ai/cordis": "4.3.0",
+      "@deepseek-ai/dsh-settings": "0.4.0-rc.1",
+      "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
+      "@types/react": "18.3.28"
+    }
+  });
+});
+
+test("check mode reports a missing type-check project and one for an undeclared line", async () => {
+  const scratch = await mkdtemp(join(tmpdir(), "dsh-hosts-compat-"));
+  try {
+    const hosts = await loadHosts(root);
+    const [alpha, ...others] = hosts.lines.slice(1);
+    assert.ok(alpha !== undefined);
+    for (const path of ["dsh-hosts.json", "docs/RELEASING.md", ...SITES.map((site) => site.path), ...others.map(compatManifestPath)]) {
+      await cp(join(root, path), join(scratch, path), { recursive: true });
+    }
+    await mkdir(join(scratch, "compat/hosts/retired"), { recursive: true });
+    assert.deepEqual((await syncHosts(scratch, false)).map((problem) => problem.split(" ").slice(0, 2).join(" ")), [
+      `${compatManifestPath(alpha)} is`,
+      "compat/hosts/retired types"
+    ]);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
