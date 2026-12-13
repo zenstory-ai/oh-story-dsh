@@ -119,3 +119,23 @@ export type WebServerRequestListener = (request: IncomingMessage, response: Serv
 export function onWebServerRequest(context: Context, listener: WebServerRequestListener): void {
   (context.on as (event: string, listener: WebServerRequestListener) => () => void)("webserver/request", listener);
 }
+
+/**
+ * Whether the Host's browser renderer installs each client registration's `meta().stylesheets` as a
+ * `<style data-plugin data-path>` before any component mounts, so the index-injected
+ * `<link id="oh-story-workbench-css">` would only download the same 150 KB a second time.
+ *
+ * Lines: the renderer's module styles (`ui-renderer/src/client/styles/document-styles.ts`) ship
+ * from 0.2.3-alpha.4; 0.2.2-rc.5's loader ignores `meta`. The capability is client-side, so the Host
+ * reads its marker from the same release of `client-modules`: the `clientModules` service gained
+ * `graphFor(principal)` (the per-Peer boot graph) in 0.2.3-alpha.4 and keeps it on 0.3.0-rc.1; on
+ * 0.2.2-rc.5 it has only `graph()`. A wrong answer costs one unstyled first paint, never an
+ * unstyled workbench: the client links the stylesheet itself whenever no module `<style>` exists.
+ * Exit: once 0.2.2 is dropped, delete the index injection, this helper and the CSS route.
+ */
+export function hostInstallsModuleStylesheets(context: Context): boolean {
+  const lookup = (context as { readonly get?: (name: string) => unknown }).get;
+  if (typeof lookup !== "function") return false;
+  const modules = lookup.call(context, "clientModules") as { readonly graphFor?: unknown } | undefined;
+  return typeof modules?.graphFor === "function";
+}

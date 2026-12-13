@@ -111,18 +111,26 @@ export async function prepareDemoSurface(page: Page): Promise<void> {
 export async function compactSwitchContract(page: Page, studio: Locator, chat: Locator): Promise<Record<string, unknown>> {
   const controlled = await studio.getAttribute("aria-controls");
   const studioTarget = controlled === null ? null : page.locator(`[id=${JSON.stringify(controlled)}]`);
+  // The pressed toggle must also look pressed: its fill, colour or weight differs from the other's.
+  const look = (button: Locator): Promise<string> => button.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return JSON.stringify([style.backgroundColor, style.color, style.fontWeight]);
+  });
   return {
     studioControlsPlugin: studioTarget !== null && await studioTarget.evaluate((element) => element.closest(".oh-story-split-surface") !== null),
     chatControlsNothing: await chat.getAttribute("aria-controls") === null,
     pressed: [await studio.getAttribute("aria-pressed"), await chat.getAttribute("aria-pressed")],
+    looks: [await look(studio), await look(chat)],
     chatRootUntouched: await page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)[role="tabpanel"]`).count() === 0
   };
 }
 
 export function compactSwitchHolds(contract: Record<string, unknown>): boolean {
   const pressed = contract.pressed as readonly (string | null)[];
+  const looks = contract.looks as readonly string[];
   return contract.studioControlsPlugin === true && contract.chatControlsNothing === true && contract.chatRootUntouched === true
-    && pressed.filter((value) => value === "true").length === 1 && pressed.every((value) => value === "true" || value === "false");
+    && pressed.filter((value) => value === "true").length === 1 && pressed.every((value) => value === "true" || value === "false")
+    && looks.length === 2 && looks[0] !== looks[1];
 }
 
 /** The active workbench as the plugin publishes it on the scrollport, two frames after the switch. */

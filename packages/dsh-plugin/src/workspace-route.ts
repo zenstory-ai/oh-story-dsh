@@ -30,7 +30,7 @@ import {
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
-import { isChildSessionHeader, onWebServerRequest, registerAnonymousWebRoute } from "./dsh-compat.js";
+import { hostInstallsModuleStylesheets, isChildSessionHeader, onWebServerRequest, registerAnonymousWebRoute } from "./dsh-compat.js";
 import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
 import { DRAMA_PYTHON, hostCommandProbe, hostPython, VIDEO_PYTHON, type CommandProbe, type PythonProbe } from "./host-python.js";
 import { VIDEO_RECAP_CREDENTIALS } from "./media-run-tool.js";
@@ -1688,6 +1688,8 @@ export function registerWorkspaceRoute(context: Context, options: WorkspaceRoute
   });
 
   context.on("webserver/index-inject", (table) => {
+    // 0.2.3-alpha.4+ already installs the stylesheet from the client registration's meta.
+    if (hostInstallsModuleStylesheets(context)) return;
     const baseHref = "api/oh-story/workbench.css";
     const href = cachedWorkbenchStylesheet !== undefined
       ? `${baseHref}?v=${cachedWorkbenchStylesheet.version}`

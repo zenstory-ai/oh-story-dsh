@@ -700,7 +700,7 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
   };
   return <div ref={shellRef} className="oh-game-preview-shell" data-state={status.tone} data-device={device} data-update={pending && !building ? "pending" : undefined} data-runtime-error={latestRuntimeError !== null || undefined}>
     {fullscreenNotice !== undefined && <div className="oh-story-production-notice" role="status"><span>{fullscreenNotice}</span><button type="button" aria-label="关闭提示" onClick={() => { setFullscreenNotice(undefined); }}>×</button></div>}
-    {pending && !building && <div className="oh-game-new-version" role="status"><div><strong>新的试玩版本已准备好</strong><span>可以先玩完这里，再选择载入更新。</span></div><button type="button" onClick={reload}>载入新版本</button></div>}
+    {pending && !building && latestRuntimeError === null && <div className="oh-game-new-version" role="status"><div><strong>新的试玩版本已准备好</strong><span>可以先玩完这里，再选择载入更新。</span></div><button type="button" onClick={reload}>载入新版本</button></div>}
     {latestRuntimeError !== null && <div className="oh-game-runtime-error" role="alert">
       <div className="oh-game-runtime-error-copy">
         <strong>运行期错误{runtimeErrors.length > 1 ? `（${String(runtimeErrors.length)} 条）` : ""}</strong>
@@ -710,6 +710,9 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
         </ol>}
       </div>
       <div className="oh-game-runtime-error-actions">
+        {/* A build loaded while the Agent was still writing it reports errors from half-written files;
+            the finished build is one press away here instead of in a second banner. */}
+        {pending && !building && <button type="button" className="oh-game-runtime-error-reload" onClick={reload}>载入新版本</button>}
         {runtimeErrors.length > 1 && <button type="button" aria-expanded={errorsExpanded} onClick={() => { setErrorsExpanded((current) => !current); }}>
           {errorsExpanded ? "收起" : `查看全部 (${String(runtimeErrors.length)})`}
         </button>}
@@ -742,7 +745,6 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
           ? "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
           : "allow-scripts allow-forms allow-modals allow-downloads"}
         allow="autoplay; fullscreen; gamepad"
-        allowFullScreen
         referrerPolicy="no-referrer"
         onLoad={() => { setLoaded(true); }}
         onError={() => { setLoaded(false); setLoadError(true); }}

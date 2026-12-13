@@ -13,7 +13,7 @@ Status: implemented
 ## Decision
 
 - **账本**：新建 `packages/dsh-plugin/src/client/dsh-dom-contract.ts`。插件与冒烟触碰的每个 DSH 选择器、`data-*` 属性、`--dsh-*` 变量都在这里登记，并注明三条线（`dsh-v0.2.2-rc.5`、`dsh-v0.2.3-alpha.4`、`dsh-v0.3.0-rc.1`）上渲染它的源文件与行号，以及是否为 DSH 文档化契约。`src` 与 `scripts/native-dsh-smoke/`（G6 起冒烟拆成场景模块）只从这里导入常量；冒烟里在页面中执行的函数改用插件自有属性，或把账本常量作为参数传入。
-- **边界检查**：`scripts/dsh-dom-literals.ts` 加进 `pnpm dsh:boundary`。插件 `src` 下的 `.ts/.tsx/.css` 与 `scripts/native-dsh-*.ts` 中，只要在账本之外出现以下字面量，`pnpm verify` 就失败：`data-slot=`、`data-chat*`、`data-conversation*`、`data-composer*`、`data-sidebar-chat`、`data-step-process*`、`--dsh-*`、`class*=`。插件自有的 `data-oh-*` 不受影响。CSS 只能读账本登记过的 `--dsh-*` 变量，目前只有 `--dsh-composer-height`。测试见 `scripts/dsh-dom-literals.test.ts`。
+- **边界检查**：`scripts/dsh-dom-literals.ts` 加进 `pnpm dsh:boundary`。插件 `src` 下的 `.ts/.tsx/.css` 与 `scripts/native-dsh-*.ts` 中，只要在账本之外出现以下字面量，`pnpm verify` 就失败：`data-slot=`、`data-chat*`、`data-conversation*`、`data-composer*`、`data-sidebar-chat`、`data-step-process*`、`--dsh-*`、`class*=`。插件自有的 `data-oh-*` 不受影响。CSS 只能读或覆盖账本登记过的 `--dsh-*` 变量：`--dsh-composer-height`，以及工作台打开时清零的 `--dsh-chat-end-inset`（见 [会话面板预留与真实模型 E2E 布局修复](../bug-fix/2026-12-13-real-model-e2e-layout-fixes.md)）。测试见 `scripts/dsh-dom-literals.test.ts`。
 - **插件自有属性代替 `:has()`**：桥接在找到锚点后给 DSH 元素打标记，关闭或卸载时全部移除：
   - 滚动容器：`data-oh-story-scroller`；工作台打开时另加 `data-oh-story-open`
   - 会话槽锚点：`data-oh-story-session-slot`
@@ -27,7 +27,7 @@ Status: implemented
 - **样式表随注册下发（M2）**：
   - alpha.4 与 rc.1 的 `ui-renderer/src/client/styles/document-styles.ts` 在模块物化时读取注册的 `meta().stylesheets`，同步插入 `<style data-plugin data-path>`（README 第 63 行）；包默认不开启样式隔离，CSS 不会被加 `@scope`。rc.5 的 `client-modules/src/client/system.ts` `register()` 只读 `id`、`chunk`、`factory`，忽略 `meta`。
   - 构建把压缩后的 `workbench.css` 写进入口注册的 `meta: () => ({ stylesheets: { "workbench.css": { text } } })`。`evaluateClientRegistration` 按 DSH 的方式产出样式文本，构建确认它与 `lib/workbench.css` 一致。脚本预算 400 KB 与样式预算 200 KB 分开计算。
-  - 客户端看到 `style[data-plugin="@oh-story/dsh"][data-path="workbench.css"]` 时移除 index-inject 的 `<link>` 且不再补链。只有 rc.5 仍走 `/api/oh-story/workbench.css`、index-inject 与客户端补链重试这条路径。
+  - 客户端看到 `style[data-plugin="@oh-story/dsh"][data-path="workbench.css"]` 时移除 index-inject 的 `<link>` 且不再补链。按本笔记最初的实现，index-inject 仍在三条线上都输出 `<link>`，alpha.4 与 rc.1 的页面在客户端移除它之前已经下载了一遍样式表；服务端随后改为只在 rc.5 输出，见 [按宿主能力决定是否注入工作台样式表](2026-12-13-index-inject-gated-by-host-capability.md)。
   - 退出条件：放弃 0.2.2 线时删除 `lib/workbench.css`、该路由、index-inject 与补链代码。
 - **H4 中期（end-reserve）经核实不可行，不改代码**：
   - alpha.4 与 rc.1 的 `ui-conversation/README.md#end-reserve` 写明，`--dsh-chat-end-reserve` 只把**居中的 transcript 列连同 Composer 按原宽度**推向起始边。可给的上限 `--dsh-chat-end-reserve-max` 是「列保持自身宽度与侧边距时起始侧空白能给出的最大值」，超过则完全不给（"a larger request gets no inset"）；嵌入式对话恒为 0。transcript 宽度是 `clamp(680px, 64%, 880px)`。
@@ -43,7 +43,7 @@ Status: implemented
 - **继续用 `:has()`，只把字面量集中**：样式仍依赖 DSH 的父子结构与 `data-open` 的组合；改为打标记后，CSS 只依赖桥接写入的属性，结构变化只影响 `findSessionSlot`、`composerSeatOf`、`topChatFlowOf` 三个函数。
 - **保留 tablist，给 Chat 包一层插件元素当 tabpanel**：DSH 的 Chat 与 Composer 是 `conversation.session` 锚点下的兄弟节点，插件无法在不重排 DSH 结构的前提下包住它们。
 - **样式放进按需 chunk 并用 `deps` 预载**：alpha.4+ 支持 `deps`，但 chunk 只在被 require 后才算 active。rc.5 又不能同步 require 相对 chunk，需要多一层运行时探测，收益只是入口脚本少约 150 KB。选择直接放在入口注册上。代价是 rc.5 用户会重复下载这份 CSS：一次在脚本里，一次经 `<link>`。
-- **服务端按宿主线决定是否 index-inject**：Host 侧没有现成的「渲染器是否支持 meta 样式」判断，按版本号判断属于推测式分支。改由客户端在样式已安装时移除 link。
+- **服务端按宿主线决定是否 index-inject**：Host 侧没有现成的「渲染器是否支持 meta 样式」判断，按版本号判断属于推测式分支。改由客户端在样式已安装时移除 link。（该取舍已反转：真实模型 E2E 发现链接照样被下载，见 [按宿主能力决定是否注入工作台样式表](2026-12-13-index-inject-gated-by-host-capability.md)。）
 
 ## Consequences
 

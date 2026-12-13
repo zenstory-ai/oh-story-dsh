@@ -10,6 +10,7 @@ import { dramaLayoutScenario } from "./drama-layout.js";
 import { dramaScenario } from "./drama.js";
 import { firstRunScenario } from "./first-run.js";
 import { gameScenario } from "./game.js";
+import { longWriteGateScenario } from "./long-write-gate.js";
 import { packageScenario } from "./package.js";
 import { routesScenario } from "./routes.js";
 import { shadowedSkillScenario } from "./shadowed-skill.js";
@@ -27,6 +28,7 @@ export const SCENARIOS: readonly Scenario<SmokeWorld>[] = [
   routesScenario,
   workbenchGateScenario,
   storyScenario,
+  longWriteGateScenario,
   gameScenario,
   videoScenario,
   dramaScenario,

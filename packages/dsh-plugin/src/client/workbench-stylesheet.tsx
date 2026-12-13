@@ -43,15 +43,16 @@ function attachWorkbenchStylesheetListeners(doc: Document, link: HTMLLinkElement
 
 /**
  * Ensure the shared external workbench stylesheet is linked once in `<head>`.
- * DSH's `webserver/index-inject` injects `#oh-story-workbench-css` on initial HTML load;
- * this fallback handles dynamic plugin reloads, non-injected hosts, and transient 401/503 retries
- * without bundling CSS into JS.
+ * On 0.2.2-rc.5 the Host's `webserver/index-inject` injects `#oh-story-workbench-css` on initial HTML
+ * load (0.2.3-alpha.4+ hosts install the meta stylesheet instead and inject nothing; see
+ * `hostInstallsModuleStylesheets`). This fallback handles dynamic plugin reloads, non-injected
+ * hosts, and transient 401/503 retries without bundling CSS into JS.
  */
 export function ensureWorkbenchStylesheet(doc: Document | null | undefined): void {
   if (doc?.head == null || typeof doc.getElementById !== "function" || typeof doc.createElement !== "function") return;
   const existing = doc.getElementById(WORKBENCH_STYLESHEET_ID);
   // DSH 0.2.3-alpha.4 and later install the registration's `meta().stylesheets` as a `<style>`
-  // before any component mounts; the link (and the index-injected copy) is only for 0.2.2-rc.5,
+  // before any component mounts; the link (and the index-injected copy, which those Hosts no longer emit) is only for 0.2.2-rc.5,
   // whose module loader ignores `meta`. Exit: delete the link path with 0.2.2 support.
   if (typeof CSS === "object" && moduleStylesheet(doc, WORKBENCH_STYLESHEET_PLUGIN, WORKBENCH_STYLESHEET_PATH) !== null) {
     existing?.remove();

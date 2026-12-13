@@ -1,6 +1,7 @@
 /** Three-column geometry and the Chat anchor contract at wide, medium and compact widths. */
 
-import { COMPOSER_SEAT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
+import { dshAtLeast } from "../../native-dsh-helpers.js";
+import { COMPOSER_SEAT, SESSION_PANEL_RESERVE_PROBE } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import {
   WORKBENCH_SCROLLER,
   WORKBENCH_SESSION_SLOT,
@@ -50,6 +51,20 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`Invalid three-column geometry: ${JSON.stringify(geometry)}`);
   }
   const scrollerLocator = page.locator(WORKBENCH_SCROLLER);
+  // 0.2.3-alpha.4+ docks the Session panel by default (a fresh DSH home has no stored preference),
+  // and the docked panel asks DSH to pad the scrollport's end. The workbench cancels that inset:
+  // at 1440×900 the Chat column must reach the scrollport's end edge instead of leaving a blank strip.
+  if (dshAtLeast(world.dshVersion, "0.2.3-alpha.4")) {
+    const reserving = await page.locator(SESSION_PANEL_RESERVE_PROBE).count();
+    if (reserving === 0) throw new Error("The docked Session panel did not ask for an end reserve; the 1440px reserve check would prove nothing.");
+  }
+  const endReserve = await scrollerLocator.evaluate((element) => ({
+    paddingInlineEnd: Number.parseFloat(getComputedStyle(element).paddingInlineEnd),
+    contentRight: element.getBoundingClientRect().left + element.clientLeft + element.clientWidth
+  }));
+  if (endReserve.paddingInlineEnd > 0.5 || chatBox.x + chatBox.width < endReserve.contentRight - 2 || chatBox.width < 320) {
+    throw new Error(`The Session panel's end reserve squeezed the workbench at 1440px: ${JSON.stringify({ endReserve, chatBox })}`);
+  }
   if (await scrollerLocator.getAttribute("data-oh-story-layout") !== "wide") {
     throw new Error("Workbench did not derive its wide layout from the conversation container.");
   }

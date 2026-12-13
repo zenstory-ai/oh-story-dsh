@@ -5,8 +5,14 @@
  */
 import { createServer as createHttpServer } from "node:http";
 
+import { MUTATION_TOOL_ARGUMENTS } from "../../packages/dsh-plugin/src/tool-arguments.js";
+
 import {
   agentMutationContent,
+  applyPatchGateDenial,
+  applyPatchGateInput,
+  applyPatchGatePrompt,
+  applyPatchGateReply,
   agentMutationPath,
   agentMutationPrompt,
   agentMutationReply,
@@ -181,7 +187,21 @@ export async function startMockDeepSeek(): Promise<MockDeepSeek> {
       const productionIntentTurn = currentTurn.includes(productionIntentSmokePrompt);
       const roleChildTurn = serialized.includes(roleChildPrompt) && !serialized.includes(roleSmokePrompt);
       const hasToolResult = messages.slice(lastUserIndex + 1).some(isToolResult);
+      const applyPatchGateTurn = currentTurn.includes(applyPatchGatePrompt);
       let events: MessagesEvent[];
+      if (applyPatchGateTurn && !hasToolResult) {
+        const offered = ((payload as { readonly tools?: readonly { readonly name?: unknown }[] }).tools ?? []).some((tool) => tool.name === "apply_patch");
+        if (!offered) {
+          record("apply-patch-not-offered");
+          response.writeHead(422, { "content-type": "application/json" }).end('{"error":"the Session was not offered apply_patch"}');
+          return;
+        }
+        record("apply-patch-gate-start");
+      } else if (applyPatchGateTurn) {
+        // Only the gate's own denial, returned as the tool result, proves the hook read `input`.
+        const toolResults = JSON.stringify(messages.filter(isToolResult));
+        record(toolResults.includes(applyPatchGateDenial) ? "apply-patch-gate-denied" : `apply-patch-gate-not-denied:${toolResults.slice(0, 400)}`);
+      }
       if (roleChildTurn) {
         // DSH Web registers the file and shell tools in the preset scope, not globally (#167):
         // the child must still be offered them, and the Role restriction must still hide oh_story_role.
@@ -194,7 +214,11 @@ export async function startMockDeepSeek(): Promise<MockDeepSeek> {
           return;
         }
       }
-      if (roleChildTurn && !hasToolResult) {
+      if (applyPatchGateTurn && !hasToolResult) {
+        events = messagesToolCall("call_apply_patch_gate_smoke", "apply_patch", { [MUTATION_TOOL_ARGUMENTS.apply_patch.patch]: applyPatchGateInput });
+      } else if (applyPatchGateTurn) {
+        events = messagesText([applyPatchGateReply]);
+      } else if (roleChildTurn && !hasToolResult) {
         record("role-child-reference-start");
         events = messagesToolCall("call_oh_story_reference_smoke", "oh_story_bundled_reference", { reference: roleReference });
       } else if (roleChildTurn) {

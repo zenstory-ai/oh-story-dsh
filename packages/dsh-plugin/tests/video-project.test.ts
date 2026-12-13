@@ -184,6 +184,20 @@ describe("video recap project projection", () => {
     ]);
   });
 
+  it("names the parent folder when two subtitle files share a basename", () => {
+    const root = "video-recaps/two-srt";
+    const files = [
+      file(`${root}/sources/ep1.mp4`, "media", "video/mp4"),
+      file(`${root}/sources/阿青与灯塔.srt`),
+      file(`${root}/work/out/阿青与灯塔.srt`),
+      file(`${root}/work/out/burned.ass`)
+    ];
+    const labels = summarizeVideoProject(root, files).artifacts.filter((item) => item.kind === "subtitle").map((item) => item.label);
+    expect(labels).toHaveLength(3);
+    expect(labels).toEqual(expect.arrayContaining(["SRT 字幕（sources/阿青与灯塔.srt）", "SRT 字幕（out/阿青与灯塔.srt）", "ASS 字幕（burned.ass）"]));
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
   it("excludes timeline.overlays alpha assets from source/final previews, maps check.json.media to edited role, and falls back title to BRIEF.md / EDIT_PLAN.md", () => {
     const root = "video-recaps/overlay-case";
     const files = [

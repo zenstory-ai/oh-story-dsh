@@ -25,6 +25,8 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
   // A real first launch has no workspace or Session, so this page loads before the fixtures exist.
   const firstRunPage = await scope.newPage();
   const firstRunErrors = scope.tripwire.pageErrors;
+  const stylesheetRequests: string[] = [];
+  firstRunPage.on("request", (request) => { if (new URL(request.url()).pathname.endsWith("/api/oh-story/workbench.css")) stylesheetRequests.push(request.url()); });
   await firstRunPage.goto(world.tokenUrl, { waitUntil: "networkidle" });
   // The fresh Host always shows this notice, but its settings arrive after
   // the page loads. Wait for it instead of skipping a not-yet-mounted dialog.
@@ -43,11 +45,14 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
     if (styleLength < 10_000 || await workbenchLink.count() !== 0) {
       throw new Error(`Expected the renderer-installed workbench <style> and no link, found ${String(styleLength)} chars and ${String(await workbenchLink.count())} link(s).`);
     }
+    // Those Hosts install the stylesheet from the registration's meta, so the page never downloads it again.
+    if (stylesheetRequests.length !== 0) throw new Error(`DSH ${world.dshVersion} still requested the workbench stylesheet: ${JSON.stringify(stylesheetRequests)}`);
   } else {
     const workbenchStylesheetHref = await workbenchLink.getAttribute("href");
     if (workbenchStylesheetHref === null || !workbenchStylesheetHref.includes(`${apiPrefix}/workbench.css`) || await installedStyle.count() !== 0) {
       throw new Error(`Expected static workbench stylesheet link (${apiPrefix}/workbench.css) in head, found: ${String(workbenchStylesheetHref)}`);
     }
+    if (stylesheetRequests.length === 0) throw new Error("DSH 0.2.2-rc.5 ignores meta().stylesheets, yet the page never requested the workbench stylesheet.");
   }
   const stylesheetResponse = await dshFetch(`${origin}/${apiPrefix}/workbench.css`);
   if (!stylesheetResponse.ok || !(stylesheetResponse.headers.get("content-type") ?? "").includes("text/css")) {

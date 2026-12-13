@@ -544,13 +544,23 @@ export function summarizeVideoProject(
     nextArtifact = cutMode ? "clip_plan.json" : "narration.json";
   }
 
+  // Two subtitle files can share a name in different folders (a draft and the burned-in copy);
+  // their labels then name the parent folder too, so the list never shows two identical entries.
+  const subtitleNameCounts = new Map<string, number>();
+  for (const file of projectFiles) {
+    const name = file.path.split("/").at(-1) ?? "";
+    if (SUBTITLE_EXTENSIONS.has(extname(name).toLocaleLowerCase())) subtitleNameCounts.set(name, (subtitleNameCounts.get(name) ?? 0) + 1);
+  }
+  const subtitleName = (path: string, name: string): string => (subtitleNameCounts.get(name) ?? 0) > 1
+    ? path.split("/").slice(-2).join("/")
+    : name;
   const artifacts = projectFiles.flatMap((file): VideoArtifactSummary[] => {
     const name = file.path.split("/").at(-1) ?? "";
     const meta = ARTIFACT_META[name];
     if (meta !== undefined) return [{ ...meta, path: file.path, version: file.version }];
     const extension = extname(name).toLocaleLowerCase();
-    if (extension === ".srt") return [{ label: `SRT 字幕（${name}）`, kind: "subtitle", path: file.path, version: file.version }];
-    if (extension === ".ass") return [{ label: `ASS 字幕（${name}）`, kind: "subtitle", path: file.path, version: file.version }];
+    if (extension === ".srt") return [{ label: `SRT 字幕（${subtitleName(file.path, name)}）`, kind: "subtitle", path: file.path, version: file.version }];
+    if (extension === ".ass") return [{ label: `ASS 字幕（${subtitleName(file.path, name)}）`, kind: "subtitle", path: file.path, version: file.version }];
     return [];
   }).sort((left, right) => left.path.localeCompare(right.path, "zh-Hans-CN"));
 

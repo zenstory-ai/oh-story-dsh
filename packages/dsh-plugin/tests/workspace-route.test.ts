@@ -96,6 +96,8 @@ function createHarness(
     readonly live?: readonly string[];
     /** Replace the `agent` lookup, e.g. to reject with a DSH RemoteError. */
     readonly lookup?: (id: string) => Promise<unknown>;
+    /** The Host's `clientModules` service, when the test stands one in. */
+    readonly clientModules?: unknown;
   } = {}
 ) {
   let handler!: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -123,7 +125,7 @@ function createHarness(
   const live = new Set(options.live ?? ["sess-1"]);
   const lookupResolve = vi.fn(options.lookup ?? (async (id: string) => id === "sess-1" ? agent : undefined));
   const context = {
-    get: (key: string) => key === "agents" ? { get: (id: string) => live.has(id) ? agent : undefined } : undefined,
+    get: (key: string) => key === "agents" ? { get: (id: string) => live.has(id) ? agent : undefined } : key === "clientModules" ? options.clientModules : undefined,
     effect: (fn: () => (() => void | Promise<void>) | void) => {
       const cleanup = fn();
       if (cleanup !== undefined) cleanups.push(cleanup);
@@ -845,7 +847,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(previewStatus).toBe(200);
     expect(Buffer.concat(chunks).toString("utf8")).toContain("OK");
 
-    // 2. index-inject always emits canonical api/oh-story/workbench.css.
+    // 2. index-inject emits canonical api/oh-story/workbench.css on a Host without module stylesheets.
     const injected: unknown[] = [];
     for (const listener of harness.indexInjectListeners) listener(injected);
     expect(injected).toContainEqual(expect.objectContaining({
@@ -862,5 +864,22 @@ describe("workspace route security, media, scanning, and preflight", () => {
     } finally {
       resetWorkbenchStylesheetCache();
     }
+  });
+
+  it("links the workbench stylesheet only on hosts whose renderer ignores meta().stylesheets", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-css-inject-"));
+    const injected = (clientModules: unknown): unknown[] => {
+      const harness = createHarness(root, makeLocalFs(root), { clientModules });
+      const table: unknown[] = [];
+      for (const listener of harness.indexInjectListeners) listener(table);
+      return table;
+    };
+    const link = expect.objectContaining({ html: expect.stringContaining('id="oh-story-workbench-css"') });
+    // 0.2.2-rc.5: `clientModules` has graph() but no graphFor(); its loader ignores meta.
+    expect(injected({ graph: () => ({}) })).toContainEqual(link);
+    expect(injected(undefined)).toContainEqual(link);
+    // 0.2.3-alpha.4 and 0.3.0-rc.1: the renderer installs the meta stylesheet itself.
+    expect(injected({ graph: () => ({}), graphFor: () => ({}) })).toEqual([]);
+    await rm(root, { recursive: true, force: true });
   });
 });

@@ -172,6 +172,12 @@
   position: relative;
   scrollbar-gutter: stable;
   scroll-padding-bottom: calc(max(var(--dsh-composer-height, 152px), var(--oh-story-composer-height, 0px)) + 16px);
+  /* DSH 0.2.3-alpha.4+ pads this scrollport's end by --dsh-chat-end-inset while the docked Session
+     panel asks for room (on by default), which moved the centred transcript aside and left a blank
+     strip beside the workbench's three columns. The workbench owns this geometry: no end inset here
+     or below (the Chat aside layer reaches back across it). */
+  --dsh-chat-end-inset: 0px;
+  padding-inline-end: 0;
 }
 
 /* Keep the final Chat flow above the overlapping official Composer. */
@@ -341,8 +347,9 @@
 }
 .oh-game-tabs button:hover,
 .oh-game-mobile-switcher button:hover { color: var(--dsw-alias-label-primary); }
+/* Real tabs state selection with aria-selected; the narrow 制作/文稿/对话 switch is a group of pressed-state toggles. */
 .oh-game-tabs button[aria-selected="true"],
-.oh-game-mobile-switcher button[aria-selected="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-button-ghost-active-fill); box-shadow: 0 1px 2px rgb(0 0 0 / 7%); font-weight: 600; }
+.oh-game-mobile-switcher button[aria-pressed="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-button-ghost-active-fill); box-shadow: 0 1px 2px rgb(0 0 0 / 7%); font-weight: 600; }
 .oh-game-panels,
 .oh-game-panel {
   display: flex;
@@ -354,12 +361,15 @@
 }
 .oh-game-panel[hidden] { display: none; }
 
+/* A column, not a grid: up to three banners (fullscreen notice, new version, runtime error) stack
+   above the status bar, and the stage takes the rest. Each child spans the shell's width, so an
+   unbreakable URL in a banner cannot widen the preview past its panel. */
 .oh-game-preview-shell {
-  display: grid;
+  display: flex;
   min-width: 0;
   min-height: 0;
   flex: 1;
-  grid-template-rows: 40px minmax(0, 1fr);
+  flex-direction: column;
   position: relative;
   overflow: hidden;
   border-top: 2px solid var(--game-accent);
@@ -367,8 +377,11 @@
 }
 .oh-game-preview-shell[data-state="building"] { border-top-color: var(--game-warning); animation: oh-game-build-line 1.4s linear infinite; }
 .oh-game-preview-shell[data-state="error"] { border-top-color: var(--game-danger); }
+.oh-game-preview-shell > * { flex: none; min-width: 0; }
 .oh-game-preview-status {
+  box-sizing: border-box;
   display: flex;
+  height: var(--oh-game-status-height, 40px);
   min-width: 0;
   align-items: center;
   justify-content: space-between;
@@ -397,12 +410,12 @@
 .oh-game-preview-status button:hover { background: rgb(255 255 255 / 11%); }
 .oh-game-reload { display: inline-flex; align-items: center; gap: 5px; }
 .oh-game-reload b { font: inherit; font-weight: 500; }
-.oh-game-iframe-stage { position: relative; display: grid; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; background: var(--game-stage); }
+.oh-game-preview-shell > .oh-game-iframe-stage { position: relative; display: grid; flex: 1 1 0; width: 100%; height: auto; min-width: 0; min-height: 0; overflow: hidden; background: var(--game-stage); }
 .oh-game-preview-shell iframe { width: 100%; height: 100%; min-width: 0; min-height: 0; border: 0; background: var(--game-stage); }
-.oh-game-runtime-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--game-danger) 35%, var(--os-border)); color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--game-danger) 10%, var(--dsw-alias-bg-base)); font-size: 11px; }
+.oh-game-runtime-error { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--game-danger) 35%, var(--os-border)); color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--game-danger) 10%, var(--dsw-alias-bg-base)); font-size: 11px; }
 .oh-game-runtime-error-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .oh-game-runtime-error-copy strong { color: var(--dsw-alias-state-error-primary, var(--game-danger)); font-weight: 600; }
-.oh-game-runtime-error-copy span { display: -webkit-box; overflow: hidden; color: var(--dsw-alias-label-secondary); -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.oh-game-runtime-error-copy span { display: -webkit-box; overflow: hidden; color: var(--dsw-alias-label-secondary); -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .oh-game-runtime-error-list { margin: 6px 0 0; padding-left: 18px; max-height: 120px; overflow: auto; color: var(--dsw-alias-label-secondary); font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .oh-game-runtime-error-list li { margin: 2px 0; overflow-wrap: anywhere; }
 .oh-game-workspace-error { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--game-danger) 35%, var(--os-border)); color: var(--dsw-alias-state-error-primary, var(--game-danger)); background: color-mix(in srgb, var(--game-danger) 10%, var(--dsw-alias-bg-base)); font-size: 12px; }
@@ -624,13 +637,16 @@
 .oh-story-editor > header {
   min-height: 44px;
   flex: none;
+  flex-wrap: wrap;
+  row-gap: 4px;
   padding: 0 14px;
   border-bottom: 1px solid var(--os-border);
 }
 
 .oh-story-editor-path {
   overflow: hidden;
-  min-width: 0;
+  /* Keep a readable stub of the file name beside 保存 / ✓ 已保存 and the view tabs. */
+  min-width: min(5em, 100%);
   flex: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1138,6 +1154,9 @@
   box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
 }
 [data-oh-story-scroller][data-oh-story-workbench="story"][data-oh-story-layout="compact"] .oh-game-mobile-switcher button { min-width: 48px; min-height: 28px; }
+/* The sticky 文稿/对话 (制作/对话) pill sits over the top of the transcript; start the first line below it. */
+[data-oh-story-scroller][data-oh-story-workbench="story"][data-oh-story-layout="compact"][data-oh-studio-pane="chat"] [data-oh-story-chat-flow],
+[data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"][data-oh-studio-pane="chat"] [data-oh-story-chat-flow] { padding-top: 52px; }
 [data-oh-story-scroller][data-oh-story-workbench="story"][data-oh-story-layout="compact"] .oh-story-compact-bar { display: flex; flex-wrap: wrap; }
 [data-oh-story-scroller][data-oh-story-workbench="story"][data-oh-story-layout="compact"] .oh-story-tree > .oh-story-workbench-nav { display: none; }
 [data-oh-story-scroller][data-oh-story-workbench="story"][data-oh-story-layout="compact"] .oh-story-tree {
@@ -1254,7 +1273,7 @@
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-tabs { grid-column: 2; grid-row: 1; width: fit-content; justify-self: end; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-mode-tabs button,
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-tabs button { min-height: 44px; }
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-preview-shell { grid-template-rows: 46px minmax(0, 1fr); }
+[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-preview-shell { --oh-game-status-height: 46px; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-preview-status button { min-height: 36px; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-reload b { display: none; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-preview-status { padding-left: 8px; }
@@ -1308,6 +1327,12 @@
   .oh-game-tabs,
   .oh-game-mode-tabs,
   .oh-game-mobile-switcher { border-width: 2px; }
+}
+
+/* Forced colors drop the pressed fill, so the pressed toggle keeps a system-colour outline and weight. */
+@media (forced-colors: active) {
+  .oh-game-mobile-switcher button[aria-pressed="true"],
+  .oh-game-tabs button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 [data-oh-story-layout="compact"] .oh-story-production-summary { display: none; }
 [data-oh-story-layout="compact"] .oh-story-production-bar { flex-wrap: wrap; padding-inline: 4px; }
@@ -1477,7 +1502,21 @@
 [data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"][data-oh-studio-pane="studio"]
   > [data-oh-story-composer],
 [data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"][data-oh-studio-pane="chat"] .oh-video-studio { display: none; }
-[data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"] .oh-game-mobile-switcher { display: flex; position: absolute; top: 8px; right: 8px; z-index: 20; border-color: var(--dsw-alias-border-l1); box-shadow: 0 4px 14px rgb(0 0 0 / 12%); }
+[data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"][data-oh-studio-pane="chat"][data-oh-story-open] { overflow-y: auto; }
+/* Sticky in the scrollport's single cell, as in the novel workbench: it stays put while 对话 scrolls the transcript. */
+[data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"] .oh-game-mobile-switcher {
+  display: flex;
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  justify-self: end;
+  position: sticky;
+  top: 6px;
+  margin: 6px 8px 0 0;
+  z-index: 20;
+  border-color: var(--dsw-alias-border-l1);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+}
 [data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"] .oh-video-toolbar { min-height: 142px; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px 44px 38px; align-content: center; gap: 2px 6px; padding: 4px 8px; }
 [data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"] .oh-video-toolbar > .oh-workbench-cluster { grid-column: 1 / -1; grid-row: 1; width: fit-content; }
 [data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"] .oh-video-tabs { grid-column: 2; grid-row: 2; justify-self: end; }
@@ -1646,10 +1685,7 @@
 .oh-game-documents select:focus-visible,
 .oh-game-documents textarea:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .oh-game-play-panel { gap: 15px; box-sizing: border-box; padding: 22px 24px 14px; background: var(--dsw-alias-bg-layer-1); }
-.oh-game-play-panel > .oh-game-preview-shell { min-height: 180px; border: 1px solid var(--os-border); border-radius: 8px; grid-template-rows: 40px minmax(0, 1fr); box-shadow: 0 2px 12px rgb(0 0 0 / 3%); }
-.oh-game-play-panel > .oh-game-preview-shell[data-update="pending"],
-.oh-game-play-panel > .oh-game-preview-shell[data-runtime-error] { grid-template-rows: auto 40px minmax(0, 1fr); }
-.oh-game-play-panel > .oh-game-preview-shell[data-update="pending"][data-runtime-error] { grid-template-rows: auto auto 40px minmax(0, 1fr); }
+.oh-game-play-panel > .oh-game-preview-shell { --oh-game-status-height: 40px; min-height: 180px; border: 1px solid var(--os-border); border-radius: 8px; box-shadow: 0 2px 12px rgb(0 0 0 / 3%); }
 .oh-game-preview-shell:fullscreen { border: 0; border-radius: 0; width: 100%; height: 100%; }
 .oh-game-preview-status { color: var(--dsw-alias-label-secondary); border-bottom: 1px solid var(--os-border); background: var(--dsw-alias-bg-base); }
 .oh-game-preview-status button { min-height: 28px; border-color: var(--os-border); color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-base); font-size: 10px; }
@@ -1679,7 +1715,8 @@
 .oh-game-document-body > header > div:last-child { display: flex; align-items: center; gap: 6px; }
 .oh-game-draft-label { display: block; margin-top: 8px; color: var(--dsw-alias-label-secondary); font-size: 10px; }
 .oh-game-document-body > textarea { display: block; box-sizing: border-box; width: 100%; min-height: 240px; flex: 1; resize: none; border: 0; padding: 24px 28px 40px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font: 13px/1.9 var(--dsw-font-family); outline-offset: -3px; }
-.oh-game-document-body > .oh-story-markdown { min-width: 0; overflow: visible; padding: 24px 28px 35px; font-size: 13px; }
+/* The body scrolls as a whole: the article keeps its full height instead of shrinking under the source footer. */
+.oh-game-document-body > .oh-story-markdown { flex: none; min-width: 0; min-height: auto; overflow: visible; padding: 24px 28px 35px; font-size: 13px; }
 .oh-game-document-source { flex: none; padding: 15px 27px 20px; border-top: 1px solid var(--os-border); color: var(--dsw-alias-label-secondary); font-size: 10px; }
 .oh-game-document-source summary { cursor: pointer; }
 .oh-game-document-source code { display: block; margin-top: 12px; overflow-wrap: anywhere; }
@@ -1710,17 +1747,11 @@
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-tabs button { min-height: 31px; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-project { min-width: 0; max-width: none; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-project select { min-height: 32px; }
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-play-panel > .oh-game-preview-shell { grid-template-rows: 40px minmax(0, 1fr); }
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-play-panel > .oh-game-preview-shell[data-update="pending"],
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-play-panel > .oh-game-preview-shell[data-runtime-error] { grid-template-rows: auto 40px minmax(0, 1fr); }
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-play-panel > .oh-game-preview-shell[data-update="pending"][data-runtime-error] { grid-template-rows: auto auto 40px minmax(0, 1fr); }
+[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-play-panel > .oh-game-preview-shell { --oh-game-status-height: 40px; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-preview-status button { min-height: 28px; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-preview-status { gap: 5px; padding-inline: 7px; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-studio[data-oh-game-narrow] .oh-game-preview-status { flex-wrap: wrap; align-content: center; padding-block: 4px; }
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-studio[data-oh-game-narrow] .oh-game-preview-shell { grid-template-rows: 72px minmax(0, 1fr); }
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-studio[data-oh-game-narrow] .oh-game-preview-shell[data-update="pending"],
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-studio[data-oh-game-narrow] .oh-game-preview-shell[data-runtime-error] { grid-template-rows: auto 72px minmax(0, 1fr); }
-[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-studio[data-oh-game-narrow] .oh-game-preview-shell[data-update="pending"][data-runtime-error] { grid-template-rows: auto auto 72px minmax(0, 1fr); }
+[data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-studio[data-oh-game-narrow] .oh-game-preview-shell { --oh-game-status-height: 72px; }
 
 .oh-story-context-fallback { position:fixed;z-index:30;left:18px;bottom:18px;box-sizing:border-box;width:min(400px,calc(100vw - 36px));max-height:45dvh;overflow:auto;padding:16px;border:1px solid var(--dsw-alias-border-l2,#dbe2ed);border-radius:10px;box-shadow:0 8px 32px rgb(0 0 0 / 14%);color:var(--dsw-alias-label-primary,#222);background:var(--dsw-alias-bg-base,#fff);font:12px/1.8 var(--dsw-font-family,system-ui); }
 .oh-story-context-fallback header { display:flex;align-items:center;justify-content:space-between;gap:15px; }.oh-story-context-fallback strong { font-size:13px; }.oh-story-context-fallback button { cursor:pointer;border:1px solid var(--dsw-alias-border-l2,#dbe2ed);border-radius:5px;padding:4px 9px;color:inherit;background:var(--dsw-alias-bg-layer-1,#f6f7fa);font:inherit; }.oh-story-context-fallback header button { border:0;background:transparent;font-size:18px; }.oh-story-context-fallback p { margin:9px 0;color:var(--dsw-alias-label-secondary,#697386); }.oh-story-context-fallback summary { margin-top:10px;cursor:pointer; }.oh-story-context-fallback pre { white-space:pre-wrap;overflow-wrap:anywhere;font:inherit; }.oh-story-context-fallback button:focus-visible,.oh-story-context-fallback summary:focus-visible { outline:2px solid var(--dsw-alias-state-business-primary,#668be3);outline-offset:2px; }

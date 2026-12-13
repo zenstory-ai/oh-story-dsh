@@ -66,7 +66,7 @@ const ADAPTER_OPTIONAL_ENV_NOTES: Readonly<Record<string, readonly OptionalEnvDe
     {
       name: "OPENAI_IMAGE_MODEL",
       label: "默认图片模型",
-      note: "Drama 0.13.0 不再硬编码模型版本；未设置时须在任务 parameters.model 中显式指定模型 ID。"
+      note: "Drama 不硬编码模型版本；未设置时须在任务 parameters.model 中显式指定模型 ID。"
     },
     {
       name: "OPENAI_BASE_URL",
@@ -92,7 +92,7 @@ const ADAPTER_OPTIONAL_ENV_NOTES: Readonly<Record<string, readonly OptionalEnvDe
     {
       name: "MINIMAX_MUSIC_MODEL",
       label: "默认音乐模型",
-      note: "Drama 0.13.0 不再硬编码模型版本；未设置时须在任务 parameters.model 中显式指定模型 ID。"
+      note: "Drama 不硬编码模型版本；未设置时须在任务 parameters.model 中显式指定模型 ID。"
     },
     {
       name: "MINIMAX_BASE_URL",

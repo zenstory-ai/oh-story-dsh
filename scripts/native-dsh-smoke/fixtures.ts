@@ -38,6 +38,12 @@ export const agentMutationReply = "测试文件已通过 write 工具创建。";
 export const plainProjectName = "plain-workspace";
 export const plainPrompt = "PLAIN_WORKSPACE_SMOKE：确认这是一个没有创作项目的普通 DSH workspace。";
 export const plainReply = "这是一个普通 workspace，没有创作项目。";
+export const applyPatchGatePrompt = "APPLY_PATCH_GATE_SMOKE：请使用 apply_patch 新建第 99 章正文。";
+export const applyPatchGatePath = "正文/第099章_补丁越界.md";
+/** DSH's `apply_patch` takes the whole patch as `input` (0.2.3-alpha.4+; 0.2.2-rc.5's Standard preset does not offer it). */
+export const applyPatchGateInput = `*** Begin Patch\n*** Add File: ${applyPatchGatePath}\n+# 第99章 补丁越界\n+\n+没有细纲的正文不应落盘。\n*** End Patch`;
+export const applyPatchGateDenial = "Oh Story 阻止写入第 99 章";
+export const applyPatchGateReply = "APPLY_PATCH_GATE_RESULT：第 99 章正文被细纲门禁拦下。";
 export const plainWritePrompt = "PLAIN_WRITE_SMOKE：请使用 write 工具在这个 workspace 中创建小说正文文件。";
 export const plainWritePath = "正文/第001章_通用会话.md";
 export const plainWriteContent = "# 通用会话中的第一章\n\n创作文件出现后，工作台才接管这次对话的布局。\n";

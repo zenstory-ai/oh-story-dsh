@@ -10,13 +10,15 @@ test("a DSH selector or variable outside the ledger is a violation", () => {
     "scripts/native-dsh-smoke.ts:2 data-slot=",
     "scripts/native-dsh-smoke.ts:3 class*="
   ]);
-  assert.deepEqual(domLiteralViolations("packages/dsh-plugin/src/client/plugin.css", "x { height: var(--dsh-chat-end-inset); }"), [
-    "packages/dsh-plugin/src/client/plugin.css:1 --dsh-chat-end-inset"
+  assert.deepEqual(domLiteralViolations("packages/dsh-plugin/src/client/plugin.css", "x { height: var(--dsh-chat-content-width); }"), [
+    "packages/dsh-plugin/src/client/plugin.css:1 --dsh-chat-content-width"
   ]);
 });
 
 test("ledger variables in stylesheets, plugin-owned attributes and the ledger itself pass", () => {
   assert.deepEqual(domLiteralViolations("packages/dsh-plugin/src/client/plugin.css", "x { top: var(--dsh-composer-height, 152px); }"), []);
+  // The workbench cancels DSH's end reserve inset on its scrollport; the ledger lists it.
+  assert.deepEqual(domLiteralViolations("packages/dsh-plugin/src/client/plugin.css", "x { --dsh-chat-end-inset: 0px; }"), []);
   assert.deepEqual(domLiteralViolations("packages/dsh-plugin/src/client/x.tsx", '<main data-oh-chat-open="true" data-oh-story-composer="" />'), []);
   assert.deepEqual(domLiteralViolations(DOM_LEDGER_PATH, 'export const X = "[data-composer-seat]";'), []);
   // A TypeScript file must import the constant even for a ledger variable.
