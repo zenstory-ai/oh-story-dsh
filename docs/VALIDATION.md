@@ -1,6 +1,22 @@
 # Validation
 
-Candidate: `@oh-story/dsh` 0.1.32 on DeepSeek Harness `0.2.2-rc.5` (default) and `0.2.3-alpha.4` (alpha). Local aggregate acceptance passed on 2026-12-07.
+Candidate: `@oh-story/dsh` 0.1.33 on DeepSeek Harness `0.2.2-rc.5` (default), `0.2.3-alpha.4` (alpha), and `0.3.0-rc.1` (next). Local aggregate acceptance passed on 2026-12-13.
+
+## 0.1.33 release evidence
+
+0.1.33 syncs Drama Skills `0.14.1` (`fae8c424cfce`, #170), adds DeepSeek Harness `0.3.0-rc.1` (#172: tools declare both `environment` and `host`, `rewind` children may open the editor, `side` sessions never do), fixes the `apply_patch` write gate (DSH passes the patch as `input`), and implements the architecture review: `dsh-hosts.json` as the single source of host lines, a three-line type-check matrix, 10 peers instead of 25, `oh_story_media_run` for provider keys that DSH scrubs from the Agent shell, shadowed-Skill detection, preview origin isolation and a `{ code, message }` error contract, a DSH DOM ledger, host-gated stylesheet delivery, and a scenario-based packaged smoke with a DSH console tripwire. The `0.2.3` lower bound moves from `alpha.3` to `alpha.4`. Oh Story `0.13.2`, NovelToGame `0.9.0`, and video-recap-skills `0.9.0` are unchanged.
+
+### Local evidence
+
+- Upstream parity: Oh Story `0.13.2` (14 Skills, 7 Roles, `agents_version` 47); Drama Skills `0.14.1` (`fae8c424cfce`, 12 Skills, 9 compiled scripts, including `happywan.md`); NovelToGame `0.9.0` (`48328cd756cd`); video-recap-skills `0.9.0` (`94994e217078`).
+- On 2026-12-13, `pnpm verify` passed on the final tree: lint, typecheck, `typecheck:hosts` on all three lines, 4/4 parity checks, DSH boundary (133 non-plugin files; DSH DOM hooks only through the ledger), `hosts:check`, release/upstream/hosts script tests, 463 unit/contract tests, and the build with its packaging, import, and size checks.
+- Packaged real-Chrome smoke, run sequentially: `pnpm test:dsh:next` (`0.3.0-rc.1`) and `pnpm test:dsh:alpha` (`0.2.3-alpha.4`) passed 14/14 scenarios; `pnpm test:dsh` (`0.2.2-rc.5`) passed 13/13, with `long-write-gate` not applicable because the rc.5 Standard preset does not offer `apply_patch`. Negative controls with the 1440px reserve, pressed-toggle, and stylesheet fixes removed failed exactly on the new assertions.
+- `pnpm test:dsh:real` with a real DeepSeek key returned `ok: true` on all three lines (`deepseek-official/deepseek-flash`, both required Roles successful, project unchanged).
+- Real-model browser walkthrough on a packed install of DSH `0.3.0-rc.1`, each run checked by an independent verifier: 小说 (welcome card → 1,635-character short story, a two-paragraph `apply_patch` rewrite followed live in the editor, a manual save persisted, a long-form chapter written after its outline), 短剧 (script, 12-entry visual bible, and a 24-shot storyboard rendered on the canvas; paid generation declined), 游戏 (NovelToGame build playable in the preview, `qa/verification.json` PASS on all six checks, quick-save surviving a reload), and 视频 (self-made Mandarin source, local whisper-cli transcript, narration, burned subtitles, and a 9:16 `final.mp4` playing in the preview). It found a 285px session-panel reserve on `0.3.0-rc.1`/`0.2.3-alpha.4`, a narrow toggle with no pressed style, a still-fetched `workbench.css`, and several layout defects; all were fixed and re-checked in real browsers on all three lines, including the `apply_patch` gate blocking a chapter without its outline on `0.3.0-rc.1` and the environment panels reporting keys set only in the DSH process.
+
+### Release gates
+
+- **Local aggregate acceptance:** passed 2026-12-13 (`pnpm verify:release`, `pnpm test:dsh:real` on all three lines, `node scripts/release.mjs check --tag v0.1.33`, `pnpm upstream:updates`).
 
 ## 0.1.32 release evidence
 
