@@ -198,6 +198,18 @@ describe("video recap project projection", () => {
     expect(new Set(labels).size).toBe(labels.length);
   });
 
+  it("adds folders until same-named subtitles under same-named parents differ", () => {
+    const root = "video-recaps/deep-srt";
+    const files = [
+      file(`${root}/a/out/x.srt`),
+      file(`${root}/b/out/x.srt`),
+      file(`${root}/c/x.srt`)
+    ];
+    const labels = summarizeVideoProject(root, files).artifacts.filter((item) => item.kind === "subtitle").map((item) => item.label);
+    expect(labels).toEqual(expect.arrayContaining(["SRT 字幕（a/out/x.srt）", "SRT 字幕（b/out/x.srt）", "SRT 字幕（c/x.srt）"]));
+    expect(new Set(labels).size).toBe(3);
+  });
+
   it("excludes timeline.overlays alpha assets from source/final previews, maps check.json.media to edited role, and falls back title to BRIEF.md / EDIT_PLAN.md", () => {
     const root = "video-recaps/overlay-case";
     const files = [

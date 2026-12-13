@@ -44,6 +44,10 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, ".oh-game-preview-shell > *")).toContain("min-width: 0");
     expect(declarations(sheet, ".oh-game-preview-shell > .oh-game-iframe-stage")).toContain("flex: 1 1 0");
     expect(declarations(sheet, ".oh-game-runtime-error-copy span")).toContain("overflow-wrap: anywhere");
+    expect(declarations(sheet, ".oh-game-runtime-error")).toContain("flex-wrap: wrap");
+    const actions = declarations(sheet, ".oh-game-runtime-error-actions");
+    expect(actions).toContain("flex-wrap: wrap");
+    expect(actions).not.toContain("flex: none");
   });
 
   it("fits the final video, of any aspect, inside the player stage", () => {

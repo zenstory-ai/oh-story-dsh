@@ -545,15 +545,24 @@ export function summarizeVideoProject(
   }
 
   // Two subtitle files can share a name in different folders (a draft and the burned-in copy);
-  // their labels then name the parent folder too, so the list never shows two identical entries.
-  const subtitleNameCounts = new Map<string, number>();
+  // their labels then name as many parent folders as it takes to tell them apart, so the list
+  // never shows two identical entries.
+  const subtitlePathsByName = new Map<string, string[]>();
   for (const file of projectFiles) {
     const name = file.path.split("/").at(-1) ?? "";
-    if (SUBTITLE_EXTENSIONS.has(extname(name).toLocaleLowerCase())) subtitleNameCounts.set(name, (subtitleNameCounts.get(name) ?? 0) + 1);
+    if (!SUBTITLE_EXTENSIONS.has(extname(name).toLocaleLowerCase())) continue;
+    subtitlePathsByName.set(name, [...(subtitlePathsByName.get(name) ?? []), file.path]);
   }
-  const subtitleName = (path: string, name: string): string => (subtitleNameCounts.get(name) ?? 0) > 1
-    ? path.split("/").slice(-2).join("/")
-    : name;
+  const subtitleName = (path: string, name: string): string => {
+    const siblings = (subtitlePathsByName.get(name) ?? []).filter((other) => other !== path);
+    if (siblings.length === 0) return name;
+    const segments = path.split("/");
+    for (let depth = 2; depth < segments.length; depth += 1) {
+      const suffix = segments.slice(-depth).join("/");
+      if (siblings.every((other) => other !== suffix && !other.endsWith(`/${suffix}`))) return suffix;
+    }
+    return path;
+  };
   const artifacts = projectFiles.flatMap((file): VideoArtifactSummary[] => {
     const name = file.path.split("/").at(-1) ?? "";
     const meta = ARTIFACT_META[name];

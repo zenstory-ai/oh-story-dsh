@@ -33,4 +33,4 @@ Status: implemented
 - `tests/workspace-route.test.ts`：`clientModules` 缺失或只有 `graph()` 时注入 `<link>`；有 `graphFor()` 时不注入任何行。
 - 打包冒烟 first-run：alpha.4 与 rc.1 上整页加载期间 `/api/oh-story/workbench.css` 请求数为 0；rc.5 上至少一次，且 `<head>` 里有该链接。
 
-来源：本笔记随「fix: real-model E2E findings for 0.1.33」提交。
+来源：0dc39a2（fix: real-model E2E findings for 0.1.33）。

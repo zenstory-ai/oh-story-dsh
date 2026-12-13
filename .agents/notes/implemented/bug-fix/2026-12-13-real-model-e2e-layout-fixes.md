@@ -17,9 +17,9 @@ Status: implemented
 
 - **取消 end inset**：`[data-oh-story-scroller][data-oh-story-open]` 加 `padding-inline-end: 0` 与 `--dsh-chat-end-inset: 0px`。后者是可继承的注册属性，Chat 侧栏层的负外边距随之归零。`--dsh-chat-end-inset` 与冒烟专用的 `[data-session-panel-reserve]` 都登记进 `dsh-dom-contract.ts`。不改 `--dsh-chat-end-reserve`：它不可继承，只在 `[data-conversation-content]` 上读取，而插件不给那个元素打标记。
 - 按下状态改选 `.oh-game-mobile-switcher button[aria-pressed="true"]`，真正的标签页仍用 `aria-selected`。`forced-colors` 下加系统色描边。
-- 游戏试玩外壳改为 flex 列：横幅不伸缩、`min-width: 0`；状态栏高度取 `--oh-game-status-height`（默认 40px，紧凑 46px，窄屏 72px），替代原来按 `data-update` / `data-runtime-error` 组合写的 `grid-template-rows`；舞台用 `flex: 1 1 0`。错误文本 `overflow-wrap: anywhere`。新版本已就绪且有运行期错误时，「载入新版本」放进错误栏，独立横幅不再重复显示。不自动载入，以免打断正在进行的试玩。
+- 游戏试玩外壳改为 flex 列：横幅不伸缩、`min-width: 0`；状态栏高度取 `--oh-game-status-height`（默认 40px，紧凑 46px，窄屏 72px），替代原来按 `data-update` / `data-runtime-error` 组合写的 `grid-template-rows`；舞台用 `flex: 1 1 0`。错误文本 `overflow-wrap: anywhere`。新版本已就绪且有运行期错误时，「载入新版本」放进错误栏，独立横幅不再重复显示；错误栏与按钮组可换行（`flex-wrap: wrap`，按钮组不再 `flex: none`），窄面板里四个按钮放不下时换行而不是挤掉报错文字。不自动载入，以免打断正在进行的试玩。
 - 成片 `<video>` 绝对定位铺满舞台，`object-fit: contain`。
-- 文稿正文 `flex: none; min-height: auto`。视频窄屏切换按小说的做法改为 sticky，「对话」中滚动容器可纵向滚动。两个工作台在「对话」里给顶层对话流加 52px 上内边距。编辑器文件名 `min-width: min(5em, 100%)`，标题行可换行。同名字幕在标签里带上父目录。删除 `allowFullScreen`。环境说明去掉版本号。
+- 文稿正文 `flex: none; min-height: auto`。视频窄屏切换按小说的做法改为 sticky，「对话」中滚动容器可纵向滚动。两个工作台在「对话」里给顶层对话流加 52px 上内边距。编辑器文件名 `min-width: min(5em, 100%)`，标题行可换行。同名字幕在标签里带上父目录，父目录也同名时继续向上加段直到唯一。删除 `allowFullScreen`。环境说明去掉版本号。
 - **测试**：新增 `tests/workbench-css-contract.test.ts`，固定以上样式契约。打包冒烟新增四项：
   - drama-layout：在 1440×900 下，alpha.4+ 必须存在发出预留请求的探针，滚动容器的 `padding-inline-end` 为 0，对话栏右缘到达内容区右缘，宽度不小于 320px。
   - 窄屏切换契约：按下与未按下两项的计算样式（背景、颜色、字重）必须不同。
@@ -43,4 +43,4 @@ Status: implemented
 - `tests/workbench-css-contract.test.ts`、`tests/video-project.test.ts`（同名字幕）、`scripts/dsh-dom-literals.test.ts`（样式表可写 `--dsh-chat-end-inset`）。
 - 打包冒烟 `pnpm test:dsh:next`、`pnpm test:dsh:alpha`、`pnpm test:dsh`。
 
-来源：本笔记随「fix: real-model E2E findings for 0.1.33」提交。
+来源：0dc39a2（fix: real-model E2E findings for 0.1.33）；评审修正随「fix: address review of E2E findings」提交。
