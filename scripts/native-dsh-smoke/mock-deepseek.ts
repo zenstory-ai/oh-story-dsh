@@ -1,0 +1,325 @@
+/**
+ * A local stand-in for DeepSeek's Anthropic-compatible Messages API. It answers each smoke prompt
+ * with a scripted text or tool call, records what it was asked, and lets a test hold chosen turns
+ * open so in-flight UI is asserted against a running Session rather than a timer.
+ */
+import { createServer as createHttpServer } from "node:http";
+
+import {
+  agentMutationContent,
+  agentMutationPath,
+  agentMutationPrompt,
+  agentMutationReply,
+  dramaReply,
+  gameReply,
+  gameUpdateContent,
+  gameUpdatePath,
+  gameUpdatePrompt,
+  gameUpdateReply,
+  longReplyContent,
+  longReplyPrompt,
+  plainPrompt,
+  plainReply,
+  plainWriteContent,
+  plainWritePath,
+  plainWritePrompt,
+  plainWriteReply,
+  productionIntentArgs,
+  productionIntentReply,
+  productionIntentSmokePrompt,
+  roleChildPrompt,
+  roleChildReply,
+  roleChildRequiredTools,
+  roleParentReply,
+  roleProjectExcerpt,
+  roleProjectFile,
+  roleReference,
+  roleReferenceExcerpt,
+  roleSmokePrompt,
+  storyProjectName,
+  storyReply,
+  todoLayoutItems,
+  todoLayoutPrompt,
+  videoReply,
+  videoUpdatePrompt,
+  videoUpdateReply
+} from "./fixtures.js";
+
+/** Turns a test can hold open: the drama production stages and the Agent's streamed `write`. */
+export type HeldTurn = "production" | "write";
+
+export interface MockDeepSeek {
+  readonly baseURL: string;
+  /** Every model request, by kind, in arrival order. */
+  readonly requests: string[];
+  /**
+   * Hold the next turns of `kind` open at their hold point — a production stage after its first
+   * text delta, an Agent `write` halfway through its streamed arguments — until {@link release}.
+   * The Session stays running for exactly as long as the test needs, instead of for a fixed timer.
+   */
+  hold(kind: HeldTurn): void;
+  /** Let every held turn of `kind` finish streaming; later turns of that kind stream straight through. */
+  release(kind: HeldTurn): void;
+  /** Release every held kind; the harness calls this after each scenario so a failed one leaves nothing parked. */
+  releaseAll(): void;
+  /** Resolve once `count` requests of `kind` have arrived, or fail with the request log. */
+  waitForRequests(kind: string, count: number, timeoutMs?: number): Promise<void>;
+  /** Resolve once a turn of `kind` is parked at its hold point. */
+  waitForHeld(kind: HeldTurn, timeoutMs?: number): Promise<void>;
+  close(): Promise<void>;
+}
+
+type MessagesEvent = { readonly type: string } & Readonly<Record<string, unknown>>;
+
+interface WireMessage {
+  readonly role?: string;
+  readonly content?: unknown;
+}
+
+/**
+ * DSH 0.1.7's DeepSeek provider speaks the Anthropic-compatible Messages API
+ * (`<base>/v1/messages`), so the fixture streams Messages events rather than
+ * chat-completion chunks. Every response is one block: text or a single tool call.
+ */
+export function messagesStream(block: MessagesEvent, deltas: readonly MessagesEvent[], stopReason: "end_turn" | "tool_use"): MessagesEvent[] {
+  return [
+    { type: "message_start", message: { id: `msg_${crypto.randomUUID()}`, type: "message", role: "assistant", model: "deepseek-fixture", content: [], stop_reason: null, usage: { input_tokens: 12, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: block },
+    ...deltas.map((delta) => ({ type: "content_block_delta", index: 0, delta })),
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 20 } },
+    { type: "message_stop" }
+  ];
+}
+
+export function messagesText(chunks: readonly string[]): MessagesEvent[] {
+  return messagesStream({ type: "text", text: "" }, chunks.map((text) => ({ type: "text_delta", text })), "end_turn");
+}
+
+/** Arguments arrive as small JSON deltas so the workbench sees a call before it can run. */
+export function messagesToolCall(id: string, name: string, args: unknown): MessagesEvent[] {
+  const argumentsJson = JSON.stringify(args);
+  const chunks = argumentsJson.match(/.{1,14}/gu) ?? [argumentsJson];
+  return messagesStream({ type: "tool_use", id, name, input: {} }, chunks.map((json) => ({ type: "input_json_delta", partial_json: json })), "tool_use");
+}
+
+function wireBlocks(message: WireMessage): readonly { readonly type?: string }[] {
+  return Array.isArray(message.content) ? message.content as readonly { readonly type?: string }[] : [];
+}
+
+/** Messages carries tool results as user messages; a prompt is a user message without one. */
+function isToolResult(message: WireMessage): boolean {
+  return message.role === "user" && wireBlocks(message).some((block) => block.type === "tool_result");
+}
+
+interface Deferred {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+}
+
+function deferred(): Deferred {
+  let resolve = (): void => undefined;
+  const promise = new Promise<void>((accept) => { resolve = accept; });
+  return { promise, resolve };
+}
+
+/** Wait until `ready()` holds, re-checking whenever `notify` fires; fail with `describe()` after the timeout. */
+function waitUntil(listeners: Set<() => void>, ready: () => boolean, describe: () => string, timeoutMs: number): Promise<void> {
+  if (ready()) return Promise.resolve();
+  return new Promise<void>((accept, reject) => {
+    const check = (): void => {
+      if (!ready()) return;
+      clearTimeout(timer);
+      listeners.delete(check);
+      accept();
+    };
+    const timer = setTimeout(() => {
+      listeners.delete(check);
+      reject(new Error(describe()));
+    }, timeoutMs);
+    listeners.add(check);
+  });
+}
+
+export async function startMockDeepSeek(): Promise<MockDeepSeek> {
+  const requests: string[] = [];
+  const gates = new Map<HeldTurn, Deferred>();
+  const parked = new Map<HeldTurn, number>();
+  const listeners = new Set<() => void>();
+  const notify = (): void => { for (const listener of [...listeners]) listener(); };
+  const record = (kind: string): void => { requests.push(kind); notify(); };
+  const server = createHttpServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => { body += chunk.toString("utf8"); });
+    request.on("end", async () => {
+      if (request.method !== "POST" || !request.url?.endsWith("/v1/messages")) {
+        response.writeHead(404).end("not found");
+        return;
+      }
+      let payload: unknown;
+      try { payload = JSON.parse(body) as unknown; }
+      catch {
+        response.writeHead(400, { "content-type": "application/json" }).end('{"error":"invalid json"}');
+        return;
+      }
+      const serialized = JSON.stringify(payload);
+      const messages = (payload as { readonly messages?: readonly WireMessage[] }).messages ?? [];
+      const lastUserIndex = messages.findLastIndex((message) => message.role === "user" && !isToolResult(message));
+      const currentTurn = JSON.stringify(messages.slice(Math.max(lastUserIndex, 0)));
+      const gameUpdateTurn = currentTurn.includes(gameUpdatePrompt);
+      const videoUpdateTurn = currentTurn.includes(videoUpdatePrompt);
+      const plainWriteTurn = currentTurn.includes(plainWritePrompt);
+      const agentWriteTurn = currentTurn.includes(agentMutationPrompt);
+      const mutationTurn = agentWriteTurn || gameUpdateTurn || plainWriteTurn;
+      const todoLayoutTurn = currentTurn.includes(todoLayoutPrompt);
+      const longReplyTurn = currentTurn.includes(longReplyPrompt);
+      // Both drama stages the workbench dispatches can be held open, so their task cards stay in
+      // flight while the running-turn controls are asserted. Assembly moved to /short-drama-edit
+      // in Drama 0.7.
+      const productionTurn = currentTurn.includes("/short-drama-produce") || currentTurn.includes("/short-drama-edit");
+      const roleParentTurn = currentTurn.includes(roleSmokePrompt);
+      const productionIntentTurn = currentTurn.includes(productionIntentSmokePrompt);
+      const roleChildTurn = serialized.includes(roleChildPrompt) && !serialized.includes(roleSmokePrompt);
+      const hasToolResult = messages.slice(lastUserIndex + 1).some(isToolResult);
+      let events: MessagesEvent[];
+      if (roleChildTurn) {
+        // DSH Web registers the file and shell tools in the preset scope, not globally (#167):
+        // the child must still be offered them, and the Role restriction must still hide oh_story_role.
+        const offered = ((payload as { readonly tools?: readonly { readonly name?: unknown }[] }).tools ?? [])
+          .map((tool) => tool.name).filter((name): name is string => typeof name === "string");
+        const missing = roleChildRequiredTools.filter((name) => !offered.includes(name));
+        if (missing.length > 0 || offered.includes("oh_story_role")) {
+          record(`role-child-tools-mismatch:${JSON.stringify({ missing, offered })}`);
+          response.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: "narrative-writer child was offered the wrong tools", missing, offered }));
+          return;
+        }
+      }
+      if (roleChildTurn && !hasToolResult) {
+        record("role-child-reference-start");
+        events = messagesToolCall("call_oh_story_reference_smoke", "oh_story_bundled_reference", { reference: roleReference });
+      } else if (roleChildTurn) {
+        // The child's own prompt quotes neither excerpt, so only successful tool results prove the reads.
+        const toolResults = JSON.stringify(messages.filter(isToolResult));
+        if (!toolResults.includes(roleReferenceExcerpt) || /"is_error":true/u.test(toolResults)) {
+          record("role-child-reference-missing-result");
+          response.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: "bundled reference result was not returned to the child", toolResults }));
+          return;
+        }
+        if (!toolResults.includes(roleProjectExcerpt)) {
+          record("role-child-read-start");
+          events = messagesToolCall("call_oh_story_role_read_smoke", "read", { file_path: roleProjectFile });
+        } else {
+          record("role-child-read-resume");
+          events = messagesText([roleChildReply]);
+        }
+      } else if ((mutationTurn || todoLayoutTurn || roleParentTurn || productionIntentTurn) && !hasToolResult) {
+        const tool = roleParentTurn
+          ? { id: "call_oh_story_role_smoke", name: "oh_story_role", args: { role: "narrative-writer", prompt: roleChildPrompt } }
+          : productionIntentTurn
+            ? { id: "call_oh_story_production_smoke", name: "oh_story_production", args: productionIntentArgs }
+          : todoLayoutTurn
+            ? { id: "call_todo_layout", name: "todo_write", args: { todos: todoLayoutItems } }
+            : gameUpdateTurn
+              ? { id: "call_game_build_update_smoke", name: "write", args: { file_path: gameUpdatePath, content: gameUpdateContent } }
+            : plainWriteTurn
+              ? { id: "call_plain_write_smoke", name: "write", args: { file_path: plainWritePath, content: plainWriteContent } }
+              : { id: "call_oh_story_write_smoke", name: "write", args: { file_path: agentMutationPath, content: agentMutationContent } };
+        record(roleParentTurn ? "role-parent-start" : productionIntentTurn ? "production-intent" : todoLayoutTurn ? "todo" : gameUpdateTurn ? "game-write" : plainWriteTurn ? "plain-write" : "write");
+        events = messagesToolCall(tool.id, tool.name, tool.args);
+      } else {
+        if (roleParentTurn && !serialized.includes(roleChildReply)) {
+          record("role-parent-resume-missing-result");
+          response.writeHead(422, { "content-type": "application/json" }).end('{"error":"role child result was not returned to the parent"}');
+          return;
+        }
+        record(roleParentTurn ? "role-parent-resume" : productionTurn ? "production" : "other");
+        const content = longReplyTurn
+          ? longReplyContent
+          : roleParentTurn
+          ? roleParentReply
+          : productionIntentTurn
+            ? productionIntentReply
+          : videoUpdateTurn
+            ? videoUpdateReply
+          : mutationTurn
+            ? gameUpdateTurn ? gameUpdateReply : plainWriteTurn ? plainWriteReply : agentMutationReply
+            : currentTurn.includes(plainPrompt)
+              ? plainReply
+            : serialized.includes("Video Studio")
+              ? videoReply
+            : serialized.includes("Game Studio")
+              ? gameReply
+              : serialized.includes(storyProjectName) ? storyReply : dramaReply;
+        // A long answer arrives as many deltas, so the tail settles after the
+        // reader is already parked at the bottom.
+        events = messagesText(content.match(/[\s\S]{1,64}/gu) ?? [content]);
+      }
+      response.writeHead(200, {
+        "cache-control": "no-cache",
+        "content-type": "text/event-stream",
+        connection: "keep-alive"
+      });
+      response.flushHeaders();
+      response.socket?.setNoDelay(true);
+      const closed = new Promise<void>((accept) => { response.once("close", () => { accept(); }); });
+      // A production stage parks after its first text delta, so DSH reports the Session running;
+      // an Agent write parks halfway through its arguments, so the editor shows partial content.
+      const heldKind: HeldTurn | undefined = productionTurn ? "production" : agentWriteTurn && !hasToolResult ? "write" : undefined;
+      const holdAt = heldKind === "production" ? 3 : heldKind === "write" ? 2 + Math.floor((events.length - 5) / 2) : -1;
+      for (const [index, event] of events.entries()) {
+        if (index === holdAt && heldKind !== undefined) {
+          const gate = gates.get(heldKind);
+          if (gate !== undefined) {
+            parked.set(heldKind, (parked.get(heldKind) ?? 0) + 1);
+            notify();
+            await Promise.race([gate.promise, closed]);
+            parked.set(heldKind, (parked.get(heldKind) ?? 1) - 1);
+          }
+        }
+        // DSH canceled the turn while it was held: nothing is left to stream to.
+        if (response.destroyed || response.writableEnded) return;
+        response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        // Streaming cadence, not a synchronization point: these turns show progress while they run.
+        if (videoUpdateTurn || todoLayoutTurn || (mutationTurn && !hasToolResult)) {
+          await new Promise((accept) => setTimeout(accept, videoUpdateTurn ? 300 : todoLayoutTurn ? 500 : 180));
+        }
+      }
+      response.end();
+    });
+  });
+  await new Promise<void>((accept, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", accept);
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("Could not start the local DeepSeek fixture.");
+  return {
+    baseURL: `http://127.0.0.1:${String(address.port)}`,
+    requests,
+    hold(kind) {
+      if (!gates.has(kind)) gates.set(kind, deferred());
+    },
+    release(kind) {
+      gates.get(kind)?.resolve();
+      gates.delete(kind);
+    },
+    releaseAll() {
+      for (const gate of gates.values()) gate.resolve();
+      gates.clear();
+    },
+    waitForRequests(kind, count, timeoutMs = 20_000) {
+      return waitUntil(listeners, () => requests.filter((entry) => entry === kind).length >= count,
+        () => `The DeepSeek fixture saw ${String(requests.filter((entry) => entry === kind).length)} of ${String(count)} "${kind}" requests: ${JSON.stringify(requests)}`, timeoutMs);
+    },
+    waitForHeld(kind, timeoutMs = 20_000) {
+      return waitUntil(listeners, () => (parked.get(kind) ?? 0) > 0,
+        () => `No "${kind}" turn reached its hold point: ${JSON.stringify(requests)}`, timeoutMs);
+    },
+    async close() {
+      for (const gate of gates.values()) gate.resolve();
+      gates.clear();
+      server.closeAllConnections();
+      await new Promise<void>((accept, reject) => server.close((error) => error ? reject(error) : accept()));
+    }
+  };
+}

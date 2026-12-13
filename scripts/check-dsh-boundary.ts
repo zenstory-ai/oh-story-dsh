@@ -39,6 +39,8 @@ async function walkDom(directory: string): Promise<void> {
   }
 }
 await walkDom(resolve(root, 'packages/dsh-plugin/src'));
+// The packaged smoke's scenarios live under scripts/native-dsh-smoke/; they drive the same DSH DOM.
+await walkDom(resolve(root, 'scripts/native-dsh-smoke'));
 for (const entry of await readdir(resolve(root, 'scripts'), { withFileTypes: true })) {
   if (!entry.isFile() || !/^native-dsh-.*\.ts$/u.test(entry.name)) continue;
   scannedDom += 1;

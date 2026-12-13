@@ -24,7 +24,7 @@
     "test:dsh:real": "tsx scripts/native-dsh-real.ts",
     "test:release": "node --test scripts/release.test.mjs",
     "test:upstream-updates": "node --test scripts/upstream-updates.test.mjs",
-    "test:hosts": "tsx --test scripts/dsh-hosts.test.ts scripts/dsh-packaging.test.ts scripts/dsh-dom-literals.test.ts",
+    "test:hosts": "tsx --test scripts/dsh-hosts.test.ts scripts/dsh-packaging.test.ts scripts/dsh-dom-literals.test.ts scripts/dsh-canary.test.ts scripts/native-dsh-smoke.test.ts",
     "upstream:updates": "node scripts/upstream-updates.mjs --dry-run",
     "demo": "tsx scripts/render-workbench-demo.ts all",
     "demo:story": "tsx scripts/render-workbench-demo.ts story",

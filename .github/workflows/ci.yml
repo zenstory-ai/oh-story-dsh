@@ -102,6 +102,16 @@ jobs:
           tarball="$(find "$pack_dir" -maxdepth 1 -name '*.tgz' | head -n 1)"
           test -f "$tarball"
           OH_STORY_PACKED_TARBALL="$tarball" pnpm "${{ matrix.script }}"
+      # Each failing scenario leaves error.txt, trace.zip (open with `pnpm exec playwright show-trace`),
+      # page screenshots and its console log under test-results/native-dsh-smoke/<version>/<scenario>/.
+      - name: Upload smoke failure artifacts (${{ matrix.label }})
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: native-dsh-smoke-${{ matrix.label }}
+          path: test-results/native-dsh-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
 
   native-dsh:
     name: Packaged DSH Web integration

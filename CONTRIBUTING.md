@@ -31,6 +31,8 @@ DEEPSEEK_API_KEY_FILE=/path/to/key pnpm test:dsh:real
 
 测试脚本会使用独立的临时 DSH home 与作品目录，错误和日志均会脱敏；请勿把凭据写入仓库文件。
 
+`pnpm test:dsh*` 按场景运行（`scripts/native-dsh-smoke/scenarios/`：打包内容、首次启动、Skill 目录、Agent 工具、路由、四个工作台、布局、工作台设置、Skill 被本地副本覆盖）。每个浏览器场景使用独立的浏览器上下文与 Playwright trace，并沿用 DSH 自身 e2e 的控制台绊线（`web boot: warning`、断线与补洞提示一出现即失败）。某个场景失败后其余场景照常运行，结束时汇总报告；失败场景的 `error.txt`、`trace.zip`（`pnpm exec playwright show-trace <路径>` 打开）、页面截图与控制台日志写在 `test-results/native-dsh-smoke/<DSH 版本>/<场景>/`（可用 `OH_STORY_SMOKE_ARTIFACTS` 改目录），CI 在失败时把它们作为构件上传。临时 DSH 安装保留 pnpm 默认 24 小时 `minimumReleaseAge`，只对 `@deepseek-ai/*` 豁免；`dsh web` 以 `--port 0` 由宿主自行绑定端口。
+
 ## DSH 宿主线
 
 插件支持的 DeepSeek Harness 版本线只在根目录 [`dsh-hosts.json`](dsh-hosts.json) 声明：每条线写明经冒烟验证的精确版本、兼容范围（下限就是该版本）、Node 要求与对应的 `test:dsh*` 脚本；第一条是默认线，开发依赖与 `pnpm-workspace.yaml` 的 overrides 都钉在它上面。增删或升级宿主线时只改这个文件，然后：
@@ -41,6 +43,8 @@ pnpm install         # 更新 lockfile
 pnpm hosts:check     # pnpm verify 的一部分：任一生成位置或文档里的版本与 dsh-hosts.json 不一致即失败
 pnpm typecheck:hosts --update   # 某条非默认线换了版本后，刷新它的类型检查项目 lockfile
 ```
+
+`.github/workflows/dsh-canary.yml` 每天（也可手动触发）读取 npm 上 `@deepseek-ai/dsh` 的 dist-tags，挑出尚未在 `dsh-hosts.json` 声明、且比同一小版本已声明线更新的版本，在 CI 检出里用 `tsx scripts/dsh-canary.ts widen <版本>` 临时放宽 `engines.dsh` 与 peer 范围后跑同一套打包冒烟。它不是受保护检查、不改仓库；看到它失败说明上游已有新版本与插件不兼容，正式支持仍要按上面的步骤声明新线。
 
 ### 类型矩阵
 

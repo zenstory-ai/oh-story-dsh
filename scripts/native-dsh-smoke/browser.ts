@@ -1,0 +1,297 @@
+/**
+ * Page helpers shared by the browser scenarios: navigation through DSH's sidebar, the plugin's
+ * tree and tabs, layout synchronization, and the geometry contracts several workbenches assert.
+ */
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+import {
+  CHAT_FLOW_KEY,
+  CHAT_RUNNING,
+  OWNED,
+  STEP_PROCESS,
+  STEP_PROCESS_CONTENT,
+  owned
+} from "../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
+
+/** ChatFlow may wrap rows in its slot; nested process rows do not belong to the main tail. */
+export const CHAT_FLOW_ROW_SELECTOR = `:is(${CHAT_FLOW_KEY}, ${CHAT_RUNNING}):not(${STEP_PROCESS_CONTENT} *)`;
+/** The scrollport, Composer seat, session slot and transcript column as the workbench bridge tags them. */
+export const WORKBENCH_SCROLLER = owned(OWNED.scroller);
+export const WORKBENCH_SESSION_SLOT = owned(OWNED.sessionSlot);
+
+const demoFramesDirectory = process.env.OH_STORY_DEMO_FRAMES_DIR;
+const gameEvidenceDirectory = process.env.OH_STORY_GAME_E2E_DIR;
+const dramaEvidenceDirectory = process.env.OH_STORY_DRAMA_E2E_DIR;
+export const capturingDemo = demoFramesDirectory !== undefined;
+
+/**
+ * Wait until the page has rendered `size` and every open workbench has finished the layout passes
+ * that size causes: the plugin publishes `--oh-story-scroll-height` from each pass, and the Chat
+ * keeps re-wrapping for a few frames after a resize, so the scrollport's geometry must also hold
+ * still for three consecutive animation frames. This replaces fixed sleeps after `setViewportSize`.
+ */
+export async function settleLayout(page: Page, size?: { readonly width: number; readonly height: number }): Promise<void> {
+  await page.evaluate(() => { (globalThis as { __ohSmokeSettle?: unknown }).__ohSmokeSettle = undefined; });
+  await page.waitForFunction(({ width, height, scrollerAttribute, openAttribute }) => {
+    if (width !== undefined && (window.innerWidth !== width || window.innerHeight !== height)) return false;
+    const scrollers = [...document.querySelectorAll<HTMLElement>(`[${scrollerAttribute}]`)]
+      .filter((element) => element.getBoundingClientRect().width > 0);
+    const published = scrollers.every((element) => !element.hasAttribute(openAttribute)
+      || element.style.getPropertyValue("--oh-story-scroll-height") === `${String(element.clientHeight)}px`);
+    const signature = JSON.stringify([window.innerWidth, window.innerHeight, ...scrollers.map((element) => [
+      element.clientWidth, element.clientHeight, element.scrollHeight, Math.round(element.scrollTop), element.dataset.ohStoryLayout ?? ""
+    ])]);
+    const state = globalThis as { __ohSmokeSettle?: { signature: string; frames: number } };
+    if (state.__ohSmokeSettle?.signature === signature) state.__ohSmokeSettle.frames += 1;
+    else state.__ohSmokeSettle = { signature, frames: 0 };
+    return published && state.__ohSmokeSettle.frames >= 3;
+  }, { width: size?.width, height: size?.height, scrollerAttribute: OWNED.scroller, openAttribute: OWNED.open }, { polling: "raf", timeout: 10_000 });
+}
+
+/** Resize, then wait for the layout that size produces; see {@link settleLayout}. */
+export async function resizeTo(page: Page, size: { readonly width: number; readonly height: number }): Promise<void> {
+  await page.setViewportSize(size);
+  await settleLayout(page, size);
+}
+
+/** Wait for webfonts and a settled layout, so a capture shows the frame a reader would see. */
+async function settleForCapture(page: Page): Promise<void> {
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await settleLayout(page);
+}
+
+export async function captureDemoFrame(page: Page, workbench: "story" | "drama" | "game" | "video", index: number): Promise<void> {
+  if (demoFramesDirectory === undefined) return;
+  await mkdir(demoFramesDirectory, { recursive: true });
+  await settleForCapture(page);
+  await page.screenshot({
+    path: join(demoFramesDirectory, `${workbench}-${String(index).padStart(2, "0")}.png`),
+    animations: "disabled"
+  });
+}
+
+export async function captureGameEvidence(page: Page, name: string): Promise<void> {
+  if (gameEvidenceDirectory === undefined) return;
+  await mkdir(gameEvidenceDirectory, { recursive: true });
+  const collapse = page.getByRole("button", { name: /^(?:Collapse sidebar|收起侧边栏)$/u }).first();
+  if (await collapse.isVisible()) {
+    await collapse.click();
+    await page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first().waitFor({ state: "visible", timeout: 10_000 });
+  }
+  await settleForCapture(page);
+  await page.screenshot({ path: join(gameEvidenceDirectory, `${name}.png`), animations: "disabled" });
+}
+
+export async function captureDramaEvidence(page: Page, name: string): Promise<void> {
+  if (dramaEvidenceDirectory === undefined) return;
+  await mkdir(dramaEvidenceDirectory, { recursive: true });
+  await settleForCapture(page);
+  await page.screenshot({ path: join(dramaEvidenceDirectory, `${name}.png`), animations: "disabled" });
+}
+
+export async function prepareDemoSurface(page: Page): Promise<void> {
+  if (demoFramesDirectory === undefined) return;
+  const collapse = page.getByRole("button", { name: /^(?:Collapse sidebar|收起侧边栏)$/u }).first();
+  const opened = page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first();
+  // Every workbench prepares the same surface, so later captures find it collapsed already.
+  if (await opened.isVisible()) return;
+  await collapse.waitFor({ state: "visible", timeout: 10_000 });
+  await collapse.click();
+  await opened.waitFor({ state: "visible", timeout: 10_000 });
+  await settleLayout(page);
+}
+
+/**
+ * The narrow-layout 制作/对话 switch is a group of two pressed-state toggles. The studio toggle
+ * controls a plugin element; the conversation toggle controls nothing by id, because DSH's Chat
+ * is not the plugin's to relabel — and the plugin leaves DSH's Chat root without tab semantics.
+ */
+export async function compactSwitchContract(page: Page, studio: Locator, chat: Locator): Promise<Record<string, unknown>> {
+  const controlled = await studio.getAttribute("aria-controls");
+  const studioTarget = controlled === null ? null : page.locator(`[id=${JSON.stringify(controlled)}]`);
+  return {
+    studioControlsPlugin: studioTarget !== null && await studioTarget.evaluate((element) => element.closest(".oh-story-split-surface") !== null),
+    chatControlsNothing: await chat.getAttribute("aria-controls") === null,
+    pressed: [await studio.getAttribute("aria-pressed"), await chat.getAttribute("aria-pressed")],
+    chatRootUntouched: await page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)[role="tabpanel"]`).count() === 0
+  };
+}
+
+export function compactSwitchHolds(contract: Record<string, unknown>): boolean {
+  const pressed = contract.pressed as readonly (string | null)[];
+  return contract.studioControlsPlugin === true && contract.chatControlsNothing === true && contract.chatRootUntouched === true
+    && pressed.filter((value) => value === "true").length === 1 && pressed.every((value) => value === "true" || value === "false");
+}
+
+/** The active workbench as the plugin publishes it on the scrollport, two frames after the switch. */
+export async function assertActiveWorkbench(page: Page, expected: string): Promise<void> {
+  await page.waitForFunction((mode) => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-workbench") === mode, expected);
+  await page.evaluate(() => new Promise<void>((accept) => { requestAnimationFrame(() => { requestAnimationFrame(() => { accept(); }); }); }));
+  const actual = await page.locator(WORKBENCH_SCROLLER).getAttribute("data-oh-story-workbench");
+  if (actual !== expected) throw new Error(`A hidden document workspace stole navigation: expected ${expected}, got ${String(actual)}`);
+}
+
+/** The Composer's text, whether DSH renders a textarea or a contenteditable. */
+export async function composerText(composer: Locator): Promise<string> {
+  return composer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value : element.textContent ?? "");
+}
+
+export async function ensureOpen(summary: ReturnType<Page["locator"]>): Promise<void> {
+  const details = summary.locator("..");
+  const open = await details.evaluate((element) => (element as HTMLDetailsElement).open);
+  if (!open) await summary.click();
+}
+
+export async function openGroup(page: Page, label: string): Promise<void> {
+  const summary = page.locator(".oh-story-file-group > summary").filter({ hasText: new RegExp(`^${label}\\d+$`, "u") }).first();
+  await summary.waitFor({ state: "visible", timeout: 10_000 });
+  await ensureOpen(summary);
+}
+
+export async function openFolder(page: Page, label: string): Promise<void> {
+  const summary = page.locator(".oh-story-file-folder > summary").filter({ hasText: new RegExp(`^${label}\\d+$`, "u") }).first();
+  await summary.waitFor({ state: "visible", timeout: 10_000 });
+  await ensureOpen(summary);
+}
+
+/** DSH 0.1.2 folds a completed Turn's tool calls behind a turn-process disclosure. */
+export async function expandTurnProcesses(page: Page): Promise<void> {
+  // DSH 0.1.7 also folds a Turn's tool rows into step-process groups whose header sits in a
+  // wrapper that is hidden while the group is not grouped.
+  const collapsed = page.locator([
+    'button[data-turn-process][aria-expanded="false"]',
+    `${STEP_PROCESS} > div:not([hidden]) > button[aria-controls][aria-expanded="false"]`
+  ].join(", "));
+  // Each click re-renders the flow, so re-resolve the first collapsed toggle every round.
+  for (let round = 0; round < 32 && await collapsed.count() > 0; round += 1) {
+    await collapsed.first().click();
+  }
+}
+
+export async function selectFile(page: Page, path: string): Promise<void> {
+  const button = page.locator(`button[data-file-path=${JSON.stringify(path)}]`);
+  await button.waitFor({ state: "visible", timeout: 10_000 });
+  await button.click();
+}
+
+export async function workspaceInSidebar(page: Page, workspaceTitle: string): Promise<Locator> {
+  const workspaceRow = page.getByRole("treeitem").filter({ hasText: workspaceTitle }).first();
+  const open = page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first();
+  if (!await workspaceRow.isVisible() && await open.isVisible()) {
+    try { await open.click({ timeout: 2_000 }); }
+    catch (error) {
+      // A responsive/sidebar transition can remove the Open button while the
+      // click waits for stability. Accept only the already-open destination.
+      if (!await workspaceRow.isVisible()) throw error;
+    }
+  }
+  await workspaceRow.waitFor({ state: "visible", timeout: 10_000 });
+  if (await workspaceRow.getAttribute("aria-expanded") !== "true") await workspaceRow.click();
+  return workspaceRow;
+}
+
+export async function selectSession(page: Page, workspaceTitle: string, sessionTitle: string): Promise<void> {
+  await workspaceInSidebar(page, workspaceTitle);
+  const sessionRow = page.getByRole("treeitem").filter({ hasText: sessionTitle }).first();
+  await sessionRow.waitFor({ state: "visible", timeout: 10_000 });
+  await sessionRow.click();
+  // The compact sidebar can close after navigation. Verify the destination in
+  // the conversation header instead of requiring its sidebar row to stay visible.
+  // DSH 0.1.7 renders the current Session as plain text there, no longer as a button.
+  await page.getByRole("navigation", { name: /^(?:Session hierarchy|会话层级)$/u })
+    .getByText(sessionTitle, { exact: true })
+    .waitFor({ state: "visible", timeout: 10_000 });
+}
+
+export async function assertChatAnchorContract(
+  page: Page,
+  chat: Locator,
+  scroller: Locator,
+  composer: Locator,
+  expectedLayout: "wide" | "medium" | "compact"
+): Promise<void> {
+  await page.waitForFunction((layout) => (
+    document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === layout
+  ), expectedLayout);
+  const anchor = chat.locator(`${CHAT_FLOW_ROW_SELECTOR}:visible`).last();
+  let measurement: {
+    readonly anchorBox: Awaited<ReturnType<Locator["boundingBox"]>>;
+    readonly composerBox: Awaited<ReturnType<Locator["boundingBox"]>>;
+    readonly chatBox: Awaited<ReturnType<Locator["boundingBox"]>>;
+    readonly scrollPaddingBottom: number;
+  } | undefined;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await anchor.evaluate(async (element) => {
+      element.scrollIntoView({ block: "end" });
+      await new Promise<void>((accept) => { requestAnimationFrame(() => { requestAnimationFrame(() => { accept(); }); }); });
+    });
+    const [anchorBox, composerBox, chatBox, scrollPaddingBottom] = await Promise.all([
+      anchor.boundingBox(), composer.boundingBox(), chat.boundingBox(),
+      scroller.evaluate((element) => Number.parseFloat(getComputedStyle(element).scrollPaddingBottom))
+    ]);
+    measurement = { anchorBox, composerBox, chatBox, scrollPaddingBottom };
+    if (anchorBox !== null && composerBox !== null && chatBox !== null
+      && anchorBox.y + anchorBox.height <= composerBox.y - 15
+      && scrollPaddingBottom >= composerBox.height + 15
+      && composerBox.x >= chatBox.x - 1
+      && composerBox.x + composerBox.width <= chatBox.x + chatBox.width + 1) return;
+  }
+  throw new Error(`Chat anchor contract failed in ${expectedLayout} layout: ${JSON.stringify(measurement)}`);
+}
+
+export async function assertElementFocused(locator: Locator, message: string, timeoutMs = 3_000): Promise<void> {
+  await expect.poll(() => locator.evaluate((element) => document.activeElement === element), { message, timeout: timeoutMs }).toBe(true);
+}
+
+export async function assertTabFocused(
+  tab: Locator,
+  message: string,
+  requireTabIndexZero = false,
+  timeoutMs = 3_000
+): Promise<void> {
+  await expect.poll(async () => {
+    const selected = await tab.getAttribute("aria-selected") === "true";
+    const tabIndexOk = !requireTabIndexZero || await tab.getAttribute("tabindex") === "0";
+    const focused = await tab.evaluate((element) => document.activeElement === element);
+    return selected && tabIndexOk && focused;
+  }, { message, timeout: timeoutMs }).toBe(true);
+}
+
+/**
+ * Poll `probe` until `accept` holds and return the accepted value; on timeout fail with the last
+ * value read, so a layout or projection that never converged says where it stopped.
+ */
+export async function waitForValue<T>(probe: () => Promise<T>, accept: (value: T) => boolean, describe: string, timeout = 10_000): Promise<T> {
+  let last: T | undefined;
+  let read = false;
+  try {
+    await expect.poll(async () => {
+      last = await probe();
+      read = true;
+      return accept(last);
+    }, { message: describe, timeout }).toBe(true);
+  } catch (error) {
+    throw new Error(`${describe}: ${read ? JSON.stringify(last) : "never read"}`, { cause: error });
+  }
+  return last as T;
+}
+
+/**
+ * Wait for `turn` to finish, granting each workspace-write approval DSH asks for on the way. The
+ * active preset may allow writes without asking; whether it asks is DSH's call, so the approval is
+ * raced against the Turn instead of sampled with a timeout that hides a stuck Turn.
+ */
+export async function approveUntilDone<T>(page: Page, turn: Promise<T>): Promise<T> {
+  const approval = page.getByRole("button", { name: /^(?:Allow once|允许一次)$/u }).first();
+  let done = false;
+  const finished = turn.then(() => { done = true; }, () => { done = true; });
+  while (!done) {
+    const appeared = approval.waitFor({ state: "visible", timeout: 0 }).then(() => true, () => false);
+    if (!await Promise.race([finished.then(() => false), appeared]) || done) break;
+    await approval.click();
+    await Promise.race([finished, approval.waitFor({ state: "hidden", timeout: 0 }).catch(() => undefined)]);
+  }
+  return turn;
+}

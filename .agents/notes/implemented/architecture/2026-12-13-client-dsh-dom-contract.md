@@ -12,7 +12,7 @@ Status: implemented
 
 ## Decision
 
-- **账本**：新建 `packages/dsh-plugin/src/client/dsh-dom-contract.ts`。插件与冒烟触碰的每个 DSH 选择器、`data-*` 属性、`--dsh-*` 变量都在这里登记，并注明三条线（`dsh-v0.2.2-rc.5`、`dsh-v0.2.3-alpha.4`、`dsh-v0.3.0-rc.1`）上渲染它的源文件与行号，以及是否为 DSH 文档化契约。`src` 与 `scripts/native-dsh-smoke.ts` 只从这里导入常量；冒烟里在页面中执行的函数改用插件自有属性，或把账本常量作为参数传入。
+- **账本**：新建 `packages/dsh-plugin/src/client/dsh-dom-contract.ts`。插件与冒烟触碰的每个 DSH 选择器、`data-*` 属性、`--dsh-*` 变量都在这里登记，并注明三条线（`dsh-v0.2.2-rc.5`、`dsh-v0.2.3-alpha.4`、`dsh-v0.3.0-rc.1`）上渲染它的源文件与行号，以及是否为 DSH 文档化契约。`src` 与 `scripts/native-dsh-smoke/`（G6 起冒烟拆成场景模块）只从这里导入常量；冒烟里在页面中执行的函数改用插件自有属性，或把账本常量作为参数传入。
 - **边界检查**：`scripts/dsh-dom-literals.ts` 加进 `pnpm dsh:boundary`。插件 `src` 下的 `.ts/.tsx/.css` 与 `scripts/native-dsh-*.ts` 中，只要在账本之外出现以下字面量，`pnpm verify` 就失败：`data-slot=`、`data-chat*`、`data-conversation*`、`data-composer*`、`data-sidebar-chat`、`data-step-process*`、`--dsh-*`、`class*=`。插件自有的 `data-oh-*` 不受影响。CSS 只能读账本登记过的 `--dsh-*` 变量，目前只有 `--dsh-composer-height`。测试见 `scripts/dsh-dom-literals.test.ts`。
 - **插件自有属性代替 `:has()`**：桥接在找到锚点后给 DSH 元素打标记，关闭或卸载时全部移除：
   - 滚动容器：`data-oh-story-scroller`；工作台打开时另加 `data-oh-story-open`

@@ -1,6 +1,5 @@
-import { spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { join } from "node:path";
 
 /** Cross-platform pnpm execution (uses cmd.exe on Windows where pnpm is pnpm.cmd). */
@@ -36,41 +35,151 @@ interface HistoryRecord {
 
 let dshAuthCookie: string | undefined;
 
-export async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((accept, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", accept);
-  });
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("Could not reserve a DSH test port.");
-  await new Promise<void>((accept, reject) => server.close((error) => error ? reject(error) : accept()));
-  return address.port;
+/** `dsh web` prints its signed entry as `dsh web: <origin>/?token=…` on every supported line. */
+const DSH_WEB_ENTRY = /dsh web: (?<origin>https?:\/\/[^\s/?#]+)\/\?token=[A-Za-z0-9_.-]+/u;
+
+/**
+ * The origin and signed entry URL `dsh web` printed, or undefined before it has printed one. The
+ * Host binds `--port 0` itself and prints the bound port (webserver `getOrigin()` reads the
+ * listener's port on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.1), so nothing can take the port
+ * between choosing and binding it.
+ */
+export function parseDshWebEntry(output: string): { readonly origin: string; readonly tokenUrl: string } | undefined {
+  const match = DSH_WEB_ENTRY.exec(output);
+  const origin = match?.groups?.origin;
+  return match === null || origin === undefined ? undefined : { origin, tokenUrl: match[0].slice("dsh web: ".length) };
+}
+
+export interface DshWeb {
+  readonly child: ChildProcess;
+  readonly origin: string;
+  readonly tokenUrl: string;
 }
 
 /**
- * DSH 0.1.2 gates Web and `/api` behind a session cookie. Exchange the one-time
- * token the CLI prints at startup for that cookie, and hand the same URL to
- * Chrome so the browser authorizes itself the way a user would.
+ * Start `dsh web` on a port the Host binds itself, wait for its signed entry URL and exchange the
+ * one-time token for the session cookie every later request carries. A Host that exits first fails
+ * at once with its output instead of waiting out the timeout.
  */
-export async function authorizeDsh(origin: string, logs: readonly string[]): Promise<string> {
-  const pattern = new RegExp(`${origin.replaceAll(".", "\\.")}/\\?token=[A-Za-z0-9_.-]+`, "u");
-  const deadline = Date.now() + 90_000;
-  while (Date.now() < deadline) {
-    const tokenUrl = pattern.exec(logs.join(""))?.[0];
-    if (tokenUrl !== undefined) {
-      try {
-        const response = await fetch(tokenUrl, { redirect: "manual" });
-        const cookie = response.headers.getSetCookie().map((entry) => entry.split(";", 1)[0]).join("; ");
-        if (cookie !== "") {
-          dshAuthCookie = cookie;
-          return tokenUrl;
-        }
-      } catch { /* retry */ }
+export async function startDshWeb(dshBin: string, cwd: string, env: NodeJS.ProcessEnv, logs: string[]): Promise<DshWeb> {
+  const child = spawn(process.execPath, [dshBin, "web", "--no-open", "--port", "0"], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout?.on("data", (chunk: Buffer) => logs.push(chunk.toString("utf8")));
+  child.stderr?.on("data", (chunk: Buffer) => logs.push(chunk.toString("utf8")));
+  try {
+    const deadline = Date.now() + 90_000;
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(`dsh web exited (${String(child.exitCode ?? child.signalCode)}) before printing its URL:\n${logs.join("").slice(-4_000)}`);
+      }
+      const entry = parseDshWebEntry(logs.join(""));
+      if (entry !== undefined) {
+        await authorizeDsh(entry.tokenUrl);
+        return { child, ...entry };
+      }
+      await new Promise((accept) => setTimeout(accept, 100));
     }
+    throw new Error(`Timed out waiting for dsh web to print its URL:\n${logs.join("").slice(-4_000)}`);
+  } catch (error) {
+    await stopDshProcess(child);
+    throw error;
+  }
+}
+
+/**
+ * DSH 0.1.2 gates Web and `/api` behind a session cookie. Exchange the one-time token the CLI
+ * prints at startup for that cookie; the browser authorizes itself with the same URL, the way a
+ * user would.
+ */
+async function authorizeDsh(tokenUrl: string): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  let lastError: unknown;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(tokenUrl, { redirect: "manual" });
+      const cookie = response.headers.getSetCookie().map((entry) => entry.split(";", 1)[0]).join("; ");
+      if (cookie !== "") {
+        dshAuthCookie = cookie;
+        return;
+      }
+      lastError = new Error(`HTTP ${String(response.status)} without a session cookie`);
+    } catch (error) { lastError = error; }
     await new Promise((accept) => setTimeout(accept, 150));
   }
-  throw new Error("Timed out waiting for official DSH Web.");
+  throw new Error(`DSH did not exchange its entry token for a session cookie: ${String(lastError)}`);
+}
+
+/**
+ * The temporary install's workspace file. pnpm 11's default 24-hour `minimumReleaseAge` stays on
+ * (the repository's cooldown policy, notes/testing/2026-11-21); only the DeepSeek Harness packages
+ * under test are exempt, because a host line is tested the day it is published. Leaving
+ * `minimumReleaseAge` unset keeps pnpm's non-strict default: a too-fresh transitive release falls
+ * back to an older matching version instead of failing. The packed plugin is not installed here:
+ * `dsh plugin add` takes it as a local tarball.
+ */
+export function dshInstallWorkspace(): string {
+  return [
+    "packages:", "  - .", "nodeLinker: hoisted",
+    "minimumReleaseAgeExclude:", "  - '@deepseek-ai/*'",
+    "allowBuilds:",
+    "  '@deepseek-ai/dsh-subprocess-local': true", "  '@google/genai': false", "  koffi: true",
+    "  node-addon-require-builtin: false", "  node-pty: true", "  protobufjs: false", ""
+  ].join("\n");
+}
+
+/**
+ * Install `@deepseek-ai/dsh@<version>` into `installation` and return its CLI entry. The store
+ * usually holds the packages already, so the offline install runs first; when it cannot resolve,
+ * the online install runs and the offline failure is reported rather than dropped.
+ */
+export async function installDsh(repositoryRoot: string, installation: string, version: string): Promise<string> {
+  await mkdir(installation, { recursive: true });
+  await writeFile(join(installation, "package.json"), `${JSON.stringify({ private: true, dependencies: { "@deepseek-ai/dsh": version } }, null, 2)}\n`);
+  await writeFile(join(installation, "pnpm-workspace.yaml"), dshInstallWorkspace());
+  try { runPnpm(repositoryRoot, ["--dir", installation, "install", "--offline"]); }
+  catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).split("\n").find((line) => /ERR_PNPM|ERR!/u.test(line)) ?? "offline resolution failed";
+    process.stderr.write(`DSH ${version}: offline install unavailable (${reason.trim()}); installing from the registry.\n`);
+    runPnpm(repositoryRoot, ["--dir", installation, "install"]);
+  }
+  return join(installation, "node_modules", "@deepseek-ai", "dsh", "lib", "bin.js");
+}
+
+/** SemVer precedence with numeric prerelease identifiers (build metadata ignored); negative when `left` sorts first. */
+export function compareVersions(left: string, right: string): number {
+  const parse = (version: string): { readonly core: number[]; readonly pre: string[] } => {
+    const withoutBuild = version.split("+", 1)[0] ?? "";
+    const dash = withoutBuild.indexOf("-");
+    const main = dash < 0 ? withoutBuild : withoutBuild.slice(0, dash);
+    const pre = dash < 0 ? "" : withoutBuild.slice(dash + 1);
+    return { core: main.split(".").map((part) => Number.parseInt(part, 10)), pre: pre === "" ? [] : pre.split(".") };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (a.core[index] ?? 0) - (b.core[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  // A release sorts after every prerelease of the same version.
+  if (a.pre.length === 0 || b.pre.length === 0) return b.pre.length - a.pre.length;
+  for (let index = 0; index < Math.max(a.pre.length, b.pre.length); index += 1) {
+    const x = a.pre[index];
+    const y = b.pre[index];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const numericX = /^\d+$/u.test(x);
+    const numericY = /^\d+$/u.test(y);
+    if (numericX && numericY) {
+      const difference = Number(x) - Number(y);
+      if (difference !== 0) return difference;
+    } else if (numericX !== numericY) return numericX ? -1 : 1;
+    else if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+/** True when the DSH under test is `minimum` or newer, so a version-scoped branch names a boundary rather than a prefix. */
+export function dshAtLeast(version: string, minimum: string): boolean {
+  return compareVersions(version, minimum) >= 0;
 }
 
 /**
@@ -85,12 +194,12 @@ export async function isolateFirstUseWorkspace(dshHome: string, documents: strin
   );
 }
 
-/** Current session cookie obtained by {@link authorizeDsh}, for raw HTTP contract checks. */
+/** Current session cookie obtained by {@link startDshWeb}, for raw HTTP contract checks. */
 export function dshAuthCookieHeader(): string {
   return dshAuthCookie ?? "";
 }
 
-/** Every request to DSH carries the session cookie obtained by {@link authorizeDsh}. */
+/** Every request to DSH carries the session cookie obtained by {@link startDshWeb}. */
 export async function dshFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   return fetch(input, { ...init, headers: { ...init.headers as Record<string, string>, cookie: dshAuthCookie ?? "" } });
 }
@@ -143,7 +252,7 @@ export function modelCatalog(origin: string, dshVersion: string): Promise<ModelC
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u.test(dshVersion)) {
     throw new Error(`DSH test version must be an exact version to choose the model catalog endpoint, got ${JSON.stringify(dshVersion)}.`);
   }
-  const legacy = dshVersion.startsWith("0.2.2");
+  const legacy = !dshAtLeast(dshVersion, "0.2.3-alpha.4");
   return rpc<ModelCatalogGroups>(origin, legacy ? "session/modelCatalog" : "models/catalog", {});
 }
 
