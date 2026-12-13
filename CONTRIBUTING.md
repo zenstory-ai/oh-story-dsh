@@ -48,7 +48,7 @@ pnpm typecheck:hosts --update   # 某条非默认线换了版本后，刷新它�
 
 某个 DSH API 在各线上的类型或行为不同时，差异只放进 `packages/dsh-plugin/src/dsh-compat.ts`：每个 shim 写明服务哪条线、何时可以删除。各线一致的 DSH 类型直接导入；只为类型而依赖的 DSH 包（如 `dsh-client-connection`、`dsh-settings`）放在 `devDependencies`，用 `import type {}` 引入，运行时仍通过 `context.inject([...])` 可选注入。`dsh-llm-retry` 也是开发依赖：DSH 发布的 `dsh-client-ui-conversation` 类型引用它却只把它列为自己的开发依赖，不装它 `ConversationNode` 就无法解析。
 
-宿主是否接纳插件只看 `engines.dsh`（声明了它，DSH 就忽略 peer 范围）。`peerDependencies` 只放 Host 包 `lib/index.js` 运行时真正导入、必须与 DSH 共享实例的包；纯类型、浏览器端（由 DSH 模块表提供）与 React 只放 `devDependencies`。构建会核对这两者，peer 未被导入或导入了未声明的包都会失败；浏览器包也会在构建时用桩 `__ModuleLoader__` 执行一遍，确认手写的注册 banner 有效、只请求 DSH 基线模块，且 `dsh.client.inject` 与客户端源码实际使用的 DSH 客户端包一致。
+宿主是否接纳插件只看 `engines.dsh`（声明了它，DSH 就忽略 peer 范围）。`peerDependencies` 只放 Host 包 `lib/index.js` 运行时真正导入、必须与 DSH 共享实例的包；纯类型、浏览器端（由 DSH 模块表提供）与 React 只放 `devDependencies`。构建会核对这两者，peer 未被导入或导入了未声明的包都会失败；构建还会像 DSH 一样以 ES 模块 `import()` 产物 `lib/index.js`，打进来的 CommonJS 依赖（如 `yaml`）在加载时出错就直接失败；浏览器包也会在构建时用桩 `__ModuleLoader__` 执行一遍，确认手写的注册 banner 有效、只请求 DSH 基线模块，且 `dsh.client.inject` 与客户端源码实际使用的 DSH 客户端包一致。
 
 ## 上游知识资产
 
@@ -68,11 +68,13 @@ pnpm assets:check
 ```
 
 同步提交必须连同 `manifest.json` 更新一起评审，切勿手动改动固定资产或绕过哈希校验。
+
+插件替换了五个 Oh Story Skill 的正文（`story`、`story-setup`、`browser-cdp`、`story-long-scan`、`story-short-scan`，见 `skill-provider.ts` 的 `DSH_NATIVE_SKILLS`），并在桥接里转述了上游模板 `story-setup/references/templates/CLAUDE.md.tmpl` 的「与作者协作」一节。`tests/support/reviewed-upstream.ts` 记下这些上游文件评审时的 sha256：被替换的 `SKILL.md` 一变，`pnpm test` 就失败；模板不随包发布，一变 `pnpm assets:sync:story` 就在复制前停下。上游改了这些文件，先对照新内容更新 DSH 版正文、描述或桥接，再更新哈希。
 若上游包含不兼容变更，PR 还须说明旧项目迁移边界，并同步更新 DSH 桥接说明、演示样例、原生浏览器测试与真实接口回归脚本；不能只核对 Skill 目录数量，也不能因为旧脚本仍在就继续沿用旧流程。
 
 ## CI 分层
 
-- `CI / Quality gate`：在 Ubuntu 上运行完整的固定门禁 `pnpm verify`，其中包括对每条宿主线的类型矩阵 `pnpm typecheck:hosts`。
+- `CI / Quality gate`：在 Ubuntu 上运行完整的固定门禁 `pnpm verify`，其中包括对每条宿主线的类型矩阵 `pnpm typecheck:hosts`；该矩阵同时读取每条线实际安装的 `write`、`edit`、`apply_patch`、`str_replace_editor` 与 `skill` 工具参数 schema，插件钩子读取的参数名（`tool-arguments.ts`）在任一条线缺失即失败。
 - `CI / Portability`：在 macOS 26 Intel 与 Windows 上运行类型检查、资产校验、单测与构建，验证跨平台路径处理。为保持分支保护规则名称不变，macOS 检查项仍叫 `Portability (macos-latest)`，实际 runner 指定为 `macos-26-intel`（并非 GitHub 的 Arm64 `macos-latest` 镜像）。
 - `CI / Packaged DSH Web integration`：打出 tarball 装入官方 DSH Web，并用 Chrome 验证能力目录、工作区安全边界与工作台界面。
 - `Real Provider`：手动触发的官方接口兼容性检查，凭据预检与实测分属两个独立 Job。配置 `DEEPSEEK_API_KEY` 时实测 Job 执行，未配置时跳过；汇总区分 `EXECUTED_AND_PASSED`、`EXECUTED_AND_FAILED`、`SKIPPED_NO_CREDENTIAL`、`PREFLIGHT_FAILED` 与 `PROVIDER_JOB_NOT_COMPLETED` 五种状态，只有 `EXECUTED_AND_PASSED` 会让工作流通过，其余状态一律判为失败。

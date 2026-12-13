@@ -2,9 +2,15 @@ import type { Context } from "@deepseek-ai/cordis";
 import type { FileSystem, FsDirEntry, FsTarget } from "@deepseek-ai/dsh-fs";
 import { boundContextSummary, createUserMessage, type ContextFormed } from "@deepseek-ai/dsh-llm";
 import type {} from "@deepseek-ai/dsh-session";
-import type { PostToolDecision, PreToolDecision, ToolExecution } from "@deepseek-ai/dsh-tools";
-import { observeOhStoryRoleDescriptor, ohStoryRoleOfSession } from "./role-identity.js";
+import type { PostToolDecision, PreToolDecision, ToolErrorInfo, ToolExecution, ToolGuardDenial } from "@deepseek-ai/dsh-tools";
+import { observeOhStoryRoleDescriptor, ohStoryRoleOfSession, UNRECOGNIZED_OH_STORY_ROLE } from "./role-identity.js";
 import { baseToolName, boundToEnvironment } from "./dsh-compat.js";
+import {
+  isMutationToolName,
+  MUTATION_TOOL_ARGUMENTS,
+  STR_REPLACE_EDITOR_VIEW_COMMAND,
+  STR_REPLACE_EDITOR_WRITE_COMMANDS
+} from "./tool-arguments.js";
 
 declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
@@ -13,14 +19,20 @@ declare module "@deepseek-ai/dsh-llm" {
   }
 }
 
-const MUTATION_TOOLS = new Set(["write", "edit", "str_replace_editor", "apply_patch"]);
-
 export interface StoryMutation {
   readonly root: string;
   /** Workspace-relative path of the mutated 正文 file. */
   readonly path: string;
   readonly chapter?: number;
 }
+
+/**
+ * Structured identity of a plugin denial, persisted beside the model-facing reason
+ * (`ToolErrorInfo`, the `info` of a `deny` decision and of a guard denial on every supported line).
+ */
+const DENIAL_NAME = "OhStoryPolicy";
+export const PROSE_GATE_DENIAL: ToolErrorInfo = { name: DENIAL_NAME, code: "OH_STORY_PROSE_GATE" };
+export const EXTRACTOR_FENCE_DENIAL: ToolErrorInfo = { name: DENIAL_NAME, code: "OH_STORY_EXTRACTOR_FENCE" };
 
 function argumentRecord(args: unknown): Record<string, unknown> | undefined {
   return typeof args === "object" && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : undefined;
@@ -37,16 +49,18 @@ function patchTargetPaths(patch: string): string[] {
 
 function mutationPaths(name: string, args: unknown): string[] {
   const record = argumentRecord(args);
-  if (!MUTATION_TOOLS.has(name) || record === undefined) return [];
+  if (!isMutationToolName(name) || record === undefined) return [];
   if (name === "apply_patch") {
-    // DSH's apply_patch takes the patch text as `input` on every supported line (0.2.2-rc.5 through 0.3.0-rc.1).
-    return typeof record.input === "string" ? patchTargetPaths(record.input) : [];
+    const patch = record[MUTATION_TOOL_ARGUMENTS.apply_patch.patch];
+    return typeof patch === "string" ? patchTargetPaths(patch) : [];
   }
+  const field = MUTATION_TOOL_ARGUMENTS[name].path;
   if (name === "str_replace_editor") {
-    if (!new Set(["create", "str_replace", "insert"]).has(String(record.command))) return [];
-    return typeof record.path === "string" && record.path.trim() !== "" ? [record.path] : [];
+    const command = record[MUTATION_TOOL_ARGUMENTS.str_replace_editor.command];
+    if (!(STR_REPLACE_EDITOR_WRITE_COMMANDS as readonly unknown[]).includes(command)) return [];
   }
-  return typeof record.file_path === "string" && record.file_path.trim() !== "" ? [record.file_path] : [];
+  const path = record[field];
+  return typeof path === "string" && path.trim() !== "" ? [path] : [];
 }
 
 function mutationPath(name: string, args: unknown): string | undefined {
@@ -404,7 +418,7 @@ export async function decideStoryMutation(
   const resolvedList = await storyMutations(exec, fs);
   for (const resolved of resolvedList) {
     const reason = await validateStoryMutation(fs, resolved.mutation, exec.signal);
-    if (reason !== undefined) return { kind: "deny", reason };
+    if (reason !== undefined) return { kind: "deny", reason, info: PROSE_GATE_DENIAL };
   }
   return next();
 }
@@ -413,8 +427,9 @@ const ANALYSIS_INPUT = /^输入-(RAW|REUSE)-(\d+)-(\d+)\.md$/u;
 const ANALYSIS_INPUT_RULE = "只允许写调用方给的 {拆文目录}/_analysis_cache/输入-{批次ID}.md（批次 ID 如 RAW-4-6），不写其他文件。";
 
 function isFileMutationCall(name: string, args: unknown): boolean {
-  if (name === "write" || name === "edit" || name === "apply_patch") return true;
-  return name === "str_replace_editor" && argumentRecord(args)?.command !== "view";
+  if (!isMutationToolName(name)) return false;
+  return name !== "str_replace_editor"
+    || argumentRecord(args)?.[MUTATION_TOOL_ARGUMENTS.str_replace_editor.command] !== STR_REPLACE_EDITOR_VIEW_COMMAND;
 }
 
 function displayParent(path: string): string {
@@ -437,15 +452,34 @@ async function isAnalysisDirectory(fs: StoryFileSystem, directory: string, signa
  * 拆文目录 holds `chapter_index.csv` or `_progress.md` and lies inside the
  * workspace. The commit script still validates the file's content.
  */
+function analysisInputDenial(shown: string, reasons: readonly string[]): string {
+  return `Oh Story 阻止 chapter-extractor 写入 ${shown}：${reasons.join("；")}。${ANALYSIS_INPUT_RULE}`;
+}
+
+/** The literal checks of {@link validateAnalysisInputWrite}: they hold for any spelling of the same file. */
+function analysisInputNameReasons(displayPath: string): string[] {
+  const reasons: string[] = [];
+  const match = ANALYSIS_INPUT.exec(displayName(displayPath));
+  if (match === null) reasons.push("文件名必须是 输入-{RAW|REUSE}-{起章}-{止章}.md");
+  else if (Number(match[2]) < 1 || Number(match[3]) < Number(match[2])) reasons.push("批次章号范围无效");
+  if (displayName(displayParent(displayPath)) !== "_analysis_cache") reasons.push("只能写在拆文目录的 _analysis_cache/ 下");
+  return reasons;
+}
+
+/**
+ * Mirror of upstream's `analysis-input-guard` (story_hook_cli.js): the
+ * chapter-extractor may write or edit only
+ * `{拆文目录}/_analysis_cache/输入-{RAW|REUSE}-{起章}-{止章}.md`, where the
+ * 拆文目录 holds `chapter_index.csv` or `_progress.md` and lies inside the
+ * workspace. The commit script still validates the file's content.
+ */
 export async function validateAnalysisInputWrite(
   fs: StoryFileSystem,
   cwd: string,
   path: string | undefined,
   signal?: AbortSignal
 ): Promise<string | undefined> {
-  const deny = (shown: string, reasons: readonly string[]): string =>
-    `Oh Story 阻止 chapter-extractor 写入 ${shown}：${reasons.join("；")}。${ANALYSIS_INPUT_RULE}`;
-  if (path === undefined) return deny("（未给出路径）", ["写入没有给出文件路径"]);
+  if (path === undefined) return analysisInputDenial("（未给出路径）", ["写入没有给出文件路径"]);
   let rootTarget: FsTarget;
   let fileTarget: FsTarget;
   try {
@@ -454,50 +488,86 @@ export async function validateAnalysisInputWrite(
       fs.resolve(path, { cwd, ...(signal === undefined ? {} : { signal }) })
     ]);
   } catch {
-    return deny(path, ["路径无法解析"]);
+    return analysisInputDenial(path, ["路径无法解析"]);
   }
-  const reasons: string[] = [];
-  const match = ANALYSIS_INPUT.exec(displayName(fileTarget.displayPath));
-  if (match === null) reasons.push("文件名必须是 输入-{RAW|REUSE}-{起章}-{止章}.md");
-  else if (Number(match[2]) < 1 || Number(match[3]) < Number(match[2])) reasons.push("批次章号范围无效");
+  const reasons = analysisInputNameReasons(fileTarget.displayPath);
   const insideWorkspace = fs.contains(rootTarget, fileTarget);
   const cacheDirectory = displayParent(fileTarget.displayPath);
-  if (displayName(cacheDirectory) !== "_analysis_cache") reasons.push("只能写在拆文目录的 _analysis_cache/ 下");
-  else if (insideWorkspace && !(await isAnalysisDirectory(fs, displayParent(cacheDirectory), signal))) {
+  if (displayName(cacheDirectory) === "_analysis_cache" && insideWorkspace && !(await isAnalysisDirectory(fs, displayParent(cacheDirectory), signal))) {
     reasons.push("上级目录不是拆文目录（缺 chapter_index.csv 与 _progress.md）");
   }
   if (!insideWorkspace) reasons.push("路径在项目目录之外");
-  return reasons.length === 0 ? undefined : deny(path, reasons);
+  return reasons.length === 0 ? undefined : analysisInputDenial(path, reasons);
 }
+
+/** Whether this call is a file mutation by a child the extractor fence covers. */
+function fencedExtractorMutation(exec: Readonly<ToolExecution>): "chapter-extractor" | "unrecognized" | undefined {
+  const role = ohStoryRoleOfSession(exec.agent?.session);
+  if (role !== "chapter-extractor" && role !== UNRECOGNIZED_OH_STORY_ROLE) return undefined;
+  return isFileMutationCall(baseToolName(exec), exec.arguments) ? role : undefined;
+}
+
+const UNRECOGNIZED_ROLE_DENIAL = "Oh Story 阻止写入：这个子 Agent 带有 oh-story Role 标记，但插件无法确认它是哪个 Role，因此不允许它改动文件。请在主会话中完成写入，或重新调用 oh_story_role。";
 
 /**
  * Fence file mutations by a chapter-extractor child to its batch input file.
  * The child is identified by the Role DSH recorded in its Session descriptor,
- * so other Roles and the main Agent are unaffected.
+ * so other Roles and the main Agent are unaffected. A child labelled as an
+ * oh-story Role that the plugin cannot identify may not mutate files at all.
+ *
+ * This listener does the checks that must read the workspace (path resolution,
+ * containment, the 拆文目录 markers); {@link extractorFenceGuard} repeats the
+ * literal ones as a guard, which holds whatever other `tools/pre-execute`
+ * listeners decide.
  */
 export async function decideChapterExtractorWrite(
   exec: ToolExecution,
   next: () => Promise<PreToolDecision>
 ): Promise<PreToolDecision> {
-  if (ohStoryRoleOfSession(exec.agent?.session) !== "chapter-extractor" || !isFileMutationCall(baseToolName(exec), exec.arguments)) {
-    return next();
-  }
+  const fenced = fencedExtractorMutation(exec);
+  if (fenced === undefined) return next();
+  if (fenced === UNRECOGNIZED_OH_STORY_ROLE) return { kind: "deny", reason: UNRECOGNIZED_ROLE_DENIAL, info: EXTRACTOR_FENCE_DENIAL };
   const fs = boundToEnvironment(exec) ? undefined : exec.agent?.ctx.get("fs");
   const cwd = exec.agent?.session.header.cwd;
   // A remote environment's batch inputs cannot be confirmed from the host: keep the fence closed.
   if (fs === undefined || cwd === undefined) {
-    return { kind: "deny", reason: `Oh Story 阻止 chapter-extractor 写入：无法确认项目目录。${ANALYSIS_INPUT_RULE}` };
+    return { kind: "deny", reason: `Oh Story 阻止 chapter-extractor 写入：无法确认项目目录。${ANALYSIS_INPUT_RULE}`, info: EXTRACTOR_FENCE_DENIAL };
   }
   const paths = mutationPaths(baseToolName(exec), exec.arguments);
-  if (paths.length === 0) {
-    const reason = await validateAnalysisInputWrite(fs, cwd, undefined, exec.signal);
-    return reason === undefined ? next() : { kind: "deny", reason };
-  }
-  for (const path of paths) {
+  for (const path of paths.length === 0 ? [undefined] : paths) {
     const reason = await validateAnalysisInputWrite(fs, cwd, path, exec.signal);
-    if (reason !== undefined) return { kind: "deny", reason };
+    if (reason !== undefined) return { kind: "deny", reason, info: EXTRACTOR_FENCE_DENIAL };
   }
   return next();
+}
+
+/**
+ * The synchronous half of the extractor fence, registered with `ctx.tools.guard` (a monotonic
+ * deny-only check DSH runs after every `tools/pre-execute` listener; the same `ToolGuard` shape on
+ * 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.1). It needs no file system: an unrecognized Role, a call
+ * without a path, a file name other than `输入-{RAW|REUSE}-{起章}-{止章}.md`, or a parent other than
+ * `_analysis_cache/`. Resolution can change neither the file name nor its parent's name, so the guard
+ * agrees with {@link decideChapterExtractorWrite} except for a bare relative file name written from a
+ * Session whose cwd is itself `_analysis_cache/`: the guard sees no lexical parent and denies it.
+ */
+export function extractorFenceGuard(exec: Readonly<ToolExecution>): ToolGuardDenial | undefined {
+  const fenced = fencedExtractorMutation(exec);
+  if (fenced === undefined) return undefined;
+  if (fenced === UNRECOGNIZED_OH_STORY_ROLE) return { reason: UNRECOGNIZED_ROLE_DENIAL, info: EXTRACTOR_FENCE_DENIAL };
+  const paths = mutationPaths(baseToolName(exec), exec.arguments);
+  if (paths.length === 0) return { reason: analysisInputDenial("（未给出路径）", ["写入没有给出文件路径"]), info: EXTRACTOR_FENCE_DENIAL };
+  for (const path of paths) {
+    const normalized = path.replaceAll("\\", "/").replace(/\/+$/u, "");
+    const segments = normalized.split("/").filter((segment) => segment !== "" && segment !== ".");
+    const resolved: string[] = [];
+    for (const segment of segments) {
+      if (segment === "..") resolved.pop();
+      else resolved.push(segment);
+    }
+    const reasons = analysisInputNameReasons(resolved.join("/"));
+    if (reasons.length > 0) return { reason: analysisInputDenial(path, reasons), info: EXTRACTOR_FENCE_DENIAL };
+  }
+  return undefined;
 }
 
 const PROSE_INSPECT_LIMIT = 128 * 1024;
@@ -667,6 +737,7 @@ export function registerOhStoryHooks(context: Context): void {
   context.on("session/event", (session, event) => { observeOhStoryRoleDescriptor(session, event); });
   context.on("tools/pre-execute", decideChapterExtractorWrite);
   context.on("tools/pre-execute", decideStoryMutation);
+  context.tools.guard(extractorFenceGuard);
 
   context.on("tools/post-execute", async (exec, result, next): Promise<PostToolDecision> => {
     const downstream = await next();

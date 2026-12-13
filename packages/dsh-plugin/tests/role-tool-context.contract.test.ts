@@ -5,6 +5,7 @@ import type { SubagentActivationSpec, SubagentResult, SubagentRuntime } from "@d
 import type { ToolDefinition, ToolRunContext, ToolRuntime } from "@deepseek-ai/dsh-tools";
 import { describe, expect, it, vi } from "vitest";
 import { createOhStoryRoleTool, OH_STORY_ROLE_TOOL_NAME, registerOhStoryRoleTool } from "../src/role-tool.js";
+import { agentEffect } from "./support/agent-effect.js";
 
 type RoleStart = ReturnType<typeof vi.fn<(spec: SubagentActivationSpec) => Promise<unknown>>>;
 
@@ -77,7 +78,8 @@ async function createRoleContextTopology(start?: RoleStart): Promise<RoleContext
   };
 }
 
-function managedChild(id: SessionId, label = "oh-story:story-architect", historicalOverrides = false) {
+/** A spawn child as DSH records it: a subagent-origin Session whose log holds its descriptor. */
+function managedChild(id: SessionId, label = "oh-story:story-architect") {
   const section = vi.fn();
   const restrict = vi.fn();
   const systemPrompt = { section, getSectionOrder: vi.fn(() => 10) };
@@ -85,11 +87,11 @@ function managedChild(id: SessionId, label = "oh-story:story-architect", histori
   const agent = {
     id,
     session: {
-      ownEvents: () => [{ type: "subagent/descriptor", data: {
-        label, ...historicalOverrides ? { persona: "Historical persona", toolFilter: { allow: ["read"] } } : {}
-      } } as SessionEvent]
+      id,
+      header: { origin: "subagent", parentSession: "parent-session" },
+      ownEvents: () => [{ type: "subagent/descriptor", data: { version: 3, mode: "one-shot", provider: "spawn", label } } as SessionEvent]
     },
-    ctx: { get: (name: string) => name === "systemPrompt" ? systemPrompt : name === "tools" ? tools : undefined }
+    ctx: { effect: agentEffect().effect, get: (name: string) => name === "systemPrompt" ? systemPrompt : name === "tools" ? tools : undefined }
   } as unknown as Agent;
   return { agent, section, restrict };
 }
@@ -258,6 +260,8 @@ describe("oh_story_role Cordis Context contract", () => {
     const fiber = { uid: 1 as number | null };
     const disposedContext = {
       fiber,
+      logger: () => ({ warn: vi.fn() }),
+      effect: vi.fn(),
       tools: { register, guard, get: vi.fn(() => ({})) },
       subagents: {
         startActivation: vi.fn(),
@@ -272,6 +276,7 @@ describe("oh_story_role Cordis Context contract", () => {
     expect(register).not.toHaveBeenCalled();
     expect(guard).not.toHaveBeenCalled();
     expect(on).not.toHaveBeenCalled();
+    expect(disposedContext.effect).not.toHaveBeenCalled();
   });
 
   it("excludes scope-local-only tools from tools.restrict allow lists so DSH never throws", async () => {
@@ -289,8 +294,12 @@ describe("oh_story_role Cordis Context contract", () => {
       };
       const agent = {
         id: spec.childId!,
-        session: { ownEvents: () => [{ type: "subagent/descriptor", data: { label: "oh-story:story-architect" } } as SessionEvent] },
+        session: {
+          header: { origin: "subagent", parentSession: "parent-session" },
+          ownEvents: () => [{ type: "subagent/descriptor", data: { version: 3, mode: "one-shot", provider: "spawn", label: "oh-story:story-architect" } } as SessionEvent]
+        },
         ctx: {
+          effect: agentEffect().effect,
           get: (name: string) => name === "systemPrompt"
             ? { section: vi.fn(), getSectionOrder: vi.fn(() => 10) }
             : name === "tools"

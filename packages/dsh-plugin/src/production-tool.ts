@@ -1,11 +1,12 @@
 import type { Context } from "@deepseek-ai/cordis";
-import { defineTool, type ToolDefinition } from "@deepseek-ai/dsh-tools";
+import { defineTool, ToolArgsError, type ToolDefinition } from "@deepseek-ai/dsh-tools";
 import { independentTool } from "./dsh-compat.js";
 import {
   OH_STORY_PRODUCTION_TOOL_NAME,
   PRODUCTION_INTENT_ACTIONS,
   PRODUCTION_INTENT_JOB_KINDS,
   PRODUCTION_INTENT_SECTIONS,
+  ProductionIntentError,
   validateProductionIntent,
   type ValidatedProductionIntent
 } from "./production-intent.js";
@@ -46,7 +47,14 @@ export function createOhStoryProductionTool(): ToolDefinition {
     },
     isConcurrencySafe: () => true,
     execute(args) {
-      const intent = validateProductionIntent(args);
+      let intent: ValidatedProductionIntent;
+      try {
+        intent = validateProductionIntent(args);
+      } catch (error) {
+        // DSH reports ToolArgsError as an INVALID_ARGS failure the model can correct.
+        if (error instanceof ProductionIntentError) throw new ToolArgsError([error.message]);
+        throw error;
+      }
       return Promise.resolve({ action: intent.action, episode: intent.episode, message: intentMessage(intent) });
     }
   }));

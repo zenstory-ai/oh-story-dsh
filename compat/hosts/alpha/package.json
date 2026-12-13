@@ -26,6 +26,10 @@
     "@deepseek-ai/dsh-settings": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-skill": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-subagent": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-system-prompt": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-tool-fs": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-tool-skill": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-tool-str-replace-editor": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-tools": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-typert-registry": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-util-values": "0.2.3-alpha.4",
@@ -34,6 +38,7 @@
     "@types/react": "18.3.28",
     "@types/react-dom": "18.3.7",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "yaml": "2.9.0"
   }
 }

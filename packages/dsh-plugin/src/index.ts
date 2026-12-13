@@ -6,6 +6,7 @@ import type {} from "@deepseek-ai/dsh-subagent";
 import type {} from "@deepseek-ai/dsh-tools";
 import { Config, readWelcomeGuideConfig } from "./config.js";
 import { createDramaSkillProvider, createNovelToGameSkillProvider, createOhStorySkillProvider, createVideoRecapSkillProvider, defaultDramaSkillRoot } from "./skill-provider.js";
+import { createSkillShadowCheck, PublishedSkills, skillShadows } from "./skill-shadowing.js";
 import { ensureDramaAdapterConfig } from "./drama-adapters.js";
 import { DRAMA_PYTHON, hostPython } from "./host-python.js";
 import { registerOhStoryHooks } from "./native-hooks.js";
@@ -21,6 +22,7 @@ export { Config };
 
 /** Mount only domain contributions into the current DSH process. */
 export async function apply(context: Context, config: Config): Promise<void> {
+  const logger = context.logger("oh-story");
   const trustedHosts = config.trustedHosts;
   for (const entry of trustedHosts) assertTrustedWorkspaceAuthority(entry);
   // Optional: hosts without the settings service still load the plugin. The type-only import above
@@ -28,16 +30,23 @@ export async function apply(context: Context, config: Config): Promise<void> {
   void context.inject(["settings"], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, context.fiber));
   });
-  context.skills.registerProvider(() => createOhStorySkillProvider());
-  context.skills.registerProvider(() => createDramaSkillProvider());
-  context.skills.registerProvider(() => createNovelToGameSkillProvider());
-  context.skills.registerProvider(() => createVideoRecapSkillProvider());
+  const onSkip = (path: string, error: unknown): void => { logger.warn("bundled Skill %s skipped: %s", path, error); };
+  const providers = [
+    createOhStorySkillProvider(undefined, { onSkip }),
+    createDramaSkillProvider(undefined, { onSkip }),
+    createNovelToGameSkillProvider(undefined, { onSkip }),
+    createVideoRecapSkillProvider(undefined, { onSkip })
+  ];
+  for (const provider of providers) context.skills.registerProvider(() => provider);
+  const published = new PublishedSkills(providers);
+  context.on("tools/pre-execute", createSkillShadowCheck(context.skills, published, logger));
   registerOhStoryHooks(context);
   registerOhStoryProductionTool(context);
   registerWorkspaceRoute(context, {
     maxBytes: config.editorMaxBytes,
     trustedHosts,
-    welcomeGuide: () => readWelcomeGuideConfig(config.welcomeGuide)
+    welcomeGuide: () => readWelcomeGuideConfig(config.welcomeGuide),
+    skillShadows: (agent, cwd, signal) => skillShadows(context.skills, published, agent, cwd, signal)
   });
   // Pre-warm the bundled Drama adapter config asynchronously so plugin activation
   // never blocks on Python subprocess probes; cancellation stops writes on dispose.
@@ -48,11 +57,10 @@ export async function apply(context: Context, config: Config): Promise<void> {
         if (disposed || context.fiber.uid === null) return;
         return ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: probe.command });
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => { logger.warn("preparing the bundled Drama adapter config failed: %s", error); });
     return () => { disposed = true; };
   }, "oh-story: drama adapter prewarm");
   await registerOhStoryRoleTool(context);
-  if (context.fiber.uid === null) return;
 }
 
 export default { name, inject, Config, apply };

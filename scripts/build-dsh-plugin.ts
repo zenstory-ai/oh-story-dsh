@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { access, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { build, transform } from "esbuild";
 
 import { isLocalArtifactPath } from "../packages/dsh-plugin/build-path-policy.js";
@@ -68,11 +69,25 @@ await build({
   sourcemap: true,
   treeShaking: true,
   packages: "bundle",
-  external: ["@deepseek-ai/*"]
+  external: ["@deepseek-ai/*"],
+  // Bundled CommonJS dependencies (yaml requires `process` and `buffer`) reach Node builtins through
+  // esbuild's `__require` shim, which throws in an ES module unless a real `require` is in scope.
+  banner: { js: "import { createRequire as __ohStoryCreateRequire } from \"node:module\";\nconst require = __ohStoryCreateRequire(import.meta.url);" }
 });
 
 const hostEntry = resolve(outputRoot, "index.js");
 await writeFile(hostEntry, (await readFile(hostEntry, "utf8")).replace(/[\t ]+$/gmu, ""));
+
+// DSH imports the Host entry as an ES module; a load-time failure there disables the whole plugin
+// while every unit test (which runs `src/`) still passes. Import the built file the way DSH does.
+const hostImport = spawnSync(process.execPath, [
+  "--input-type=module",
+  "-e",
+  `const plugin = await import(${JSON.stringify(pathToFileURL(hostEntry).href)}); if (typeof plugin.apply !== "function" || typeof plugin.name !== "string") throw new Error("Host entry must export name and apply.");`
+], { cwd: packageRoot, encoding: "utf8" });
+if (hostImport.status !== 0) {
+  throw new Error(`Built Host entry fails to import as an ES module:\n${hostImport.stderr.slice(0, 1200)}`);
+}
 
 await build({
   entryPoints: [resolve(packageRoot, "src/client/index.tsx")],

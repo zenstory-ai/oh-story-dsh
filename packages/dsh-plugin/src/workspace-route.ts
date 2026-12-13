@@ -33,6 +33,7 @@ import { dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus
 import { isChildSessionHeader, onWebServerRequest, registerAnonymousWebRoute } from "./dsh-compat.js";
 import { commandOutput, DRAMA_PYTHON, hostPython, VIDEO_PYTHON, type PythonProbe } from "./host-python.js";
 import { defaultDramaSkillRoot } from "./skill-provider.js";
+import type { SkillShadowReport } from "./skill-shadowing.js";
 import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary } from "./video-project.js";
 import {
   isBoundPreviewAssetRequest,
@@ -76,6 +77,8 @@ export interface WorkspaceRouteOptions {
   readonly welcomeGuide?: () => boolean;
   /** Optional override for signed game-preview tokens (defaults to a per-mount random 32-byte key). */
   readonly previewTokenSecret?: Uint8Array;
+  /** Plugin-published Skills a nearer DSH skill layer shadows for the Session's Agent (`skill-shadowing.ts`). */
+  readonly skillShadows?: (agent: Agent, cwd: string, signal?: AbortSignal) => Promise<SkillShadowReport>;
 }
 
 /** Host-process capability probe for Video Recap 0.8.0 (local-first; zero MiMo dependencies). */
@@ -1429,6 +1432,11 @@ async function handleApiFetch(
       };
       return jsonResponse(200, payload);
     }
+    if (routeName === "skill-shadows" && request.method === "GET") {
+      const realm = await workspaceRealm(context, url, signal);
+      const report: SkillShadowReport = await options.skillShadows?.(realm.agent, realm.cwd, signal) ?? { shadows: [], complete: true };
+      return jsonResponse(200, report);
+    }
     if (routeName === "video-preflight" && request.method === "GET") {
       return jsonResponse(200, await videoPreflight());
     }
@@ -1554,6 +1562,12 @@ function buildConnectionFetchRoutes(
       methods: ["GET"],
       requestBody: "buffered",
       fetch: (request) => handleApiFetch(context, "drama-preflight", request, options, previewSecret)
+    },
+    {
+      path: "/api/oh-story/skill-shadows",
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: (request) => handleApiFetch(context, "skill-shadows", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/video-preflight",

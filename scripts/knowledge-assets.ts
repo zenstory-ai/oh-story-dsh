@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
+import { reviewedUpstreamProblems } from "../packages/dsh-plugin/tests/support/reviewed-upstream.js";
 import {
   git,
   isPortableSourceAsset,
@@ -102,6 +103,9 @@ export async function synchronizeAssets(): Promise<AssetManifest> {
   if (!sourceStats?.isDirectory()) {
     throw new Error(`Oh Story upstream not found: ${source}. Set OH_STORY_UPSTREAM_DIR.`);
   }
+  // Upstream text a DSH bridge restates but that is not vendored: stop before copying anything.
+  const unreviewed = await reviewedUpstreamProblems(source);
+  if (unreviewed.length > 0) throw new Error(`Upstream text restated by the plugin changed:\n${unreviewed.join("\n")}`);
   await rm(ohStoryRoot, { recursive: true, force: true });
   await mkdir(ohStoryRoot, { recursive: true });
   const sourceSkills = join(source, "skills");

@@ -9,6 +9,11 @@
  * into a temporary directory whose `node_modules` links to that project, so TypeScript resolves
  * every DSH import — and nothing else — from the line being checked.
  *
+ * Each line's project also installs DSH's file-mutation tool packages, so after compiling, the run
+ * checks that every tool argument the plugin's hooks read (`src/tool-arguments.ts`) still exists in
+ * that line's installed tool schemas; the default line runs the same check in
+ * `tests/tool-argument-contract.test.ts`.
+ *
  * Usage: `pnpm typecheck:hosts [line-id ...] [--update]`. `--update` refreshes the lockfiles after
  * `pnpm hosts:write` changed a line's version; the default is a frozen install.
  */
@@ -17,6 +22,8 @@ import { cp, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/pro
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { toolArgumentContractProblems } from "../packages/dsh-plugin/src/tool-arguments.js";
+import { installedToolSchemas } from "../packages/dsh-plugin/tests/support/installed-tool-schemas.js";
 import { COMPAT_ROOT, compatManifestPath, loadHosts, type HostLine } from "./dsh-hosts.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -75,7 +82,12 @@ async function checkLine(line: HostLine, update: boolean): Promise<boolean> {
       process.stderr.write(`DSH ${line.version} (${line.id}): packages/dsh-plugin/src does not type-check against this line\n${output}`);
       return false;
     }
-    process.stdout.write(`DSH ${line.version} (${line.id}): packages/dsh-plugin/src type-checks.\n`);
+    const problems = toolArgumentContractProblems(await installedToolSchemas(project));
+    if (problems.length > 0) {
+      process.stderr.write(`DSH ${line.version} (${line.id}): the tool argument contract is broken\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`);
+      return false;
+    }
+    process.stdout.write(`DSH ${line.version} (${line.id}): packages/dsh-plugin/src type-checks and the tool argument contract holds.\n`);
     return true;
   } finally {
     await rm(stage, { recursive: true, force: true });

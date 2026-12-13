@@ -19,6 +19,7 @@ import {
   stopDshProcess,
   type HistoryEvent,
 } from "./native-dsh-helpers.js";
+import { roleToolFilter } from "../packages/dsh-plugin/src/role-tool.js";
 import { defaultLine, loadHosts } from "./dsh-hosts.js";
 import { TARBALL_BYTES_BUDGET } from "./dsh-packaging.js";
 
@@ -87,10 +88,10 @@ const roleReferenceExcerpt = "日更批次控制（串行逐章，单轮最多 3
 const roleSmokePrompt = "ROLE_RUNTIME_SMOKE：必须调用 oh_story_role 的 narrative-writer，并返回子角色结果。";
 const roleProjectFile = "正文/第001章_军宣新星.md";
 const roleProjectExcerpt = "江晨同志，欢迎你加入我们文工团。";
-const roleChildRequiredTools = [
-  "oh_story_bundled_reference", "read", "glob", "grep", "write", "edit",
-  process.platform === "win32" ? "pwsh" : "bash"
-] as const;
+// Every tool the narrative-writer Role lists must resolve on the real Standard preset, so a DSH
+// rename cannot shrink the Role unnoticed; only the other platform's shell is absent by design.
+const roleChildRequiredTools = roleToolFilter("narrative-writer").allow
+  .filter((name) => name !== (process.platform === "win32" ? "bash" : "pwsh") && name !== "apply_patch");
 const roleChildPrompt = `ROLE_CHILD_SMOKE：必须先调用 oh_story_bundled_reference 读取 ${roleReference}，再用 read 读取项目里的 ${roleProjectFile}，再回复指定验证文本。`;
 const roleChildReply = "ROLE_CHILD_RESULT：narrative-writer 子 Agent 已读取打包参考与项目正文并完成。";
 const roleParentReply = "ROLE_PARENT_RESULT：已收到 narrative-writer 子 Agent 结果。";

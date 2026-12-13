@@ -1,13 +1,15 @@
 import { readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parse as parseYaml } from "yaml";
 import { bundledKnowledgePath } from "./bundled-paths.js";
 import { dramaAdapterConfigPath, dramaAdapterSummary, DRAMA_ADAPTER_CONFIG_ENV } from "./drama-adapters.js";
 import {
   BUNDLED_SKILL_RANK,
   type SkillCandidate,
   type SkillDefinition,
-  type SkillProvider
+  type SkillProvider,
+  type SkillProviderObservation
 } from "@deepseek-ai/dsh-skill";
 
 const STORY_PROVIDER_NAME = "oh-story";
@@ -116,8 +118,22 @@ const DSH_VIDEO_BRIDGE = [
   "</video-recap-dsh-integration>"
 ].join("\n");
 
-const DSH_NATIVE_SKILLS: Readonly<Partial<Record<string, string>>> = {
-  story: `# story — DSH 小说流程入口
+/**
+ * Skills whose upstream body targets another host (a Dashboard, CDP, platform deployment, bundled
+ * scrapers) and is replaced in DSH. Each entry publishes its own catalog description, because DSH
+ * routes on the name and description alone (tool-skill README "What the model gets"): the upstream
+ * description would promise what the replacement body refuses. `tests/skill-provider.test.ts` pins
+ * the upstream SKILL.md files these replace, so an upstream change fails the gate until reviewed.
+ */
+interface DshNativeSkill {
+  readonly description: string;
+  readonly body: string;
+}
+
+export const DSH_NATIVE_SKILLS: Readonly<Partial<Record<string, DshNativeSkill>>> = {
+  story: {
+    description: "网络小说工具箱入口：判断意图并路由到对应的 Oh Story Skill，也转交写作习惯的管理。触发：/story、/网文、「我想写小说」「记住我的写作习惯」。",
+    body: `# story — DSH 小说流程入口
 
 在当前 DSH Session 内判断用户意图，并加载最匹配的 Oh Story Skill：
 
@@ -155,8 +171,11 @@ story-long-write；「写一篇短篇」→ story-short-write；「把一章改�
 story-deslop；「更多（拆书、扫榜、导入旧稿、审稿、封面、发布资料）」→ 再列进阶项。意图明确时
 直接进入对应 Skill；只差一个会改变流程的选择时只问这一个问题。项目文件、Agent、
 模型、权限、Session Log 和 UI 均由当前 DSH 会话管理。小说文件通过“小说”视图查看，
-Agent 过程通过右侧动态栏或官方 Chat 查看。禁止启动独立 Dashboard。`,
-  "story-setup": `# story-setup — DSH 原生小说工程初始化
+Agent 过程通过右侧动态栏或官方 Chat 查看。禁止启动独立 Dashboard。`
+  },
+  "story-setup": {
+    description: "在当前 DSH 工作区初始化或检查小说工程（长篇/短篇目录、设定与大纲），不部署任何 Agent 平台文件。触发：/story-setup、「准备写书」「配置写作项目」「检查写作环境」。",
+    body: `# story-setup — DSH 原生小说工程初始化
 
 只初始化或校验当前 DSH workspace 中的小说数据，不部署任何 Agent 平台文件。
 
@@ -181,8 +200,11 @@ Agent 过程通过右侧动态栏或官方 Chat 查看。禁止启动独立 Dash
    不要配置模型、权限、Hooks 或 Session。
 
 题材、角色、节奏、冲突、开篇和写作方法资料位于 references/agent-references/；
-只加载当前任务需要的文件。`,
-  "browser-cdp": `# browser-cdp — DSH 浏览器能力适配
+只加载当前任务需要的文件。`
+  },
+  "browser-cdp": {
+    description: "用预设里可见的网页搜索、抓取或浏览器工具读网页、采集榜单、核验资料；不启动 Chrome 或 CDP，不提取登录凭据。触发：浏览器操作、网页读取。",
+    body: `# browser-cdp — DSH 浏览器能力适配
 
 本 Skill 不启动 Chrome、CDP 端口、独立浏览器 Host 或 setup-cdp-chrome.js。
 仅使用当前 DSH Preset 已暴露的 web_search、web_fetch 或浏览器工具完成网页读取、
@@ -191,8 +213,11 @@ Agent 过程通过右侧动态栏或官方 Chat 查看。禁止启动独立 Dash
 1. 优先使用结构化搜索/抓取工具；需要登录态或交互页面时才使用可见浏览器能力。
 2. 尊重站点条款、访问频率与用户授权；不绕过验证码、付费墙或访问控制。
 3. 记录来源 URL、采集时间、失败项和数据质量，不把推断写成页面事实。
-4. 当前 Preset 没有兼容能力时，说明缺失能力和可行的手工步骤，不另起运行时。`,
-  "story-long-scan": `# story-long-scan — DSH 原生长篇扫榜
+4. 当前 Preset 没有兼容能力时，说明缺失能力和可行的手工步骤，不另起运行时。`
+  },
+  "story-long-scan": {
+    description: "长篇网文扫榜：用作者给的数据或预设里的网页工具分析起点、番茄、晋江、七猫等榜单，提炼趋势与热门题材。触发：/story-long-scan、/长篇扫榜、「长篇什么火」。",
+    body: `# story-long-scan — DSH 原生长篇扫榜
 
 基于可核验样本识别长篇网文趋势，不运行打包脚本、不提取登录凭据，也不绕过验证码、
 访问控制或站点限制。
@@ -218,8 +243,11 @@ Agent 过程通过右侧动态栏或官方 Chat 查看。禁止启动独立 Dash
    参照），并告诉作者可用 story-long-analyze 拆它们来验证「能爆的原因」。
 
 当前 Preset 没有网页能力且用户也未提供样本时，使用内置参考完成方法论分析，
-并列出仍需核验的榜单；不要启动 CDP、独立浏览器或并行运行时。`,
-  "story-short-scan": `# story-short-scan — DSH 原生短篇扫榜
+并列出仍需核验的榜单；不要启动 CDP、独立浏览器或并行运行时。`
+  },
+  "story-short-scan": {
+    description: "短篇网文扫榜：用作者给的榜单或预设里的网页工具分析知乎盐言、番茄短故事、七猫等热门短篇，捕捉风口题材。触发：/story-short-scan、/短篇扫榜、「短篇什么火」。",
+    body: `# story-short-scan — DSH 原生短篇扫榜
 
 基于可核验样本识别短篇市场的情绪、题材与传播信号，不运行打包脚本、不读取 Cookie
 或 token，也不绕过验证码、登录或访问控制。
@@ -248,6 +276,7 @@ Agent 过程通过右侧动态栏或官方 Chat 查看。禁止启动独立 Dash
 
 当前 Preset 没有网页能力且用户也未提供样本时，只做历史资料分析并列出验证动作；
 不要启动 CDP、独立浏览器或并行运行时。`
+  }
 };
 
 interface ParsedSkill {
@@ -257,45 +286,33 @@ interface ParsedSkill {
   readonly userInvocable: boolean;
 }
 
-function frontmatterValue(frontmatter: string, key: string): string | undefined {
-  const lines = frontmatter.split(/\r?\n/u);
-  const index = lines.findIndex((line) => new RegExp(`^${key}:\\s*`, "u").test(line));
-  if (index < 0) return undefined;
-  const raw = lines[index]?.replace(new RegExp(`^${key}:\\s*`, "u"), "").trim();
-  if (raw === undefined) return undefined;
-  if (raw === ">" || raw === "|" || raw === ">-" || raw === "|-") {
-    const values: string[] = [];
-    for (const line of lines.slice(index + 1)) {
-      if (/^\S/u.test(line)) break;
-      values.push(line.trim());
-    }
-    return (raw.startsWith(">") ? values.join(" ") : values.join("\n")).trim();
-  }
-  if (raw.startsWith("\"") && raw.endsWith("\"")) {
-    try { return JSON.parse(raw) as string; }
-    catch { return raw.slice(1, -1); }
-  }
-  return raw.replace(/^['"]|['"]$/gu, "");
-}
-
+/** Parse a bundled SKILL.md: YAML frontmatter (as DSH's own skill providers parse it) plus the body. */
 export function parseBundledSkill(source: string): ParsedSkill {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/u.exec(source);
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(source);
   if (match?.[1] === undefined) throw new Error("Bundled skill is missing YAML frontmatter.");
-  const name = frontmatterValue(match[1], "name");
-  const description = frontmatterValue(match[1], "description");
-  if (!name || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name)) throw new Error("Bundled skill has an invalid name.");
-  if (!description) throw new Error(`Bundled skill "${name}" has no description.`);
+  const metadata: unknown = parseYaml(match[1]);
+  if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) {
+    throw new Error("Bundled skill frontmatter is not a YAML mapping.");
+  }
+  const { name, description, "user-invocable": userInvocable } = metadata as Record<string, unknown>;
+  if (typeof name !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name)) throw new Error("Bundled skill has an invalid name.");
+  if (typeof description !== "string" || description.trim() === "") throw new Error(`Bundled skill "${name}" has no description.`);
   return {
     name,
-    description,
+    description: description.trim(),
     content: source.slice(match[0].length),
-    userInvocable: frontmatterValue(match[1], "user-invocable") !== "false"
+    userInvocable: userInvocable !== false && userInvocable !== "false"
   };
+}
+
+/** The catalog description DSH publishes: the plugin's own for a replaced Skill, else upstream's. */
+export function dshSkillDescription(name: string, upstream: string): string {
+  return DSH_NATIVE_SKILLS[name]?.description ?? upstream;
 }
 
 export function dshSkillContent(name: string, content: string): string {
   const override = DSH_SKILL_OVERRIDES[name];
-  const native = DSH_NATIVE_SKILLS[name];
+  const native = DSH_NATIVE_SKILLS[name]?.body;
   return `${DSH_SKILL_BRIDGE}${override === undefined ? "" : `\n<skill-specific-dsh-override>${override}</skill-specific-dsh-override>`}\n\n${native ?? content}`;
 }
 
@@ -311,35 +328,60 @@ export function defaultNovelToGameSkillRoot(): string {
   return bundledKnowledgePath(import.meta.url, "novel-to-game/skills");
 }
 
+/** Called once per listing for a bundled SKILL.md the provider skipped, with the reason. */
+export type SkippedSkillReporter = (path: string, error: unknown) => void;
+
+export interface BundledSkillProviderOptions {
+  /** Report a skipped SKILL.md (the plugin logs it); the rest of the catalog still publishes. */
+  readonly onSkip?: SkippedSkillReporter;
+}
+
+interface BundledSkillShape {
+  readonly content: (name: string, source: string) => string;
+  readonly description?: (name: string, upstream: string) => string;
+}
+
 function createBundledSkillProvider(
   providerName: string,
   skillRoot: string,
-  content: (name: string, source: string) => string
+  shape: BundledSkillShape,
+  options: BundledSkillProviderOptions = {}
 ): SkillProvider {
   const root = resolve(skillRoot);
+  const describe = shape.description ?? ((_name: string, upstream: string) => upstream);
   return {
     name: providerName,
-    async list(): Promise<readonly SkillCandidate[]> {
+    // One unreadable or malformed SKILL.md skips that Skill only: the others still publish, and the
+    // observation is marked incomplete so DSH does not cache the partial catalog (registry
+    // `collectLayer` on every supported line).
+    async list(): Promise<readonly SkillCandidate[] | SkillProviderObservation> {
       const directories = (await readdir(root, { withFileTypes: true }))
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name)
         .sort();
-      return Promise.all(directories.map(async (directory): Promise<SkillCandidate> => {
+      const listed = await Promise.all(directories.map(async (directory): Promise<SkillCandidate | undefined> => {
         const path = join(root, directory, "SKILL.md");
-        const parsed = parseBundledSkill(await readFile(path, "utf8"));
-        if (parsed.name !== directory) throw new Error(`Bundled skill directory "${directory}" does not match name "${parsed.name}".`);
-        return {
-          name: parsed.name,
-          description: parsed.description,
-          invocation: { modelInvocable: true, userInvocable: parsed.userInvocable },
-          provider: providerName,
-          source: "bundled",
-          resourceBase: { kind: "directory", path: join(root, directory) },
-          rank: BUNDLED_SKILL_RANK,
-          locator: pathToFileURL(path),
-          path
-        };
+        try {
+          const parsed = parseBundledSkill(await readFile(path, "utf8"));
+          if (parsed.name !== directory) throw new Error(`Bundled skill directory "${directory}" does not match name "${parsed.name}".`);
+          return {
+            name: parsed.name,
+            description: describe(parsed.name, parsed.description),
+            invocation: { modelInvocable: true, userInvocable: parsed.userInvocable },
+            provider: providerName,
+            source: "bundled",
+            resourceBase: { kind: "directory", path: join(root, directory) },
+            rank: BUNDLED_SKILL_RANK,
+            locator: pathToFileURL(path),
+            path
+          };
+        } catch (error) {
+          options.onSkip?.(path, error);
+          return undefined;
+        }
       }));
+      const candidates = listed.filter((candidate): candidate is SkillCandidate => candidate !== undefined);
+      return candidates.length === listed.length ? candidates : { candidates, complete: false };
     },
     async get(candidate): Promise<SkillDefinition | undefined> {
       if (candidate.provider !== providerName || typeof candidate.path !== "string") return undefined;
@@ -352,20 +394,20 @@ function createBundledSkillProvider(
       if (parsed.name !== candidate.name) return undefined;
       return {
         name: parsed.name,
-        description: parsed.description,
+        description: describe(parsed.name, parsed.description),
         invocation: { modelInvocable: true, userInvocable: parsed.userInvocable },
         provider: providerName,
         source: "bundled",
         resourceBase: { kind: "directory", path: join(root, parsed.name) },
         path,
-        content: content(parsed.name, parsed.content)
+        content: shape.content(parsed.name, parsed.content)
       };
     }
   };
 }
 
-export function createOhStorySkillProvider(skillRoot = defaultBundledSkillRoot()): SkillProvider {
-  return createBundledSkillProvider(STORY_PROVIDER_NAME, skillRoot, dshSkillContent);
+export function createOhStorySkillProvider(skillRoot = defaultBundledSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
+  return createBundledSkillProvider(STORY_PROVIDER_NAME, skillRoot, { content: dshSkillContent, description: dshSkillDescription }, options);
 }
 
 export function dshDramaSkillContent(name: string, content: string, skillRoot = defaultDramaSkillRoot()): string {
@@ -376,16 +418,16 @@ export function dshDramaSkillContent(name: string, content: string, skillRoot = 
   return `${DSH_DRAMA_BRIDGE}${override === undefined ? "" : `\n<skill-specific-dsh-override>${override}</skill-specific-dsh-override>`}\n\n${content}`;
 }
 
-export function createDramaSkillProvider(skillRoot = defaultDramaSkillRoot()): SkillProvider {
-  return createBundledSkillProvider(DRAMA_PROVIDER_NAME, skillRoot, (name, content) => dshDramaSkillContent(name, content, skillRoot));
+export function createDramaSkillProvider(skillRoot = defaultDramaSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
+  return createBundledSkillProvider(DRAMA_PROVIDER_NAME, skillRoot, { content: (name, content) => dshDramaSkillContent(name, content, skillRoot) }, options);
 }
 
 export function dshNovelToGameSkillContent(_name: string, content: string): string {
   return `${DSH_GAME_BRIDGE}\n\n${content}`;
 }
 
-export function createNovelToGameSkillProvider(skillRoot = defaultNovelToGameSkillRoot()): SkillProvider {
-  return createBundledSkillProvider(GAME_PROVIDER_NAME, skillRoot, dshNovelToGameSkillContent);
+export function createNovelToGameSkillProvider(skillRoot = defaultNovelToGameSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
+  return createBundledSkillProvider(GAME_PROVIDER_NAME, skillRoot, { content: dshNovelToGameSkillContent }, options);
 }
 
 export function defaultVideoRecapSkillRoot(): string {
@@ -396,6 +438,6 @@ export function dshVideoRecapSkillContent(_name: string, content: string): strin
   return `${DSH_VIDEO_BRIDGE}\n\n${content}`;
 }
 
-export function createVideoRecapSkillProvider(skillRoot = defaultVideoRecapSkillRoot()): SkillProvider {
-  return createBundledSkillProvider(VIDEO_PROVIDER_NAME, skillRoot, dshVideoRecapSkillContent);
+export function createVideoRecapSkillProvider(skillRoot = defaultVideoRecapSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
+  return createBundledSkillProvider(VIDEO_PROVIDER_NAME, skillRoot, { content: dshVideoRecapSkillContent }, options);
 }

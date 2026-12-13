@@ -14,7 +14,8 @@ import {
   registerWorkspaceRoute,
   resetWorkbenchStylesheetCache,
   WORKBENCH_CSS_API_PATH,
-  type WorkspacePayload
+  type WorkspacePayload,
+  type WorkspaceRouteOptions
 } from "../src/workspace-route.js";
 
 const tempDirs: string[] = [];
@@ -89,6 +90,7 @@ function createHarness(
   options: {
     readonly previewSecret?: Uint8Array;
     readonly header?: Readonly<Record<string, unknown>>;
+    readonly skillShadows?: WorkspaceRouteOptions["skillShadows"];
   } = {}
 ) {
   let handler!: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -142,7 +144,11 @@ function createHarness(
     }
   } as unknown as Context;
   const previewSecret = options.previewSecret ?? createPreviewTokenSecret();
-  registerWorkspaceRoute(context, { maxBytes: 1_048_576, previewTokenSecret: previewSecret });
+  registerWorkspaceRoute(context, {
+    maxBytes: 1_048_576,
+    previewTokenSecret: previewSecret,
+    ...(options.skillShadows === undefined ? {} : { skillShadows: options.skillShadows })
+  });
 
   async function invoke(method: string, url: string, headers: Record<string, string> = {}): Promise<MockResponse> {
     const request = Object.assign(new EventEmitter(), {
@@ -224,6 +230,25 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(payload.files.map((file) => file.path)).toEqual(["正文/第001章.md"]);
   });
 
+  it("serves the shadowed-Skill report for a top-level session's Agent and workspace", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-shadows-"));
+    tempDirs.push(root);
+    const report = { complete: true, shadows: [{ name: "story", provider: "skill-filesystem", source: "project-agents", path: `${root}/.agents/skills/story/SKILL.md`, target: `${root}/.agents/skills/story` }] };
+    const skillShadows = vi.fn(async () => report);
+    const harness = createHarness(root, makeLocalFs(root), { skillShadows });
+    const response = await harness.invokeApi("GET", "/api/oh-story/skill-shadows?sessionId=sess-1");
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body.toString("utf8"))).toEqual(report);
+    expect(skillShadows).toHaveBeenCalledWith(expect.objectContaining({ session: expect.objectContaining({ header: expect.objectContaining({ cwd: root }) }) }), root, expect.any(AbortSignal));
+    expect((await harness.invokeApi("GET", "/api/oh-story/skill-shadows?sessionId=missing")).status).toBe(404);
+    expect((await harness.invokeApi("GET", "/api/oh-story/skill-shadows")).status).toBe(400);
+    expect(skillShadows).toHaveBeenCalledOnce();
+
+    const child = createHarness(root, makeLocalFs(root), { skillShadows, header: { origin: "subagent", parentSession: "parent" } });
+    expect((await child.invokeApi("GET", "/api/oh-story/skill-shadows?sessionId=sess-1")).status).toBe(403);
+    expect(skillShadows).toHaveBeenCalledOnce();
+  });
+
   it("registers the API only through the injected connection service and withdraws it on dispose", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-route-dispose-"));
     tempDirs.push(root);
@@ -233,6 +258,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",
+      "/api/oh-story/skill-shadows",
       "/api/oh-story/video-preflight",
       WORKBENCH_CSS_API_PATH,
       "/api/oh-story/workspace"
@@ -502,6 +528,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",
+      "/api/oh-story/skill-shadows",
       "/api/oh-story/video-preflight",
       WORKBENCH_CSS_API_PATH,
       "/api/oh-story/workspace"

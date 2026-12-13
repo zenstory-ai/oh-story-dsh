@@ -1,5 +1,5 @@
 import type { ChatSnapshot } from "@deepseek-ai/dsh-client-ui-chat/client";
-import type { ToolRunContext } from "@deepseek-ai/dsh-tools";
+import { ToolArgsError, type ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { describe, expect, it } from "vitest";
 import { settledProductionIntents } from "../src/client/production-intents.js";
 import { createOhStoryProductionTool } from "../src/production-tool.js";
@@ -21,6 +21,13 @@ describe("native short-drama production intent tool", () => {
     expect(() => validateProductionIntent({ action: "focus_target", episode: "../EP001", targetId: "SHOT-001" })).toThrow(/剧集\/EP001/u);
     expect(() => validateProductionIntent({ action: "focus_target", episode: "剧集/EP001", targetId: "" })).toThrow(/targetId/u);
     expect(() => validateProductionIntent({ action: "set_sequence", episode: "剧集/EP001", shotIds: ["SHOT-A", "SHOT-A"] })).toThrow(/unique/u);
+  });
+
+  it("reports an invalid intent as correctable tool arguments", async () => {
+    const tool = createOhStoryProductionTool();
+    const rejected = tool.execute({ action: "focus_target", episode: "../EP001", targetId: "SHOT-001" }, {} as ToolRunContext);
+    await expect(rejected).rejects.toBeInstanceOf(ToolArgsError);
+    await expect(rejected).rejects.toThrow(/剧集\/EP001/u);
   });
 
   it("returns a canonical projection result without touching media or files", async () => {
