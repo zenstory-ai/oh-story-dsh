@@ -1,6 +1,21 @@
 # Validation
 
-Candidate: `@oh-story/dsh` 0.1.33 on DeepSeek Harness `0.2.2-rc.5` (default), `0.2.3-alpha.4` (alpha), and `0.3.0-rc.1` (next). Local aggregate acceptance passed on 2026-12-13.
+Candidate: `@oh-story/dsh` 0.1.34 on DeepSeek Harness `0.3.0-rc.3` (default) and `0.3.0-rc.4` (next). Local aggregate acceptance passed on 2026-12-18.
+
+## 0.1.34 release evidence
+
+0.1.34 syncs Oh Story `0.13.3` (`0a4ad741645d`, `agents_version` 48, #178) and Drama Skills `0.14.2` (`9b25bffe7b40`, #180), moves the supported DeepSeek Harness lines to `0.3.0-rc.3` (default / npm `latest`, #179; supersedes #176 `0.3.0-rc.2`) and `0.3.0-rc.4` (next / npm `next`), retires the `0.2.2-rc.5` and `0.2.3-alpha.4` host lines (older hosts stay on `@oh-story/dsh@0.1.33`), removes the `0.2.2`/`0.2.3` compatibility layer (`dsh-compat.ts`, `lib/workbench.css` static emission and `/api/oh-story/workbench.css` fallback route, `[data-sidebar-chat]`, `session/modelCatalog`), and removes the deprecated `trustedHosts` plugin option. NovelToGame `0.9.0` and video-recap-skills `0.9.0` are unchanged.
+
+### Local evidence
+
+- Upstream parity: Oh Story `0.13.3` (`0a4ad741645d`, 14 Skills, 7 Roles, `agents_version` 48, 268 files; DSH native `story`, `story-long-scan`, and `story-short-scan` reviewed and synced, `END_SIGNOFF_LINE` recognizes `全本完`); Drama Skills `0.14.2` (`9b25bffe7b40`, 12 Skills, 9 compiled scripts, including `kling-4.5-preview.md` and synced `EP001` demo fixtures); NovelToGame `0.9.0` (`48328cd756cd`); video-recap-skills `0.9.0` (`94994e217078`).
+- On 2026-12-18, `pnpm verify`, `node scripts/release.mjs check --tag v0.1.34`, and `pnpm upstream:updates` passed on the final tree: lint (`--max-warnings=0`), typecheck, `typecheck:hosts` (`0.3.0-rc.4` typecheck + tool-argument and game-preview interception contracts), 4/4 parity checks, DSH boundary (132 non-plugin files; 91 files name DSH DOM hooks only through the ledger), `hosts:check`, release/upstream/hosts script tests, 444 unit/contract tests across 50 files, and the build with its packaging, import, and size checks.
+- Packaged real-Chrome smoke, run sequentially on 2026-12-18: `pnpm test:dsh` (`0.3.0-rc.3`) passed 14/14 scenarios (`ok: true`) and `pnpm test:dsh:next` (`0.3.0-rc.4`) passed 14/14 scenarios (`ok: true`).
+- `pnpm test:dsh:real` was not rerun for this candidate (no DeepSeek API credentials in the local release environment); provider request and Role execution paths were verified in unit/contract tests and both packaged fixture-provider smoke suites.
+
+### Release gates
+
+- **Local aggregate acceptance:** passed 2026-12-18 (`pnpm verify`, `pnpm test:dsh` on `0.3.0-rc.3`, `pnpm test:dsh:next` on `0.3.0-rc.4`, `node scripts/release.mjs check --tag v0.1.34`, `pnpm upstream:updates`).
 
 ## 0.1.33 release evidence
 

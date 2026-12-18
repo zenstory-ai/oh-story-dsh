@@ -243,17 +243,10 @@ export interface ModelCatalogGroups {
 }
 
 /**
- * DSH 0.2.3-alpha.4 moved the Host model catalog from `session/modelCatalog` to the
- * settings-controller `models/catalog` Remote. Of the supported lines (`dsh-hosts.json`) only the
- * 0.2.2 line still exposes the session endpoint; drop this branch together with that line. The
- * version picks the endpoint because `rpc` waits out 404s while the Host starts.
+ * Read the Host model catalog via the settings-controller `models/catalog` Remote.
  */
-export function modelCatalog(origin: string, dshVersion: string): Promise<ModelCatalogGroups> {
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u.test(dshVersion)) {
-    throw new Error(`DSH test version must be an exact version to choose the model catalog endpoint, got ${JSON.stringify(dshVersion)}.`);
-  }
-  const legacy = !dshAtLeast(dshVersion, "0.2.3-alpha.4");
-  return rpc<ModelCatalogGroups>(origin, legacy ? "session/modelCatalog" : "models/catalog", {});
+export function modelCatalog(origin: string): Promise<ModelCatalogGroups> {
+  return rpc<ModelCatalogGroups>(origin, "models/catalog", {});
 }
 
 /**

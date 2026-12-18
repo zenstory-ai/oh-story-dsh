@@ -2,7 +2,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-import { dshAtLeast, dshFetch, rpc } from "../../native-dsh-helpers.js";
+import { rpc } from "../../native-dsh-helpers.js";
 import {
   CONVERSATION_CONTENT,
   CONVERSATION_SESSION_ATTRIBUTE,
@@ -34,30 +34,15 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
   await firstRunPage.getByRole("dialog").waitFor({ state: "detached", timeout: 10_000 });
   const welcome = firstRunPage.getByRole("region", { name: "Oh Story 使用引导" });
   await welcome.waitFor({ state: "visible", timeout: 20_000 });
-  const apiPrefix = "api/oh-story";
-  // DSH 0.2.3-alpha.4+ installs the registration's meta().stylesheets as <style data-plugin data-path>,
-  // and the client then drops the index-injected link; 0.2.2-rc.5 ignores meta and keeps the link.
-  const metaStylesheets = dshAtLeast(world.dshVersion, "0.2.3-alpha.4");
+  // DSH 0.3+ installs the registration's meta().stylesheets as <style data-plugin data-path>
+  // directly from the client module, with no separate /api/oh-story/workbench.css link or route.
   const installedStyle = firstRunPage.locator(`style[${MODULE_STYLE_PLUGIN_ATTRIBUTE}="@oh-story/dsh"][${MODULE_STYLE_PATH_ATTRIBUTE}="workbench.css"]`);
   const workbenchLink = firstRunPage.locator("link#oh-story-workbench-css");
-  if (metaStylesheets) {
-    const styleLength = await installedStyle.evaluate((element) => element.textContent.length, undefined, { timeout: 10_000 });
-    if (styleLength < 10_000 || await workbenchLink.count() !== 0) {
-      throw new Error(`Expected the renderer-installed workbench <style> and no link, found ${String(styleLength)} chars and ${String(await workbenchLink.count())} link(s).`);
-    }
-    // Those Hosts install the stylesheet from the registration's meta, so the page never downloads it again.
-    if (stylesheetRequests.length !== 0) throw new Error(`DSH ${world.dshVersion} still requested the workbench stylesheet: ${JSON.stringify(stylesheetRequests)}`);
-  } else {
-    const workbenchStylesheetHref = await workbenchLink.getAttribute("href");
-    if (workbenchStylesheetHref === null || !workbenchStylesheetHref.includes(`${apiPrefix}/workbench.css`) || await installedStyle.count() !== 0) {
-      throw new Error(`Expected static workbench stylesheet link (${apiPrefix}/workbench.css) in head, found: ${String(workbenchStylesheetHref)}`);
-    }
-    if (stylesheetRequests.length === 0) throw new Error("DSH 0.2.2-rc.5 ignores meta().stylesheets, yet the page never requested the workbench stylesheet.");
+  const styleLength = await installedStyle.evaluate((element) => element.textContent.length, undefined, { timeout: 10_000 });
+  if (styleLength < 10_000 || await workbenchLink.count() !== 0) {
+    throw new Error(`Expected the renderer-installed workbench <style> and no link, found ${String(styleLength)} chars and ${String(await workbenchLink.count())} link(s).`);
   }
-  const stylesheetResponse = await dshFetch(`${origin}/${apiPrefix}/workbench.css`);
-  if (!stylesheetResponse.ok || !(stylesheetResponse.headers.get("content-type") ?? "").includes("text/css")) {
-    throw new Error(`Expected /${apiPrefix}/workbench.css to return text/css, got ${String(stylesheetResponse.status)} (${String(stylesheetResponse.headers.get("content-type"))}).`);
-  }
+  if (stylesheetRequests.length !== 0) throw new Error(`DSH ${world.dshVersion} still requested the retired workbench stylesheet route: ${JSON.stringify(stylesheetRequests)}`);
   const welcomeText = await welcome.innerText();
   if (!welcomeText.includes("Oh Story 创作工作台") || !welcomeText.includes("Minimal") || welcomeText.includes("Oh Story 已加载")) {
     throw new Error(`First launch did not state the workbench and skill-preset boundary honestly: ${welcomeText}`);

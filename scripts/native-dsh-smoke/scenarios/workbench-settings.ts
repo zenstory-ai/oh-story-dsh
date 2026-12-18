@@ -3,8 +3,7 @@
 import {
   CONVERSATION_CONTENT,
   CONVERSATION_SESSION_ATTRIBUTE,
-  CONVERSATION_VARIANT_ATTRIBUTE,
-  SIDEBAR_CHAT
+  CONVERSATION_VARIANT_ATTRIBUTE
 } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import {
   captureDramaEvidence,
@@ -63,16 +62,12 @@ export const workbenchSettingsScenario = browserScenario<SmokeWorld>("workbench-
   // Blank Sessions have no Session hierarchy header. Observe the mounted
   // conversation identity and selected sidebar row instead.
   // The main Conversation, as dsh-dom-contract's isMainConversation decides it (inlined: this runs in the page).
-  await page.waitForFunction(({ previousId, contentSelector, sessionAttribute, variantAttribute, sidebarChat }) => {
+  await page.waitForFunction(({ previousId, contentSelector, sessionAttribute, variantAttribute }) => {
     const content = Array.from(document.querySelectorAll<HTMLElement>(contentSelector))
-      .find((element) => {
-        const variant = element.getAttribute(variantAttribute);
-        const main = variant !== null ? variant === "main" : element.closest(sidebarChat) === null;
-        return main && element.getClientRects().length > 0;
-      });
+      .find((element) => element.getAttribute(variantAttribute) === "main" && element.getClientRects().length > 0);
     const id = content?.getAttribute(sessionAttribute);
     return id !== undefined && id !== null && id !== previousId;
-  }, { previousId: s.plainSession, contentSelector: CONVERSATION_CONTENT, sessionAttribute: CONVERSATION_SESSION_ATTRIBUTE, variantAttribute: CONVERSATION_VARIANT_ATTRIBUTE, sidebarChat: SIDEBAR_CHAT });
+  }, { previousId: s.plainSession, contentSelector: CONVERSATION_CONTENT, sessionAttribute: CONVERSATION_SESSION_ATTRIBUTE, variantAttribute: CONVERSATION_VARIANT_ATTRIBUTE });
   await page.getByRole("treeitem", { selected: true }).filter({ hasText: /^(?:New Session|新会话)$/iu }).first()
     .waitFor({ state: "visible", timeout: 10_000 });
   await visibleWorkbenchTabs.getByRole("tab", { name: "短剧", selected: true, exact: true }).waitFor({ state: "visible", timeout: 10_000 });

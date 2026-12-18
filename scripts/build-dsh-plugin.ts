@@ -39,11 +39,9 @@ const LIB_BYTES_BUDGET = 12_000_000;
 await rm(outputRoot, { recursive: true, force: true });
 await mkdir(outputRoot, { recursive: true });
 
-// One minified stylesheet for the workbench and tool cards, delivered two ways:
-// - DSH 0.2.3-alpha.4 and later install the client registration's `meta().stylesheets` as a
-//   `<style data-plugin data-path>` when the module materializes, so the bundle carries it;
-// - DSH 0.2.2-rc.5's loader ignores `meta`, so `lib/workbench.css` is still served at
-//   `/api/oh-story/workbench.css` and linked (exit: drop the file and the route with 0.2.2 support).
+// One minified stylesheet for the workbench and tool cards: DSH 0.3+ installs the client
+// registration's `meta().stylesheets` as a `<style data-plugin data-path>` when the module
+// materializes, so the bundle carries it directly with no separate `lib/workbench.css` route.
 const workbenchCssFiles = [
   resolve(packageRoot, "src/client/plugin.css"),
   resolve(packageRoot, "src/client/game-canvas.css"),
@@ -59,7 +57,6 @@ const minifiedWorkbenchCss = await transform(rawWorkbenchCss, {
 if (minifiedWorkbenchCss.code.trim() === "") {
   throw new Error("Minified workbench.css asset is unexpectedly empty.");
 }
-await writeFile(resolve(outputRoot, "workbench.css"), minifiedWorkbenchCss.code, "utf8");
 
 await build({
   entryPoints: [resolve(packageRoot, "src/index.ts")],

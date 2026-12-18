@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/zenstory-ai/drama-skills.git",
-    "commit": "fae8c424cfce276224f8368ae8c311e2225d3546"
+    "commit": "9b25bffe7b40afc7b6f166fc6732cb63b7785ee1"
   },
-  "generatedAt": "2026-12-13T10:35:26.361Z",
+  "generatedAt": "2026-12-18T04:25:20.983Z",
   "skills": [
     "short-drama",
     "short-drama-assets",
@@ -377,8 +377,8 @@
     },
     {
       "path": "skills/short-drama-image-prompts/SKILL.md",
-      "sha256": "f0ccf2855883af6e1d2993c8b38af6898f38312a899d483b54e446b17105cf0b",
-      "bytes": 4104
+      "sha256": "ad0694970d6101bde13fda24d7edd572935fea8fd014fbfa6d80b5daab7d0c94",
+      "bytes": 4373
     },
     {
       "path": "skills/short-drama-image-prompts/agents/openai.yaml",
@@ -442,8 +442,8 @@
     },
     {
       "path": "skills/short-drama-produce/SKILL.md",
-      "sha256": "933d86fab5d13d15b65732f7d25169560f1c1994de7f686d4d6f7d10d89e727d",
-      "bytes": 10563
+      "sha256": "b4c0765d066791f3da4ae5450345499c8dca282ff9d8bfb11895cb78475c21f3",
+      "bytes": 10889
     },
     {
       "path": "skills/short-drama-produce/agents/openai.yaml",
@@ -452,8 +452,8 @@
     },
     {
       "path": "skills/short-drama-produce/references/adapter-contract.md",
-      "sha256": "ca451fbb6821b53fa8ac870f5eb673ffc8f329ab5d182d75b84dbb8e49e7ef7d",
-      "bytes": 12145
+      "sha256": "06e458fc9da918a76ce8cd1d33c4bef3037896e47d88854d89cc2255d6566441",
+      "bytes": 13212
     },
     {
       "path": "skills/short-drama-produce/references/builtin-providers.md",
@@ -462,8 +462,8 @@
     },
     {
       "path": "skills/short-drama-produce/scripts/production_tool.py",
-      "sha256": "61f1761a9422ec1255e78a41540198b0108daa0bc81cfd4971fc42b4be7df16c",
-      "bytes": 156389
+      "sha256": "c1b7cd93c9175386dd86eceb1b00db8d3e4e8b92af8a7289d2eba1dd0f76595c",
+      "bytes": 162884
     },
     {
       "path": "skills/short-drama-produce/scripts/provider_adapters.py",
@@ -507,8 +507,8 @@
     },
     {
       "path": "skills/short-drama-review/references/rubric-visual-motion.md",
-      "sha256": "613a0a626d5fffdb32f716abd01aaaa03fcacb3387a6b0c45b2d235f4f86b250",
-      "bytes": 7156
+      "sha256": "6d30323a68e1bcab09ec2112386dcd1c9b01b48ca4413c449c6f255e0a7602c0",
+      "bytes": 7469
     },
     {
       "path": "skills/short-drama-review/references/stage-contract.md",
@@ -517,8 +517,8 @@
     },
     {
       "path": "skills/short-drama-storyboard/SKILL.md",
-      "sha256": "dc075ff0e294be9b0ea6e0dc13106d10326eb9b7d751ff980fe4eaca62ac25e8",
-      "bytes": 7876
+      "sha256": "8871d78f22f06b0e27d5cad227a5763852d9fa1d55be795bbf88f69f3394141a",
+      "bytes": 8400
     },
     {
       "path": "skills/short-drama-storyboard/agents/openai.yaml",
@@ -537,8 +537,8 @@
     },
     {
       "path": "skills/short-drama-storyboard/references/format-spec.md",
-      "sha256": "147f9cd8bf7c166e34818b6351d564a83b536b0d5b1089c2e642073a9a5f7efb",
-      "bytes": 7000
+      "sha256": "c00f20104cf806a5904381cd295546e650db525d1950010fe861d9c45b842d6c",
+      "bytes": 7092
     },
     {
       "path": "skills/short-drama-storyboard/references/keyframe-craft.md",
@@ -557,13 +557,13 @@
     },
     {
       "path": "skills/short-drama-storyboard/references/stage-contract.md",
-      "sha256": "affca08ec1555f6db73bb2312e0fd70f76535347a01107e9892f119597e03d05",
-      "bytes": 7491
+      "sha256": "85e4c12bee8a50350da9f4e2a7ab948ecf7a424e93980f227c2b3bdc0d42093c",
+      "bytes": 7809
     },
     {
       "path": "skills/short-drama-video-prompts/SKILL.md",
-      "sha256": "4b0e8b00539d1157eb7c767e7b1f4c8914438ee91e3be817da1919445f593b4f",
-      "bytes": 8059
+      "sha256": "ee49301f8d0724e74d7bbebe178da2321add80ff7361e09e04046cdc22e7093c",
+      "bytes": 8230
     },
     {
       "path": "skills/short-drama-video-prompts/agents/openai.yaml",
@@ -591,6 +591,11 @@
       "bytes": 8713
     },
     {
+      "path": "skills/short-drama-video-prompts/references/kling-4.5-preview.md",
+      "sha256": "68cbbed3c02b8bd422f18b74b45dc97d1161f42264cbc9ebd9df2ebe0759d20e",
+      "bytes": 6933
+    },
+    {
       "path": "skills/short-drama-video-prompts/references/magi-2.md",
       "sha256": "51addc20a77f4b40888cb41a2f0993a3494639cc5e3abe5548e8825f5ec47894",
       "bytes": 7254
@@ -602,8 +607,8 @@
     },
     {
       "path": "skills/short-drama-video-prompts/references/model-and-delivery-profiles.md",
-      "sha256": "89d6f6053d2c47d95a50c3c11dd6c5152061eec8bb3e287401903f43eb9970dc",
-      "bytes": 7654
+      "sha256": "7cb9f54319a610853d567f7b59aeca993fb9fa1590e8beac071726e9df5be508",
+      "bytes": 7700
     },
     {
       "path": "skills/short-drama-video-prompts/references/performance-action-timing.md",
@@ -677,8 +682,8 @@
     },
     {
       "path": "skills/short-drama/SKILL.md",
-      "sha256": "e90365f60850dee437c332e20e4c9d8de88a89b9fd31960ab6676f4889648b2b",
-      "bytes": 10528
+      "sha256": "07fd66778be86be4eb9b5dc8f52ed6962ba90d55aaae0d5f0fcfa8c3bcd556b7",
+      "bytes": 10521
     },
     {
       "path": "skills/short-drama/agents/openai.yaml",
@@ -752,8 +757,8 @@
     },
     {
       "path": "skills/short-drama/scripts/creator_markdown_check.py",
-      "sha256": "106f0c577a5842b4c32ca80a757974b5ebc0238938f2d0006b8f5e9827b5b390",
-      "bytes": 129549
+      "sha256": "0a0f2859b55855ebdb6df5e68b066493dec2272402a6ca3949132225082dd59b",
+      "bytes": 141882
     },
     {
       "path": "skills/short-drama/scripts/project_tool.py",

@@ -101,6 +101,9 @@ describe("Oh Story bundled skill provider", () => {
     for (const phrase of ["不写正文", "「开一本长篇或接着写」", "「更多（拆书、扫榜、导入旧稿、审稿、封面、发布资料）」"]) {
       expect(route?.content).toContain(phrase);
     }
+    expect(route?.content).toContain("审稿与去味黄金顺序");
+    expect(route?.content).toContain("只诊不改");
+    expect(route?.content).toContain("默认改稿");
     expect(route?.content).not.toContain("灵感库");
     // Oh Story 0.9.2: listing material has its own Skill; 开书 still routes to long-form writing.
     expect(route?.content).toContain("story-publish；只说「开书」");
@@ -129,13 +132,13 @@ describe("Oh Story bundled skill provider", () => {
     const longScan = await provider.get(candidates.find((value) => value.name === "story-long-scan")!, {});
     expect(longScan?.content).toContain("选题决策.md");
     // Oh Story 0.9.0: Phase 1 asks every missing condition at once; 推荐选题 names benchmark books to analyze.
-    for (const phrase of ["缺的一次问齐", "看新书里在冒头的还是成熟\n   大盘", "建议拆的对标书", "趋势写「未比较」"]) {
+    for (const phrase of ["缺的一次问齐", "看新书里在冒头的还是成熟\n   大盘", "建议拆的对标书", "趋势写「未比较」", "榜单分类和标签仅反映平台标注"]) {
       expect(longScan?.content).toContain(phrase);
     }
     expect((await provider.get(candidates.find((value) => value.name === "story-short-scan")!, {}))?.content).toContain("短篇扫榜结论.md");
     const shortScan = await provider.get(candidates.find((value) => value.name === "story-short-scan")!, {});
     expect(shortScan?.content).toContain("可信度：样本多少篇、来自哪几个榜");
-    for (const phrase of ["知乎盐言", "征稿要求.md", "在架数量", "可行性最高写「中」", "优先根据简介判断"]) {
+    for (const phrase of ["知乎盐言", "征稿要求.md", "在架数量", "可行性最高写「中」", "读简介或可用原文", "书名和标签只用来找样本"]) {
       expect(shortScan?.content).toContain(phrase);
     }
     for (const name of ["story-long-analyze", "story-import"]) {
@@ -191,7 +194,7 @@ describe("Oh Story bundled skill provider", () => {
       "Never tell the author that the reviewers are not installed, missing, or outdated, and never tell them to run /story-setup."
     ]) expect(review?.content).toContain(reviewRule);
     // Upstream's solo template (references/solo.md) mentions installing reviewers, which the override above corrects.
-    await expect(readFile(resolve(skillRoot, "story-review/references/solo.md"), "utf8")).resolves.toContain("提示装好审稿助手后跑 `/story-review lean`");
+    await expect(readFile(resolve(skillRoot, "story-review/references/solo.md"), "utf8")).resolves.toContain("提示装好审稿助手后跑 `/story-review`");
   });
 
   it("routes author memory to the writing Skills and packages their current resources", async () => {
@@ -227,19 +230,25 @@ describe("Oh Story bundled skill provider", () => {
     // Oh Story 0.12.0 consolidated expression.md, narrative-focus.md, and story-logic.md into deslop-guide.md.
     await expect(stat(resolve(skillRoot, "story-long-write/references/deslop-guide.md"))).rejects.toMatchObject({ code: "ENOENT" });
     await expect(stat(resolve(skillRoot, "story-short-write/references/deslop-guide.md"))).rejects.toMatchObject({ code: "ENOENT" });
-    for (const name of ["story-deslop", "story-review", "story-setup/references/agent-references"]) {
+    // Oh Story 0.13.3 decouples story-review from surface deslop; deslop-guide.md and banned-words.md
+    // live under story-deslop and agent-references only, while story-review keeps plot/character/consistency rubrics.
+    for (const name of ["story-deslop", "story-setup/references/agent-references"]) {
       const referenceRoot = name.endsWith("agent-references") ? resolve(skillRoot, name) : resolve(skillRoot, name, "references");
       for (const method of ["deslop-guide.md", "banned-words.md", "short-deslop.md"]) {
         await expect(readFile(resolve(referenceRoot, method), "utf8")).resolves.toMatch(/\S/u);
       }
       await expect(stat(resolve(referenceRoot, "anti-ai-writing.md"))).rejects.toMatchObject({ code: "ENOENT" });
     }
+    await expect(stat(resolve(skillRoot, "story-review/references/deslop-guide.md"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(resolve(skillRoot, "story-review/references/banned-words.md"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(resolve(skillRoot, "story-review/references/quality-rubric.md"), "utf8")).resolves.toMatch(/\S/u);
     const deslop = await readFile(resolve(skillRoot, "story-deslop/SKILL.md"), "utf8");
-    expect(deslop).toContain("只要求检测时只出诊断、不改正文");
+    expect(deslop).toContain("只要求检测时只出诊断不改稿");
     expect(deslop).toContain("按改稿处理");
     for (const name of ["story-deslop", "story-review"]) {
       const source = await readFile(resolve(skillRoot, name, "SKILL.md"), "utf8");
-      expect(source).toMatch(/只(?:复用|接收)调用方已有(?:的)?(?:作者)?偏好，独立调用不查不记作者记忆/u);
+      expect(source).toMatch(/独立调用不查不记作者记忆/u);
+      expect(source).toMatch(/(?:复用|接收)调用方.*(?:作者)?偏好/u);
     }
   });
 
@@ -433,8 +442,9 @@ describe("Drama Skills bundled provider", () => {
     expect(edit?.content).toContain("The native production sequence accepts video and accepted keyframe images");
     expect(edit?.content).toContain("edit_tool.py check --plan-only can pre-check the cut list on paper");
     expect(edit?.content).toContain("This stage never generates footage");
-    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2 video prompt dialect cards; 0.14.1 adds HappyWan.
+    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2 video prompt dialect cards; 0.14.1 adds HappyWan; 0.14.2 adds Kling 4.5 Preview.
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/kling-4.0.md"), "utf8")).resolves.toMatch(/\S/u);
+    await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/kling-4.5-preview.md"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/magi-2.md"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/happywan.md"), "utf8")).resolves.toMatch(/\S/u);
   });

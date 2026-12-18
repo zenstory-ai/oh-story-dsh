@@ -1,7 +1,7 @@
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
 import { foldSubagentDescriptor } from "@deepseek-ai/dsh-subagent";
-import { isChildSessionHeader } from "./dsh-compat.js";
 import { OH_STORY_ROLE_NAMES, type OhStoryRoleName } from "./role-provider.js";
+import { isChildSessionHeader } from "./session-origin.js";
 
 const ROLE_LABEL_PREFIX = "oh-story:";
 
@@ -27,8 +27,7 @@ function identityFromLabel(label: unknown): OhStoryRoleIdentity | undefined {
 }
 
 /**
- * The Role a child's log declares. DSH's `foldSubagentDescriptor` (exported by
- * `@deepseek-ai/dsh-subagent` on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.1) reads the first
+ * The Role a child's log declares. DSH's `foldSubagentDescriptor` reads the first
  * `subagent/descriptor` as authoritative and validates it. When the fold yields nothing usable
  * but the raw first descriptor still carries an `oh-story:` label, the child is ours in an
  * unexpected shape and is reported as {@link UNRECOGNIZED_OH_STORY_ROLE}.

@@ -88,7 +88,6 @@ import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-set
 import { endpoint, handleTabKey } from "./workbench-ui.js";
 import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
 import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
-import { OnceWorkbenchStylesheet } from "./workbench-stylesheet.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
 import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
@@ -1984,7 +1983,6 @@ function CreativeWorkbench({
       return null;
     }
     return <div ref={surfaceRef} className="oh-story-split-surface" data-open="false">
-      <OnceWorkbenchStylesheet />
       <button className="oh-story-launcher" type="button" title={error ?? "打开创作工作台"} aria-label="打开创作工作台" onClick={() => { applyWorkbenchPreference("open"); }}>
         <span aria-hidden>✦</span><b>创作工作台</b>
       </button>
@@ -1999,7 +1997,6 @@ function CreativeWorkbench({
   };
 
   return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-workbench={workbench} data-drama-pane={dramaPane} data-drama-files={dramaFilesOpen ? "open" : "closed"} data-drama-chat={dramaChatOpen ? "open" : "closed"} data-story-files={storyFilesOpen ? "open" : "closed"}>
-    <OnceWorkbenchStylesheet />
     <SkillShadowBanner key={sessionId} report={skillShadows} />
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
     {manualChatContext !== undefined && <aside className="oh-story-context-fallback" aria-live="polite" aria-label="带到 Chat 的讨论内容">
@@ -2677,7 +2674,6 @@ function RoleToolView({ block, inspect }: ToolCallViewProps) {
   const output = resultOf(block);
   const state = !("kind" in block) ? "running" : block.isError ? "error" : "done";
   return <details className="oh-story-role" data-state={state}>
-    <OnceWorkbenchStylesheet />
     <summary><span>✦ Role</span><strong>{role}</strong><em>{state === "running" ? "运行中" : state === "error" ? "失败" : "完成"}</em></summary>
     {output !== undefined && <pre>{output}</pre>}
     {inspect !== undefined && <button type="button" onClick={inspect}>在轨迹中检查</button>}
@@ -2699,7 +2695,6 @@ function ProductionToolView({ block, inspect }: ToolCallViewProps) {
   const output = resultOf(block);
   const state = !("kind" in block) ? "running" : block.isError ? "error" : "done";
   return <details className="oh-story-role" data-state={state}>
-    <OnceWorkbenchStylesheet />
     <summary><span>▦ 生产</span><strong>{episode} · {action}</strong><em>{state === "running" ? "执行中" : state === "error" ? "失败" : "已应用"}</em></summary>
     {output !== undefined && <pre>{output}</pre>}
     {inspect !== undefined && <button type="button" onClick={inspect}>在轨迹中检查</button>}
@@ -2725,7 +2720,7 @@ export function apply(context: ClientContext): void {
   context.slots.inject("plugins.bundle.config", () => context.slots.register({
     name: "plugins.bundle.config",
     key: "@oh-story/dsh"
-  }, ({ view }) => <><OnceWorkbenchStylesheet /><OhStoryPluginConfig view={view} controller={controller} /></>));
+  }, ({ view }) => <OhStoryPluginConfig view={view} controller={controller} />));
   context.slots.inject("conversation.hero.frame", () => context.slots.register({
     name: "conversation.hero.frame",
     id: "oh-story-welcome"

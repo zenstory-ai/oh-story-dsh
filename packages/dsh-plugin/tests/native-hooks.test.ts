@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
-import { Context } from "@deepseek-ai/cordis";
+import type { Context } from "@deepseek-ai/cordis";
 import type { FileSystem, FsDirEntry, FsInfo, FsTarget } from "@deepseek-ai/dsh-fs";
-import SessionStore, { type Session, type SessionEvent } from "@deepseek-ai/dsh-session";
+import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
+import { createTestSession, createTestSessionStore } from "./support/session-store.js";
 import type { PostToolDecision, PreToolDecision, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -243,11 +244,10 @@ describe("native DSH prose guards", () => {
     await expect(validateStoryMutation(localDshFs(), mutation)).resolves.toBeUndefined();
   });
 
-  // DSH 0.2.3-alpha.4 binds the call through `environment`; 0.3.0 renamed it to `host`.
-  it.each(["environment", "host"])("leaves %s-bound writes to DSH instead of judging them against host files", async (field) => {
+  it("leaves host-bound writes to DSH instead of judging them against host files", async () => {
     const root = await project();
     const agent = agentOn(root, localDshFs());
-    const bound = { ...execution("write", { file_path: "正文/第002章.md", content: "x" }, agent), [field]: { id: "remote" } } as ToolExecution;
+    const bound = { ...execution("write", { file_path: "正文/第002章.md", content: "x" }, agent), host: { id: "remote" } } as unknown as ToolExecution;
     await expect(decideStoryMutation(bound, async () => ({ kind: "allow" }))).resolves.toEqual({ kind: "allow" });
     expect(agent?.ctx.get).not.toHaveBeenCalled();
   });
@@ -399,29 +399,29 @@ describe("chapter-extractor write fence", () => {
     expect(statSpy).not.toHaveBeenCalled();
   });
 
-  it.each(["environment", "host"])("keeps the extractor fence closed for writes bound to a remote %s", async (field) => {
+  it("keeps the extractor fence closed for writes bound to a remote host", async () => {
     const root = await analysisProject();
     const extractor = agentOn(root, localDshFs(), roleSession(root, "oh-story:chapter-extractor"));
     const next = vi.fn(allow);
-    const bound = { ...execution("write", { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor), [field]: { id: "remote" } } as ToolExecution;
+    const bound = { ...execution("write", { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor), host: { id: "remote" } } as unknown as ToolExecution;
     await expect(decideChapterExtractorWrite(bound, next)).resolves.toMatchObject({ kind: "deny", reason: expect.stringContaining("无法确认项目目录") });
     expect(next).not.toHaveBeenCalled();
   });
 
   // DSH's exec-host `prefix` style offers per-host copies such as `build_write`, derived through
   // `definition.origin`; the fence follows that chain instead of the call name.
-  it.each(["environment", "host"])("keeps the extractor fence closed for host-prefixed copies bound through %s", async (field) => {
+  it("keeps the extractor fence closed for host-prefixed copies bound through host", async () => {
     const root = await analysisProject();
     const extractor = agentOn(root, localDshFs(), roleSession(root, "oh-story:chapter-extractor"));
     const derived = (name: string) => ({ name: `build_${name}`, origin: { name } });
     for (const name of ["write", "edit", "apply_patch"]) {
       const next = vi.fn(allow);
-      const bound = { ...execution(`build_${name}`, { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor), definition: derived(name), [field]: { id: "build" } } as unknown as ToolExecution;
+      const bound = { ...execution(`build_${name}`, { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor), definition: derived(name), host: { id: "build" } } as unknown as ToolExecution;
       await expect(decideChapterExtractorWrite(bound, next), name).resolves.toMatchObject({ kind: "deny" });
       expect(next, name).not.toHaveBeenCalled();
     }
     const read = vi.fn(allow);
-    const boundRead = { ...execution("build_read", { file_path: "正文/第001章.md" }, extractor), definition: derived("read"), [field]: { id: "build" } } as unknown as ToolExecution;
+    const boundRead = { ...execution("build_read", { file_path: "正文/第001章.md" }, extractor), definition: derived("read"), host: { id: "build" } } as unknown as ToolExecution;
     await expect(decideChapterExtractorWrite(boundRead, read)).resolves.toEqual({ kind: "allow" });
     expect(read).toHaveBeenCalledOnce();
   });
@@ -654,20 +654,19 @@ describe("registered native hooks", () => {
   });
 
   it("hears a child's subagent descriptor through DSH's real session store", async () => {
-    const context = new Context();
-    await context.plugin(SessionStore);
+    const context = await createTestSessionStore();
     await context.plugin({
       name: "tools-provider",
       apply(child: Context) { child.provide("tools", { guard: vi.fn(() => () => {}) } as unknown as Context["tools"]); }
     });
     registerOhStoryHooks(context);
     try {
-      const child = context.sessions.create();
+      const child = await createTestSession(context);
       expect(ohStoryRoleOfSession(child)).toBeUndefined();
       // The in-process spawn driver appends exactly this inside the child's first step.
       child.append("subagent/descriptor", { version: 3, mode: "one-shot", provider: "spawn", label: "oh-story:chapter-extractor" });
       expect(ohStoryRoleOfSession(child)).toBe("chapter-extractor");
-      const other = context.sessions.create();
+      const other = await createTestSession(context);
       other.append("subagent/descriptor", { version: 3, mode: "one-shot", provider: "spawn", label: "review the diff" });
       expect(ohStoryRoleOfSession(other)).toBeUndefined();
     } finally {
@@ -675,7 +674,7 @@ describe("registered native hooks", () => {
     }
   });
 
-  it.each(["environment", "host"])("skips the post-write reminder for writes bound to a remote %s", async (field) => {
+  it("skips the post-write reminder for writes bound to a remote host", async () => {
     const handlers = registered();
     const postExecute = handlers.get("tools/post-execute")![0]!;
     const downstream = { kind: "accept" } as PostToolDecision;
@@ -684,7 +683,7 @@ describe("registered native hooks", () => {
     await mkdir(join(book, "正文"));
     await writeFile(join(book, "正文", "第001章.md"), CLEAN_CHAPTER);
     const agent = agentOn(book, localDshFs());
-    const bound = { ...execution("write", { file_path: "正文/第001章.md", content: "x" }, agent), [field]: { id: "remote" } } as ToolExecution;
+    const bound = { ...execution("write", { file_path: "正文/第001章.md", content: "x" }, agent), host: { id: "remote" } } as ToolExecution;
     await expect(postExecute(bound, { isError: false }, async () => downstream)).resolves.toBe(downstream);
     expect(agent?.ctx.get).not.toHaveBeenCalled();
   });

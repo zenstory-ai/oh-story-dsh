@@ -4,7 +4,7 @@ import type {} from "@deepseek-ai/dsh-settings";
 import type {} from "@deepseek-ai/dsh-skill";
 import type {} from "@deepseek-ai/dsh-subagent";
 import type {} from "@deepseek-ai/dsh-tools";
-import { checkDeprecatedTrustedHosts, Config, readWelcomeGuideConfig } from "./config.js";
+import { Config, readWelcomeGuideConfig } from "./config.js";
 import { createDramaSkillProvider, createNovelToGameSkillProvider, createOhStorySkillProvider, createVideoRecapSkillProvider, defaultDramaSkillRoot } from "./skill-provider.js";
 import { createSkillShadowCheck, PublishedSkills, skillShadows } from "./skill-shadowing.js";
 import { ensureDramaAdapterConfig } from "./drama-adapters.js";
@@ -23,7 +23,6 @@ export { Config };
 /** Mount only domain contributions into the current DSH process. */
 export async function apply(context: Context, config: Config): Promise<void> {
   const logger = context.logger("oh-story");
-  checkDeprecatedTrustedHosts(config.trustedHosts, (message) => { logger.warn(message); });
   // Optional: hosts without the settings service still load the plugin. The type-only import above
   // gives `settings` its DSH type; nothing from @deepseek-ai/dsh-settings is loaded at runtime.
   void context.inject(["settings"], (child) => {
