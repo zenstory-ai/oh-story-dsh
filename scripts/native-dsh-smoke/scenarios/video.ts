@@ -16,6 +16,7 @@ import {
   prepareDemoSurface,
   resizeTo,
   selectSession,
+  selectWorkbenchMode,
   settleLayout
 } from "../browser.js";
 import {
@@ -34,7 +35,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   const storyTree = page.getByRole("navigation", { name: "小说项目文件" });
   // The correctness pass reaches Video Studio from the game Session; demo capture gives it its own.
   await selectSession(page, s.storyWorkspace.title, s.videoSession === undefined ? gameSessionTitle : videoSessionTitle);
-  await page.getByRole("tablist", { name: "创作工作台" }).getByRole("tab", { name: "视频", exact: true }).click();
+  await selectWorkbenchMode(page, "视频");
   const videoStudio = page.locator(".oh-video-studio");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   const videoProject = videoStudio.getByRole("combobox", { name: "视频项目", exact: true });
@@ -178,9 +179,9 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   const originalNarration = JSON.parse(originalNarrationContent) as readonly Record<string, unknown>[];
   await narrationEditor.fill("视频工作台烟测改稿");
   for (const [mode, label] of [["story", "小说"], ["drama", "短剧"], ["game", "游戏"]] as const) {
-    await videoStudio.getByRole("tab", { name: label, exact: true }).click();
+    await selectWorkbenchMode(videoStudio, label);
     await assertActiveWorkbench(page, mode);
-    await page.getByRole("tablist", { name: "创作工作台", exact: true }).getByRole("tab", { name: "视频", exact: true }).click();
+    await selectWorkbenchMode(page, "视频");
     await assertActiveWorkbench(page, "video");
     await videoTabs.getByRole("tab", { name: "文稿", exact: true }).click();
     await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*尚未保存)?$/u }).click();
@@ -367,6 +368,6 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   await videoDetails.getByText('"edit_mode": "cut"', { exact: false }).waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "video", 4);
   await videoDetails.getByRole("button", { name: "关闭", exact: true }).click();
-  await videoStudio.getByRole("tab", { name: "小说", exact: true }).click();
+  await selectWorkbenchMode(videoStudio, "小说");
   await storyTree.waitFor({ state: "visible", timeout: 10_000 });
 });

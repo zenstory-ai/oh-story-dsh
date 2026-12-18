@@ -24,13 +24,41 @@ function narrationRows(content: string): NarrationRow[] {
 const LABELS: Readonly<Record<string, string>> = {
   viewer_promise: "观众会看到什么", dramatic_question: "让人想看下去的疑问", pov: "从谁的视角讲", narrative_spine: "叙事主线", spine: "叙事主线", emotional_start: "开场情绪", emotional_end: "结尾情绪", ending_aftertaste: "留下的余味", director_intent: "表达意图", beats: "故事段落", title: "这一段", description: "内容", narration_job: "解说要做什么", audio_owner: "让谁来讲", change: "这一段的变化", what_changes: "这一段的变化", reason: "为什么保留", visual_choice: "画面选择", original_anchor: "原声依据"
 };
-function readableJson(content: string): readonly { readonly label: string; readonly text: string }[] {
-  const result: { label: string; text: string }[] = [];
+export interface ReadablePlanItem {
+  readonly label: string;
+  readonly text: string;
+  readonly compact: boolean;
+}
+
+function isCompactPlanText(text: string): boolean {
+  return text.trim().length <= 42 && !text.includes("\n");
+}
+
+export function readableJson(content: string): readonly ReadablePlanItem[] {
+  const result: ReadablePlanItem[] = [];
   const walk = (value: unknown, label: string, depth: number): void => {
     if (depth > 5 || result.length >= 100) return;
-    if (typeof value === "string" && value.trim() !== "") result.push({ label, text: value });
-    else if (Array.isArray(value)) value.slice(0, 50).forEach((item: unknown, i) => { walk(item, `${label} ${String(i + 1)}`, depth + 1); });
-    else if (typeof value === "object" && value !== null) Object.entries(value).forEach(([key, item]) => { const title = LABELS[key]; if (title !== undefined) walk(item, title, depth + 1); });
+    if (typeof value === "string" && value.trim() !== "") {
+      result.push({ label, text: value, compact: isCompactPlanText(value) });
+    } else if (Array.isArray(value)) {
+      value.slice(0, 50).forEach((item: unknown, i) => { walk(item, `${label} ${String(i + 1)}`, depth + 1); });
+    } else if (typeof value === "object" && value !== null) {
+      const record = value as Readonly<Record<string, unknown>>;
+      const rawStart = record.emotional_start;
+      const rawEnd = record.emotional_end;
+      const mergeEmotionArc = typeof rawStart === "string" && rawStart.trim() !== ""
+        && typeof rawEnd === "string" && rawEnd.trim() !== "";
+      Object.entries(record).forEach(([key, item]) => {
+        if (mergeEmotionArc && key === "emotional_end") return;
+        if (mergeEmotionArc && key === "emotional_start") {
+          const arcText = `${rawStart.trim()} → ${rawEnd.trim()}`;
+          result.push({ label: "情绪弧线", text: arcText, compact: isCompactPlanText(arcText) });
+          return;
+        }
+        const title = LABELS[key];
+        if (title !== undefined) walk(item, title, depth + 1);
+      });
+    }
   };
   try { walk(JSON.parse(content) as unknown, "创作内容", 0); } catch { /* The source editor retains malformed and in-progress documents. */ }
   return result;
@@ -117,7 +145,7 @@ export function VideoDocuments({
     </select></label>
     <section className="oh-game-document-body">
       <header>
-        <div><h2>{title}</h2>{dirty && <span className="oh-game-draft-label">改稿草稿 · 尚未保存</span>}{!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status">✓ 已保存</span>}</div>
+        <div><h2 title={path}>{title}</h2>{dirty && <span className="oh-game-draft-label">改稿草稿 · 尚未保存</span>}{!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status">✓ 已保存</span>}</div>
         <div>
           {buffer !== undefined && buffer.missing !== true && <>
             <button type="button" onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : narration && rows.length > 0 ? "编辑解说" : "编辑原文"}</button>
@@ -141,11 +169,9 @@ export function VideoDocuments({
               : narration && rows.length > 0 ? <div className="oh-video-script-document">{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "输出时间" : project.narrative?.authoredClock === "source" ? "原片时间" : "未确认时间"} {videoRange(row)}</span></header>{source ? <textarea aria-label={`第 ${String(row.index + 1)} 段解说`} value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration}</p>}</section>)}</div>
                 : source ? <textarea ref={editor.textareaRef} aria-label={path} value={buffer.content} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
                   : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={path} resolveImageSrc={resolveImageSrc} />
-                    : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
+                    : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
                       : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={`${path} 源码`}>{buffer.content}</pre>
                         : <div className="oh-game-design-empty"><p>这份文稿尚没有可整理的创作段落，可以查看原文或带到 Chat 讨论。</p><button type="button" onClick={() => { editor.onMode("source"); }}>查看原文</button></div>}
-            {(source || dirty) && <p className="oh-video-document-note">文稿修改后需要继续制作，已有配音与成片保留当前版本。</p>}
-            <details className="oh-game-document-source"><summary>文稿来源与原文</summary><code>{path}</code><pre>{buffer.content}</pre></details>
           </>}
     </section>
   </div>;

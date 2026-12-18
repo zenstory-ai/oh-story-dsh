@@ -13,8 +13,10 @@ import { prepareSession } from "../api.js";
 import {
   WORKBENCH_SESSION_SLOT,
   selectSession,
+  selectWorkbenchMode,
   settleLayout,
-  waitForValue
+  waitForValue,
+  workbenchSwitcher
 } from "../browser.js";
 import { dramaSessionTitle, storySessionTitle } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
@@ -78,7 +80,7 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
   } catch (error) {
     throw new Error(`First-launch navigation failed: ${String(error)}\nBrowser errors: ${JSON.stringify(firstRunErrors)}\n${await firstRunPage.locator("body").ariaSnapshot()}`, { cause: error });
   }
-  await firstRunPage.getByRole("tablist", { name: "创作工作台" }).waitFor({ state: "visible", timeout: 20_000 });
+  await workbenchSwitcher(firstRunPage).waitFor({ state: "visible", timeout: 20_000 });
   await welcome.waitFor({ state: "detached", timeout: 10_000 });
   // DSH 0.1.7 opens a fresh home straight into a blank Session in its default workspace, so the
   // guide belongs to that blank state: it returns with that Session and retires once it starts.
@@ -110,7 +112,7 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
       throw new Error("Welcome guide reappeared on a blank Session after welcomeGuide was disabled and the page reloaded.");
     }
     await selectSession(firstRunPage, s.storyWorkspace.title, storySessionTitle);
-    await firstRunPage.getByRole("tablist", { name: "创作工作台" }).waitFor({ state: "visible", timeout: 20_000 });
+    await workbenchSwitcher(firstRunPage).waitFor({ state: "visible", timeout: 20_000 });
 
     // Re-enabling from Sidebar -> Plugins -> @oh-story/dsh updates the profile patch and restores blank-Session guidance.
     const openSidebar = firstRunPage.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first();
@@ -153,7 +155,7 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
     await welcome.waitFor({ state: "detached", timeout: 10_000 });
   }
   await selectSession(firstRunPage, s.dramaWorkspace.title, dramaSessionTitle);
-  await firstRunPage.getByRole("tablist", { name: "创作工作台" }).getByRole("tab", { name: "短剧", exact: true }).click();
+  await selectWorkbenchMode(firstRunPage, "短剧");
   const firstRunDramaViews = firstRunPage.getByRole("tablist", { name: "短剧工作区" });
   const firstRunProductionTabs = firstRunPage.getByRole("tablist", { name: "短剧生产视图" });
   await firstRunProductionTabs.waitFor({ state: "visible", timeout: 10_000 });

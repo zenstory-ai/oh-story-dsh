@@ -140,5 +140,8 @@ describe("GameDocuments", () => {
       onChat={vi.fn()}
     />);
     expect(loadingHtml).toContain("oh-loading-state");
+    expect(savedHtml).not.toContain("oh-game-document-source");
+    expect(savedHtml).not.toContain("文稿来源");
+    expect(savedHtml).toContain(`title="${activePath}"`);
   });
 });

@@ -1,23 +1,132 @@
+import { useEffect, useId, useRef, useState } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
-import { handleTabKey } from "./workbench-ui.js";
 import { WORKBENCH_MODES } from "./workbench-settings.js";
 
-/** The one cross-workbench navigation; each workbench only styles it through `className`. */
+/**
+ * Compact cross-workbench switcher: stays a single ghost trigger (`视频 ▾` / `小说 ▾`)
+ * and reveals the four workbenches only on demand.
+ */
 export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBENCH_MODES }: {
   readonly className: string;
   readonly current: WorkbenchMode;
   readonly onSelect: (mode: WorkbenchMode) => void;
   readonly modes?: readonly WorkbenchMode[] | undefined;
 }) {
-  return <div className={className} role="tablist" aria-label="创作工作台" data-oh-story-mode-tabs="">
-    {modes.map((mode) => <button
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const canSwitch = modes.length > 1;
+  const effectiveOpen = open && canSwitch;
+
+  useEffect(() => {
+    if (!effectiveOpen) return;
+    const menu = menuRef.current;
+    const active = menu?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')
+      ?? menu?.querySelector<HTMLButtonElement>('[role="menuitemradio"]');
+    active?.focus();
+  }, [effectiveOpen]);
+
+  useEffect(() => {
+    if (!effectiveOpen || typeof document === "undefined") return;
+    const onPointerDown = (event: PointerEvent): void => {
+      if (containerRef.current !== null && event.target instanceof Node && !containerRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [effectiveOpen]);
+
+  const moveFocus = (delta: number, currentIndex: number): void => {
+    const items = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]');
+    if (items === undefined || items.length === 0) return;
+    const nextIndex = (currentIndex + delta + items.length) % items.length;
+    items[nextIndex]?.focus();
+  };
+
+  const label = workbenchLabel(current);
+
+  return <div
+    ref={containerRef}
+    className={`${className} oh-workbench-switcher`}
+    data-oh-story-mode-tabs=""
+    data-current-mode={current}
+    data-open={effectiveOpen || undefined}
+  >
+    <button
+      ref={triggerRef}
       type="button"
-      role="tab"
-      key={mode}
-      aria-selected={mode === current}
-      tabIndex={mode === current ? 0 : -1}
-      onKeyDown={(event) => { handleTabKey<WorkbenchMode>(event, modes, current, onSelect); }}
-      onClick={() => { onSelect(mode); }}
-    >{workbenchLabel(mode)}</button>)}
+      className="oh-workbench-switcher-trigger"
+      aria-label="创作工作台"
+      aria-haspopup={canSwitch ? "menu" : undefined}
+      aria-expanded={canSwitch ? effectiveOpen : undefined}
+      aria-controls={effectiveOpen ? menuId : undefined}
+      title={canSwitch ? `切换创作工作台（当前：${label}）` : label}
+      onClick={() => {
+        if (canSwitch) setOpen((value) => !value);
+      }}
+      onKeyDown={(event) => {
+        if (!canSwitch) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}
+    >
+      <span>{label}</span>
+      {canSwitch && <i className="oh-workbench-switcher-caret" aria-hidden="true" />}
+    </button>
+    {effectiveOpen && <div ref={menuRef} id={menuId} className="oh-workbench-switcher-menu" role="menu" aria-label="创作工作台">
+      {modes.map((mode, index) => {
+        const active = mode === current;
+        return <button
+          key={mode}
+          type="button"
+          role="menuitemradio"
+          aria-checked={active}
+          data-mode={mode}
+          tabIndex={active ? 0 : -1}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+              event.preventDefault();
+              moveFocus(1, index);
+            } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+              event.preventDefault();
+              moveFocus(-1, index);
+            } else if (event.key === "Home") {
+              event.preventDefault();
+              menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]')?.focus();
+            } else if (event.key === "End") {
+              event.preventDefault();
+              const items = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]');
+              items?.[items.length - 1]?.focus();
+            } else if (event.key === "Tab") {
+              setOpen(false);
+            }
+          }}
+          onClick={() => {
+            setOpen(false);
+            if (mode !== current) onSelect(mode);
+            triggerRef.current?.focus();
+          }}
+        >
+          <span>{workbenchLabel(mode)}</span>
+          {active && <i className="oh-workbench-switcher-check" aria-hidden="true">✓</i>}
+        </button>;
+      })}
+    </div>}
   </div>;
 }

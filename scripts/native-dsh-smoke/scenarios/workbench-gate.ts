@@ -5,6 +5,7 @@ import {
   WORKBENCH_SCROLLER,
   WORKBENCH_SESSION_SLOT,
   selectSession,
+  selectWorkbenchMode,
   approveUntilDone
 } from "../browser.js";
 import {
@@ -69,8 +70,7 @@ export const workbenchGateScenario = browserScenario<SmokeWorld>("workbench-gate
     || plainChatWidth < workbenchChatWidth + 200) {
     throw new Error(`The first creative file did not hand the layout to the workbench: ${JSON.stringify({ plainChatWidth, workbenchChatWidth })}`);
   }
-  const plainWorkbenchTabs = page.getByRole("tablist", { name: "创作工作台" });
-  await plainWorkbenchTabs.getByRole("tab", { name: "游戏", exact: true }).click();
+  await selectWorkbenchMode(page, "游戏");
   const emptyGameStudio = page.locator(".oh-game-studio");
   await emptyGameStudio.waitFor({ state: "visible", timeout: 10_000 });
   if (await emptyGameStudio.getByRole("combobox", { name: "游戏项目" }).inputValue() !== ""
@@ -81,7 +81,7 @@ export const workbenchGateScenario = browserScenario<SmokeWorld>("workbench-gate
   }
   // An empty Video Studio keeps technical runtime details out of the main flow,
   // while the explicit details dialog still exposes them when requested.
-  await plainWorkbenchTabs.getByRole("tab", { name: "视频", exact: true }).click();
+  await selectWorkbenchMode(page, "视频");
   const emptyVideoStudio = page.locator(".oh-video-studio");
   await emptyVideoStudio.getByText("把这段故事，讲给更多人听", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   await emptyVideoStudio.getByRole("button", { name: "制作详情", exact: true }).click();
@@ -89,7 +89,7 @@ export const workbenchGateScenario = browserScenario<SmokeWorld>("workbench-gate
   await emptyVideoDetails.waitFor({ state: "visible", timeout: 10_000 });
   await emptyVideoDetails.getByLabel("视频运行环境").getByText(/^Python /u).waitFor({ state: "visible", timeout: 10_000 });
   await emptyVideoDetails.getByRole("button", { name: "关闭", exact: true }).click();
-  await plainWorkbenchTabs.getByRole("tab", { name: "小说", exact: true }).click();
+  await selectWorkbenchMode(page, "小说");
 
   const collapseWorkbench = page.getByRole("button", { name: "收起创作工作台" }).first();
   await collapseWorkbench.click();

@@ -21,7 +21,10 @@ import {
   resizeTo,
   selectFile,
   selectSession,
-  waitForValue
+  selectWorkbenchMode,
+  visibleWorkbenchModesInMenu,
+  waitForValue,
+  workbenchSwitcher
 } from "../browser.js";
 import {
   dramaPrompt,
@@ -46,14 +49,13 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   const page = await scope.open();
   await selectSession(page, s.dramaWorkspace.title, dramaSessionTitle);
   // Reading drama files with a real model does not select a UI workbench.
-  await page.getByRole("tablist", { name: "创作工作台" }).getByRole("tab", { name: "短剧", exact: true }).click();
-  const dramaWorkbenchTabs = page.getByRole("tablist", { name: "创作工作台" });
-  await dramaWorkbenchTabs.waitFor({ state: "visible", timeout: 10_000 });
-  if (await dramaWorkbenchTabs.getByRole("tab", { name: "短剧", exact: true }).getAttribute("aria-selected") !== "true"
-    || await dramaWorkbenchTabs.getByRole("tab", { name: "小说", exact: true }).count() !== 1
-    || await dramaWorkbenchTabs.getByRole("tab", { name: "游戏", exact: true }).count() !== 1
-    || await dramaWorkbenchTabs.getByRole("tab", { name: "视频", exact: true }).count() !== 1) {
-    throw new Error("Drama workspace did not expose all four persistent creation workbenches.");
+  await selectWorkbenchMode(page, "短剧");
+  const dramaSwitcher = workbenchSwitcher(page);
+  await dramaSwitcher.waitFor({ state: "visible", timeout: 10_000 });
+  const dramaModes = await visibleWorkbenchModesInMenu(page);
+  if ((await dramaSwitcher.textContent())?.trim() !== "短剧"
+    || JSON.stringify(dramaModes) !== JSON.stringify(["小说", "短剧", "游戏", "视频"])) {
+    throw new Error(`Drama workspace did not expose all four persistent creation workbenches: ${JSON.stringify(dramaModes)}`);
   }
   const dramaWorkspaceTabs = page.getByRole("tablist", { name: "短剧工作区" });
   const productionTabs = page.getByRole("tablist", { name: "短剧生产视图" });

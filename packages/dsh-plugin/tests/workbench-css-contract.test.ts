@@ -103,4 +103,28 @@ describe("workbench stylesheet contracts", () => {
     const details = declarations(sheet, ".oh-story-production:has(> .oh-story-canvas-shell) .oh-story-production-details");
     expect(details).not.toContain("420px");
   });
+
+  it("renders video readable plans as a line-free compact grid and eliminates dashed borders across workbenches", () => {
+    const pluginSheet = css("plugin.css");
+    const videoSheet = css("video-studio.css");
+    const gameCanvasSheet = css("game-canvas.css");
+
+    const plan = declarations(videoSheet, ".oh-video-readable-plan");
+    expect(plan).toContain("display:grid");
+    expect(plan).toContain("grid-template-columns:repeat(auto-fit,minmax(220px,1fr))");
+
+    const planSection = declarations(videoSheet, ".oh-video-readable-plan>section");
+    expect(planSection).toContain("border:0");
+    expect(planSection).not.toContain("border-bottom");
+    expect(declarations(videoSheet, '.oh-video-readable-plan>section[data-span="full"]')).toContain("grid-column:1 / -1");
+
+    expect(pluginSheet).not.toContain("dashed");
+    expect(videoSheet).not.toContain("dashed");
+    expect(gameCanvasSheet).not.toContain("dashed");
+
+    expect(declarations(pluginSheet, ".oh-story-markdown h2")).not.toContain("border-bottom");
+    expect(declarations(pluginSheet, ".oh-story-markdown th")).not.toContain("border-right");
+    expect(declarations(pluginSheet, ".oh-story-markdown td")).not.toContain("border-right");
+    expect(declarations(pluginSheet, ".oh-zs-logo-mark")).toContain("--zs-brand-cyan: #22D3EE");
+  });
 });

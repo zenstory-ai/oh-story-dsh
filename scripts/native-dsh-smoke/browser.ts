@@ -262,6 +262,38 @@ export async function assertChatAnchorContract(
   throw new Error(`Chat anchor contract failed in ${expectedLayout} layout: ${JSON.stringify(measurement)}`);
 }
 
+export function workbenchSwitcher(scope: Page | Locator): Locator {
+  return scope.getByRole("button", { name: "创作工作台", exact: true }).first();
+}
+
+export async function selectWorkbenchMode(scope: Page | Locator, label: "小说" | "短剧" | "游戏" | "视频"): Promise<void> {
+  const trigger = workbenchSwitcher(scope);
+  await trigger.waitFor({ state: "visible", timeout: 10_000 });
+  if ((await trigger.textContent())?.trim() === label) return;
+  if (await trigger.getAttribute("aria-expanded") !== "true") {
+    await trigger.click();
+  }
+  const menu = scope.getByRole("menu", { name: "创作工作台", exact: true });
+  await menu.waitFor({ state: "visible", timeout: 10_000 });
+  await menu.getByRole("menuitemradio", { name: label, exact: true }).click();
+}
+
+export async function visibleWorkbenchModesInMenu(scope: Page | Locator): Promise<string[]> {
+  const trigger = workbenchSwitcher(scope);
+  await trigger.waitFor({ state: "visible", timeout: 10_000 });
+  const current = (await trigger.textContent())?.trim() ?? "";
+  if (await trigger.getAttribute("aria-haspopup") !== "menu") {
+    return current === "" ? [] : [current];
+  }
+  await trigger.click();
+  const menu = scope.getByRole("menu", { name: "创作工作台", exact: true });
+  await menu.waitFor({ state: "visible", timeout: 10_000 });
+  const labels = await menu.locator('[role="menuitemradio"] > span').allTextContents();
+  await trigger.page().keyboard.press("Escape");
+  await menu.waitFor({ state: "detached", timeout: 10_000 });
+  return labels.map((item) => item.trim());
+}
+
 export async function assertElementFocused(locator: Locator, message: string, timeoutMs = 3_000): Promise<void> {
   await expect.poll(() => locator.evaluate((element) => document.activeElement === element), { message, timeout: timeoutMs }).toBe(true);
 }

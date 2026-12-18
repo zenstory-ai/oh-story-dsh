@@ -6,6 +6,7 @@ import { dshFetch, sessionEvents } from "../../native-dsh-helpers.js";
 import { SESSION_SLOT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { latestSeq, promptSession, waitForCompletedTurn } from "../api.js";
 import {
+  assertElementFocused,
   assertTabFocused,
   captureDemoFrame,
   expandTurnProcesses,
@@ -14,8 +15,11 @@ import {
   prepareDemoSurface,
   selectFile,
   selectSession,
+  selectWorkbenchMode,
   approveUntilDone,
-  waitForValue
+  visibleWorkbenchModesInMenu,
+  waitForValue,
+  workbenchSwitcher
 } from "../browser.js";
 import {
   agentMutationContent,
@@ -50,14 +54,13 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   }
   const storyKind = page.locator(".oh-story-kind");
   await storyKind.waitFor({ state: "visible", timeout: 10_000 });
-  const storyWorkbenchTabs = page.getByRole("tablist", { name: "创作工作台" });
-  await storyWorkbenchTabs.waitFor({ state: "visible", timeout: 10_000 });
+  const storySwitcher = workbenchSwitcher(page);
+  await storySwitcher.waitFor({ state: "visible", timeout: 10_000 });
+  const storyModes = await visibleWorkbenchModesInMenu(page);
   if (await storyKind.textContent() !== "小说"
-    || await storyWorkbenchTabs.getByRole("tab", { name: "小说", exact: true }).count() !== 1
-    || await storyWorkbenchTabs.getByRole("tab", { name: "短剧", exact: true }).count() !== 1
-    || await storyWorkbenchTabs.getByRole("tab", { name: "游戏", exact: true }).count() !== 1
-    || await storyWorkbenchTabs.getByRole("tab", { name: "视频", exact: true }).count() !== 1) {
-    throw new Error("Story workspace did not expose all four persistent creation workbenches.");
+    || (await storySwitcher.textContent())?.trim() !== "小说"
+    || JSON.stringify(storyModes) !== JSON.stringify(["小说", "短剧", "游戏", "视频"])) {
+    throw new Error(`Story workspace did not expose all four persistent creation workbenches: ${JSON.stringify(storyModes)}`);
   }
   if (await page.getByRole("button", { name: "刷新项目文件", exact: true }).count() !== 1) {
     throw new Error("The workspace refresh control has no descriptive accessible name.");
@@ -160,23 +163,27 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     const mixedMarker = join(world.storyRoot, "short-drama.json");
     await writeFile(mixedMarker, '{"title":"mixed-workspace-smoke"}\n');
     await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
-    const workbenchTabs = page.getByRole("tablist", { name: "创作工作台" });
-    await workbenchTabs.waitFor({ state: "visible", timeout: 10_000 });
-    const storyTab = workbenchTabs.getByRole("tab", { name: "小说", exact: true });
-    const dramaTab = workbenchTabs.getByRole("tab", { name: "短剧", exact: true });
-    await dramaTab.waitFor({ state: "visible", timeout: 10_000 });
-    await storyTab.focus();
-    await storyTab.press("ArrowRight");
-    await assertTabFocused(dramaTab, "Workspace tabs did not support roving ArrowRight navigation.");
-    await dramaTab.press("ArrowLeft");
-    await assertTabFocused(storyTab, "Workspace tabs did not support roving ArrowLeft navigation.");
+    const switcher = workbenchSwitcher(page);
+    await switcher.waitFor({ state: "visible", timeout: 10_000 });
+    await switcher.focus();
+    await switcher.press("ArrowDown");
+    const menu = page.getByRole("menu", { name: "创作工作台", exact: true });
+    await menu.waitFor({ state: "visible", timeout: 10_000 });
+    const storyItem = menu.getByRole("menuitemradio", { name: "小说", exact: true });
+    const dramaItem = menu.getByRole("menuitemradio", { name: "短剧", exact: true });
+    await assertElementFocused(storyItem, "Opening the workbench switcher menu did not focus the active workbench.");
+    await storyItem.press("ArrowDown");
+    await assertElementFocused(dramaItem, "Workbench switcher menu did not support ArrowDown navigation.");
+    await dramaItem.press("ArrowUp");
+    await assertElementFocused(storyItem, "Workbench switcher menu did not support ArrowUp navigation.");
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached", timeout: 10_000 });
     await rm(mixedMarker);
     await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
-    await dramaTab.waitFor({ state: "visible", timeout: 10_000 });
-    await dramaTab.click();
+    await selectWorkbenchMode(page, "短剧");
     await page.getByText("从第一集开始，让故事慢慢生长", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     await page.getByRole("button", { name: "和 AI 讨论第一集", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-    await storyTab.click();
+    await selectWorkbenchMode(page, "小说");
     await page.locator(".oh-story-kind").filter({ hasText: "小说" }).waitFor({ state: "visible", timeout: 10_000 });
   }
   await prepareDemoSurface(page);
