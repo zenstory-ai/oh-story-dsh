@@ -13,6 +13,7 @@ import {
   acknowledgePreviewVersion,
   applyLoadedSeek,
   discoverNewerPreview,
+  hasNarrativeVersionChanged,
   mapPreviewSwitchTime,
   observeStudioNarrow,
   previewAssetVersionKey,
@@ -632,5 +633,65 @@ describe("VideoDetails dialog guard, self-healing selection & qualityCheck break
     expect(railHtml).toContain('class="oh-video-qc-rail" role="group" aria-label="体检问题标记"');
     expect(railHtml).toContain('class="oh-video-qc-tick" data-severity="warn" data-span="true"');
     expect(railHtml).toContain('class="oh-video-qc-tick" data-severity="fail"');
+  });
+
+  it("detects narrationVersion and timelineVersion changes and orders unified right-hand toolbar actions", () => {
+    expect(hasNarrativeVersionChanged(undefined, { narrationVersion: "v2" })).toBe(false);
+    expect(hasNarrativeVersionChanged(
+      { narrationPath: "work/narration.json", narrationVersion: "v1", timelinePath: "work/timeline.json", timelineVersion: "t1" },
+      { narrationPath: "work/narration.json", narrationVersion: "v1", timelinePath: "work/timeline.json", timelineVersion: "t1" }
+    )).toBe(false);
+    expect(hasNarrativeVersionChanged(
+      { narrationPath: "work/narration.json", narrationVersion: "v1", timelinePath: "work/timeline.json", timelineVersion: "t1" },
+      { narrationPath: "work/narration.json", narrationVersion: "v2", timelinePath: "work/timeline.json", timelineVersion: "t1" }
+    )).toBe(true);
+    expect(hasNarrativeVersionChanged(
+      { narrationPath: "work/narration.json", narrationVersion: "v1", timelinePath: "work/timeline.json", timelineVersion: "t1" },
+      { narrationPath: "work/narration.json", narrationVersion: "v1", timelinePath: "work/timeline.json", timelineVersion: "t2" }
+    )).toBe(true);
+
+    const toolbarProject: VideoProject = {
+      id: "recap-toolbar",
+      root: "video-recaps/recap-toolbar",
+      title: "雪夜来信",
+      state: "ready",
+      stage: "complete",
+      stageLabel: "成片已就绪",
+      previews: [asset("final", "video-recaps/recap-toolbar/work/out/final.mp4")],
+      artifacts: [],
+      qualityCheck: sampleQualityCheck
+    };
+    const html = renderToStaticMarkup(<VideoStudio
+      sessionId="s1"
+      projects={[toolbarProject]}
+      files={[]}
+      running={false}
+      projectId={toolbarProject.id}
+      tab="preview"
+      hidden={false}
+      paneId="pane"
+      onProject={vi.fn()}
+      onTab={vi.fn()}
+      onWorkbench={vi.fn()}
+      onCollapse={vi.fn()}
+      chatOpen={false}
+      onChatOpen={vi.fn()}
+      onContinueInChat={vi.fn()}
+      editor={editor}
+      canvasByProject={{}}
+      onCanvasChange={vi.fn()}
+      onRefresh={vi.fn()}
+    />);
+    const actionsStart = html.indexOf('class="oh-video-workspace-actions"');
+    expect(actionsStart).toBeGreaterThan(-1);
+    const actionsSlice = html.slice(actionsStart);
+    const detailsPos = actionsSlice.indexOf("制作详情");
+    const chatPos = actionsSlice.indexOf(">Chat<");
+    const refreshPos = actionsSlice.indexOf('aria-label="刷新视频项目"');
+    const collapsePos = actionsSlice.indexOf('aria-label="收起创作工作台"');
+    expect(detailsPos).toBeGreaterThan(-1);
+    expect(chatPos).toBeGreaterThan(detailsPos);
+    expect(refreshPos).toBeGreaterThan(chatPos);
+    expect(collapsePos).toBeGreaterThan(refreshPos);
   });
 });

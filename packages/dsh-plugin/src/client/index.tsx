@@ -544,13 +544,23 @@ function useWorkspace(sessionId: string, live: boolean): {
     return () => { globalThis.clearInterval(timer); };
   }, [live]);
   useEffect(() => {
+    let lastFocusRefresh = 0;
+    const refreshQuietly = (): void => {
+      if (globalThis.document?.visibilityState === "hidden" || inFlight.current !== undefined) return;
+      const now = Date.now();
+      if (now - lastFocusRefresh < 500) return;
+      lastFocusRefresh = now;
+      setVersion((value) => value + 1);
+    };
     const onVisibilityChange = (): void => {
-      if (globalThis.document.visibilityState === "visible" && inFlight.current === undefined) {
-        setVersion((value) => value + 1);
-      }
+      if (globalThis.document?.visibilityState === "visible") refreshQuietly();
     };
     globalThis.document?.addEventListener("visibilitychange", onVisibilityChange);
-    return () => { globalThis.document?.removeEventListener("visibilitychange", onVisibilityChange); };
+    globalThis.addEventListener?.("focus", refreshQuietly);
+    return () => {
+      globalThis.document?.removeEventListener("visibilitychange", onVisibilityChange);
+      globalThis.removeEventListener?.("focus", refreshQuietly);
+    };
   }, []);
   return { workspace, error, loading, reload };
 }
@@ -830,10 +840,10 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
   const tabs = ["preview", "canvas", "design"] as const;
   return <main ref={studioRef} id={paneId} className="oh-game-studio" hidden={hidden}>
     <header className="oh-game-toolbar">
-      <div className="oh-workbench-cluster"><WorkbenchModeTabs className="oh-game-mode-tabs" current="game" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onWorkbenchSettings} /><button className="oh-workbench-collapse" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={onCollapse}>×</button></div>
+      <div className="oh-workbench-cluster"><WorkbenchModeTabs className="oh-game-mode-tabs" current="game" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onWorkbenchSettings} /></div>
       <label className="oh-game-project" title="切换项目将重新载入试玩"><span>游戏项目</span><select aria-label="游戏项目；切换将重新载入试玩" value={project?.id ?? ""} onChange={(event) => { onGameProject(event.target.value); }}><option value="">新建游戏想法</option>{workspace.games.length > 0 && <optgroup label="我的项目">{workspace.games.map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</optgroup>}</select></label>
       {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label="游戏工作台">{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={gameTab === tab ? 0 : -1} aria-selected={gameTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, gameTab, selectTab); }} onClick={() => { selectTab(tab); }}>{tabLabels[tab]}</button>)}</div>}
-      <div className="oh-game-toolbar-actions"><button type="button" aria-label="刷新游戏项目" title="刷新游戏项目" onClick={onRefresh}>↻</button><button type="button" className="oh-game-chat-toggle" aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}>Chat</button></div>
+      <div className="oh-game-toolbar-actions"><button type="button" className="oh-game-chat-toggle" aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}>Chat</button><button type="button" aria-label="刷新游戏项目" title="刷新游戏项目" onClick={onRefresh}>↻</button><button className="oh-workbench-collapse" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={onCollapse}>×</button></div>
     </header>
     {workspaceError !== undefined && workspaceError !== "" && <div className="oh-story-error oh-game-workspace-error" role="alert"><span>{workspaceError}</span><button type="button" onClick={onRefresh}>重试</button></div>}
     {workspace.truncated === true && <div className="oh-story-warning oh-story-truncated-banner" role="status">工作区文件数已达上限，部分文件未列出；请清理临时目录或刷新。</div>}
@@ -1209,15 +1219,31 @@ function CreativeWorkbench({
     });
   }, [selected]);
 
+  const restoreTrigger = useRef<{
+    readonly selected?: string | undefined;
+    readonly mode?: WorkbenchMemory["editorMode"] | undefined;
+    readonly ready?: boolean | undefined;
+    readonly diskVersion?: string | undefined;
+  }>({});
+
   useLayoutEffect(() => {
-    if (editorMode !== "source" || selected === undefined || !editorReady) return;
+    const prev = restoreTrigger.current;
+    const isDiskUpdate = buffer?.source === "disk" && buffer.version !== prev.diskVersion;
+    const isViewChange = selected !== prev.selected || editorMode !== prev.mode || editorReady !== prev.ready;
+    restoreTrigger.current = {
+      selected,
+      mode: editorMode,
+      ready: editorReady,
+      diskVersion: buffer?.source === "disk" ? buffer.version : prev.diskVersion
+    };
+    if ((!isViewChange && !isDiskUpdate) || editorMode !== "source" || selected === undefined || !editorReady) return;
     const element = textareaRef.current;
     const position = editorPositions.current.get(selected);
     if (element === null || position === undefined) return;
     const end = Math.min(position.selectionEnd, element.value.length);
     element.setSelectionRange(Math.min(position.selectionStart, end), end);
     element.scrollTop = position.scrollTop;
-  }, [editorMode, editorReady, selected]);
+  }, [buffer?.source, buffer?.version, editorMode, editorReady, selected]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent): void => {
@@ -1363,8 +1389,9 @@ function CreativeWorkbench({
   useEffect(() => {
     if (modeSelection.current === selected) return;
     modeSelection.current = selected;
-    setEditorMode(selected !== undefined && activityPaths.has(selected) ? "source" : selectedMedia || previewable ? "preview" : "source");
-  }, [activityPaths, previewable, selected, selectedMedia]);
+    const defaultPreview = workbench === "video" || workbench === "game" || selectedMedia || previewable;
+    setEditorMode(selected !== undefined && activityPaths.has(selected) ? "source" : defaultPreview ? "preview" : "source");
+  }, [activityPaths, previewable, selected, selectedMedia, workbench]);
 
   useEffect(() => {
     if (workspaceLoading) return;
@@ -1423,6 +1450,7 @@ function CreativeWorkbench({
     void fetch(endpoint("file", sessionId, selected), { signal: controller.signal })
       .then((response) => json<FilePayload>(response))
       .then((file) => {
+        rememberEditorPosition();
         setFileReadErrors((current) => {
           if (!(file.path in current)) return current;
           const next = { ...current };
@@ -1468,7 +1496,7 @@ function CreativeWorkbench({
         });
       });
     return () => { controller.abort(); };
-  }, [selected, selectedDiskVersion, selectedInActivity, selectedMedia, selectedReadAttempt, sessionId, setBuffers]);
+  }, [rememberEditorPosition, selected, selectedDiskVersion, selectedInActivity, selectedMedia, selectedReadAttempt, sessionId, setBuffers]);
 
   useEffect(() => {
     if (!productionAvailable) return;
@@ -1631,6 +1659,7 @@ function CreativeWorkbench({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: submitted.content, baseVersion: submitted.version })
       }));
+      rememberEditorPosition();
       setBuffers((current) => {
         const latest = current[path];
         if (latest === undefined) return current;
@@ -1693,7 +1722,7 @@ function CreativeWorkbench({
     } finally {
       saveLocks.current.delete(path);
     }
-  }, [reload, sessionId]);
+  }, [reload, rememberEditorPosition, sessionId]);
 
   useEffect(() => {
     if (!open) return;
@@ -1780,6 +1809,10 @@ function CreativeWorkbench({
     const focused = surfaceRef.current?.ownerDocument.activeElement;
     followWorkbenchTabFocus.current = focused?.closest("[data-oh-story-mode-tabs]") != null;
     initialWorkbenchFor.current = workspace?.cwd;
+    if (next !== workbench) {
+      rememberEditorPosition();
+      setEditorMode("preview");
+    }
     setWorkbench(next);
     if (next === "game" || next === "video") {
       if ((next === "game" && gameTab === "preview") || (next === "video" && videoTab === "preview")) {
@@ -1813,6 +1846,7 @@ function CreativeWorkbench({
       rememberEditorPosition();
       if (dramaPane === "canvas") setProductionSection("canvas");
       actions.setDramaPane("canvas");
+      actions.setDramaFilesOpen(false);
     } else {
       actions.setDramaPane("documents");
       actions.setDramaFilesOpen(true);

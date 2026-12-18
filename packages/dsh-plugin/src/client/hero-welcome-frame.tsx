@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useClientRuntime } from "./client-runtime.js";
-import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE, conversationSessionOf } from "./dsh-dom-contract.js";
+import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE, conversationSessionOf, insideComposer } from "./dsh-dom-contract.js";
 import { WelcomeGuide } from "./welcome-guide.js";
 import { resolveWelcomeGuideEnabled } from "./workbench-presence.js";
 
@@ -43,12 +43,51 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
     workspaceWelcomeGuide: sessionHero.workspaceWelcomeGuide ?? welcomeSnapshot.fallbackHostValue
   });
   const showWelcome = hero && !sessionHero.suppress && welcomeEnabled;
+  const [compact, setCompact] = useState(false);
+  const [compactPrompt, setCompactPrompt] = useState<string>();
+  useEffect(() => {
+    setCompact(false);
+    setCompactPrompt(undefined);
+  }, [sessionId, showWelcome]);
+  const handleStartPrompt = useCallback((prompt: string): boolean => {
+    const focusChat = sessionHero.focusChat;
+    if (focusChat === undefined) return false;
+    const filled = focusChat(prompt);
+    if (filled) {
+      setCompactPrompt(prompt);
+      setCompact(true);
+    }
+    return filled;
+  }, [sessionHero.focusChat]);
+  useEffect(() => {
+    if (!showWelcome || compact) return;
+    const content = marker.current?.closest(CONVERSATION_CONTENT);
+    if (content === null || content === undefined) return;
+    const onInput = (event: Event): void => {
+      if (!insideComposer(event.target)) return;
+      const target = event.target;
+      const text = target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
+        ? target.value
+        : target instanceof HTMLElement
+          ? target.textContent ?? ""
+          : "";
+      if (text.trimStart().startsWith("/")) {
+        setCompactPrompt(undefined);
+        setCompact(true);
+      }
+    };
+    content.addEventListener("input", onInput, true);
+    return () => { content.removeEventListener("input", onInput, true); };
+  }, [compact, showWelcome]);
   return <>
     {showWelcome && <WelcomeGuide
       dismissing={welcomeSnapshot.saving}
       error={welcomeSnapshot.error}
+      compact={compact}
+      compactPrompt={compactPrompt}
+      onToggleCompact={setCompact}
       onDismiss={() => { void welcomeController.setEnabled(false); }}
-      onStartPrompt={sessionHero.focusChat}
+      onStartPrompt={sessionHero.focusChat === undefined ? undefined : handleStartPrompt}
     />}
     <span ref={marker} className="oh-story-bridge-marker" hidden aria-hidden />
     {children}

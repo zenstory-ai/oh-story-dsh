@@ -135,6 +135,9 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(markup).toContain("Standard");
     expect(markup).toContain("关闭欢迎引导");
     expect(markup).toContain("welcomeGuide");
+    expect(markup).toContain("Workspaces");
+    expect(markup).toContain("Plugins");
+    expect(markup).toContain("Oh Story creative workbenches");
     expect(markup).toContain('class="oh-story-welcome-starters"');
     for (const starter of WELCOME_STARTERS) {
       expect(markup).toContain(starter.title);
@@ -151,6 +154,12 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(busyMarkup).toContain("关闭中…");
     expect(busyMarkup).toContain('role="alert"');
     expect(busyMarkup).toContain("保存失败，请重试");
+
+    const compactMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} compact compactPrompt="/story" onToggleCompact={vi.fn()} />);
+    expect(compactMarkup).toContain('data-compact="true"');
+    expect(compactMarkup).toContain("展开引导");
+    expect(compactMarkup).toContain("<code>/story</code>");
+    expect(compactMarkup).not.toContain('class="oh-story-welcome-starters"');
   });
 
   it("toggles and persists welcomeGuide through DSH ConfigForm when writable", async () => {

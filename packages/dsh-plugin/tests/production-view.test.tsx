@@ -73,6 +73,7 @@ describe("production sequence view", () => {
     expect(html).toContain(">成片</button>");
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("制作详情");
+    expect(html).not.toContain(">刷新</button>");
     expect(html).not.toContain("供应商已配置");
     expect(html).not.toContain("Adapter 配置");
   });

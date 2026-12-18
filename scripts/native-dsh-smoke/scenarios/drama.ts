@@ -326,7 +326,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   const explicitStillPath = "交付/EP001/IMG-ZHOUBOSEN-SHEET-select-smoke.png";
   await mkdir(dirname(join(world.dramaRoot, explicitStillPath)), { recursive: true });
   await cp(keyframeV2MediaFixture, join(world.dramaRoot, explicitStillPath));
-  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
   const stillSelector = page.getByRole("combobox", { name: "选择 攥紧的茶杯 成片素材", exact: true });
   const stillOption = stillSelector.getByRole("option", { name: /周薄森角色板 · 静帧/u });
   await stillOption.waitFor({ state: "attached", timeout: 10_000 });
@@ -503,7 +503,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     if (!partialWorkspaceResponse.ok || !partialWorkspace.files?.some((file) => file.path === partialBatchOutput)) {
       throw new Error(`Partial batch output was not visible through the Agent FileSystem: ${JSON.stringify({ batchJobId, partialBatchOutput, partialWorkspace })}`);
     }
-    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
     try {
       await batchTask.getByText("1/22 项成果", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     } catch (error) {
@@ -541,7 +541,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
       await mkdir(dirname(join(world.dramaRoot, path)), { recursive: true });
       await cp(videoMediaFixture, join(world.dramaRoot, path));
     }));
-    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
     await productionTabs.getByRole("tab", { name: "成片", exact: true }).click();
     await page.getByText("已可合成", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     const composeButton = page.getByRole("button", { name: "合成成片", exact: true });
@@ -584,7 +584,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     const compositionOutput = "剧集/EP001/制作成果/成片/成片.mp4";
     await mkdir(dirname(join(world.dramaRoot, compositionOutput)), { recursive: true });
     await cp(videoMediaFixture, join(world.dramaRoot, compositionOutput));
-    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
     await compositionTask.getByText("已完成", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     mock.release("production");
     await waitForCompletedTurn(origin, s.dramaSession, beforeComposition, world.turnTimeout);

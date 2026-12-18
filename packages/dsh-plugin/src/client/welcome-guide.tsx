@@ -219,13 +219,43 @@ export function WelcomeGuide({
   onDismiss,
   dismissing = false,
   error,
-  onStartPrompt
+  onStartPrompt,
+  compact = false,
+  compactPrompt,
+  onToggleCompact
 }: {
   readonly onDismiss?: (() => void) | undefined;
   readonly dismissing?: boolean | undefined;
   readonly error?: string | undefined;
   readonly onStartPrompt?: ((prompt: string) => boolean) | undefined;
+  readonly compact?: boolean | undefined;
+  readonly compactPrompt?: string | undefined;
+  readonly onToggleCompact?: ((compact: boolean) => void) | undefined;
 } = {}) {
+  if (compact) {
+    return <section className="oh-story-welcome" data-compact="true" aria-label="Oh Story 使用引导">
+      <div className="oh-story-welcome-header">
+        <div className="oh-story-welcome-compact-copy">
+          <h2>Oh Story 创作工作台</h2>
+          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入 <code>{compactPrompt}</code>，按回车或补充想法即可开始</span>}
+        </div>
+        <div className="oh-story-welcome-compact-actions">
+          {onToggleCompact !== undefined && <button
+            type="button"
+            className="oh-story-welcome-expand"
+            onClick={() => { onToggleCompact(false); }}
+          >展开引导</button>}
+          {onDismiss !== undefined && <button
+            type="button"
+            className="oh-story-welcome-dismiss"
+            disabled={dismissing}
+            onClick={onDismiss}
+          >{dismissing ? "关闭中…" : "关闭欢迎引导"}</button>}
+        </div>
+      </div>
+      {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
+    </section>;
+  }
   return <section className="oh-story-welcome" aria-label="Oh Story 使用引导">
     <div className="oh-story-welcome-header">
       <h2>Oh Story 创作工作台</h2>
@@ -243,11 +273,11 @@ export function WelcomeGuide({
       <summary>使用说明与会话模式</summary>
       <ol>
         <li>直接开写：不选文件夹也能开始，作品会自动保存在 DSH 默认工作区（Default workspace）。</li>
-        <li>打开已有作品：点左侧「工作区」旁的「添加工作区」，选中你的作品目录即可自动展开对应工作台。</li>
+        <li>打开已有作品：点左侧「工作区（Workspaces）」旁的「添加工作区」，选中你的作品目录即可自动展开对应工作台。</li>
         <li>配置模型：输入框右下角显示模型名即可开始对话；只浏览和编辑已有稿件无需 API Key。</li>
       </ol>
     </details>
-    <p className="oh-story-welcome-note">提示：新建作品请使用支持技能的会话模式（默认 <code>Standard</code> 或 <code>PTC</code>；<code>Minimal</code> 模式不加载插件技能）。不需要引导时可点击右上角「关闭欢迎引导」，日后可在「插件 → Oh Story 创作工作台」或配置项 <code>welcomeGuide</code> 中重新开启。</p>
+    <p className="oh-story-welcome-note">提示：新建作品请使用支持技能的会话模式（默认 <code>Standard</code> 或 <code>PTC</code>；<code>Minimal</code> 模式不加载插件技能）。不需要引导时可点击右上角「关闭欢迎引导」，日后可在「插件（Plugins）→ Oh Story 创作工作台（Oh Story creative workbenches）」或配置项 <code>welcomeGuide</code> 中重新开启。</p>
   </section>;
 }
 
