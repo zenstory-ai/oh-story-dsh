@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ohStoryEndpointUrl } from "./workbench-ui.js";
+import { ZenStoryMark } from "./zenstory-mark.js";
 import {
   readWelcomeGuidePreference,
   resolveWelcomeGuideEnabled,
@@ -236,7 +237,7 @@ export function WelcomeGuide({
     return <section className="oh-story-welcome" data-compact="true" aria-label="Oh Story 使用引导">
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
-          <h2>Oh Story 创作工作台</h2>
+          <h2><ZenStoryMark size={18} /><span>Oh Story 创作工作台</span></h2>
           {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入 <code>{compactPrompt}</code>，按回车或补充想法即可开始</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
@@ -258,7 +259,7 @@ export function WelcomeGuide({
   }
   return <section className="oh-story-welcome" aria-label="Oh Story 使用引导">
     <div className="oh-story-welcome-header">
-      <h2>Oh Story 创作工作台</h2>
+      <h2><ZenStoryMark size={20} /><span>Oh Story 创作工作台</span></h2>
       {onDismiss !== undefined && <button
         type="button"
         className="oh-story-welcome-dismiss"

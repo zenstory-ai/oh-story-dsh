@@ -9,6 +9,9 @@ import {
   captureDramaEvidence,
   resizeTo,
   selectSession,
+  selectWorkbenchMode,
+  visibleWorkbenchModesInMenu,
+  workbenchSwitcher,
   workspaceInSidebar
 } from "../browser.js";
 import { plainSessionTitle, storySessionTitle } from "../fixtures.js";
@@ -25,7 +28,7 @@ export const workbenchSettingsScenario = browserScenario<SmokeWorld>("workbench-
   await resizeTo(page, { width: 500, height: 900 });
   const settingsButton = page.getByRole("button", { name: "工作台设置", exact: true });
   const settings = page.getByRole("dialog", { name: "工作台设置", exact: true });
-  const visibleWorkbenchTabs = page.getByRole("tablist", { name: "创作工作台", exact: true });
+  const switcher = workbenchSwitcher(page);
   const settingsLauncher = page.getByRole("button", { name: "打开创作工作台", exact: true });
   await settingsButton.or(settingsLauncher).waitFor({ state: "visible", timeout: 10_000 });
   if (await settingsLauncher.isVisible()) await settingsLauncher.click();
@@ -43,12 +46,12 @@ export const workbenchSettingsScenario = browserScenario<SmokeWorld>("workbench-
   await settings.press("Escape");
   await settings.waitFor({ state: "detached" });
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "工作台设置");
-  if (JSON.stringify(await visibleWorkbenchTabs.getByRole("tab").allTextContents()) !== JSON.stringify(["短剧"])
-    || await visibleWorkbenchTabs.getByRole("tab", { selected: true }).textContent() !== "短剧") {
+  if (JSON.stringify(await visibleWorkbenchModesInMenu(page)) !== JSON.stringify(["短剧"])
+    || (await switcher.textContent())?.trim() !== "短剧") {
     throw new Error("Hiding the active tab did not switch to the remaining workbench.");
   }
-  await visibleWorkbenchTabs.getByRole("tab").press("ArrowRight");
-  if (await visibleWorkbenchTabs.getByRole("tab", { selected: true }).textContent() !== "短剧") {
+  await switcher.press("ArrowDown");
+  if ((await switcher.textContent())?.trim() !== "短剧" || await page.getByRole("menu", { name: "创作工作台" }).count() !== 0) {
     throw new Error("Workbench keyboard navigation reopened a hidden tab.");
   }
   // Compact modal behavior is covered above. Return to desktop before sidebar
@@ -70,32 +73,44 @@ export const workbenchSettingsScenario = browserScenario<SmokeWorld>("workbench-
   }, { previousId: s.plainSession, contentSelector: CONVERSATION_CONTENT, sessionAttribute: CONVERSATION_SESSION_ATTRIBUTE, variantAttribute: CONVERSATION_VARIANT_ATTRIBUTE });
   await page.getByRole("treeitem", { selected: true }).filter({ hasText: /^(?:New Session|新会话)$/iu }).first()
     .waitFor({ state: "visible", timeout: 10_000 });
-  await visibleWorkbenchTabs.getByRole("tab", { name: "短剧", selected: true, exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  if (await visibleWorkbenchTabs.getByRole("tab").count() !== 1) throw new Error("A new Session ignored workspace tab preferences.");
+  await switcher.waitFor({ state: "visible", timeout: 10_000 });
+  if ((await switcher.textContent())?.trim() !== "短剧"
+    || JSON.stringify(await visibleWorkbenchModesInMenu(page)) !== JSON.stringify(["短剧"])) {
+    throw new Error("A new Session ignored workspace tab preferences.");
+  }
   await settingsButton.click();
   await settings.getByRole("checkbox", { name: "游戏", exact: true }).check();
   await settings.getByRole("checkbox", { name: "短剧", exact: true }).uncheck();
   await settings.press("Escape");
   await settings.waitFor({ state: "detached" });
   await selectSession(page, s.plainWorkspace.title, plainSessionTitle);
-  await visibleWorkbenchTabs.getByRole("tab", { name: "游戏", selected: true, exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  if (await visibleWorkbenchTabs.getByRole("tab").count() !== 1) throw new Error("Returning to Session A restored its stale tab preference instead of Session B's workspace choice.");
+  await switcher.waitFor({ state: "visible", timeout: 10_000 });
+  if ((await switcher.textContent())?.trim() !== "游戏"
+    || JSON.stringify(await visibleWorkbenchModesInMenu(page)) !== JSON.stringify(["游戏"])) {
+    throw new Error("Returning to Session A restored its stale tab preference instead of Session B's workspace choice.");
+  }
   await scope.reload(page);
   await selectSession(page, s.plainWorkspace.title, plainSessionTitle);
-  await visibleWorkbenchTabs.getByRole("tab", { name: "游戏", selected: true, exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  if (await visibleWorkbenchTabs.getByRole("tab").count() !== 1) throw new Error("Hidden workbenches did not survive reload.");
+  await switcher.waitFor({ state: "visible", timeout: 10_000 });
+  if ((await switcher.textContent())?.trim() !== "游戏"
+    || JSON.stringify(await visibleWorkbenchModesInMenu(page)) !== JSON.stringify(["游戏"])) {
+    throw new Error("Hidden workbenches did not survive reload.");
+  }
   await selectSession(page, s.storyWorkspace.title, storySessionTitle);
-  await visibleWorkbenchTabs.getByRole("tab", { name: "小说", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  if (await visibleWorkbenchTabs.getByRole("tab").count() !== 4) throw new Error("Tab preferences leaked to another workspace.");
+  await switcher.waitFor({ state: "visible", timeout: 10_000 });
+  if ((await switcher.textContent())?.trim() !== "小说"
+    || (await visibleWorkbenchModesInMenu(page)).length !== 4) {
+    throw new Error("Tab preferences leaked to another workspace.");
+  }
   await selectSession(page, s.plainWorkspace.title, plainSessionTitle);
   await settingsButton.click();
   await settings.getByRole("button", { name: "显示全部", exact: true }).click();
   await settings.getByRole("button", { name: "关闭工作台设置", exact: true }).click();
   await settings.waitFor({ state: "detached" });
-  if (await visibleWorkbenchTabs.getByRole("tab").count() !== 4) throw new Error("Workbench settings did not restore all tabs.");
-  if (await visibleWorkbenchTabs.getByRole("tab", { selected: true }).textContent() !== "游戏") throw new Error("Restoring hidden tabs revived a stale Session selection.");
-  for (const label of ["游戏", "视频", "小说"]) {
-    await visibleWorkbenchTabs.getByRole("tab", { name: label, exact: true }).click();
+  if ((await visibleWorkbenchModesInMenu(page)).length !== 4) throw new Error("Workbench settings did not restore all tabs.");
+  if ((await switcher.textContent())?.trim() !== "游戏") throw new Error("Restoring hidden tabs revived a stale Session selection.");
+  for (const label of ["游戏", "视频", "小说"] as const) {
+    await selectWorkbenchMode(page, label);
     await settingsButton.click();
     await settings.waitFor({ state: "visible" });
     await settings.press("Escape");

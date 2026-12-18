@@ -12,6 +12,7 @@ import {
   resizeTo,
   selectFile,
   selectSession,
+  selectWorkbenchMode,
   settleLayout
 } from "../browser.js";
 import { dramaSessionTitle } from "../fixtures.js";
@@ -23,7 +24,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   const page = await scope.open();
   // The drama workbench with its documents and native Chat both open: the three-column layout.
   await selectSession(page, s.dramaWorkspace.title, dramaSessionTitle);
-  await page.getByRole("tablist", { name: "创作工作台" }).getByRole("tab", { name: "短剧", exact: true }).click();
+  await selectWorkbenchMode(page, "短剧");
   const dramaWorkspaceTabs = page.getByRole("tablist", { name: "短剧工作区" });
   await dramaWorkspaceTabs.waitFor({ state: "visible", timeout: 10_000 });
   await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();

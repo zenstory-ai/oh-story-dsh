@@ -1,52 +1,119 @@
+// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
 
-const MODES = ["story", "drama", "game", "video"] as const;
-const css = (name: string) => readFileSync(new URL(`../src/client/${name}`, import.meta.url), "utf8").replace(/\s+/gu, " ");
+const css = (name: string) => readFileSync(resolve(import.meta.dirname, "../src/client", name), "utf8").replace(/\s+/gu, " ");
 
-describe("WorkbenchModeTabs", () => {
-  it("exposes one roving tablist that names the four workbenches", () => {
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+const roots: Root[] = [];
+afterEach(() => {
+  act(() => { for (const root of roots.splice(0)) root.unmount(); });
+  document.body.innerHTML = "";
+});
+
+function mount(element: ReactElement): HTMLDivElement {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  act(() => { root.render(element); });
+  return host;
+}
+
+describe("WorkbenchModeTabs (compact dropdown switcher)", () => {
+  it("renders a single compact ghost trigger showing only the active workbench until opened", () => {
     const markup = renderToStaticMarkup(<WorkbenchModeTabs className="x" current="game" onSelect={vi.fn()} />);
-    expect(markup).toContain('class="x" role="tablist" aria-label="创作工作台"');
-    for (const label of ["小说", "短剧", "游戏", "视频"]) expect(markup).toContain(`>${label}</button>`);
-    expect(markup.match(/aria-selected="true"/gu)).toHaveLength(1);
-    expect(markup.match(/tabindex="0"/gu)).toHaveLength(1);
-    expect(markup).toContain('aria-selected="true" tabindex="0">游戏</button>');
+    expect(markup).toContain('class="x oh-workbench-switcher"');
+    expect(markup).toContain('data-oh-story-mode-tabs=""');
+    expect(markup).toContain('data-current-mode="game"');
+    expect(markup).toContain('aria-label="创作工作台"');
+    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain("<span>游戏</span>");
+    expect(markup).toContain('class="oh-workbench-switcher-caret"');
+    expect(markup).not.toContain('role="menu"');
+    expect(markup).not.toContain("<span>小说</span>");
+    expect(markup).not.toContain("<span>短剧</span>");
+    expect(markup).not.toContain("<span>视频</span>");
   });
 
-  it("selects on click and moves selection and focus with the keyboard", () => {
+  it("opens the menu on click, marks the current mode, selects another mode, and closes cleanly", () => {
     const onSelect = vi.fn();
-    const tablist = WorkbenchModeTabs({ className: "x", current: "story", onSelect });
-    const buttons = tablist.props.children as readonly { readonly props: { readonly onClick: () => void; readonly onKeyDown: (event: unknown) => void } }[];
-    buttons[3]?.props.onClick();
-    expect(onSelect).toHaveBeenLastCalledWith("video");
+    const host = mount(<WorkbenchModeTabs className="x" current="story" onSelect={onSelect} />);
+    const trigger = host.querySelector<HTMLButtonElement>(".oh-workbench-switcher-trigger")!;
+    expect(trigger.textContent).toBe("小说");
 
-    const focus = vi.fn();
-    const preventDefault = vi.fn();
-    const event = (key: string) => ({ key, preventDefault, currentTarget: { parentElement: { querySelectorAll: () => MODES.map(() => ({ focus })) } } });
-    buttons[0]?.props.onKeyDown(event("ArrowRight"));
-    expect(onSelect).toHaveBeenLastCalledWith("drama");
-    buttons[0]?.props.onKeyDown(event("End"));
-    expect(onSelect).toHaveBeenLastCalledWith("video");
-    expect(focus).toHaveBeenCalledTimes(2);
-    expect(preventDefault).toHaveBeenCalledTimes(2);
+    act(() => { trigger.click(); });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = host.querySelector<HTMLElement>('[role="menu"][aria-label="创作工作台"]');
+    expect(menu).not.toBeNull();
+    const items = [...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+    expect(items.map((item) => item.querySelector("span")?.textContent)).toEqual(["小说", "短剧", "游戏", "视频"]);
+    expect(items[0]?.getAttribute("aria-checked")).toBe("true");
+    expect(items[0]?.textContent).toContain("✓");
+    expect(document.activeElement).toBe(items[0]);
+
+    act(() => { items[3]?.click(); });
+    expect(onSelect).toHaveBeenCalledWith("video");
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("renders and traverses only visible modes", () => {
-    const modes = ["drama", "video"] as const;
+  it("supports keyboard open, ArrowDown/ArrowUp/Home/End navigation, and Escape close", () => {
     const onSelect = vi.fn();
-    const markup = renderToStaticMarkup(<WorkbenchModeTabs className="x" modes={modes} current="drama" onSelect={onSelect} />);
-    expect(markup).not.toContain(">小说</button>");
-    expect(markup).not.toContain(">游戏</button>");
-    expect(markup.match(/role="tab"/gu)).toHaveLength(2);
-    const tablist = WorkbenchModeTabs({ className: "x", modes, current: "drama", onSelect });
-    const buttons = tablist.props.children as readonly { readonly props: { readonly onKeyDown: (event: unknown) => void } }[];
-    const focus = vi.fn();
-    buttons[0]?.props.onKeyDown({ key: "ArrowLeft", preventDefault: vi.fn(), currentTarget: { parentElement: { querySelectorAll: () => [{ focus }, { focus }] } } });
-    expect(onSelect).toHaveBeenLastCalledWith("video");
-    expect(focus).toHaveBeenCalledOnce();
+    const host = mount(<WorkbenchModeTabs className="x" current="story" onSelect={onSelect} />);
+    const trigger = host.querySelector<HTMLButtonElement>(".oh-workbench-switcher-trigger")!;
+
+    act(() => {
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+    expect(items).toHaveLength(4);
+    expect(document.activeElement).toBe(items[0]);
+
+    act(() => {
+      items[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    expect(document.activeElement).toBe(items[1]);
+
+    act(() => {
+      items[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    });
+    expect(document.activeElement).toBe(items[3]);
+
+    act(() => {
+      items[3]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    });
+    expect(document.activeElement).toBe(items[0]);
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("renders only visible modes in the menu and disables the dropdown when a single mode remains", () => {
+    const onSelect = vi.fn();
+    const host = mount(<WorkbenchModeTabs className="x" modes={["drama", "video"]} current="drama" onSelect={onSelect} />);
+    const trigger = host.querySelector<HTMLButtonElement>(".oh-workbench-switcher-trigger")!;
+    act(() => { trigger.click(); });
+    const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+    expect(items.map((item) => item.querySelector("span")?.textContent)).toEqual(["短剧", "视频"]);
+
+    const singleMarkup = renderToStaticMarkup(<WorkbenchModeTabs className="x" modes={["drama"]} current="drama" onSelect={onSelect} />);
+    expect(singleMarkup).toContain("<span>短剧</span>");
+    expect(singleMarkup).not.toContain("oh-workbench-switcher-caret");
+    expect(singleMarkup).not.toContain('aria-haspopup="menu"');
   });
 });
 

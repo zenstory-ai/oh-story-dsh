@@ -17,7 +17,9 @@ import {
   prepareDemoSurface,
   resizeTo,
   selectSession,
-  settleLayout
+  selectWorkbenchMode,
+  settleLayout,
+  workbenchSwitcher
 } from "../browser.js";
 import {
   altGameId,
@@ -43,8 +45,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   const storyTree = page.getByRole("navigation", { name: "小说项目文件" });
   await selectSession(page, s.storyWorkspace.title, gameSessionTitle);
   if (!world.useRealDeepSeek) await page.getByText("Game Studio 已就绪。", { exact: false }).waitFor({ state: "visible", timeout: 10_000 });
-  const gameWorkbenchTabs = page.getByRole("tablist", { name: "创作工作台" });
-  await gameWorkbenchTabs.getByRole("tab", { name: "游戏", exact: true }).click();
+  await selectWorkbenchMode(page, "游戏");
   const gameStudio = page.locator(".oh-game-studio");
   await gameStudio.waitFor({ state: "visible", timeout: 20_000 });
   const gameTabs = gameStudio.getByRole("tablist", { name: "游戏工作台", exact: true });
@@ -199,9 +200,9 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   const savedGameDesign = `${originalGameDesign}\n<!-- game document native smoke -->\n`;
   await gameDesignEditor.fill(savedGameDesign);
   for (const [mode, label] of [["story", "小说"], ["drama", "短剧"], ["video", "视频"]] as const) {
-    await gameStudio.getByRole("tab", { name: label, exact: true }).click();
+    await selectWorkbenchMode(gameStudio, label);
     await assertActiveWorkbench(page, mode);
-    await page.getByRole("tablist", { name: "创作工作台", exact: true }).getByRole("tab", { name: "游戏", exact: true }).click();
+    await selectWorkbenchMode(page, "游戏");
     await assertActiveWorkbench(page, "game");
     await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
     await gameDesignButton.click();
@@ -343,7 +344,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   if (!compactGameToolbar || !compactGameProject || !compactGameViews || compactGameToolbar.height > 100 || Math.abs(compactGameProject.y + compactGameProject.height / 2 - compactGameViews.y - compactGameViews.height / 2) > 4) {
     throw new Error(`500px Game Studio stacked its project and view controls: ${JSON.stringify(compactGameBoxes)}`);
   }
-  const compactGameModeTabs = gameStudio.getByRole("tablist", { name: "创作工作台" });
+  const compactGameModeTabs = workbenchSwitcher(gameStudio);
   const compactSwitcher = await compactGameTabs.boundingBox();
   const compactModes = await compactGameModeTabs.boundingBox();
   if (compactSwitcher === null || compactModes === null || compactModes.x + compactModes.width > compactSwitcher.x) throw new Error("500px workbench tabs ran under the 制作/对话 switch.");
@@ -371,9 +372,9 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   await captureGameEvidence(page, "game-studio-compact");
   await resizeTo(page, { width: 1_440, height: 900 });
   await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === "wide");
-  await gameStudio.getByRole("tab", { name: "小说", exact: true }).click();
+  await selectWorkbenchMode(gameStudio, "小说");
   await storyTree.waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("tablist", { name: "创作工作台" }).getByRole("tab", { name: "游戏", exact: true }).click();
+  await selectWorkbenchMode(page, "游戏");
   await gameStudio.waitFor({ state: "visible", timeout: 10_000 });
   if (await gameIframe.getAttribute("data-e2e-instance") !== "alt-game-preserved"
     || await nativeGameChat.getAttribute("data-game-native-smoke") !== "persistent") {

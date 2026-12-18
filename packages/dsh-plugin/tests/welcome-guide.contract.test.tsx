@@ -128,6 +128,8 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     const markup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} onStartPrompt={onStartPrompt} />);
 
     expect(markup).toContain("Oh Story 创作工作台");
+    expect(markup).toContain('class="oh-zs-logo-mark"');
+    expect(markup).toContain('class="oh-zs-logo-star"');
     expect(markup).not.toContain("Oh Story 已加载");
     expect(markup).not.toContain("内置示例");
     expect(markup).not.toContain("<style>");
