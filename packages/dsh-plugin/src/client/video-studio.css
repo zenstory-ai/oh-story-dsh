@@ -20,6 +20,7 @@
 @container (max-width:800px) { .oh-video-toolbar { grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto; }.oh-video-project-wrap { grid-column:1;grid-row:2; }.oh-video-project select { max-width:none; }.oh-video-tabs { grid-column:2;grid-row:1; }.oh-video-workspace-actions { grid-column:2;grid-row:2; } }
 .oh-video-workspace-actions button,.oh-video-version-notice button,.oh-video-script-panel button,.oh-video-preview-empty button,.oh-video-document-export button,.oh-video-details button,.oh-video-qc-hint-actions button,.oh-video-notice-row button { min-height:30px;border:1px solid var(--os-border);border-radius:6px;padding:5px 9px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);cursor:pointer;font:12px/1.5 var(--dsw-font-family); }
 .oh-video-workspace-actions button.oh-video-refresh { min-width:30px;padding:4px 7px; }
+.oh-video-workspace-actions button.oh-workbench-collapse { width:30px;height:30px;min-width:30px;padding:0;font-size:16px; }
 .oh-video-studio button:focus-visible,.oh-video-details button:focus-visible,.oh-video-details select:focus-visible,.oh-video-studio a:focus-visible { outline:2px solid var(--video-accent);outline-offset:2px; }
 .oh-video-studio button:disabled { cursor:default;opacity:.55; }
 .oh-video-workspace-actions button[aria-pressed=true],.oh-video-workspace-actions button[aria-expanded=true] { background:var(--dsw-alias-interactive-bg-hover); }

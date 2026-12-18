@@ -487,7 +487,6 @@ export function VideoStudio(props: VideoStudioProps) {
       <div className="oh-workbench-cluster">
         <WorkbenchModeTabs className="oh-video-mode-tabs" current="video" modes={props.workbenchModes} onSelect={props.onWorkbench} />
         {props.onWorkbenchSettings !== undefined && <WorkbenchSettingsButton onClick={props.onWorkbenchSettings} />}
-        <button className="oh-workbench-collapse" type="button" aria-label="收起创作工作台" onClick={props.onCollapse}>×</button>
       </div>
       <div className="oh-video-project-wrap">
         <label className="oh-video-project">
@@ -514,9 +513,10 @@ export function VideoStudio(props: VideoStudioProps) {
       </div>
       {project !== undefined && <div className="oh-video-tabs" role="tablist" aria-label="视频工作台">{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={props.tab === item} tabIndex={props.tab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, props.tab, props.onTab); }} onClick={() => { props.onTab(item); if (item === "canvas") props.onChatOpen(false); }}>{labels[item]}</button>)}</div>}
       <div className="oh-video-workspace-actions">
+        <button className="oh-video-details-trigger" type="button" onClick={() => { setDetails(true); }}>制作详情{project?.qualityCheck !== undefined && project.qualityCheck.status !== "pass" && <i className="oh-video-details-dot" data-status={project.qualityCheck.status} aria-hidden />}</button>
         <button className="oh-video-chat-toggle" type="button" aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}>Chat</button>
         {props.onRefresh !== undefined && <button className="oh-video-refresh" type="button" aria-label="刷新视频项目" title="刷新视频项目" onClick={props.onRefresh}>↻</button>}
-        <button className="oh-video-details-trigger" type="button" onClick={() => { setDetails(true); }}>制作详情{project?.qualityCheck !== undefined && project.qualityCheck.status !== "pass" && <i className="oh-video-details-dot" data-status={project.qualityCheck.status} aria-hidden />}</button>
+        <button className="oh-workbench-collapse" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={props.onCollapse}>×</button>
       </div>
     </header>
     {props.workspaceError !== null && props.workspaceError !== undefined && props.workspaceError !== "" && (
@@ -537,7 +537,7 @@ export function VideoStudio(props: VideoStudioProps) {
   </main>;
 }
 
-interface LoadedPreview {
+export interface LoadedPreview {
   readonly asset: VideoPreviewAsset;
   readonly narrative?: VideoNarrativeProjection | undefined;
   readonly narrationPath?: string | undefined;
@@ -545,6 +545,19 @@ interface LoadedPreview {
   readonly timelinePath?: string | undefined;
   readonly timelineVersion?: string | undefined;
 }
+
+/** Whether narration or timeline files changed since `loaded` was snapshotted. */
+export function hasNarrativeVersionChanged(
+  loaded: Pick<LoadedPreview, "narrationPath" | "narrationVersion" | "timelinePath" | "timelineVersion"> | undefined,
+  project: Pick<VideoProject, "narrationPath" | "narrationVersion" | "timelinePath" | "timelineVersion">
+): boolean {
+  if (loaded === undefined) return false;
+  return loaded.narrationPath !== project.narrationPath
+    || loaded.narrationVersion !== project.narrationVersion
+    || loaded.timelinePath !== project.timelinePath
+    || loaded.timelineVersion !== project.timelineVersion;
+}
+
 function snapshot(project: VideoProject, asset: VideoPreviewAsset): LoadedPreview {
   return {
     asset,
@@ -612,6 +625,7 @@ function VideoWorkspace(props: VideoStudioProps & {
   const pendingSeek = useRef<VideoSeekRequest>();
   const currentAsset = project.previews.find((asset) => asset.role === loaded?.asset.role);
   const pending = loaded !== undefined && currentAsset !== undefined && !sameAsset(loaded.asset, currentAsset);
+  const scriptPending = hasNarrativeVersionChanged(loaded, project);
   const loadedSegments = loaded?.narrative?.segments ?? [];
   const narrative = loaded?.narrative;
   const canvas = props.canvasByProject[project.id] ?? { positions: {} };
@@ -641,6 +655,19 @@ function VideoWorkspace(props: VideoStudioProps & {
       setLoaded(snapshot(project, initial));
     }
   }, [initial, loaded, project]);
+  // When only narration/timeline files change while the loaded video asset stays identical,
+  // sync the script sidebar in place without remounting or resetting `<video>` playback.
+  useEffect(() => {
+    if (loaded === undefined || currentAsset === undefined || pending || discovered !== undefined || !scriptPending) return;
+    setLoaded((current) => current === undefined ? current : {
+      ...current,
+      narrative: project.narrative,
+      narrationPath: project.narrationPath,
+      narrationVersion: project.narrationVersion,
+      timelinePath: project.timelinePath,
+      timelineVersion: project.timelineVersion
+    });
+  }, [currentAsset, discovered, loaded, pending, project.narrationPath, project.narrationVersion, project.narrative, project.timelinePath, project.timelineVersion, scriptPending]);
 
   const load = (asset: VideoPreviewAsset, seek?: VideoSeekRequest, nextNotice?: string): void => {
     if (loaded !== undefined) roleTimes.current[loaded.asset.role] = video.current?.currentTime ?? currentTime;

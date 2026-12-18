@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ClientRuntimeContext, createClientRuntime, type ClientRuntime } from "../src/client/client-runtime.js";
 import {
+  COMPOSER_SEAT,
   CONVERSATION_CONTENT,
   CONVERSATION_SCROLL,
   findSessionSlot,
@@ -12,8 +13,11 @@ import {
   moduleStylesheet
 } from "../src/client/dsh-dom-contract.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
+import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
+import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
+import { projectVideoNarrative } from "../src/video-narrative.js";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -130,5 +134,139 @@ describe("shadowed-Skill banner", () => {
     expect(html).toContain("结果可能不全");
     expect(renderToStaticMarkup(<SkillShadowBanner report={{ shadows: [], complete: true }} />)).toBe("");
     expect(renderToStaticMarkup(<SkillShadowBanner report={undefined} />)).toBe("");
+  });
+});
+
+describe("audit regression behaviors in DOM", () => {
+  it("auto-collapses HeroWelcomeFrame when a starter card is clicked or '/' is typed in the composer, and expands on demand", () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
+    const runtime = createClientRuntime();
+    const focusChat = vi.fn(() => true);
+    runtime.heroWelcome.set("session-welcome", { suppress: false, workspaceWelcomeGuide: true, focusChat });
+    const content = document.createElement("div");
+    content.setAttribute(CONVERSATION_CONTENT.slice(1, -1), "");
+    content.setAttribute("data-conversation-session", "session-welcome");
+    document.body.append(content);
+    const root = createRoot(content);
+    roots.push(root);
+    act(() => {
+      root.render(
+        <ClientRuntimeContext.Provider value={runtime}>
+          <HeroWelcomeFrame hero>
+            <div {...{ [COMPOSER_SEAT.slice(1, -1)]: "" }}>
+              <textarea aria-label="composer" />
+            </div>
+          </HeroWelcomeFrame>
+        </ClientRuntimeContext.Provider>
+      );
+    });
+
+    const starter = content.querySelector<HTMLButtonElement>(".oh-story-welcome-starter[data-mode='story']");
+    expect(starter).not.toBeNull();
+    act(() => { starter!.click(); });
+    expect(focusChat).toHaveBeenCalledWith("/story");
+    const compactWelcome = content.querySelector<HTMLElement>(".oh-story-welcome");
+    expect(compactWelcome?.getAttribute("data-compact")).toBe("true");
+    expect(compactWelcome?.textContent).toContain("已填入 /story");
+    const expandButton = content.querySelector<HTMLButtonElement>(".oh-story-welcome-expand");
+    expect(expandButton).not.toBeNull();
+    act(() => { expandButton!.click(); });
+    expect(content.querySelector(".oh-story-welcome")?.getAttribute("data-compact")).toBeNull();
+
+    const composer = content.querySelector<HTMLTextAreaElement>("textarea[aria-label='composer']")!;
+    composer.value = "/";
+    act(() => { composer.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(content.querySelector(".oh-story-welcome")?.getAttribute("data-compact")).toBe("true");
+  });
+
+  it("syncs VideoStudio narration sidebar in place when narrationVersion updates without remounting <video>", () => {
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    const editor: GameDocumentEditor = {
+      selected: undefined,
+      buffers: {},
+      mode: "preview",
+      textareaRef: createRef<HTMLTextAreaElement>(),
+      errors: {},
+      onSelect: vi.fn(),
+      onEdit: vi.fn(),
+      onSave: vi.fn(),
+      onMode: vi.fn(),
+      onConflict: vi.fn(),
+      onDiscard: vi.fn(),
+      onRememberPosition: vi.fn(),
+      onRetry: vi.fn()
+    };
+    const makeProject = (narrationVersion: string, segments: readonly { start: number; end: number; narration: string }[], videoVersion = "v1"): VideoProject => ({
+      id: "recap",
+      root: "video-recaps/recap",
+      title: "雨夜来信",
+      state: "ready",
+      stage: "complete",
+      stageLabel: "成片已就绪",
+      previews: [{ role: "final", label: "成片", path: "video-recaps/recap/outputs/final.mp4", version: videoVersion, bytes: 1024, mimeType: "video/mp4" }],
+      artifacts: [{ path: "video-recaps/recap/work/narration.json", version: narrationVersion, label: "解说稿", kind: "script" }],
+      narrationPath: "video-recaps/recap/work/narration.json",
+      narrationVersion,
+      narrative: projectVideoNarrative({ editMode: "full", narration: [...segments] })
+    });
+
+    const renderProject = (project: VideoProject) => {
+      act(() => {
+        root.render(<VideoStudio
+          sessionId="s1"
+          projects={[project]}
+          files={[]}
+          running={false}
+          projectId={project.id}
+          tab="preview"
+          hidden={false}
+          paneId="pane"
+          onProject={vi.fn()}
+          onTab={vi.fn()}
+          onWorkbench={vi.fn()}
+          onCollapse={vi.fn()}
+          chatOpen={false}
+          onChatOpen={vi.fn()}
+          onContinueInChat={vi.fn()}
+          editor={editor}
+          canvasByProject={{}}
+          onCanvasChange={vi.fn()}
+        />);
+      });
+    };
+
+    renderProject(makeProject("nv1", [{ start: 0, end: 2, narration: "第一段解说" }]));
+    const videoBefore = host.querySelector("video");
+    expect(videoBefore).not.toBeNull();
+    expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("1 段");
+
+    renderProject(makeProject("nv2", [
+      { start: 0, end: 2, narration: "第一段解说" },
+      { start: 2, end: 4, narration: "第二段新增解说" }
+    ]));
+    const videoAfter = host.querySelector("video");
+    expect(videoAfter).toBe(videoBefore);
+    expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("2 段");
+    expect(host.querySelector(".oh-video-script-panel")?.textContent).toContain("第二段新增解说");
+
+    // When the video asset itself also updates, keep the loaded script aligned until the user accepts the new version.
+    renderProject(makeProject("nv3", [
+      { start: 0, end: 2, narration: "第一段解说" },
+      { start: 2, end: 4, narration: "第二段新增解说" },
+      { start: 4, end: 6, narration: "第三段新版解说" }
+    ], "v2"));
+    expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("2 段");
+    const reloadButton = host.querySelector<HTMLButtonElement>(".oh-video-version-notice button");
+    expect(reloadButton?.textContent).toBe("载入新版本");
+    act(() => { reloadButton!.click(); });
+    expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("3 段");
   });
 });

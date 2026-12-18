@@ -79,4 +79,28 @@ describe("workbench stylesheet contracts", () => {
     expect(source("index.tsx")).toContain('allow="autoplay; fullscreen; gamepad"');
     expect(source("index.tsx")).not.toMatch(/\ballowFullScreen\b/u);
   });
+
+  it("keeps canvas control separators 1px wide without legacy span min-width overrides", () => {
+    const pluginSheet = css("plugin.css");
+    const gameCanvasSheet = css("game-canvas.css");
+    const sep = declarations(pluginSheet, ".oh-canvas-controls-sep");
+    expect(sep).toContain("width: 1px");
+    expect(sep).toContain("min-width: 0");
+    expect(declarations(pluginSheet, ".oh-story-canvas-controls span")).toBe("");
+    expect(declarations(gameCanvasSheet, ".oh-game-canvas-controls span")).toBe("");
+  });
+
+  it("gives the welcome card room to avoid default clipping and supports compact mode", () => {
+    const sheet = css("plugin.css");
+    const welcome = declarations(sheet, ".oh-story-welcome");
+    expect(welcome).not.toContain("max-height: 45%");
+    expect(declarations(sheet, '.oh-story-welcome[data-compact="true"]')).toContain("max-height: none");
+  });
+
+  it("keeps wide story mode tabs and settings gear on one row and avoids clipping drama production details at 420px", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, ".oh-story-workbench-nav")).toContain("flex-wrap: nowrap");
+    const details = declarations(sheet, ".oh-story-production:has(> .oh-story-canvas-shell) .oh-story-production-details");
+    expect(details).not.toContain("420px");
+  });
 });
