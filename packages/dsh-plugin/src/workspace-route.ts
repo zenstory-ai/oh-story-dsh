@@ -1,10 +1,9 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, realpath as nodeRealpath, stat as nodeStat } from "node:fs/promises";
+import { realpath as nodeRealpath, stat as nodeStat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
+import { extname, isAbsolute, relative } from "node:path";
 import { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { FsError, type FileSystem, type FsInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
@@ -30,7 +29,7 @@ import {
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
-import { hostInstallsModuleStylesheets, isChildSessionHeader, onWebServerRequest, registerAnonymousWebRoute } from "./dsh-compat.js";
+import { isChildSessionHeader } from "./session-origin.js";
 import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
 import { DRAMA_PYTHON, hostCommandProbe, hostPython, VIDEO_PYTHON, type CommandProbe, type PythonProbe } from "./host-python.js";
 import { VIDEO_RECAP_CREDENTIALS } from "./media-run-tool.js";
@@ -54,19 +53,6 @@ const MAX_WALK_DEPTH = 20;
 const PREVIEW_FILE_LIMIT = 32 * 1024 * 1024;
 const PREVIEW_TOKEN_TTL_SECONDS = 24 * 3_600;
 const PREVIEW_TOKEN_BUCKET_SECONDS = 12 * 3_600;
-
-/** Canonical DSH `connection.fetch.register` path for the combined workbench CSS asset. */
-export const WORKBENCH_CSS_API_PATH = "/api/oh-story/workbench.css";
-
-export interface WorkbenchStylesheetAsset {
-  readonly css: string;
-  readonly bytes: Buffer;
-  readonly version: string;
-  readonly etag: string;
-}
-
-let cachedWorkbenchStylesheet: WorkbenchStylesheetAsset | undefined;
-let workbenchStylesheetInFlight: Promise<WorkbenchStylesheetAsset> | undefined;
 
 let videoPreflightCache: { readonly expires: number; readonly value: VideoPreflightStatus } | undefined;
 let videoPreflightInFlight: Promise<VideoPreflightStatus> | undefined;
@@ -222,56 +208,6 @@ export function createPreviewTokenSecret(): Buffer {
 }
 
 /** Reset the cached workbench stylesheet (for recovery and unit tests). */
-export function resetWorkbenchStylesheetCache(): void {
-  cachedWorkbenchStylesheet = undefined;
-  workbenchStylesheetInFlight = undefined;
-}
-
-/**
- * Load and cache the combined workbench stylesheet (`lib/workbench.css` in built packages,
- * falling back to concatenating `src/client/*.css` during direct source/test runs).
- * Empty reads are never cached so transient startup/rebuild failures recover automatically.
- */
-export async function loadWorkbenchStylesheet(
-  readText: (file: string) => Promise<string> = (file) => readFile(file, "utf8")
-): Promise<WorkbenchStylesheetAsset> {
-  if (cachedWorkbenchStylesheet !== undefined) return cachedWorkbenchStylesheet;
-  workbenchStylesheetInFlight ??= (async () => {
-    try {
-      const here = dirname(fileURLToPath(import.meta.url));
-      const candidates = [
-        resolve(here, "workbench.css"),
-        resolve(here, "../lib/workbench.css")
-      ];
-      let css: string | undefined;
-      for (const candidate of candidates) {
-        css = await readText(candidate).catch(() => undefined);
-        if (css !== undefined && css.trim() !== "") break;
-      }
-      if (css === undefined || css.trim() === "") {
-        const sourceFiles = [
-          resolve(here, "client/plugin.css"),
-          resolve(here, "client/game-canvas.css"),
-          resolve(here, "client/video-studio.css"),
-          resolve(here, "client/tool-card.css")
-        ];
-        const parts = await Promise.all(sourceFiles.map((file) => readText(file).catch(() => "")));
-        css = parts.filter((part) => part.trim() !== "").join("\n");
-      }
-      const bytes = Buffer.from(css, "utf8");
-      const version = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-      const asset: WorkbenchStylesheetAsset = { css, bytes, version, etag: `"sha256-${version}"` };
-      if (css.trim() !== "") {
-        cachedWorkbenchStylesheet = asset;
-      }
-      return asset;
-    } finally {
-      workbenchStylesheetInFlight = undefined;
-    }
-  })();
-  return workbenchStylesheetInFlight;
-}
-
 /**
  * Mint an HMAC-SHA256 signed capability token bound to `{ sessionId, root, host, exp }`. A token is
  * always bound to the minting Host; without a usable Host there is no preview URL.
@@ -1435,40 +1371,6 @@ function errorToFetchResponse(context: Context, error: unknown): Response {
   return jsonResponse(mapped?.status ?? 500, errorBody(mapped));
 }
 
-async function handleStylesheetFetch(request: Request): Promise<Response> {
-  const asset = await loadWorkbenchStylesheet();
-  if (asset.bytes.byteLength === 0) {
-    return new Response("/* workbench stylesheet unavailable */\n", {
-      status: 503,
-      headers: {
-        "content-type": "text/css; charset=utf-8",
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff"
-      }
-    });
-  }
-  const url = new URL(request.url);
-  const versionMatched = url.searchParams.get("v") === asset.version;
-  const cacheControl = versionMatched ? "private, max-age=31536000, immutable" : "no-cache";
-  const baseHeaders: Record<string, string> = {
-    "content-type": "text/css; charset=utf-8",
-    "cache-control": cacheControl,
-    etag: asset.etag,
-    "x-content-type-options": "nosniff"
-  };
-  const ifNoneMatch = request.headers.get("if-none-match");
-  if (ifNoneMatch !== null && ifNoneMatch.split(",").map((item) => item.trim()).includes(asset.etag)) {
-    return new Response(null, { status: 304, headers: baseHeaders });
-  }
-  return new Response(request.method === "HEAD" ? null : new Uint8Array(asset.bytes), {
-    status: 200,
-    headers: {
-      ...baseHeaders,
-      "content-length": String(asset.bytes.byteLength)
-    }
-  });
-}
-
 async function handleApiFetch(
   context: Context,
   routeName: string,
@@ -1479,9 +1381,6 @@ async function handleApiFetch(
   const signal = request.signal;
   const url = new URL(request.url);
   try {
-    if (routeName === "workbench.css" && (request.method === "GET" || request.method === "HEAD")) {
-      return await handleStylesheetFetch(request);
-    }
     if (routeName === "config" && request.method === "GET") {
       return jsonResponse(200, { welcomeGuide: options.welcomeGuide?.() ?? true });
     }
@@ -1650,19 +1549,13 @@ function buildConnectionFetchRoutes(
       methods: ["GET"],
       requestBody: "buffered",
       fetch: (request) => handleApiFetch(context, "video-preflight", request, options, previewSecret)
-    },
-    {
-      path: WORKBENCH_CSS_API_PATH,
-      methods: ["GET", "HEAD"],
-      requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, "workbench.css", request, options, previewSecret)
     }
   ];
 }
 
 /**
  * Mount the Oh Story editor API:
- * - All non-game JSON/media/CSS endpoints register on DSH `connection.fetch.register`
+ * - All non-game JSON/media endpoints register on DSH `connection.fetch.register`
  *   under `/api/oh-story/*` (inheriting DSH's connection auth, remote login, reverse proxies,
  *   Electron IPC, and `client-connection.trustedHosts` natively).
  * - `/oh-story/game-preview/<token>/<path>` stays on `webServer.register` because
@@ -1672,9 +1565,6 @@ function buildConnectionFetchRoutes(
 export function registerWorkspaceRoute(context: Context, options: WorkspaceRouteOptions): void {
   const previewSecret = options.previewTokenSecret ?? createPreviewTokenSecret();
   const fetchRoutes = buildConnectionFetchRoutes(context, options, previewSecret);
-
-  // Pre-warm the static CSS hash so `webserver/index-inject` emits a versioned `<link>` immediately.
-  void loadWorkbenchStylesheet().catch(() => undefined);
 
   // `connection` is optional: the plugin still loads on a Host without it, and the routes follow
   // the service across restarts. The type-only import above types it; nothing loads at runtime.
@@ -1687,24 +1577,11 @@ export function registerWorkspaceRoute(context: Context, options: WorkspaceRoute
     }, "oh-story: DSH connection.fetch API");
   });
 
-  context.on("webserver/index-inject", (table) => {
-    // 0.2.3-alpha.4+ already installs the stylesheet from the client registration's meta.
-    if (hostInstallsModuleStylesheets(context)) return;
-    const baseHref = "api/oh-story/workbench.css";
-    const href = cachedWorkbenchStylesheet !== undefined
-      ? `${baseHref}?v=${cachedWorkbenchStylesheet.version}`
-      : baseHref;
-    table.push({
-      kind: "html",
-      placement: "head",
-      html: `<link id="oh-story-workbench-css" rel="stylesheet" href="${href}">`
-    });
-  });
-  // DSH 0.2.3+ rejects `Sec-Fetch-Site: cross-site` in `webserver/authorize` before named
+  // DSH rejects `Sec-Fetch-Site: cross-site` in `webserver/authorize` before named
   // routes run, even when `auth: "anonymous"`. Sandboxed game previews intentionally load on
   // the loopback alias origin (127.0.0.1 ↔ localhost) to isolate `localStorage` from DSH and
   // enforce their own Host-bound HMAC capability token + Origin fence in `handleGamePreview`.
-  onWebServerRequest(context, async (request, response, next) => {
+  context.on("webserver/request", async (request, response, next) => {
     const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     if (!pathname.startsWith("/oh-story/game-preview/")) {
       await next();
@@ -1714,7 +1591,7 @@ export function registerWorkspaceRoute(context: Context, options: WorkspaceRoute
   });
 
   context.effect(() => {
-    const disposeWeb = registerAnonymousWebRoute(context, {
+    const disposeWeb = context.webServer.register({
       kind: "prefix",
       path: "/oh-story/game-preview",
       auth: "anonymous",

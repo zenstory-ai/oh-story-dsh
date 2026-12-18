@@ -65,16 +65,6 @@ function isSameAuthorityOrigin(origin: string, host: string): boolean {
   return hostUrl !== undefined && originUrl.host === hostUrl.host;
 }
 
-/**
- * Validate a deprecated `trustedHosts` entry at plugin load, so a malformed list still fails loudly
- * during its deprecation release instead of being ignored silently.
- */
-export function assertTrustedWorkspaceAuthority(entry: string): void {
-  const url = parseAuthority(entry);
-  if (url !== undefined && canonicalAuthority(entry, url) === entry.toLocaleLowerCase()) return;
-  throw new Error(`oh-story: trustedHosts entry ${JSON.stringify(entry)} is not a bare host[:port] authority`);
-}
-
 /** Normalize a bare `host[:port]` authority for signing into a game preview token. */
 export function normalizePreviewAuthority(
   authority: string | undefined,

@@ -9,12 +9,9 @@ import { FsError, type FileSystem, type FsDirEntry, type FsInfo, type FsPathInfo
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPreviewTokenSecret,
-  loadWorkbenchStylesheet,
   mintPreviewToken,
   probeVideoPreflight,
   registerWorkspaceRoute,
-  resetWorkbenchStylesheetCache,
-  WORKBENCH_CSS_API_PATH,
   type WorkspacePayload,
   type WorkspaceRouteOptions
 } from "../src/workspace-route.js";
@@ -270,7 +267,6 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "/api/oh-story/media",
       "/api/oh-story/skill-shadows",
       "/api/oh-story/video-preflight",
-      WORKBENCH_CSS_API_PATH,
       "/api/oh-story/workspace"
     ].sort());
     await harness.dispose();
@@ -619,7 +615,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(winStatus.asr.localWhisper).toEqual({ ok: false, cli: undefined });
   });
 
-  it("mounts non-game endpoints on DSH 0.2.2-rc.5 connection.fetch.register, serves static CSS, and avoids duplicate trustedHosts fence", async () => {
+  it("mounts non-game endpoints on DSH connection.fetch.register and avoids duplicate trustedHosts fence", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-conn-fetch-"));
     tempDirs.push(root);
     const appDir = join(root, "game-adaptations", "demo", "build", "app");
@@ -642,43 +638,11 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "/api/oh-story/media",
       "/api/oh-story/skill-shadows",
       "/api/oh-story/video-preflight",
-      WORKBENCH_CSS_API_PATH,
       "/api/oh-story/workspace"
     ].sort());
     // /api/oh-story/file strictly obeys DSH ConnectionFetchMethod ('GET' | 'HEAD' | 'POST').
     expect(harness.fetchRoutes.get("/api/oh-story/file")?.methods).toEqual(["GET", "POST"]);
-
-    // Static CSS route returns minified CSS with ETag, 304, immutable cache when versioned,
-    // and no-cache when unversioned or stale-versioned so upgrades never serve stale CSS.
-    const cssAsset = await loadWorkbenchStylesheet();
-    expect(cssAsset.bytes.byteLength).toBeGreaterThan(1_000);
-    const cssRoute = harness.fetchRoutes.get(WORKBENCH_CSS_API_PATH)!;
-    const cssRes = await cssRoute.fetch(new Request(`http://dsh.internal${WORKBENCH_CSS_API_PATH}?v=${cssAsset.version}`));
-    expect(cssRes.status).toBe(200);
-    expect(cssRes.headers.get("content-type")).toBe("text/css; charset=utf-8");
-    expect(cssRes.headers.get("cache-control")).toContain("immutable");
-    expect(cssRes.headers.get("etag")).toBe(cssAsset.etag);
-    const unversionedCssRes = await cssRoute.fetch(new Request(`http://dsh.internal${WORKBENCH_CSS_API_PATH}`));
-    expect(unversionedCssRes.status).toBe(200);
-    expect(unversionedCssRes.headers.get("cache-control")).toBe("no-cache");
-    expect(unversionedCssRes.headers.get("etag")).toBe(cssAsset.etag);
-    const staleVersionCssRes = await cssRoute.fetch(new Request(`http://dsh.internal${WORKBENCH_CSS_API_PATH}?v=stale`));
-    expect(staleVersionCssRes.status).toBe(200);
-    expect(staleVersionCssRes.headers.get("cache-control")).toBe("no-cache");
-    const css304 = await cssRoute.fetch(new Request(`http://dsh.internal${WORKBENCH_CSS_API_PATH}`, {
-      headers: { "if-none-match": cssAsset.etag }
-    }));
-    expect(css304.status).toBe(304);
-    expect(css304.headers.get("cache-control")).toBe("no-cache");
-
-    // Index injection emits a document-relative <link id="oh-story-workbench-css"> to api/oh-story/workbench.css.
-    const injected: unknown[] = [];
-    for (const listener of harness.indexInjectListeners) listener(injected);
-    expect(injected).toContainEqual(expect.objectContaining({
-      kind: "html",
-      placement: "head",
-      html: expect.stringContaining(`id="oh-story-workbench-css" rel="stylesheet" href="api/oh-story/workbench.css`)
-    }));
+    expect(harness.indexInjectListeners).toHaveLength(0);
 
     // Remote host admitted by connection.admit succeeds WITHOUT oh-story.trustedHosts duplication,
     // discovers depth-2 .active-book, bare 发布资料.md, and flags multi-book broken _tracking-state.json!
@@ -846,40 +810,5 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(previewNext).not.toHaveBeenCalled();
     expect(previewStatus).toBe(200);
     expect(Buffer.concat(chunks).toString("utf8")).toContain("OK");
-
-    // 2. index-inject emits canonical api/oh-story/workbench.css on a Host without module stylesheets.
-    const injected: unknown[] = [];
-    for (const listener of harness.indexInjectListeners) listener(injected);
-    expect(injected).toContainEqual(expect.objectContaining({
-      html: expect.stringContaining(`href="api/oh-story/workbench.css`)
-    }));
-
-    // 3. loadWorkbenchStylesheet() refuses to cache empty CSS and recovers on the next call.
-    resetWorkbenchStylesheetCache();
-    try {
-      const emptyAsset = await loadWorkbenchStylesheet(async () => "");
-      expect(emptyAsset.bytes.byteLength).toBe(0);
-      const recoveredAsset = await loadWorkbenchStylesheet();
-      expect(recoveredAsset.bytes.byteLength).toBeGreaterThan(1_000);
-    } finally {
-      resetWorkbenchStylesheetCache();
-    }
-  });
-
-  it("links the workbench stylesheet only on hosts whose renderer ignores meta().stylesheets", async () => {
-    const root = await mkdtemp(join(tmpdir(), "oh-story-css-inject-"));
-    const injected = (clientModules: unknown): unknown[] => {
-      const harness = createHarness(root, makeLocalFs(root), { clientModules });
-      const table: unknown[] = [];
-      for (const listener of harness.indexInjectListeners) listener(table);
-      return table;
-    };
-    const link = expect.objectContaining({ html: expect.stringContaining('id="oh-story-workbench-css"') });
-    // 0.2.2-rc.5: `clientModules` has graph() but no graphFor(); its loader ignores meta.
-    expect(injected({ graph: () => ({}) })).toContainEqual(link);
-    expect(injected(undefined)).toContainEqual(link);
-    // 0.2.3-alpha.4 and 0.3.0-rc.1: the renderer installs the meta stylesheet itself.
-    expect(injected({ graph: () => ({}), graphFor: () => ({}) })).toEqual([]);
-    await rm(root, { recursive: true, force: true });
   });
 });

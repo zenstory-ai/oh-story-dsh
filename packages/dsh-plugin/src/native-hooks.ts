@@ -4,8 +4,8 @@ import { boundContextSummary, createUserMessage, type ContextFormed } from "@dee
 import type {} from "@deepseek-ai/dsh-session";
 import type { PostToolDecision, PreToolDecision, ToolErrorInfo, ToolExecution, ToolGuardDenial } from "@deepseek-ai/dsh-tools";
 import { observeOhStoryRoleDescriptor, ohStoryRoleOfSession, UNRECOGNIZED_OH_STORY_ROLE } from "./role-identity.js";
-import { baseToolName, boundToEnvironment } from "./dsh-compat.js";
 import {
+  baseToolName,
   isMutationToolName,
   MUTATION_TOOL_ARGUMENTS,
   STR_REPLACE_EDITOR_VIEW_COMMAND,
@@ -411,8 +411,8 @@ export async function decideStoryMutation(
   exec: ToolExecution,
   next: () => Promise<PreToolDecision>
 ): Promise<PreToolDecision> {
-  // Host outlines and Tracking say nothing about a remote environment's files.
-  if (boundToEnvironment(exec)) return next();
+  // Host outlines and Tracking say nothing about a remote execution host's files.
+  if (exec.host !== undefined) return next();
   const fs = exec.agent?.ctx.get("fs");
   if (fs === undefined) return next();
   const resolvedList = await storyMutations(exec, fs);
@@ -527,7 +527,7 @@ export async function decideChapterExtractorWrite(
   const fenced = fencedExtractorMutation(exec);
   if (fenced === undefined) return next();
   if (fenced === UNRECOGNIZED_OH_STORY_ROLE) return { kind: "deny", reason: UNRECOGNIZED_ROLE_DENIAL, info: EXTRACTOR_FENCE_DENIAL };
-  const fs = boundToEnvironment(exec) ? undefined : exec.agent?.ctx.get("fs");
+  const fs = exec.host !== undefined ? undefined : exec.agent?.ctx.get("fs");
   const cwd = exec.agent?.session.header.cwd;
   // A remote environment's batch inputs cannot be confirmed from the host: keep the fence closed.
   if (fs === undefined || cwd === undefined) {
@@ -574,7 +574,7 @@ const PROSE_INSPECT_LIMIT = 128 * 1024;
 const PROSE_SHORT_WRITE_BYTES = 200;
 const QUOTED_DIALOGUE_LINE = /「[^」]*」|『[^』]*』|【[^】]*】|“[^”]*”|"[^"]*"/gu;
 const TERMINAL_PUNCTUATION = new Set(Array.from("。！？…”』」）)!?.~～—】］]}》\"’'"));
-const END_SIGNOFF_LINE = /^[-—~～＜<【[（(《\s]*(?:全文完|正文完|全书完|本卷完|完结|完|END|End|end|THE\s+END|The\s+End|the\s+end)[-—~～＞>】\]）)》.。！!\s]*$/u;
+const END_SIGNOFF_LINE = /^[-—~～＜<【[（(《\s]*(?:全文完|正文完|全书完|全本完|本卷完|完结|完|END|End|end|THE\s+END|The\s+End|the\s+end)[-—~～＞>】\]）)》.。！!\s]*$/u;
 
 function isSkippableProseLine(line: string): boolean {
   return line === "" || line.startsWith("#") || line === "---" || /^[-—=*·•\s]+$/u.test(line) || END_SIGNOFF_LINE.test(line);
@@ -744,7 +744,7 @@ export function registerOhStoryHooks(context: Context): void {
     if (result.isError || downstream.kind !== "accept") return downstream;
     // Tracking is committed by the main session. oh_story_role children never
     // get the reminder: narrative-writer's Role body forbids writing Tracking.
-    if (ohStoryRoleOfSession(exec.agent?.session) !== undefined || boundToEnvironment(exec)) return downstream;
+    if (ohStoryRoleOfSession(exec.agent?.session) !== undefined || exec.host !== undefined) return downstream;
     const fs = exec.agent?.ctx.get("fs");
     const resolvedList = fs === undefined ? [] : await storyMutations(exec, fs);
     if (fs === undefined || resolvedList.length === 0) return downstream;

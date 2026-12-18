@@ -102,7 +102,7 @@ describe("shadowed plugin Skills", () => {
     const deny = { kind: "deny", reason: "policy" } as const;
     await expect(check(exec("story"), async () => deny)).resolves.toBe(deny);
     // A remote execution host reads its own project Skills; the host catalog cannot speak for it.
-    await expect(check({ ...exec("story"), environment: { id: "remote" } } as unknown as ToolExecution, allow)).resolves.toEqual({ kind: "allow" });
+    await expect(check({ ...exec("story"), host: { id: "remote" } } as unknown as ToolExecution, allow)).resolves.toEqual({ kind: "allow" });
   });
 
   it("allows the load and logs when the catalog read fails, but propagates cancellation", async () => {

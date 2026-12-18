@@ -37,12 +37,11 @@ test("the repository's generated sites match dsh-hosts.json", async () => {
   assert.deepEqual(await syncHosts(root, false), []);
 });
 
-test("the 0.2.3 line starts at the smoke-tested alpha.4, never alpha.3", async () => {
+test("declared host lines cover the smoke-tested 0.3.0-rc.3 and 0.3.0-rc.4 lines", async () => {
   const hosts = await loadHosts(root);
-  assert.equal(engineRange(hosts), ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0 || >=0.3.0-rc.1 <0.3.1-0");
+  assert.equal(engineRange(hosts), ">=0.3.0-rc.3 <0.3.1-0 || >=0.3.0-rc.4 <0.3.1-0");
   const manifest = JSON.parse(await readFile(join(root, "packages/dsh-plugin/package.json"), "utf8")) as { engines: { dsh: string } };
   assert.equal(manifest.engines.dsh, engineRange(hosts));
-  assert.doesNotMatch(manifest.engines.dsh, /alpha\.3/u);
 });
 
 test("a line's range must start at its tested version", () => {
@@ -103,7 +102,7 @@ test("README compatibility sentences render every range and the Node requirement
   assert.deepEqual(nodeMinimums(">=24.9.0"), ["24.9+"]);
   assert.deepEqual(nodeMinimums("^24.22.3 || >=26.13.1"), ["24.22.3+", "26.13.1+"]);
   assert.equal(compatSentence("readme-en", twoLines),
-    "Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0 <0.3.1-0` and `>=0.4.0-rc.1 <0.4.1-0` are supported; update both commands together if you run `0.4.0-rc.1`; `0.4.0-rc.1` needs Node.js 24.22.3+ or 26.13.1+. For older DSH `<0.3.0`, pin `@oh-story/dsh@0.1.28` or upgrade DSH).");
+    "Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0 <0.3.1-0` and `>=0.4.0-rc.1 <0.4.1-0` are supported; update both commands together if you run `0.4.0-rc.1`; `0.4.0-rc.1` needs Node.js 24.22.3+ or 26.13.1+. For older DSH `<0.3.0`, pin `@oh-story/dsh@0.1.33` or upgrade DSH).");
   assert.match(compatSentence("readme-zh", twoLines), /支持 `>=0\.3\.0 <0\.3\.1-0` 与 `>=0\.4\.0-rc\.1 <0\.4\.1-0`/u);
   assert.match(compatSentence("plugin-zh", twoLines), /兼容范围 `>=0\.3\.0 <0\.3\.1-0 \|\| >=0\.4\.0-rc\.1 <0\.4\.1-0`/u);
 });

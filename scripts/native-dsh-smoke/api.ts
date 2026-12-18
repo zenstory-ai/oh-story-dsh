@@ -39,7 +39,7 @@ export async function promptSession(origin: string, sessionId: string, text: str
 }
 
 export async function prepareSession(origin: string, dshVersion: string, sessionId: string, prompt: string, title: string, timeout: number): Promise<void> {
-  const models = await modelCatalog(origin, dshVersion);
+  const models = await modelCatalog(origin);
   const deepseek = models.groups.find((group) => group.id === "deepseek-official");
   // DSH 0.1.7 renamed deepseek-v4-flash to deepseek-flash. Fail on a missing id instead of falling
   // back to whatever the catalog lists first, so a catalog change cannot swap the tested model.

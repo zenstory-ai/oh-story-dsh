@@ -12,7 +12,6 @@ import {
   moduleStylesheet
 } from "../src/client/dsh-dom-contract.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
-import { ensureWorkbenchStylesheet } from "../src/client/workbench-stylesheet.js";
 import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
 
@@ -81,17 +80,10 @@ describe("apply-scoped client runtime", () => {
 describe("DSH DOM ledger helpers", () => {
   function body(html: string): void { document.body.innerHTML = html; }
 
-  it("finds the main Conversation by its documented variant (0.2.3-alpha.4 and later)", () => {
+  it("finds the main Conversation by its documented variant", () => {
     body(`
       <div data-conversation-content data-conversation-variant="embedded" data-conversation-session="s1"><div data-conversation-scroll><div data-slot="conversation.session" id="embedded"></div></div></div>
       <div data-conversation-content data-conversation-variant="main" data-conversation-session="s1"><div data-conversation-scroll><div data-slot="conversation.session" id="main"></div></div></div>`);
-    expect(findSessionSlot(document, "s1")?.id).toBe("main");
-  });
-
-  it("falls back to the sidebar-chat ancestor on 0.2.2-rc.5, which renders no variant", () => {
-    body(`
-      <aside data-sidebar-chat><div data-conversation-content data-conversation-session="s1"><div data-conversation-scroll><div data-slot="conversation.session" id="embedded"></div></div></div></aside>
-      <div data-conversation-content data-conversation-session="s1"><div data-conversation-scroll><div data-slot="conversation.session" id="main"></div></div></div>`);
     const contents = [...document.querySelectorAll(CONVERSATION_CONTENT)];
     expect(contents.map(isMainConversation)).toEqual([false, true]);
     expect(findSessionSlot(document, "s1")?.id).toBe("main");
@@ -106,22 +98,12 @@ describe("DSH DOM ledger helpers", () => {
 });
 
 describe("workbench stylesheet delivery", () => {
-  it("links the served stylesheet when the renderer installed none (0.2.2-rc.5)", () => {
-    ensureWorkbenchStylesheet(document);
-    expect(document.getElementById("oh-story-workbench-css")).toBeInstanceOf(HTMLLinkElement);
-  });
-
-  it("drops the link once the renderer installed the registration's meta stylesheet", () => {
-    const injected = document.createElement("link");
-    injected.id = "oh-story-workbench-css";
-    document.head.append(injected);
+  it("locates the renderer-installed registration meta stylesheet", () => {
     const style = document.createElement("style");
     style.setAttribute("data-plugin", "@oh-story/dsh");
     style.setAttribute("data-path", "workbench.css");
     document.head.append(style);
     expect(moduleStylesheet(document, "@oh-story/dsh", "workbench.css")).toBe(style);
-    ensureWorkbenchStylesheet(document);
-    expect(document.getElementById("oh-story-workbench-css")).toBeNull();
   });
 });
 

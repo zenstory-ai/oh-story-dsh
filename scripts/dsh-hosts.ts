@@ -161,10 +161,14 @@ function code(value: string): string {
   return `\`${value}\``;
 }
 
-/** Non-default lines grouped by Node requirement, in declaration order. */
+/** Non-default lines whose Node requirement differs from the default line, grouped in declaration order. */
 function nodeGroups(hosts: HostsFile): { readonly versions: string[]; readonly minimums: string[] }[] {
+  const baseNode = defaultLine(hosts).node;
   const groups = new Map<string, string[]>();
-  for (const line of hosts.lines.slice(1)) groups.set(line.node, [...(groups.get(line.node) ?? []), line.version]);
+  for (const line of hosts.lines.slice(1)) {
+    if (line.node === baseNode) continue;
+    groups.set(line.node, [...(groups.get(line.node) ?? []), line.version]);
+  }
   return [...groups].map(([node, versions]) => ({ versions, minimums: nodeMinimums(node) }));
 }
 
@@ -178,13 +182,13 @@ export function compatSentence(block: CompatBlock, hosts: HostsFile): string {
   const groups = nodeGroups(hosts);
   if (block === "readme-en") {
     const node = groups.map((group) => `${englishList(group.versions.map(code), "and")} ${group.versions.length > 1 ? "need" : "needs"} Node.js ${englishList(group.minimums, "or")}`).join("; ");
-    return `Use the **same DSH version** for both \`plugin add\` and \`web\` (${englishList(ranges, "and")} are supported; update both commands together if you run ${englishList(others, "or")}${node === "" ? "" : `; ${node}`}. For older DSH \`<${base.version}\`, pin \`@oh-story/dsh@0.1.28\` or upgrade DSH).`;
+    return `Use the **same DSH version** for both \`plugin add\` and \`web\` (${englishList(ranges, "and")} are supported; update both commands together if you run ${englishList(others, "or")}${node === "" ? "" : `; ${node}`}. For older DSH \`<${base.version}\`, pin \`@oh-story/dsh@0.1.33\` or upgrade DSH).`;
   }
   const node = groups.map((group) => `${joinList(group.versions.map(code), " 与 ", "、")} 需 Node.js ${joinList(group.minimums, " 或 ", "、")}`).join("；");
   if (block === "readme-zh") {
-    return `安装和启动请保持同一个 DSH 版本（支持 ${joinList(ranges, " 与 ", "、")}；试用 ${joinList(others, " 或 ", "、")} 时把两条命令里的版本号一起替换${node === "" ? "" : `，${node}`}；旧版 DSH \`<${base.version}\` 请使用插件 \`0.1.28\` 或升级 DSH）。`;
+    return `安装和启动请保持同一个 DSH 版本（支持 ${joinList(ranges, " 与 ", "、")}；试用 ${joinList(others, " 或 ", "、")} 时把两条命令里的版本号一起替换${node === "" ? "" : `，${node}`}；旧版 DSH \`<${base.version}\` 请使用插件 \`0.1.33\` 或升级 DSH）。`;
   }
-  return `安装和启动请保持同一个 DSH 版本。默认配套 ${code(base.version)}，并支持 ${joinList(others, " 与 ", "、")}（${node === "" ? "" : `${node}；`}兼容范围 ${code(engineRange(hosts))}；旧版 DSH \`<${base.version}\` 请固定插件 \`0.1.28\`）。`;
+  return `安装和启动请保持同一个 DSH 版本。默认配套 ${code(base.version)}，并支持 ${joinList(others, " 与 ", "、")}（${node === "" ? "" : `${node}；`}兼容范围 ${code(engineRange(hosts))}；旧版 DSH \`<${base.version}\` 请固定插件 \`0.1.33\`）。`;
 }
 
 export function applyCompat(text: string, block: CompatBlock, hosts: HostsFile, file: string): string {

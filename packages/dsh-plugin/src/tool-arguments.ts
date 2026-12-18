@@ -1,3 +1,5 @@
+import type { ToolExecution } from "@deepseek-ai/dsh-tools";
+
 /**
  * The DSH tool arguments the plugin's hooks read. DSH owns these schemas (`@deepseek-ai/dsh-tool-fs`
  * for write, edit and apply_patch; `@deepseek-ai/dsh-tool-str-replace-editor` for str_replace_editor;
@@ -26,6 +28,19 @@ export const STR_REPLACE_EDITOR_VIEW_COMMAND = "view";
 
 export function isMutationToolName(name: string): name is MutationToolName {
   return Object.hasOwn(MUTATION_TOOL_ARGUMENTS, name);
+}
+
+/**
+ * The name of the tool a call runs, before any host registry renamed a copy of it. DSH's exec-host
+ * `prefix` style offers per-host copies such as `build_write` whose `definition.origin` names the
+ * definition they were derived from; name-based checks follow that chain instead of parsing the
+ * prefix, whose separator is configurable. Calls without a resolved definition keep `exec.name`.
+ */
+export function baseToolName(exec: Pick<ToolExecution, "name" | "definition">): string {
+  let definition = exec.definition;
+  if (definition === undefined) return exec.name;
+  for (let depth = 0; definition.origin !== undefined && depth < 16; depth += 1) definition = definition.origin;
+  return definition.name;
 }
 
 /** One installed tool's parameter schema as `defineTool` compiled it. */

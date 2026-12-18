@@ -122,7 +122,7 @@ async function main(): Promise<void> {
 
     const workspace = await rpc<{ readonly workspace: { readonly workspaceId: string } }>(origin, "workspace/create", { request: { path: projectRoot } });
     const session = await rpc<{ readonly sessionId: string }>(origin, "session/create", { request: { workspaceId: workspace.workspace.workspaceId } });
-    const models = await modelCatalog(origin, dshVersion);
+    const models = await modelCatalog(origin);
     const deepseek = models.groups.find((group) => group.id === "deepseek-official");
     // DSH 0.1.7 renamed deepseek-v4-flash to deepseek-flash; a missing id fails instead of testing another model.
     const selectedModel = deepseek?.models.find((candidate) => candidate.id === "deepseek-flash")?.id;

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as trust from "../src/workspace-request-trust.js";
 import {
-  assertTrustedWorkspaceAuthority,
   isBoundPreviewAssetRequest,
   isLoopbackAliasRequest,
   normalizePreviewAuthority
@@ -14,9 +13,8 @@ function request(headers: Record<string, string | undefined>) {
 describe("workspace browser trust", () => {
   it("keeps no trust list of its own: DSH's Connection decides which Hosts mint preview tokens", () => {
     // The forked Host/Origin fence (and its plugin-level trustedHosts list) is gone; only the
-    // Host-bound token check and the deprecated option's syntax validation remain.
+    // Host-bound preview token helpers remain.
     expect(Object.keys(trust).sort()).toEqual([
-      "assertTrustedWorkspaceAuthority",
       "isBoundPreviewAssetRequest",
       "isLoopbackAliasRequest",
       "normalizePreviewAuthority"
@@ -33,13 +31,6 @@ describe("workspace browser trust", () => {
     expect(isLoopbackAliasRequest(request({ host: "localhost:3080" }), "studio.example.com:3080")).toBe(false);
     expect(isLoopbackAliasRequest(request({ host: "localhost:9999" }), "127.0.0.1:3080")).toBe(false);
     expect(isLoopbackAliasRequest(request({}), "127.0.0.1:3080")).toBe(false);
-  });
-
-  it("validates configured authorities without widening malformed entries", () => {
-    expect(() => { assertTrustedWorkspaceAuthority("studio.internal:3080"); }).not.toThrow();
-    for (const entry of ["studio.internal/path", "user@studio.internal", " studio.internal", "studio.internal:"]) {
-      expect(() => { assertTrustedWorkspaceAuthority(entry); }).toThrow(/bare host\[:port\] authority/u);
-    }
   });
 
   it("authorizes Host-bound preview tokens for remote authorities and loopback aliases while rejecting rebinding and third-party origins", () => {
@@ -87,7 +78,6 @@ describe("workspace browser trust", () => {
     for (const host of payloads) {
       expect(normalizePreviewAuthority(host), host).toBeUndefined();
       expect(isBoundPreviewAssetRequest(request({ host }), "127.0.0.1:3080"), host).toBe(false);
-      expect(() => { assertTrustedWorkspaceAuthority(host); }, host).toThrow(/bare host\[:port\] authority/u);
     }
   });
 });

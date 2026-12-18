@@ -2,8 +2,7 @@ import { basename, dirname } from "node:path";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { SkillCatalogSnapshot, SkillProvider, SkillViewOptions } from "@deepseek-ai/dsh-skill";
 import type { PreToolDecision, ToolExecution } from "@deepseek-ai/dsh-tools";
-import { baseToolName, boundToEnvironment } from "./dsh-compat.js";
-import { SKILL_TOOL_ARGUMENTS } from "./tool-arguments.js";
+import { baseToolName, SKILL_TOOL_ARGUMENTS } from "./tool-arguments.js";
 
 /**
  * A Skill name the plugin publishes that a nearer DSH skill layer answers instead.
@@ -125,7 +124,7 @@ export function createSkillShadowCheck(skills: SkillCatalogReader, published: Pu
       ? (args as Record<string, unknown>)[SKILL_TOOL_ARGUMENTS.skill.name]
       : undefined;
     const cwd = agent?.session.header.cwd;
-    if (baseToolName(exec) !== "skill" || agent === undefined || cwd === undefined || typeof requested !== "string" || boundToEnvironment(exec)) {
+    if (baseToolName(exec) !== "skill" || agent === undefined || cwd === undefined || typeof requested !== "string" || exec.host !== undefined) {
       return next();
     }
     const decision = await next();

@@ -3,7 +3,6 @@ import { useClientRuntime } from "./client-runtime.js";
 import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE, conversationSessionOf } from "./dsh-dom-contract.js";
 import { WelcomeGuide } from "./welcome-guide.js";
 import { resolveWelcomeGuideEnabled } from "./workbench-presence.js";
-import { useWorkbenchStylesheet } from "./workbench-stylesheet.js";
 
 /**
  * Official DSH `conversation.hero.frame` HOC layer: renders WelcomeGuide directly inside
@@ -11,7 +10,6 @@ import { useWorkbenchStylesheet } from "./workbench-stylesheet.js";
  * keeping DSH's scrollport a direct flex child of `.body`.
  */
 export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; readonly children?: ReactNode }) {
-  useWorkbenchStylesheet();
   const runtime = useClientRuntime();
   const welcomeController = runtime.welcome;
   const welcomeSnapshot = useSyncExternalStore(welcomeController.subscribe, welcomeController.getSnapshot, welcomeController.getSnapshot);

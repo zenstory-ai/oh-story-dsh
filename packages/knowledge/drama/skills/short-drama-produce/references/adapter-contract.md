@@ -73,6 +73,23 @@
   - v1.x 向后兼容回退：仅当 `reference_roles` 与 `audio_capable` 均未显式声明时，内置 `provider_adapters.py` 的 `seedance` / `minimax-h3` 命令继续沿用默认视频能力集（详见 [内置生成接口说明](builtin-providers.md)）。
 - **外置适配器安全规则（严禁未锁版本运行）**：接入独立外置适配器包（例如规划中的 `drama-providers`）时，**必须锁定精确版本**（如 `["uvx", "--from", "drama-providers==1.2.3", "drama-providers", "seedance"]` 或先安装锁定版本 `pip install drama-providers==1.2.3`）或直接指定经过核验的本地脚本路径。**严禁**在配置了真实付费 API 密钥的环境中使用未锁版本的浮动远端包（如裸 `uvx drama-providers` 或 `@latest`），防止上游漂移或供应链劫持直接接触生产密钥。
 
+### 外置视频接口示例 · Kling 4.5 Preview
+
+`kling-4.5-preview` 用来选择项目的提示词写法。实际生成需要外置适配器。先查当前账号能用的模型，确认平台上的型号、支持的生成方式、时长和分辨率。
+
+将上例 `studio-video` 的两个字段改为下列值。`audio_capable: false` 表示不接受参考音频。模型仍可按提示词生成对白。
+
+```json
+{
+  "reference_roles": ["first_frame", "last_frame"],
+  "audio_capable": false
+}
+```
+
+`reference_bindings` 为空时用文字生成视频。有图时传一张首帧，可再加一张尾帧。`reference_roles` 只检查每张图的用途，提交前还要检查是否缺少首帧，或同一用途传了多张图。一次生成多个镜头时，只传 `GROUP-...` 中列出的图片，时长填整组的总秒数。
+
+预览中列出型号、整数秒数（3–45 秒）、画幅、样片或正片及输出路径。480p 样片转 1080p 正片时，在平台上选中原样片，单独确认转正片任务。`collect` 只能取回已提交的结果。
+
 ## 硬门禁与软门禁边界
 
 - **硬门禁（阻断执行，提交前失败且不核销确认码）**：仅保留 100% 确定性的财务与安全约束——精确确认码与指纹校验、项目路径/符号链接/工作区边界、密钥键名拦截、输出扩展名与覆写保护、待补参考图拦截、以及 `reference_roles` / `audio_capable` 能力核验。

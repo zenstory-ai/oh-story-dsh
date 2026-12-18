@@ -11,6 +11,21 @@
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-18
+
+本版本同步上游 Oh Story `0.13.3` 与 Drama Skills `0.14.2`（NovelToGame `0.9.0`、video-recap-skills `0.9.0` 仍是最新发布版本），并将默认宿主线切到 DeepSeek Harness `0.3.0-rc.3`（npm `latest`）、同时适配 `0.3.0-rc.4`（npm `next`），正式淘汰 `0.2.2-rc.5` 与 `0.2.3-alpha.4` 兼容层，并按上版预告删除已弃用的插件 `trustedHosts` 配置项。仍停留在 DSH `<0.3.0-rc.3` 的环境请固定插件 `@oh-story/dsh@0.1.33` 或升级 DSH（Node.js 需 `24.22.3+` 或 `26.13.1+`）。既有短剧、游戏与视频项目无需迁移；旧小说若使用了 5 个已改名的题材包（长篇「年代种田经商」「西幻游戏同人」「青春甜宠文娱」「现言脑洞快穿」→「古代种田经商」「西方奇幻领主」「青春校园甜宠」「现言脑洞吃瓜」；短篇「仙侠奇幻末世」→「仙侠奇幻」），写下一章前在 `设定/题材定位.md` 或 `设定.md` 补选新包名即可，书稿、大纲与追踪无需迁移。
+
+### Changed
+
+- **默认宿主升级至 DeepSeek Harness `0.3.0-rc.3`（npm `latest`），并适配 `0.3.0-rc.4`（npm `next`，[#179](https://github.com/zenstory-ai/oh-story-dsh/issues/179)）**：兼容范围收窄为 `>=0.3.0-rc.3 <0.3.1-0 || >=0.3.0-rc.4 <0.3.1-0`（需 Node.js `24.22.3+` 或 `26.13.1+`），不再支持 DSH `0.2.2-rc.5` 与 `0.2.3-alpha.4`（旧宿主请固定插件 `0.1.33`）。`@deepseek-ai/schemastery` peer 范围升级至 `^3.20.1`。
+- 同步 [Oh Story 0.13.3](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.3)（`0a4ad741645db4bbb3de5ca6a0c5696894d97501`，`agents_version` 47 → 48，14 Skills、7 Roles，[#178](https://github.com/zenstory-ai/oh-story-dsh/issues/178)）：主流题材包扩至 62 份（38 长篇 + 24 短篇）并改由助手读故事选包（5 个旧包名改名，不再识别）；`story-review`（只诊不改：查卖点/毒点/人设/逻辑/一致性）与 `story-deslop`（默认改稿：清 AI 腔与水分、整标点）解耦分工，DSH 路由桥同步写明先审稿再去味的黄金顺序；补齐平静比喻腔与辩证腔检测、校准长短篇检测门槛，并同步 `story-long-scan`、`story-short-scan` 的举证口径与正文门禁的「全本完」收尾识别。
+- 同步 [Drama Skills 0.14.2](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.2)（`9b25bffe7b40afc7b6f166fc6732cb63b7785ee1`，12 Skills，[#180](https://github.com/zenstory-ai/oh-story-dsh/issues/180)）：`short-drama-video-prompts` 新增可灵 Kling 4.5 Preview 模型卡（`kling-4.5-preview.md`，含首尾帧控制、多镜合生与续拍指引）与外置接口首尾帧配置示例；修复设定图写在分镜之后或出图落盘后未挂进首帧 `输入参考图` 的问题，`creator_markdown_check.py` 与 `production_tool.py` 对漏挂或未改绑实图给出非阻断提醒。
+
+### Removed
+
+- **删除已弃用的插件配置项 `trustedHosts`**（自 `0.1.33` 起已不再生效）：游戏试玩链接与工作台接口统一遵循 DSH 自身 `client-connection` 的 `trustedHosts` 配置。
+- **移除 DSH `0.2.2-rc.5` 与 `0.2.3-alpha.4` 历史兼容层**：删除 `/api/oh-story/workbench.css` 静态路由、HTML `<link id="oh-story-workbench-css">` 注入与 `lib/workbench.css` 重复产物（工作台样式现统一随客户端模块注册的 `meta().stylesheets` 安装）；删除 `dsh-compat.ts` 跨线垫片与 `[data-sidebar-chat]` 回退路径，插件工具直接通过 `defineTool({ host: "independent" })` 声明执行主机无关性并直读 `exec.host`。
+
 ## [0.1.33] - 2026-12-13
 
 本版本同步上游 Drama Skills `0.14.1`，并适配 DeepSeek Harness `0.3.0-rc.1`（npm `next`；默认线仍为 `0.2.2-rc.5`，`0.2.3-alpha.4` 继续支持；Oh Story `0.13.2`、NovelToGame `0.9.0`、video-recap-skills `0.9.0` 仍是最新发布版本）。另按插件架构审查做了一轮加固：短剧与视频解说的付费生成改由新工具 `oh_story_media_run` 传入 Key（此前 DSH 会把 Key 从 Agent 的 shell 中清掉）、同名 Skill 遮蔽插件版时给出提示、修复用 `apply_patch` 改写正文时长篇写作门禁不生效的问题，并收紧游戏试玩的源隔离。DSH `0.2.3` 线的下限升到 `alpha.4`，插件接口的错误格式改为 `{ code, message }`（直接调用 `/api/oh-story/*` 的脚本需调整）。既有小说、短剧、游戏与视频项目无需迁移。
@@ -652,7 +667,8 @@
 - 提供 13 个 Oh Story 小说 Skills、7 个专业 Roles 与 10 个 Drama Skills。
 - 提供文件树、Markdown/JSONL 编辑预览与官方 DSH Chat 同屏的三栏工作台。
 
-[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.33...HEAD
+[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.34...HEAD
+[0.1.34]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.33...v0.1.34
 [0.1.33]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.32...v0.1.33
 [0.1.32]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.31...v0.1.32
 [0.1.31]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.30...v0.1.31
