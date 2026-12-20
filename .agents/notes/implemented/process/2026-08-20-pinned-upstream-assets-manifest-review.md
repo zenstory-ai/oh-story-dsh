@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[固定资产](../../../../packages/knowledge/) 包含 Oh Story、Drama Skills、NovelToGame 与 video-recap-skills，当前依次为 14、12、5、2 个 Skills。每套 `manifest.json` 记录上游仓库、版本、提交和逐文件 SHA-256。通过 `pnpm assets:sync` 或单套同步命令更新，连同 manifest 审查。`pnpm assets:check` 验证文件清单、哈希和各套契约，属于 `pnpm verify`。
+[固定资产](../../../../packages/knowledge/) 包含 Oh Story、Drama Skills、NovelToGame 与 video-recap-skills，当前依次为 14、12、5、2 个 Skills。每套 `manifest.json` 都记录上游仓库、提交和逐文件 SHA-256。除 Drama Skills 外，其余三套还记录发布版本。通过 `pnpm assets:sync` 或单套同步命令更新，连同 manifest 审查。`pnpm assets:check` 验证文件清单、哈希和各套契约，属于 `pnpm verify`。
 
 平台胶水在同步时按各套规则排除，DSH 的桥接和正文覆盖留在 [Skill provider](../../../../packages/dsh-plugin/src/skill-provider.ts)，固定副本保持上游字节。被替换正文的复审约定见 [Skill 覆盖笔记](../architecture/2026-12-13-skill-scope-and-native-descriptions.md)。当前版本和宿主以 [12 月 20 日同步记录](2026-12-20-sync-oh-story-0.13.4-game-0.10.0-video-1.1.0-dsh-rc.4.md) 为准。
 
