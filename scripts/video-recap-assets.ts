@@ -29,9 +29,8 @@ export function videoRecapUpstreamRoot(): string {
   return resolve(process.env.VIDEO_RECAP_UPSTREAM_DIR ?? join(repoRoot, "..", "video-recap-skills"));
 }
 
-// Upstream ships a standalone local dashboard (0.8.0's read-only review dashboard: zero-server HTML
-// builder + local 127.0.0.1 loopback server). The native 视频 tab owns that view in DSH, so the
-// dashboard script and its HTML asset stay out.
+// Upstream shipped a standalone local review dashboard from 0.8.0 until 0.10.0 removed it. The native
+// 视频 tab owns that view in DSH, so these paths stay excluded should a dashboard ever return.
 export const videoRecapPlatformGlue: readonly string[] = [
   "video-recap/scripts/dashboard.py",
   "video-recap/assets/dashboard.html"

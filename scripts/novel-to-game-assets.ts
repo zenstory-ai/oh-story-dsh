@@ -39,7 +39,7 @@ export async function synchronizeNovelToGameAssets(): Promise<NovelToGameAssetMa
   });
   // Upstream's example games are not bundled: they are built products (0.7.0's interactive film alone
   // is ~100 MB) and the Skills never read them. Plugin users make their own projects.
-  for (const file of ["LICENSE", "README.md", "README_ZH.md", "VERSION"]) {
+  for (const file of ["LICENSE", "README.md", "README_EN.md", "VERSION"]) {
     await cp(join(source, file), join(novelToGameRoot, file));
   }
   const skills = (await readdir(join(novelToGameRoot, "skills"), { withFileTypes: true }))

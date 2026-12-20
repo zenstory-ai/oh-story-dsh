@@ -24,6 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from _audio import ducking_keyframes
+from _common import parse_focus, timeline_video_spans
 
 __all__ = ["us", "build_draft", "export_timeline_to_jianying", "main"]
 
@@ -48,7 +49,7 @@ _MATERIAL_KEYS = (
 _SEGMENT_RENDER_INDEX = 2
 _TRACK_BANDS = {
     "audio": ("audio", 20_000), "video": ("video", 40_000), "image": ("video", 50_000),
-    "subtitle": ("text", 90_000),
+    "text": ("text", 85_000), "subtitle": ("text", 90_000),
 }
 _DRAFT_PATH_PLACEHOLDER = "##_draftpath_placeholder_0E685133-18CE-45ED-8CB8-2904A212EC80_##"
 
@@ -161,12 +162,40 @@ def _rect_to_jy_clip(rect: dict | None, cw: int, ch: int, iw: int, ih: int) -> d
             "scale": {"x": sx, "y": sy}, "transform": {"x": tx, "y": ty}}
 
 
-def _text_payload(text: str) -> dict:
+def _video_framing_to_jy(clip: dict, viewport: dict, cw: int, ch: int, sw: int, sh: int) -> tuple[dict, dict | None]:
+    """Map timeline `viewport.fit`, `clip.crop`, and `clip.focus` into JianYing segment `clip` + optional `material.crop`."""
+    if cw <= 0 or ch <= 0 or sw <= 0 or sh <= 0:
+        return _rect_to_jy_clip(None, cw, ch, sw, sh), None
+    crop = clip.get("crop") if isinstance(clip.get("crop"), dict) and {"x", "y", "w", "h"} <= set(clip["crop"]) else None
+    cx0, cy0, cw0, ch0 = (float(crop["x"]), float(crop["y"]), float(crop["w"]), float(crop["h"])) if crop else (0.0, 0.0, float(sw), float(sh))
+    fit = str(viewport.get("fit") or "contain").lower()
+    if not crop and fit != "cover" and clip.get("focus") is None:
+        return _rect_to_jy_clip(None, cw, ch, sw, sh), None
+    scale_px = (max if fit == "cover" else min)(cw / max(1.0, cw0), ch / max(1.0, ch0))
+    jy_scale = round(scale_px / max(1e-6, min(cw / sw, ch / sh)), 6)
+    fx, fy = parse_focus(clip.get("focus")) or (0.5, 0.5)
+    ox = min(max(0.0, cw0 * scale_px * fx - cw / 2.0), max(0.0, cw0 * scale_px - cw)) if fit == "cover" else 0.0
+    oy = min(max(0.0, ch0 * scale_px * fy - ch / 2.0), max(0.0, ch0 * scale_px - ch)) if fit == "cover" else 0.0
+    vcx, vcy = cx0 + ((ox + cw / 2.0) / scale_px if fit == "cover" else cw0 / 2.0), cy0 + ((oy + ch / 2.0) / scale_px if fit == "cover" else ch0 / 2.0)
+    tx, ty = round(((sw / 2.0 - vcx) * scale_px) / (cw / 2.0), 6), round(-((sh / 2.0 - vcy) * scale_px) / (ch / 2.0), 6)
+    jy_clip = {"alpha": 1.0, "flip": {"horizontal": False, "vertical": False}, "rotation": 0.0, "scale": {"x": jy_scale, "y": jy_scale}, "transform": {"x": tx, "y": ty}}
+    if not crop:
+        return jy_clip, None
+    x0n, y0n, x1n, y1n = round(max(0.0, cx0 / sw), 6), round(max(0.0, cy0 / sh), 6), round(min(1.0, (cx0 + cw0) / sw), 6), round(min(1.0, (cy0 + ch0) / sh), 6)
+    return jy_clip, {"lower_left_x": x0n, "lower_left_y": y1n, "lower_right_x": x1n, "lower_right_y": y1n, "upper_left_x": x0n, "upper_left_y": y0n, "upper_right_x": x1n, "upper_right_y": y0n}
+def _hex_rgb_floats(color: str | None) -> list[float]:
+    raw = str(color or "").strip().lstrip("#")
+    if len(raw) >= 6:
+        return [round(int(raw[i:i + 2], 16) / 255.0, 4) for i in (0, 2, 4)]
+    return [1.0, 1.0, 1.0]
+
+
+def _text_payload(text: str, *, bold: bool = False, size: float = 8.0, color: str | None = None) -> dict:
     style = _template("text_style")["styles"][0]
     style.update({
-        "fill": {"alpha": 1.0, "content": {"render_type": "solid", "solid": {"alpha": 1.0, "color": [1.0, 1.0, 1.0]}}},
+        "fill": {"alpha": 1.0, "content": {"render_type": "solid", "solid": {"alpha": 1.0, "color": _hex_rgb_floats(color)}}},
         "range": [0, len(text.encode("utf-16-le")) // 2],
-        "size": 8.0, "bold": False, "italic": False, "underline": False, "strokes": [], "use_letter_color": True,
+        "size": float(size), "bold": bool(bold), "italic": False, "underline": False, "strokes": [], "use_letter_color": True,
     })
     content = _template("text_style")
     content.update({"text": text, "styles": [style]})
@@ -231,29 +260,46 @@ class _DraftBuilder:
 
 
 def _populate_tracks(ctx: _DraftBuilder, timeline: dict, base_dir: Path | None, kfs: dict[str, list[dict]]) -> None:
-    cursor = 0.0
-    for clip in timeline.get("video") or []:
-        s_in, s_out = float(clip["in"]), float(clip["out"])
-        dur = max(0.0, s_out - s_in)
-        if dur <= 0:
-            continue
+    # 与 render.py 同一套镜头时间：整帧、按 speed 变速，旁白和字幕才对得上画面
+    spans, video_end = timeline_video_spans(timeline)
+    for span in spans:
+        clip, s_in, speed = span["clip"], span["in"], span["speed"]
+        start, dur = span["timeline_start"], span["timeline_end"] - span["timeline_start"]
         path = _resolve_ref(timeline, clip["source"], base_dir)
         src_dur_us, w, h = ctx.probe(path)
         if src_dur_us <= 0:
             raise ValueError(f"JianYing video source has no probed duration: {path}")
         mat_id = ctx.new_id()
         mat = _template("video")
+        jy_clip, mat_crop = _video_framing_to_jy(clip, (timeline.get("canvas") or {}).get("viewport") or {}, ctx.width, ctx.height, w or ctx.width, h or ctx.height)
         mat.update({"duration": int(src_dur_us), "height": h or ctx.height, "id": mat_id,
                     "material_name": os.path.basename(path), "path": path, "width": w or ctx.width})
+        if mat_crop:
+            mat["crop"] = mat_crop
         ctx.materials["videos"].append(mat)
         muted = str(clip.get("audio", "keep")).lower() == "mute"
         gain = 0.0 if muted else float(clip.get("audio_gain", 1.0))
-        v_kfs = [] if muted else _windowed_keyframes(kfs.get("original"), cursor, cursor + dur, gain, ctx.new_id)
-        seg = ctx.base_seg(mat_id, us(cursor), us(dur), 1.0 if v_kfs else gain, v_kfs)
-        seg["source_timerange"] = {"start": us(s_in), "duration": us(dur)}
-        seg["clip"] = _rect_to_jy_clip(None, ctx.width, ctx.height, w or ctx.width, h or ctx.height)
-        ctx.add_seg("video", "video", us(cursor), us(dur), seg)
-        cursor += dur
+        v_kfs = [] if muted else _windowed_keyframes(kfs.get("original"), start, start + dur, gain, ctx.new_id)
+        ext_audio_ref = clip.get("audio_source")
+        ext_audio_in = clip.get("audio_in")
+        split_audio = not muted and ((ext_audio_ref and ext_audio_ref != clip["source"]) or (ext_audio_in is not None and abs(float(ext_audio_in) - s_in) > 1e-4))
+        seg = ctx.base_seg(mat_id, us(start), us(dur), 0.0 if split_audio else (1.0 if v_kfs else gain), [] if split_audio else v_kfs)
+        seg["source_timerange"] = {"start": us(s_in), "duration": us(dur * speed)}
+        seg["clip"] = jy_clip
+        if speed != 1.0:
+            speed_id = ctx.new_id()
+            ctx.materials.setdefault("speeds", []).append({"curve_speed": None, "id": speed_id, "mode": 0, "speed": speed, "type": "speed"})
+            seg.update({"speed": speed, "extra_material_refs": [speed_id]})
+        ctx.add_seg("video", "video", us(start), us(dur), seg)
+        if split_audio:
+            apath = _resolve_ref(timeline, str(ext_audio_ref or clip["source"]), base_dir)
+            adur_us, _, _ = ctx.probe(apath)
+            amat_id = ctx.new_id()
+            amat = _template("audio")
+            amat.update({"duration": int(adur_us or us(dur)), "id": amat_id, "name": os.path.basename(apath), "path": apath})
+            ctx.materials["audios"].append(amat)
+            ain_s = float(ext_audio_in if ext_audio_in is not None else s_in)
+            ctx.add_audio_seg("dialogue", amat_id, us(start), us(dur), us(ain_s), 1.0 if v_kfs else gain, v_kfs)
 
     audio = timeline.get("audio") or {}
     for role, default_gain in (("narration", 1.0), ("sfx", 0.7)):
@@ -278,7 +324,7 @@ def _populate_tracks(ctx: _DraftBuilder, timeline: dict, base_dir: Path | None, 
         if mat_dur_us <= 0:
             raise ValueError(f"JianYing BGM source has no probed duration: {path}")
         at, src_in_us = float(seg.get("at", 0.0)), us(float(seg.get("in", 0.0)))
-        out_s = float(seg["out"]) if seg.get("out") is not None else cursor
+        out_s = float(seg["out"]) if seg.get("out") is not None else video_end
         want_us = max(0, us(out_s - at))
         if want_us <= 0:
             continue
@@ -307,6 +353,21 @@ def _populate_tracks(ctx: _DraftBuilder, timeline: dict, base_dir: Path | None, 
     for ovl in timeline.get("overlays") or []:
         ts, te = float(ovl["start"]), float(ovl["end"])
         if te <= ts:
+            continue
+        kin = ovl.get("kinetic")
+        if isinstance(kin, dict) and str(kin.get("text") or "").strip():
+            ktxt = f"{kin['subtitle']}\n{kin['text']}" if kin.get("subtitle") else str(kin["text"])
+            mat_id, mat = ctx.new_id(), _template("text")
+            mat.update({"content": json.dumps(_text_payload(ktxt, bold=True, size=10.0, color=kin.get("color")), ensure_ascii=False),
+                        "id": mat_id, "type": "text"})
+            ctx.materials["texts"].append(mat)
+            seg = ctx.base_seg(mat_id, us(ts), us(te - ts), 1.0, [])
+            r = ovl.get("rect") or {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.1}
+            tx = round((float(r["x"]) + float(r["w"]) / 2.0 - 0.5) * 2.0, 4)
+            ty = round((0.5 - (float(r["y"]) + float(r["h"]) / 2.0)) * 2.0, 4)
+            seg["clip"] = {"alpha": 1.0, "flip": {"horizontal": False, "vertical": False}, "rotation": 0.0,
+                           "scale": {"x": 1.0, "y": 1.0}, "transform": {"x": tx, "y": ty}}
+            ctx.add_seg("text", "kinetic_text", us(ts), us(te - ts), seg)
             continue
         path = _resolve_ref(timeline, ovl["source"], base_dir)
         src_dur_us, w, h = ctx.probe(path)
@@ -452,17 +513,11 @@ def export_timeline_to_jianying(
         meta.update({"draft_name": actual_name, "draft_fold_path": draft_dir,
                      "tm_draft_create": ts_ms, "tm_draft_modified": ts_ms})
         content["name"] = actual_name
-        for fname in ("draft_content.json", "draft_info.json"):
-            with open(os.path.join(tmp_dir, fname), "w", encoding="utf-8") as fh:
-                json.dump(content, fh, ensure_ascii=False, indent=2)
-        with open(os.path.join(tmp_dir, "draft_meta_info.json"), "w", encoding="utf-8") as fh:
-            json.dump(meta, fh, ensure_ascii=False, indent=2)
+        for fname, payload in (("draft_content.json", content), ("draft_info.json", content), ("draft_meta_info.json", meta)):
+            Path(tmp_dir, fname).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         if os.path.isdir(draft_dir) and not _has_content(draft_dir):
             os.rmdir(draft_dir)
         os.replace(tmp_dir, draft_dir)
-    except Exception:
-        shutil.rmtree(tmp_parent, ignore_errors=True)
-        raise
     finally:
         if os.path.exists(tmp_parent):
             shutil.rmtree(tmp_parent, ignore_errors=True)

@@ -8,13 +8,12 @@
  * The plugin's own stylesheets never name a DSH selector. The workbench bridge tags the few DSH
  * elements it lays out with plugin-owned attributes ({@link OWNED}); `plugin.css` selects those.
  *
- * Line keys: `rc3` = 0.3.0-rc.3, `rc4` = 0.3.0-rc.4. Paths are relative to
+ * Line keys: `rc4` = 0.3.0-rc.4. Paths are relative to
  * the DeepSeek Harness repository at the matching `dsh-v<version>` tag.
  */
 
 /** Where one hook is rendered (or documented) on each host line; `null` means the line lacks it. */
 export interface DshDomSource {
-  readonly rc3: string | null;
   readonly rc4: string | null;
   /** Whether DSH documents the hook as a styling or scripting contract (README/docs), not just renders it. */
   readonly documented: boolean;
@@ -75,23 +74,23 @@ export const ONBOARDING_OVERLAY = "[class*=\"onboardingOverlay\"]";
 export const SESSION_PANEL_RESERVE_PROBE = "[data-session-panel-reserve]";
 
 export const DSH_DOM_CONTRACT: readonly DshDomHook[] = [
-  { literal: CONVERSATION_CONTENT, kind: "selector", source: { rc3: `${CONTENT_TSX}:219`, rc4: `${CONTENT_TSX}:219`, documented: true } },
-  { literal: CONVERSATION_SESSION_ATTRIBUTE, kind: "attribute", source: { rc3: `${CONTENT_TSX}:221`, rc4: `${CONTENT_TSX}:221`, documented: false } },
-  { literal: CONVERSATION_VARIANT_ATTRIBUTE, kind: "attribute", source: { rc3: `${CONTENT_TSX}:220 (ui-conversation/README.md#end-reserve)`, rc4: `${CONTENT_TSX}:220 (ui-conversation/README.md#end-reserve)`, documented: true } },
-  { literal: CONVERSATION_SCROLL, kind: "selector", source: { rc3: `${CONTENT_TSX}:228`, rc4: `${CONTENT_TSX}:228`, documented: true } },
-  { literal: SESSION_SLOT, kind: "selector", source: { rc3: "packages/client/ui-renderer/src/client/scoped-slots.tsx:1442 (docs/subsystems/slots.md#slot-style-ownership)", rc4: "packages/client/ui-renderer/src/client/scoped-slots.tsx:1442", documented: true } },
-  { literal: COMPOSER_SEAT, kind: "selector", source: { rc3: `${CONTENT_TSX}:210`, rc4: `${CONTENT_TSX}:210`, documented: false } },
-  { literal: CHAT_FLOW, kind: "selector", source: { rc3: "packages/client/ui-chat/src/client/chat/ChatView.tsx:260", rc4: "packages/client/ui-chat/src/client/chat/ChatView.tsx:260", documented: false } },
-  { literal: STEP_PROCESS_CONTENT, kind: "selector", source: { rc3: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:206", rc4: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:206", documented: false } },
-  { literal: COMPOSER_HEIGHT_VARIABLE, kind: "css-variable", source: { rc3: "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css:526 (@property)", rc4: "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css:526 (@property)", documented: true } },
-  { literal: CHAT_END_INSET_VARIABLE, kind: "css-variable", source: { rc3: "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css:510 (@property), :610 (scrollport padding-inline-end); ui-session-panel/src/client/SessionPanel.module.css:59 (reserve request)", rc4: "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css:510 (@property), :610 (scrollport padding-inline-end); ui-session-panel/src/client/SessionPanel.module.css:59 (reserve request)", documented: true } },
-  { literal: MODULE_STYLE_PLUGIN_ATTRIBUTE, kind: "attribute", source: { rc3: "packages/client/ui-renderer/src/client/styles/document-styles.ts:169 (ui-renderer/README.md:63)", rc4: "packages/client/ui-renderer/src/client/styles/document-styles.ts:169 (ui-renderer/README.md:63)", documented: true } },
-  { literal: MODULE_STYLE_PATH_ATTRIBUTE, kind: "attribute", source: { rc3: "packages/client/ui-renderer/src/client/styles/document-styles.ts:170 (ui-renderer/README.md:63)", rc4: "packages/client/ui-renderer/src/client/styles/document-styles.ts:170 (ui-renderer/README.md:63)", documented: true } },
-  { literal: CHAT_FLOW_KEY, kind: "selector", smokeOnly: true, source: { rc3: "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx:167", rc4: "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx:167", documented: false } },
-  { literal: CHAT_RUNNING, kind: "selector", smokeOnly: true, source: { rc3: "packages/client/ui-chat/src/client/chat/RunningStatus.tsx:37", rc4: "packages/client/ui-chat/src/client/chat/RunningStatus.tsx:37", documented: false } },
-  { literal: STEP_PROCESS, kind: "selector", smokeOnly: true, source: { rc3: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:198", rc4: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:198", documented: false } },
-  { literal: SESSION_PANEL_RESERVE_PROBE, kind: "selector", smokeOnly: true, source: { rc3: "packages/client/ui-session-panel/src/client/SessionPanel.tsx:289", rc4: "packages/client/ui-session-panel/src/client/SessionPanel.tsx:289", documented: false } },
-  { literal: ONBOARDING_OVERLAY, kind: "selector", smokeOnly: true, source: { rc3: "packages/client/ui-settings-account/src/client/OnboardingSurface.tsx:37", rc4: "packages/client/ui-settings-account/src/client/OnboardingSurface.tsx:37", documented: false } }
+  { literal: CONVERSATION_CONTENT, kind: "selector", source: { rc4: `${CONTENT_TSX}:219`, documented: true } },
+  { literal: CONVERSATION_SESSION_ATTRIBUTE, kind: "attribute", source: { rc4: `${CONTENT_TSX}:221`, documented: false } },
+  { literal: CONVERSATION_VARIANT_ATTRIBUTE, kind: "attribute", source: { rc4: `${CONTENT_TSX}:220 (ui-conversation/README.md#end-reserve)`, documented: true } },
+  { literal: CONVERSATION_SCROLL, kind: "selector", source: { rc4: `${CONTENT_TSX}:228`, documented: true } },
+  { literal: SESSION_SLOT, kind: "selector", source: { rc4: "packages/client/ui-renderer/src/client/scoped-slots.tsx:1442", documented: true } },
+  { literal: COMPOSER_SEAT, kind: "selector", source: { rc4: `${CONTENT_TSX}:210`, documented: false } },
+  { literal: CHAT_FLOW, kind: "selector", source: { rc4: "packages/client/ui-chat/src/client/chat/ChatView.tsx:260", documented: false } },
+  { literal: STEP_PROCESS_CONTENT, kind: "selector", source: { rc4: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:206", documented: false } },
+  { literal: COMPOSER_HEIGHT_VARIABLE, kind: "css-variable", source: { rc4: "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css:526 (@property)", documented: true } },
+  { literal: CHAT_END_INSET_VARIABLE, kind: "css-variable", source: { rc4: "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css:510 (@property), :610 (scrollport padding-inline-end); ui-session-panel/src/client/SessionPanel.module.css:59 (reserve request)", documented: true } },
+  { literal: MODULE_STYLE_PLUGIN_ATTRIBUTE, kind: "attribute", source: { rc4: "packages/client/ui-renderer/src/client/styles/document-styles.ts:169 (ui-renderer/README.md:63)", documented: true } },
+  { literal: MODULE_STYLE_PATH_ATTRIBUTE, kind: "attribute", source: { rc4: "packages/client/ui-renderer/src/client/styles/document-styles.ts:170 (ui-renderer/README.md:63)", documented: true } },
+  { literal: CHAT_FLOW_KEY, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx:167", documented: false } },
+  { literal: CHAT_RUNNING, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/RunningStatus.tsx:37", documented: false } },
+  { literal: STEP_PROCESS, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:198", documented: false } },
+  { literal: SESSION_PANEL_RESERVE_PROBE, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-session-panel/src/client/SessionPanel.tsx:289", documented: false } },
+  { literal: ONBOARDING_OVERLAY, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-settings-account/src/client/OnboardingSurface.tsx:37", documented: false } }
 ];
 
 /**

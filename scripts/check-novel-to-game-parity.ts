@@ -37,6 +37,9 @@ if ((await readFile(join(novelToGameRoot, "VERSION"), "utf8")).trim() !== manife
 for (const required of [
   "skills/game-build/references/build-brief-contract.md",
   "skills/game-build/references/generative-media.md",
+  // 0.10.0 adds the mini-game and TapTap Maker build references.
+  "skills/game-build/references/wechat-and-douyin-minigame.md",
+  "skills/game-build/references/taptap-maker.md",
   "skills/game-qa/references/qa-contract.md"
 ]) {
   if (!manifest.files.some((entry) => entry.path === required)) throw new Error(`Bundled NovelToGame asset is missing ${required}.`);

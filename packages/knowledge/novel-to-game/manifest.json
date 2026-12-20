@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "upstream": {
-    "repository": "git@github.com:zenstory-ai/novel-to-game.git",
-    "commit": "48328cd756cd400e617e97dc3bd5c4b42cda3f72",
-    "releaseVersion": "0.9.0"
+    "repository": "https://github.com/zenstory-ai/novel-to-game.git",
+    "commit": "214d8baa97a5a0ae16a054d56ada3d7834a5cb93",
+    "releaseVersion": "0.10.0"
   },
-  "generatedAt": "2026-11-15T12:32:37.391Z",
+  "generatedAt": "2026-12-20T14:44:45.789Z",
   "skills": [
     "game-build",
     "game-design",
@@ -21,118 +21,128 @@
     },
     {
       "path": "README.md",
-      "sha256": "8db0bf1c8ca3d1341c20ec138c16e41c7ae229df33eedde76cedd4deec820f0c",
-      "bytes": 37543
+      "sha256": "a82c780d71b1cf7847eda3d7c37f75f7f0482e804f75bca9f215b4429ba5ea04",
+      "bytes": 20128
     },
     {
-      "path": "README_ZH.md",
-      "sha256": "c20434f4a3ea605771442be2f61b9c722b7729ed62d37f3a3f163d9c8425f2a5",
-      "bytes": 34246
+      "path": "README_EN.md",
+      "sha256": "e31727914d0b49019d946b3292c455a38e18ac1447d73c80e39c6cefb070c07d",
+      "bytes": 22215
     },
     {
       "path": "VERSION",
-      "sha256": "9d8c94f1ad3ea96b1e2ac4914fda4cb93c76b4a3e0d8cc6dd8976d6c0b227d15",
-      "bytes": 6
+      "sha256": "dc24feb5bd35084d8ae32a4eafbec12352707d4662401fcbcc9bbd696cde77a9",
+      "bytes": 7
     },
     {
       "path": "skills/game-build/SKILL.md",
-      "sha256": "c473f9eccf182d4f535fc7f5a6e69241b9684b4a9a61ec3beab1c44b00891ad4",
-      "bytes": 5562
+      "sha256": "5fa6c8bb2be6536d3a924100c5f230fb378b0a5593b5da886e2aa9a079a5b348",
+      "bytes": 6612
     },
     {
       "path": "skills/game-build/agents/openai.yaml",
-      "sha256": "a72adfc6d452d98829e1b3ac1b54f4b6dcf8ee4137c7d3f5e0fbcdc334371266",
-      "bytes": 275
+      "sha256": "d8d5a6e5208b6ac5f48c767e15af54de26ef1718d87a1cf3affd08104520ad71",
+      "bytes": 256
     },
     {
       "path": "skills/game-build/references/build-brief-contract.md",
-      "sha256": "a01055c6668e07f55a9e493939f770fe11b4ba5858d7b4c02c29e1da58aead60",
-      "bytes": 1302
+      "sha256": "de878650c7181221fe0d3bba865d57e4fb58ef2fbe83c0106d780aa80bb47531",
+      "bytes": 1371
     },
     {
       "path": "skills/game-build/references/generative-media.md",
-      "sha256": "142d556aa9738a743f707719954adbabe5a9153ecc2d6cca071adc137148bbfd",
-      "bytes": 3273
+      "sha256": "c99b26e37ec06bfe8fb75a70a35b54b8e73edb60afec5f780c8c09da95277d03",
+      "bytes": 3450
     },
     {
       "path": "skills/game-build/references/player-copy-polish.md",
-      "sha256": "e10083722d4d9926a1cb614c3836e1e945ae30b09c9332f7e586c342d174a621",
-      "bytes": 2307
+      "sha256": "51d5a3a54f33e6aca6236daedfd13a8b078851efdc79349567e274556571391a",
+      "bytes": 3805
+    },
+    {
+      "path": "skills/game-build/references/taptap-maker.md",
+      "sha256": "78e481b4e24d0046ade5fb19abcf7d70910f9111139f4a6bdd9ffc76f049cbc0",
+      "bytes": 3280
+    },
+    {
+      "path": "skills/game-build/references/wechat-and-douyin-minigame.md",
+      "sha256": "a97cc76fac62cb3f0b8946b7eff3c65849f71c60c9d108bb571976fa0d7d25e6",
+      "bytes": 3711
     },
     {
       "path": "skills/game-design/SKILL.md",
-      "sha256": "63b27ae634c5763920de69ca2a2b3ec2968bd0fa85ceb9556ba720c60bfdac84",
-      "bytes": 5874
+      "sha256": "b30c0b494513c5d38136fff629f564c363b62962b71407a3e77570af4900c1e2",
+      "bytes": 6374
     },
     {
       "path": "skills/game-design/agents/openai.yaml",
-      "sha256": "fce936887b1a8c456f08f7ab0859721148f1c47844d31fc122025c506d206e8e",
-      "bytes": 338
+      "sha256": "4e58c0a6789379d15e9ee2ccda53216a18ac5853c78ac617f8faf8c928fa4b38",
+      "bytes": 321
     },
     {
       "path": "skills/game-design/references/art-direction-method.md",
-      "sha256": "d7ac66fa58ca34e1b0401fee6a5adce5bb5ec771570ee000319b169b2c8fec22",
-      "bytes": 2512
+      "sha256": "68d5b1d3b70cf90c98dbc0389425288e00afbf531459005c73c02707a484cdfd",
+      "bytes": 4970
     },
     {
       "path": "skills/game-design/references/concept-method.md",
-      "sha256": "4ed26db4d105bc6b9a7492582a7847a6b6b99a4db9c410974937bd410f947edd",
-      "bytes": 2680
+      "sha256": "c6553e1171e4dd2f14bbafba300b1788695ec910e8060dd53b0248a9e6a56920",
+      "bytes": 3443
     },
     {
       "path": "skills/game-design/references/interactive-film-method.md",
-      "sha256": "428f0bb253e35b8ee51c7f588aa80a358d38c529e19f55d9e2328da4781320af",
-      "bytes": 3771
+      "sha256": "2401fc0e3e5dee422f610231b6f80ff1a0bbdd78204750155b67f360e374450f",
+      "bytes": 3816
     },
     {
       "path": "skills/game-design/references/narrative-design-method.md",
-      "sha256": "4077fff152fbcdfe2d0124bcaa72b1f9e87193db5e59d234c6fdb2f9c2886629",
-      "bytes": 2346
+      "sha256": "b2e2b21c3f11f180442cfaa313ed5c62ea8ae2b53a2986f98004587f627d96bc",
+      "bytes": 2427
     },
     {
       "path": "skills/game-design/references/world-design-method.md",
-      "sha256": "b33e8762ec67ef78a1fec6411d8109a56436cb23823357de879229a5beb1377f",
-      "bytes": 3087
+      "sha256": "879fbe022f38531652f84a1875830b4126a0e2e2c16cf42f5cb8d57e16132cf7",
+      "bytes": 4343
     },
     {
       "path": "skills/game-qa/SKILL.md",
-      "sha256": "a4f18c61265b593b951afe55ae327ab359ad9e6ba233492d8e3158fc8157013a",
-      "bytes": 2960
+      "sha256": "72bb219e4cf95abd5db3847f5e1090b459ca696001cdc230bd1c2a46855d49d0",
+      "bytes": 2937
     },
     {
       "path": "skills/game-qa/agents/openai.yaml",
-      "sha256": "31a9af84a9af5583f0baf3229003b46d031449edadcc05e27cb5c54bdf484d2a",
-      "bytes": 345
+      "sha256": "9f1f1fe7272668d8f244dfb4fadc2fd36bf4ad9123ce28bf71044014f81372ac",
+      "bytes": 314
     },
     {
       "path": "skills/game-qa/references/blind-playtest-method.md",
-      "sha256": "82b9e12ee837a74e51ff3ea1bbeeba323471a12b8485165c8af57ecbc620953f",
-      "bytes": 3742
+      "sha256": "166f7169537acc10b03a1908ed0d4ad8856eff437c199961b4911c1830596b3e",
+      "bytes": 5039
     },
     {
       "path": "skills/game-qa/references/qa-contract.md",
-      "sha256": "d7c7e6d1adcae6a9158b23c2c3fde2dad72b30f58788f5c1c3a1693e86ebfaae",
-      "bytes": 2789
+      "sha256": "27e159b75964f0ef56e7ab3707cbf169378d324018f387828fa8872c83fdc02d",
+      "bytes": 3113
     },
     {
       "path": "skills/novel-game-analyze/SKILL.md",
-      "sha256": "343902bf038bc102c55bd591288cbe5d326a64d26089980fc51477f81cda8022",
-      "bytes": 5727
+      "sha256": "d358db68b1e5eb18c25cb7de50084126fcf1cf237b3f9d12dc4b44eb2cfeb236",
+      "bytes": 5938
     },
     {
       "path": "skills/novel-game-analyze/agents/openai.yaml",
-      "sha256": "83c7468bff5fa66dec10ee441319caeaf1f7523267e51446930835d8c854a1a2",
-      "bytes": 403
+      "sha256": "d035450b4b6c328ab27e61e666dbe1130967167c0da15405c2e1aec947603e86",
+      "bytes": 392
     },
     {
       "path": "skills/novel-to-game/SKILL.md",
-      "sha256": "fcca6a001ae952011234674771a11cc7991ca0f945eb94d2c1fc9f1aca513bfd",
-      "bytes": 6690
+      "sha256": "e926f20962a846f04b94dcf1b82f7b9fa452c8175fa7782dd89299b5126b626b",
+      "bytes": 6966
     },
     {
       "path": "skills/novel-to-game/agents/openai.yaml",
-      "sha256": "114c7364541880c5a2be0e372b99aa888e233f61d66b0c6e80feddd9709c1a72",
-      "bytes": 258
+      "sha256": "d2f442471794ee27e167aee5d96727ba9cfd82b108ecd049b398f6e53c6f1566",
+      "bytes": 240
     }
   ]
 }

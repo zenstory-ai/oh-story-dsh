@@ -35,34 +35,34 @@
 
 | Workbench | Bundled skill suite (pinned per release) | Main entry points |
 | --- | --- | --- |
-| **Novel** | [Oh Story 0.13.3](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.3) · 14 Skills · 7 Roles | `/story`, `/story-long-write`, `/story-review`, `/story-publish` |
+| **Novel** | [Oh Story 0.13.4](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.4) · 14 Skills · 7 Roles | `/story`, `/story-long-write`, `/story-review`, `/story-publish` |
 | **Short drama** | [Drama Skills 0.14.2](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.2) · 12 Skills | `/short-drama`, `/short-drama-write`, `/short-drama-storyboard`, `/short-drama-edit` |
-| **Interactive game** | [NovelToGame 0.9.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.9.0) · 5 Skills | `/novel-to-game quick`, `/game-build`, `/game-qa` |
-| **Video recap** | [video-recap-skills 0.9.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v0.9.0) · 2 Skills | `/video-recap`, `/video-reference` |
+| **Interactive game** | [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) · 5 Skills | `/novel-to-game quick`, `/game-build`, `/game-qa` |
+| **Video recap** | [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) · 2 Skills | `/video-recap`, `/video-reference` |
 
-> Latest release: **v0.1.34**, paired by default with DeepSeek Harness `0.3.0-rc.3` (npm `latest`) and also compatible with `0.3.0-rc.4` (npm `next`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
+> Latest release: **v0.1.34**, paired by default with DeepSeek Harness `0.3.0-rc.4` (npm `latest` and `next`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
 
 ## Installation
 
-Paired by default with DSH `0.3.0-rc.3` on **Node.js 24.22.3+ or 26.13.1+** (the command brings a temporary `pnpm`, so nothing else needs to be installed globally):
+Paired by default with DSH `0.3.0-rc.4` on **Node.js 24.22.3+ or 26.13.1+** (the command brings a temporary `pnpm`, so nothing else needs to be installed globally):
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.3 dsh plugin --profile web add @oh-story/dsh@0.1.34 &&
-npx -y @deepseek-ai/dsh@0.3.0-rc.3 web
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.34 &&
+npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
 Keep the terminal open; if the browser does not launch automatically, open the full `http://127.0.0.1:3080/?token=...` URL printed in the terminal (first-time login uses the `token` query parameter). Add a provider and API key under **Settings → Models** or export `DEEPSEEK_API_KEY` before launching; to browse local projects without an API key, click **Configure later** in the first-run guide.
 
 <!-- dsh-hosts:begin readme-en -->
-Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0-rc.3 <0.3.1-0` and `>=0.3.0-rc.4 <0.3.1-0` are supported; update both commands together if you run `0.3.0-rc.4`. For older DSH `<0.3.0-rc.3`, pin `@oh-story/dsh@0.1.33` or upgrade DSH).
+Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0-rc.4 <0.3.1-0` is supported. For older DSH `<0.3.0-rc.4`, pin `@oh-story/dsh@0.1.34` or upgrade DSH).
 <!-- dsh-hosts:end -->
 
 <details>
 <summary>Install the prebuilt tarball from GitHub Releases</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.3 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.34/oh-story-dsh-0.1.34.tgz &&
-npx -y @deepseek-ai/dsh@0.3.0-rc.3 web
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.34/oh-story-dsh-0.1.34.tgz &&
+npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
 </details>
@@ -83,7 +83,7 @@ DeepSeek writes the screenplay, storyboard, and prompts; `short-drama-produce` c
 ```bash
 export OPENAI_API_KEY=...
 export ARK_API_KEY=... SEEDANCE_MODEL=...
-npx -y @deepseek-ai/dsh@0.3.0-rc.3 web
+npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
 DSH removes every environment variable whose name contains `KEY`, `TOKEN`, `SECRET` or `PASSWORD` from the Agent's shell, so the Agent cannot see these keys in a terminal. To generate media the Agent uses the plugin's `oh_story_media_run` tool instead: it runs only the bundled generation scripts and hands the matching keys to that one child process, so keys never enter the conversation or a file, and any key echoed in the output is masked; every run asks for your approval (except in full-access mode). It runs only on the machine running DSH, so DSH refuses it while the Session has selected a remote execution host. **Production details** shows which vendors are ready, which variables are missing, and which keys are "set on the DSH process · hidden from the Agent's shell" (checking presence only, never reading or returning secret values; it reflects the machine running DSH only). The built-in `seedance` and `minimax-h3` profiles accept character voice references (`reference_audio`) by default; confirm that your configured model supports audio input. For custom adapters, timeouts, or external `reference_roles`, point `OH_STORY_DRAMA_ADAPTER_CONFIG` at your config file. See the bundled `short-drama-produce/references/builtin-providers.md` for parameter limits.
@@ -93,7 +93,7 @@ DSH removes every environment variable whose name contains `KEY`, `TOKEN`, `SECR
 <details>
 <summary>Local dependencies for the video-recap workbench (Python / ffmpeg)</summary>
 
-Video Recap 0.9.0 is local-first and only requires **Python 3.10+** and **ffmpeg / ffprobe** on `PATH` (for example `sudo apt install ffmpeg` on Debian/Ubuntu). For optional cloud ASR or TTS, export `ASR_API_URL` / `ASR_API_KEY`, `FISH_API_KEY` (or `FISH_AUDIO_API_KEY`), `OPENAI_API_KEY`, or self-hosted `INDEX_TTS_ENDPOINT` before starting DSH; `oh_story_media_run` hands these keys to the TTS and transcription scripts in the same way. When `ffmpeg` includes `libass`, subtitles are burned into the video.
+Video Recap 1.1.0 is local-first; the basic workflow only requires **Python 3.10+** and **ffmpeg / ffprobe** on `PATH` (for example `sudo apt install ffmpeg` on Debian/Ubuntu). Vocal separation, beat snapping, vertical reframing, and visual QC also need the Python packages listed in upstream's `pyproject.toml` (numpy, scipy, opencv-python-headless, onnxruntime, demucs, torchaudio, soundfile, Pillow); without them those features degrade with a notice. The first face/person detection or vocal separation downloads open-source model weights, and the Agent asks before it does. For optional cloud ASR or TTS, export `ASR_API_URL` / `ASR_API_KEY`, `FISH_API_KEY` (or `FISH_AUDIO_API_KEY`), `OPENAI_API_KEY`, or self-hosted `INDEX_TTS_ENDPOINT` before starting DSH; `oh_story_media_run` hands these keys to the TTS and transcription scripts in the same way. When `ffmpeg` includes `libass`, subtitles are burned into the video.
 
 </details>
 
@@ -103,7 +103,7 @@ Video Recap 0.9.0 is local-first and only requires **Python 3.10+** and **ffmpeg
 Bundled Skills load in any session preset that enables the skill tool (`Standard` or `PTC`; `Minimal` skips skills). To leave your default `web` profile untouched, install into a separate `story` profile:
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.3 dsh plugin --profile story add @oh-story/dsh@0.1.34
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.34
 ```
 
 Then edit `~/.dsh/profiles/story/package.json` so DSH's Web UI loads before the plugin:
@@ -119,8 +119,8 @@ Then edit `~/.dsh/profiles/story/package.json` so DSH's Web UI loads before the 
 Run both profiles side by side on different ports while sharing models, workspaces, and session history:
 
 ```bash
-npx -y @deepseek-ai/dsh@0.3.0-rc.3 web                          # stock DSH
-npx -y @deepseek-ai/dsh@0.3.0-rc.3 --profile story --port 3081  # creation workbenches
+npx -y @deepseek-ai/dsh@0.3.0-rc.4 web                          # stock DSH
+npx -y @deepseek-ai/dsh@0.3.0-rc.4 --profile story --port 3081  # creation workbenches
 ```
 
 </details>

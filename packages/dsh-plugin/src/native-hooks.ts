@@ -207,6 +207,14 @@ async function isLongFormBook(fs: StoryFileSystem, root: string, book: string, s
   return await exists(fs, root, inBook(book, "大纲"), signal) || await exists(fs, root, inBook(book, "追踪"), signal);
 }
 
+/**
+ * Upstream `hasShortProjectMeta` (Oh Story 0.13.4 `SHORT_HOOK_POLICY`): a short story's settings live
+ * in 设定.md, or in 题材与大纲.md for books written before the two were split.
+ */
+async function hasShortProjectMeta(fs: StoryFileSystem, root: string, book: string, signal?: AbortSignal): Promise<boolean> {
+  return await exists(fs, root, inBook(book, "设定.md"), signal) || await exists(fs, root, inBook(book, "题材与大纲.md"), signal);
+}
+
 /** Post-write hard-defect checks also cover books with only 设定/ (or 设定.md), matching upstream isProsePath. */
 async function isPostWriteProseBook(
   fs: StoryFileSystem,
@@ -216,7 +224,7 @@ async function isPostWriteProseBook(
   signal?: AbortSignal
 ): Promise<boolean> {
   if (kind === "short") {
-    return exists(fs, root, inBook(book, "设定.md"), signal);
+    return await hasShortProjectMeta(fs, root, book, signal) || await exists(fs, root, inBook(book, "小节大纲.md"), signal);
   }
   return await isLongFormBook(fs, root, book, signal)
     || await existsDirectory(fs, root, inBook(book, "设定"), signal)
@@ -358,12 +366,12 @@ export async function validateStoryMutation(
   if (location === undefined) return undefined;
   const { book, kind } = location;
 
-  // Short-story hard gate (`story_hook_core.js:790-799`): creating `正文.md`
-  // (root or `{书名}/正文.md`) when `设定.md` exists requires同目录 `小节大纲.md`.
+  // Short-story hard gate (upstream `SHORT_HOOK_POLICY.blockReason`): creating `正文.md`
+  // (root or `{书名}/正文.md`) when `设定.md` or `题材与大纲.md` exists requires同目录 `小节大纲.md`.
   if (kind === "short") {
     if (await exists(fs, mutation.root, mutation.path, signal)) return undefined;
     if (await hasImportSignal(fs, mutation.root, book, signal)) return undefined;
-    if (!(await exists(fs, mutation.root, inBook(book, "设定.md"), signal))) return undefined;
+    if (!(await hasShortProjectMeta(fs, mutation.root, book, signal))) return undefined;
     if (!(await exists(fs, mutation.root, inBook(book, "小节大纲.md"), signal))) {
       return `Oh Story 阻止写入短篇正文 ${mutation.path}：缺少同目录 ${inBook(book, "小节大纲.md")}。先按 story-short-write 完成「小节大纲.md」再写正文。`;
     }

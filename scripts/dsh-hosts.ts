@@ -21,6 +21,8 @@ export interface HostLine {
 
 export interface HostsFile {
   readonly lines: readonly HostLine[];
+  /** The newest plugin release that still supports hosts older than the default line. */
+  readonly legacyPlugin: string;
   readonly dev: { readonly cordis: string; readonly schemastery: string };
   readonly peers: { readonly dsh: readonly string[]; readonly pinned: Readonly<Record<string, string>> };
 }
@@ -57,6 +59,7 @@ export function parseHosts(value: unknown): HostsFile {
   }
   const first = (lines as HostLine[])[0];
   if (first?.id !== "default" || first.script !== "test:dsh") fail("the first line must be `default` with script `test:dsh`");
+  if (typeof file.legacyPlugin !== "string" || !/^\d+\.\d+\.\d+$/u.test(file.legacyPlugin)) fail("`legacyPlugin` must be the stable plugin version older hosts pin");
   if (typeof file.dev?.cordis !== "string" || typeof file.dev.schemastery !== "string") fail("`dev` must pin cordis and schemastery");
   if (!Array.isArray(file.peers?.dsh) || file.peers.dsh.some((name) => !name.startsWith("@deepseek-ai/dsh-"))) {
     fail("`peers.dsh` must list @deepseek-ai/dsh-* packages");
@@ -180,15 +183,19 @@ export function compatSentence(block: CompatBlock, hosts: HostsFile): string {
   const others = hosts.lines.slice(1).map((line) => code(line.version));
   const ranges = hosts.lines.map((line) => code(line.range));
   const groups = nodeGroups(hosts);
+  const legacy = code(hosts.legacyPlugin);
   if (block === "readme-en") {
     const node = groups.map((group) => `${englishList(group.versions.map(code), "and")} ${group.versions.length > 1 ? "need" : "needs"} Node.js ${englishList(group.minimums, "or")}`).join("; ");
-    return `Use the **same DSH version** for both \`plugin add\` and \`web\` (${englishList(ranges, "and")} are supported; update both commands together if you run ${englishList(others, "or")}${node === "" ? "" : `; ${node}`}. For older DSH \`<${base.version}\`, pin \`@oh-story/dsh@0.1.33\` or upgrade DSH).`;
+    const trial = others.length === 0 ? "" : `; update both commands together if you run ${englishList(others, "or")}`;
+    return `Use the **same DSH version** for both \`plugin add\` and \`web\` (${englishList(ranges, "and")} ${ranges.length > 1 ? "are" : "is"} supported${trial}${node === "" ? "" : `; ${node}`}. For older DSH \`<${base.version}\`, pin \`@oh-story/dsh@${hosts.legacyPlugin}\` or upgrade DSH).`;
   }
   const node = groups.map((group) => `${joinList(group.versions.map(code), " 与 ", "、")} 需 Node.js ${joinList(group.minimums, " 或 ", "、")}`).join("；");
   if (block === "readme-zh") {
-    return `安装和启动请保持同一个 DSH 版本（支持 ${joinList(ranges, " 与 ", "、")}；试用 ${joinList(others, " 或 ", "、")} 时把两条命令里的版本号一起替换${node === "" ? "" : `，${node}`}；旧版 DSH \`<${base.version}\` 请使用插件 \`0.1.33\` 或升级 DSH）。`;
+    const trial = others.length === 0 ? "" : `；试用 ${joinList(others, " 或 ", "、")} 时把两条命令里的版本号一起替换`;
+    return `安装和启动请保持同一个 DSH 版本（支持 ${joinList(ranges, " 与 ", "、")}${trial}${node === "" ? "" : `，${node}`}；旧版 DSH \`<${base.version}\` 请使用插件 ${legacy} 或升级 DSH）。`;
   }
-  return `安装和启动请保持同一个 DSH 版本。默认配套 ${code(base.version)}，并支持 ${joinList(others, " 与 ", "、")}（${node === "" ? "" : `${node}；`}兼容范围 ${code(engineRange(hosts))}；旧版 DSH \`<${base.version}\` 请固定插件 \`0.1.33\`）。`;
+  const also = others.length === 0 ? "" : `，并支持 ${joinList(others, " 与 ", "、")}`;
+  return `安装和启动请保持同一个 DSH 版本。默认配套 ${code(base.version)}${also}（${node === "" ? "" : `${node}；`}兼容范围 ${code(engineRange(hosts))}；旧版 DSH \`<${base.version}\` 请固定插件 ${legacy}）。`;
 }
 
 export function applyCompat(text: string, block: CompatBlock, hosts: HostsFile, file: string): string {
