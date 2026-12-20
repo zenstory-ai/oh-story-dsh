@@ -10,6 +10,11 @@ updates:
     cooldown:
       default-days: 3
     open-pull-requests-limit: 5
+    # One PR per week for every non-major npm update (direct or transitive), so the lockfile is
+    # rebased once instead of once per package; majors still arrive one per PR for review.
+    groups:
+      npm-minor-and-patch:
+        update-types: ["minor", "patch"]
     ignore:
       # DSH host/runtime packages are pinned in lockstep via pnpm-workspace.yaml
       # overrides and tracked by .github/workflows/upstream-updates.yml.
@@ -35,5 +40,8 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
     commit-message:
       prefix: "ci"
