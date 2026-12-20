@@ -38,14 +38,14 @@
 | **互动游戏** | [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) · 5 Skills | `/novel-to-game quick`、`/game-build`、`/game-qa` |
 | **视频解说** | [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) · 2 Skills | `/video-recap`、`/video-reference` |
 
-> 当前版本 **v0.1.34**，默认配套 DeepSeek Harness `0.3.0-rc.4`（npm `latest` 与 `next`），需 Node.js 24.22.3+ 或 26.13.1+。版本记录与迁移说明见 [CHANGELOG.md](CHANGELOG.md)、[Releases](https://github.com/zenstory-ai/oh-story-dsh/releases) 与[升级问答](#升级到新版本后要做什么)。
+> 当前版本 **v0.1.35**，默认配套 DeepSeek Harness `0.3.0-rc.4`（npm `latest` 与 `next`），需 Node.js 24.22.3+ 或 26.13.1+。版本记录与迁移说明见 [CHANGELOG.md](CHANGELOG.md)、[Releases](https://github.com/zenstory-ai/oh-story-dsh/releases) 与[升级问答](#升级到新版本后要做什么)。
 
 ## 安装
 
 默认配套 DSH `0.3.0-rc.4`，需要 **Node.js 24.22.3+ 或 26.13.1+**（命令已自带临时 `pnpm`，无需提前安装）：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.34 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.35 &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
@@ -59,7 +59,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 <summary>从 GitHub Release 安装预构建包</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.34/oh-story-dsh-0.1.34.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.35/oh-story-dsh-0.1.35.tgz &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
@@ -105,7 +105,7 @@ DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 A
 在装有本插件的 profile 下，只要会话模式启用了技能工具（如 `Standard`、`PTC`；`Minimal` 不加载技能），就能调用内置创作技能。想让默认 `web` 环境保持原样，可装进独立的 `story` profile：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.34
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.35
 ```
 
 再编辑 `~/.dsh/profiles/story/package.json`，把 Web 界面包排在插件前面：
@@ -129,7 +129,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 --profile story --port 3081  # 创作工作�
 
 ## 四个工作台
 
-四个工作台都跑在官方 DSH Web 会话里，右侧对话、模型切换、Token 统计与权限审批均为原生 DSH 界面。只用其中一部分时，可在页卡旁的「工作台设置」隐藏其余页卡，随时点「显示全部」恢复；设置按当前工作区保存，隐藏页卡不会删文件或停用技能。
+四个工作台都跑在官方 DSH Web 会话里，右侧对话、模型切换、Token 统计与权限审批均为原生 DSH 界面。点击左上角的工作台名称即可切换。旁边的「工作台设置」可以按工作区隐藏不用的入口，点「显示全部」即可恢复。隐藏入口不会删文件或停用技能。
 
 ### 小说工作台
 
@@ -169,7 +169,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 --profile story --port 3081  # 创作工作�
 
 点击左侧 **Workspaces** 旁的 **添加工作区 / Add workspace**，选定作品目录并新建会话：
 
-- **已有工程目录**：自动识别并展示「小说 / 短剧 / 游戏 / 视频」页卡，不挑会话模式。
+- **已有工程目录**：自动打开对应工作台，点击当前名称可切换小说、短剧、游戏或视频。
 - **全新空目录**：选用支持技能的会话模式（默认的 `Standard` 或 `PTC`），在对话里发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap`，写出第一份项目文件后工作台自动展开。空白会话的入门引导可当场关闭，也可在「插件 → `@oh-story/dsh`」随时开关（或通过 `cordis.patch.yml` 的 `welcomeGuide: false` 控制）。
 
 可直接复制下面的开局提示词（替换方括号内容）：
@@ -265,9 +265,9 @@ IMG-JIANGCHEN-SHEET 在当前集内重复，后出现的条目会遮蔽前一条
 
 插件自身不发起隐藏的模型请求，对话与子角色（Role）消耗的 Token 全部由 DSH 原生统计并显示在每条回复下方。DeepSeek 只负责写文稿和提示词，图片、视频、配音与配乐由 `short-drama-produce` 调用你配置的第三方媒体 API。不配视频 Key 也能写完五份短剧文档并出关键帧图片。
 
-### 安装报错、要求认证，或进入后看不到四个工作台标签？
+### 安装报错、要求认证，或进入后找不到工作台？
 
-报 `pnpm not found on PATH` 时，使用[安装](#安装)中带 `--package pnpm@11.7.0` 的完整命令即可。提示需要认证或 `3080` 端口被占用时，打开终端打印的完整 `?token=...` 链接，或改用 `web --port 3081` 重新启动。看不到工作台标签时，确认 `plugin add` 与 `web` 用了同一 DSH 版本和同一 profile（自定义 profile 的 `bundles` 需含 `@deepseek-ai/dsh-web-app`），空目录先在对话里运行 `/story` 等命令写出首个文件后工作台就会展开。
+报 `pnpm not found on PATH` 时，使用[安装](#安装)中带 `--package pnpm@11.7.0` 的完整命令即可。提示需要认证或 `3080` 端口被占用时，打开终端打印的完整 `?token=...` 链接，或改用 `web --port 3081` 重新启动。左上角只显示当前工作台名称，点击名称即可切换。如果看不到工作台，确认 `plugin add` 与 `web` 用了同一 DSH 版本和同一 profile（自定义 profile 的 `bundles` 需含 `@deepseek-ai/dsh-web-app`），空目录先在对话里运行 `/story` 等命令写出首个文件后工作台就会展开。
 
 ### 支持 Windows、macOS 和 Linux 吗？
 

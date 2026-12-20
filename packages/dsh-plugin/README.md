@@ -16,14 +16,14 @@
 默认配套 DSH `0.3.0-rc.4`，需要 **Node.js 24.22.3+ 或 26.13.1+**（命令已自带临时 `pnpm`，无需提前全局安装）：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.34 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.35 &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
 也可直接安装 GitHub Release 预构建包：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.34/oh-story-dsh-0.1.34.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.35/oh-story-dsh-0.1.35.tgz &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
@@ -35,7 +35,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 
 ## 四个创作工作台
 
-四个工作台都跑在官方 DSH Web 会话里，右侧对话、模型切换、Token 统计与权限审批均为原生 DSH 界面。只用其中一部分时，可在页卡旁的「工作台设置」隐藏其余页卡，随时点「显示全部」恢复；设置按当前工作区保存，隐藏页卡不会删文件或停用技能。
+四个工作台都跑在官方 DSH Web 会话里，右侧对话、模型切换、Token 统计与权限审批均为原生 DSH 界面。点击左上角的工作台名称即可切换。旁边的「工作台设置」可以按工作区隐藏不用的入口，点「显示全部」即可恢复。隐藏入口不会删文件或停用技能。
 
 ### 小说工作台
 
@@ -73,7 +73,7 @@ DeepSeek 对话模型负责文字创作。短剧在「制作详情」展开供�
 想让默认 `web` 环境保持原样，可把插件装进独立的 `story` profile：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.34
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.35
 ```
 
 将 `~/.dsh/profiles/story/package.json` 中的 `dsh.profile.bundles` 设为 `["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "@oh-story/dsh"]`，之后即可用 `npx -y @deepseek-ai/dsh@0.3.0-rc.4 --profile story --port 3081` 单独启动创作工作台。

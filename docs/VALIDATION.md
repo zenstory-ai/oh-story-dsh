@@ -1,6 +1,15 @@
 # Validation
 
-Candidate: `@oh-story/dsh` 0.1.34 on DeepSeek Harness `0.3.0-rc.3` (default) and `0.3.0-rc.4` (next). Local aggregate acceptance passed on 2026-12-18.
+The current release candidate is `@oh-story/dsh` 0.1.35 on DeepSeek Harness `0.3.0-rc.4`.
+
+## 0.1.35 release evidence
+
+Local release checks passed on 2026-12-20 with Node.js 24.24.0 and pnpm 11.7.0.
+
+- `pnpm verify:release` passed lint, type checks, all four asset checks, the DSH boundary and host checks, the script suites, 478 unit tests across 51 files, and the build.
+- The packaged DSH Web run passed all 15 Chrome scenarios on the only declared host line, `0.3.0-rc.4`. The media settings scenario saved and removed a test key across video and drama tabs and checked that the value stayed out of responses and the DOM. The run used a local model fixture and made no live provider calls.
+- `pnpm upstream:updates` found no newer releases. Pinned versions are Oh Story `0.13.4`, Drama Skills `0.14.2`, NovelToGame `0.10.0`, and video-recap-skills `1.1.0`.
+- `node scripts/release.mjs check --tag v0.1.35` and `pnpm pack:release` passed. The archive contains the host and client entries, embedded workbench stylesheet, media scripts, and four manifests matching the pinned assets.
 
 ## 0.1.34 release evidence
 
