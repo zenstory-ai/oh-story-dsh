@@ -58,6 +58,7 @@ const PREVIEW_TOKEN_BUCKET_SECONDS = 12 * 3_600;
 
 interface MediaPreflight {
   readonly writable: boolean;
+  readonly readOnly?: readonly string[];
   readonly settings: Readonly<Record<string, MediaSettingState>>;
 }
 
@@ -296,8 +297,8 @@ function cachedPreflight<T>(probe: () => Promise<T>) {
 async function dramaPreflight(context: Context): Promise<DramaPreflightSummary> {
   const python = await hostPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")));
   const adapterConfig = await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command });
-  const { writable, states } = await readMediaSettings(context, DRAMA_ADAPTER_CREDENTIALS);
-  return { python: python.probe, adapterConfig, adapters: dramaAdapterStatuses(states), writable, settings: states };
+  const { writable, states, readOnly } = await readMediaSettings(context, DRAMA_ADAPTER_CREDENTIALS);
+  return { python: python.probe, adapterConfig, adapters: dramaAdapterStatuses(states), writable, ...(readOnly ? { readOnly } : {}), settings: states };
 }
 
 async function commandExistsOnPath(
@@ -308,24 +309,6 @@ async function commandExistsOnPath(
   const locator = platform === "win32" ? "where" : "which";
   const output = await probeCommand(locator, [name]);
   return output !== undefined && output.trim() !== "";
-}
-
-/** Mirror vendored `tts.py:213-214`: IndexTTS endpoint must be an `http(s)` URL with a hostname and no `@` in netloc. */
-function isValidIndexTtsEndpoint(raw: string | undefined): boolean {
-  const value = (raw ?? "").trim();
-  if (value === "") return false;
-  const schemeEnd = value.indexOf("://");
-  if (schemeEnd < 0) return false;
-  const rest = value.slice(schemeEnd + 3);
-  const authorityEnd = rest.search(/[/?#]/u);
-  const netloc = authorityEnd < 0 ? rest : rest.slice(0, authorityEnd);
-  if (netloc.includes("@")) return false;
-  try {
-    const parsed = new URL(value);
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname !== "";
-  } catch {
-    return false;
-  }
 }
 
 async function isRegularFile(path: string): Promise<boolean> {
@@ -389,7 +372,7 @@ export async function probeVideoPreflight(options: {
       : hasMlxWhisper ? "mlx_whisper"
         : whisperCliReady ? "whisper-cli"
           : undefined;
-  const { writable, states, resolve } = await readMediaSettings(options.context, VIDEO_RECAP_SETTINGS, env);
+  const { writable, states, readOnly } = await readMediaSettings(options.context, VIDEO_RECAP_SETTINGS, env);
   const configured = (name: string) => states[name]?.configured === true;
   const openaiApiKey = configured("OPENAI_API_KEY");
   const openaiAuto = openaiApiKey && configured("TTS_API_URL");
@@ -400,10 +383,10 @@ export async function probeVideoPreflight(options: {
     ffprobe: { ok: ffprobeOutput !== undefined },
     tts: {
       local: { ok: localTtsEngine !== undefined, engine: localTtsEngine },
-      fish: configured("FISH_API_KEY") || configured("FISH_AUDIO_API_KEY"),
+      fish: (configured("FISH_API_KEY") || configured("FISH_AUDIO_API_KEY")) && (states.FISH_TTS_URL?.source === undefined || configured("FISH_TTS_URL")),
       openai: openaiAuto,
       openaiApiKey,
-      indexTts: isValidIndexTtsEndpoint(await resolve("INDEX_TTS_ENDPOINT")),
+      indexTts: configured("INDEX_TTS_ENDPOINT"),
       indexTtsVoice: configured("INDEX_TTS_VOICE")
     },
     asr: {
@@ -411,6 +394,7 @@ export async function probeVideoPreflight(options: {
       remote: configured("ASR_API_URL") && configured("ASR_API_KEY")
     },
     writable,
+    ...(readOnly ? { readOnly } : {}),
     settings: states,
     hostOnlyKeys: VIDEO_RECAP_SETTINGS.filter((name) => configured(name) && states[name]?.secret)
   };
@@ -440,7 +424,7 @@ async function updateMediaSetting(context: Context, request: Request, reset: () 
     return jsonResponse(200, { writable, settings: states });
   } catch (error) {
     // Provider errors may contain values. Never pass them to the generic route logger.
-    if (error instanceof MediaSettingError) throw new WorkspaceHttpError(error.status, error.code, error.message);
+    if (error instanceof MediaSettingError) throw error;
     throw new WorkspaceHttpError(500, "media-setting-failed", "无法更新 DSH 媒体配置，请检查凭据存储。");
   }
 }
@@ -1386,7 +1370,8 @@ function mapFsError(error: unknown): WorkspaceHttpError | undefined {
 }
 
 function errorToFetchResponse(context: Context, error: unknown): Response {
-  const mapped = error instanceof WorkspaceHttpError ? error : mapFsError(error);
+  const mapped = error instanceof MediaSettingError ? new WorkspaceHttpError(error.status, error.code, error.message)
+    : error instanceof WorkspaceHttpError ? error : mapFsError(error);
   if (mapped === undefined) context.logger("oh-story").error("workspace route failed", error);
   return jsonResponse(mapped?.status ?? 500, errorBody(mapped));
 }

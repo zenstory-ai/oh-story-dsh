@@ -124,6 +124,7 @@ function createHarness(
   const live = new Set(options.live ?? ["sess-1"]);
   const lookupResolve = vi.fn(options.lookup ?? (async (id: string) => id === "sess-1" ? agent : undefined));
   const events = new EventEmitter();
+  const logError = vi.fn();
   const context = {
     get: (key: string) => key === "credentials" ? options.credentials : key === "agents" ? { get: (id: string) => live.has(id) ? agent : undefined } : key === "clientModules" ? options.clientModules : undefined,
     effect: (fn: () => (() => void | Promise<void>) | void) => {
@@ -141,7 +142,7 @@ function createHarness(
       if (deps.length === 1 && deps[0] === "connection") callback({ connection, effect: context.effect });
       return Promise.resolve();
     },
-    logger: () => ({ error: vi.fn() }),
+    logger: () => ({ error: logError }),
     typert: {
       lookups: new Map([["agent", { resolve: lookupResolve }]])
     },
@@ -215,7 +216,7 @@ function createHarness(
     return { status: res.status, headers: responseHeaders, body };
   }
 
-  return { invoke, invokeApi, events, previewSecret, connection, fetchRoutes, indexInjectListeners, requestListeners, dispose, lookupResolve, live };
+  return { invoke, invokeApi, events, logError, previewSecret, connection, fetchRoutes, indexInjectListeners, requestListeners, dispose, lookupResolve, live };
 }
 
 describe("workspace route security, media, scanning, and preflight", () => {
@@ -566,6 +567,18 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect((await update("save", "DEEPSEEK_API_KEY", "private-key")).status).toBe(400);
     expect((await update("invalid", "OPENAI_API_KEY")).status).toBe(400);
     expect((await update("save", "OPENAI_API_KEY", " ")).status).toBe(400);
+    await harness.dispose();
+  });
+
+  it("does not send credential lookup failures to the route logger or the browser", async () => {
+    const { service } = mediaCredentials();
+    service.describe = async () => { throw new Error("provider echoed private-key"); };
+    const harness = createHarness(".", makeLocalFs("."), { credentials: service });
+    const res = await harness.invokeApi("GET", "/api/oh-story/video-preflight");
+    expect(res.status).toBe(500);
+    expect(harness.logError).not.toHaveBeenCalled();
+    expect(res.body.toString()).toContain("oh-story/media-setting-read-failed");
+    expect(res.body.toString()).not.toContain("private-key");
     await harness.dispose();
   });
 

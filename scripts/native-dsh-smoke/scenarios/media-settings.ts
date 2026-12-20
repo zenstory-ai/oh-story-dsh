@@ -45,4 +45,7 @@ export const mediaSettingsScenario = browserScenario<SmokeWorld>("media-settings
   await row.getByRole("button", { name: "移除 OPENAI_API_KEY" }).click();
   await row.getByText(original, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   await check(false);
+  const model = panel.locator('[data-media-setting="TTS_MODEL"]');
+  await model.getByRole("button", { name: /^(设置|编辑) TTS_MODEL$/u }).click();
+  if (await model.locator('input[type="text"]').inputValue() !== "") throw new Error("Editing prefilled a model name.");
 });

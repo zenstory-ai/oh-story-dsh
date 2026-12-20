@@ -55,7 +55,7 @@ export function VideoEnvironmentReport({ preflight }: { readonly preflight: Vide
     <details className="oh-media-settings">
       <summary>配置语音合成与转写</summary>
       {Object.entries(preflight.settings).map(([name, state]) =>
-        <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable} />
+        <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} />
       )}
     </details>
     <MediaSettingsHelp writable={preflight.writable} />

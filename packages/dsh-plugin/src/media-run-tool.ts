@@ -32,7 +32,7 @@ import { defineTool, ToolArgsError, type PreToolDecision, type ToolDefinition, t
 import { OH_STORY_MEDIA_RUN_TOOL_NAME, redactCredentials } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "./drama-adapters.js";
 import { DRAMA_PYTHON, hostPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
-import { ASR_SETTINGS, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
+import { ASR_SETTINGS, checkDramaAdapterSource, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
 import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
 
 export { OH_STORY_MEDIA_RUN_TOOL_NAME };
@@ -168,6 +168,7 @@ export function createOhStoryMediaRunTool(
       if (cwd === undefined) throw new ToolArgsError(["The Session has no working directory."]);
       const script = scriptById(scripts, args.script);
       const hostEnv = env();
+      if (script.id === "short-drama-produce/production_tool.py") await checkDramaAdapterSource(exec.agent?.ctx, hostEnv);
       const argv = mediaRunArguments(script, args.args, hostEnv);
       const runtime = subprocess();
       const python = await hostPython(script.python, subprocessCommandOutput(runtime, cwd));

@@ -63,7 +63,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 
 ## 媒体 API 与本地依赖
 
-DeepSeek 对话模型负责文字创作。短剧在「制作详情」展开供应商，视频解说在「制作详情 → 运行环境」展开「配置语音合成与转写」，即可保存和移除媒体 Key、模型名或接口地址。配置由本机 DSH 凭据存储管理，所有项目共享。DSH「设置 → 模型」里保存的同名 Key（如 `OPENAI_API_KEY`）自动生效，修改和移除会影响使用同名配置的模型与工作台。保存项立即覆盖同名启动环境变量，移除后恢复环境变量。工作台只显示状态与来源。请只使用可信的供应商地址。宿主未加载凭据服务时，请在启动 DSH 前设置环境变量。
+DeepSeek 对话模型负责文字创作。短剧在「制作详情」展开供应商，视频解说在「制作详情 → 运行环境」展开「配置语音合成与转写」，即可保存和移除媒体 Key、模型名或接口地址。配置由本机 DSH 凭据存储管理，所有项目共享。DSH「设置 → 模型」里保存的同名 Key（如 `OPENAI_API_KEY`）自动生效，修改和移除会影响使用同名配置的模型与工作台。保存项立即覆盖同名启动环境变量，移除后恢复环境变量。工作台只显示状态与来源。短剧地址须用 HTTPS。视频解说可选填 `TTS_MODEL`、`FISH_MODEL` 和 `ASR_MODEL`。若服务地址来自项目 `.env` 而 Key 来自项目外，请先在工作台保存可信地址，或在启动前显式导出地址。宿主未加载凭据服务时，请在启动 DSH 前设置环境变量。
 
 - **短剧媒体生成（可选）**：需本机安装 Python 3.9+，合成成片另需 `ffmpeg`/`ffprobe`。按需配置以下项目。图片 `OPENAI_API_KEY` + `OPENAI_IMAGE_MODEL`（或任务 `parameters.model`，`openai-image`）；视频 `ARK_API_KEY` + `SEEDANCE_MODEL`（Seedance）或 `MINIMAX_API_KEY` + `MINIMAX_VIDEO_MODEL`（MiniMax H3）；语音 `MINIMAX_API_KEY`；音乐 `MINIMAX_API_KEY` + `MINIMAX_MUSIC_MODEL`（或任务 `parameters.model`）。DSH 会把名字含 `KEY`/`TOKEN`/`SECRET`/`PASSWORD` 的变量从 Agent 的 shell 中清掉，生成时由插件工具 `oh_story_media_run` 把 Key 只传给内置生成脚本的子进程（每次运行需确认，「完全访问」模式除外）。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义外部适配器或声明 `reference_roles`，将 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向自定义配置文件即可。
 - **视频解说依赖（按需）**：1.1.0 默认本地优先，基础流程只需本机安装 Python 3.10+ 与可在 `PATH` 中调用的 `ffmpeg`/`ffprobe`；人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包，首次下载开源模型权重前 Agent 会先征得同意；如需云端转写或配音，按需设置 `ASR_API_URL`/`ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY` 或 `INDEX_TTS_ENDPOINT`，这些 Key 同样经 `oh_story_media_run` 传给配音与转写脚本。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。

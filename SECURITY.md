@@ -16,7 +16,7 @@ Vulnerabilities in DeepSeek Harness itself belong to the
 
 ## Trust boundary
 
-`@oh-story/dsh` runs as a Cordis plugin inside a DSH process. DSH owns models, credentials, sandbox policy, tool permissions, and approvals. The plugin opens no network listener of its own and starts no second agent runtime. Media preflight reports readiness and source without returning values. The authenticated media settings route accepts only allowlisted names. DSH stores these settings across projects and may share them with model profiles. Use trusted provider endpoints, as the local media scripts can send credentials to those endpoints.
+`@oh-story/dsh` runs as a Cordis plugin inside a DSH process. DSH owns models, credentials, sandbox policy, tool permissions, and approvals. The plugin opens no network listener of its own and starts no second agent runtime. Media preflight reports readiness and source without returning values. The authenticated media settings route accepts only allowlisted names. DSH stores these settings across projects and may share them with model profiles. Use trusted provider endpoints, as the local media scripts can send credentials to those endpoints. The media tool refuses to send a key from outside the project to an endpoint supplied by the project’s `.env`. It also rejects `OH_STORY_DRAMA_ADAPTER_CONFIG` from that file. Explicitly export a trusted adapter configuration path before starting DSH.
 
 The plugin registers `/api/oh-story/*` on DSH Connection and serves isolated game previews under `/oh-story/game-preview/`.
 

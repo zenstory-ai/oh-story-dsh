@@ -70,7 +70,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 
 DeepSeek 负责写剧本、分镜和提示词；生成图片、视频、配音与配乐时，`short-drama-produce` 调用对应供应商接口（本机需安装 Python 3.9+，合成成片另需 `ffmpeg`/`ffprobe`）。不配视频 Key 也能写完五份文档并出关键帧图片。
 
-打开短剧「制作详情」，展开供应商即可保存或移除 Key、模型名和接口地址。视频解说的配音和转写在「制作详情 → 运行环境 → 配置语音合成与转写」里设置。**配置保存在本机 DSH 凭据存储，所有项目共享。** DSH「设置 → 模型」里保存的同名 Key（如 `OPENAI_API_KEY`）会自动生效。修改或移除会影响所有使用同名配置的工作台和模型。保存后立即覆盖同名启动环境变量，移除后恢复环境变量，无需重启。工作台只显示配置状态和来源。请只填写可信的供应商地址，生成请求可能会向该地址发送 Key。
+打开短剧「制作详情」，展开供应商即可保存或移除 Key、模型名和接口地址。视频解说的配音和转写在「制作详情 → 运行环境 → 配置语音合成与转写」里设置。**配置保存在本机 DSH 凭据存储，所有项目共享。** DSH「设置 → 模型」里保存的同名 Key（如 `OPENAI_API_KEY`）会自动生效。修改或移除会影响所有使用同名配置的工作台和模型。保存后立即覆盖同名启动环境变量，移除后恢复环境变量，无需重启。工作台只显示配置状态和来源。请只填写可信的供应商地址，生成请求可能会向该地址发送 Key。短剧地址须用 HTTPS。若地址来自项目 `.env` 而 Key 来自项目外，请在工作台保存可信地址或在启动 DSH 前显式导出地址，否则脚本会停止。
 
 | 能力 | 供应商 | 必需配置 | 可选配置 |
 | --- | --- | --- | --- |
@@ -95,7 +95,7 @@ DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 A
 <details>
 <summary>配置视频解说本地依赖（Python / ffmpeg）</summary>
 
-视频解说 1.1.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情 → 运行环境」中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
+视频解说 1.1.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情 → 运行环境」中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
 
 </details>
 

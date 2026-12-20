@@ -10,7 +10,7 @@ Status: implemented
 
 产品只以 `@oh-story/dsh` 原生插件运行，由已有的 DSH 进程加载 Host 与 Browser 入口。[边界检查](../../../../scripts/check-dsh-boundary.ts) 扫描 `packages/` 和 `scripts/` 的非插件代码，约束 `@deepseek-ai/*` 导入范围。[构建脚本](../../../../scripts/build-dsh-plugin.ts) 拒绝已知的独立运行时标记。
 
-DSH 管理模型凭据。插件的 `oh_story_media_run` 为允许的媒体脚本读取所需宿主环境变量，经 DSH 子进程接口明确传入，并脱敏输出。此边界详见 [媒体 Key 决策](../feature/2026-12-13-media-keys-through-plugin-tool.md)。
+DSH 管理模型凭据。插件的 `oh_story_media_run` 从 DSH 凭据服务或宿主环境读取允许的媒体脚本所需配置，经 DSH 子进程接口明确传入，并脱敏输出。详见[媒体脚本工具](../feature/2026-12-13-media-keys-through-plugin-tool.md)与[工作台配置](../feature/2026-12-20-media-credentials-in-workbench.md)。
 
 ## Alternatives considered
 

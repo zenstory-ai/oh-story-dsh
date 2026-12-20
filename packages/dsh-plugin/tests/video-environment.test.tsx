@@ -10,6 +10,8 @@ const missing: VideoPreflight = {
   writable: false,
   settings: {
     FISH_API_KEY: { configured: false, secret: true },
+    TTS_MODEL: { configured: false, secret: false },
+    ASR_MODEL: { configured: false, secret: false },
     TTS_API_URL: { configured: false, secret: false }
   },
   python: { ok: false, version: "3.9.6", minimum: "3.10" },
@@ -149,6 +151,7 @@ describe("video runtime check (v0.8.0)", () => {
       return Promise.resolve(Response.json({
         ...missing,
         writable: true,
+        readOnly: ["ASR_MODEL"],
         settings: {
           ...missing.settings,
           FISH_API_KEY: { configured: true, source: savedKey ? "stored" : "environment", secret: true }
@@ -189,6 +192,10 @@ describe("video runtime check (v0.8.0)", () => {
       expect(mutations[1]).toEqual({ action: "remove", name: "FISH_API_KEY" });
       expect(other.querySelector("output")?.textContent).toBe("环境变量");
 
+      expect(host.querySelector('[data-media-setting="ASR_MODEL"] button')).toBeNull();
+      const model = host.querySelector('[data-media-setting="TTS_MODEL"]')!;
+      act(() => { model.querySelector<HTMLButtonElement>("button")!.click(); });
+      expect(model.querySelector('input[type="text"]')).not.toBeNull();
       const endpoint = host.querySelector('[data-media-setting="TTS_API_URL"]')!;
       act(() => { endpoint.querySelector<HTMLButtonElement>('button[aria-label="设置 TTS_API_URL"]')!.click(); });
       expect(endpoint.querySelector('input[type="text"]')).not.toBeNull();

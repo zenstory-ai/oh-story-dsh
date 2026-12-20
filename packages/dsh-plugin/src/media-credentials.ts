@@ -14,20 +14,25 @@
  * or remove the allowlisted names below.
  */
 import type { Context } from "@deepseek-ai/cordis";
-import type { CredentialInfo, CredentialProvider, CredentialRef } from "@deepseek-ai/dsh-credentials";
+import type { CredentialProvider, CredentialRef } from "@deepseek-ai/dsh-credentials";
 import { visibleToAgentShell } from "./credential-env.js";
-import { DRAMA_ADAPTER_CREDENTIALS } from "./drama-adapters.js";
+import { DRAMA_ADAPTER_CREDENTIALS, DRAMA_ADAPTER_CONFIG_ENV } from "./drama-adapters.js";
 
 /** Video Recap variables the workbench reports: cloud TTS (`tts.py`) and remote ASR (`transcribe.py`). */
 export const TTS_SETTINGS = [
   "FISH_API_KEY",
   "FISH_AUDIO_API_KEY",
+  "FISH_MODEL",
+  "FISH_TTS_MODEL",
+  "FISH_VOICE_ID",
+  "FISH_TTS_URL",
   "OPENAI_API_KEY",
   "TTS_API_URL",
+  "TTS_MODEL",
   "INDEX_TTS_ENDPOINT",
   "INDEX_TTS_VOICE"
 ] as const;
-export const ASR_SETTINGS = ["ASR_API_URL", "ASR_API_KEY"] as const;
+export const ASR_SETTINGS = ["ASR_API_URL", "ASR_API_KEY", "ASR_MODEL"] as const;
 export const VIDEO_RECAP_SETTINGS = [...TTS_SETTINGS, ...ASR_SETTINGS];
 
 /** Every name the workbench may read, write or remove; anything else is refused. */
@@ -43,15 +48,16 @@ export type MediaSettingSource = "stored" | "environment";
 
 export interface MediaSettingState {
   readonly configured: boolean;
-  /** Absent while unconfigured. */
+  /** An unusable endpoint retains its source so a saved override can still be removed. */
   readonly source?: MediaSettingSource;
   /** True for names DSH scrubs from the Agent's shell (`*KEY*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*`). */
   readonly secret: boolean;
 }
 
 export interface MediaSettings {
-  /** True when DSH's credential service is mounted, so the workbench can save values. */
+  /** True if any requested setting can be edited. */
   readonly writable: boolean;
+  readonly readOnly?: readonly string[];
   readonly states: Readonly<Record<string, MediaSettingState>>;
   /** Current value of one allowlisted name, for a child process only. */
   readonly resolve: (name: string) => Promise<string | undefined>;
@@ -62,83 +68,144 @@ function present(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value;
 }
 
-function credentials(ctx: Context | undefined): CredentialProvider | undefined {
+/** Do not disclose provider exceptions or switch accounts when a lookup fails. */
+async function readCredential<T>(read: () => T | Promise<T>): Promise<T> {
   try {
-    return ctx?.get("credentials");
+    return await read();
   } catch {
-    return undefined;
+    throw new MediaSettingError(500, "media-setting-read-failed", "无法读取 DSH 媒体配置，请检查凭据服务。");
   }
 }
 
-function sourceOf(info: CredentialInfo): MediaSettingSource {
-  return info.source === "file" ? "stored" : "environment";
+// The DSH subprocess inherits ordinary environment variables even if omitted from its explicit env.
+// Never let the project choose where a credential from outside that project will be sent.
+const ENDPOINT_KEYS: Readonly<Record<string, readonly string[]>> = {
+  OPENAI_BASE_URL: ["OPENAI_API_KEY"],
+  SEEDANCE_BASE_URL: ["ARK_API_KEY"],
+  MINIMAX_BASE_URL: ["MINIMAX_API_KEY"],
+  MINIMAX_VIDEO_BASE_URL: ["MINIMAX_API_KEY"],
+  FISH_TTS_URL: ["FISH_API_KEY", "FISH_AUDIO_API_KEY"],
+  TTS_API_URL: ["OPENAI_API_KEY"],
+  ASR_API_URL: ["ASR_API_KEY"],
+  INDEX_TTS_ENDPOINT: []
+};
+
+function validEndpoint(name: string, value: string): boolean {
+  if (!/^https?:\/\/[^/?#]+/iu.test(value) || /[\s\\]/u.test(value) || /^https?:\/\/[^/?#]*@/iu.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.hostname !== "" && (!name.endsWith("_BASE_URL") || url.protocol === "https:");
+  } catch {
+    return false;
+  }
 }
 
-/**
- * Read the named settings once for one request. With a credential service the service is
- * authoritative, as `resolveCredentialRef` makes it for DSH's own adapters; otherwise the launch
- * environment answers.
- */
+function untrustedEndpoint(name: string, sources: Map<string, string | undefined>): boolean {
+  return sources.get(name) === "project-env" && ENDPOINT_KEYS[name]!.some((key) => sources.has(key) && sources.get(key) !== "project-env");
+}
+
+async function launchSource(ctx: Context | undefined, name: string) {
+  return readCredential(() => {
+    const launch = ctx?.get("launchEnvironment") as { get(key: string): { source: string } | undefined } | undefined;
+    return launch?.get(name)?.source;
+  });
+}
+
+export async function checkDramaAdapterSource(ctx: Context | undefined, env: NodeJS.ProcessEnv): Promise<void> {
+  if (env[DRAMA_ADAPTER_CONFIG_ENV] && await launchSource(ctx, DRAMA_ADAPTER_CONFIG_ENV) === "project-env") {
+    throw new MediaSettingError(409, "media-setting-untrusted", `请在启动 DSH 前显式设置 ${DRAMA_ADAPTER_CONFIG_ENV}，不能由项目 .env 指定适配器。`);
+  }
+}
+
+async function resolveOne(service: CredentialProvider | undefined, name: string, env: NodeJS.ProcessEnv) {
+  return service === undefined ? { value: env[name], source: undefined }
+    : readCredential(() => service.resolve(name as CredentialRef));
+}
+
+/** Describe keys without resolving them. Only endpoints need their actual value for validation. */
 export async function readMediaSettings(
   ctx: Context | undefined,
   names: readonly string[] = MEDIA_SETTING_NAMES,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<MediaSettings> {
-  const service = credentials(ctx);
+  const service = await readCredential(() => ctx?.get("credentials"));
   const states: Record<string, MediaSettingState> = {};
+  const readOnly: string[] = [];
+  const sources = new Map<string, string | undefined>();
+  const resolve = async (name: string) => {
+    if (!names.includes(name)) throw new MediaSettingError(400, "media-setting-unknown", "该配置项不在本次检查范围内。");
+    return present((await resolveOne(service, name, env))?.value);
+  };
   await Promise.all(names.map(async (name) => {
     checkedName(name);
     const secret = !visibleToAgentShell(name);
-    if (service === undefined) {
-      states[name] = present(env[name]) === undefined ? { configured: false, secret } : { configured: true, source: "environment", secret };
-      return;
-    }
-    const info = await service.describe(name as CredentialRef);
-    states[name] = info.configured ? { configured: true, source: sourceOf(info), secret } : { configured: false, secret };
+    const info = service === undefined ? undefined : await readCredential(() => service.describe(name as CredentialRef));
+    if (info?.writable === false) readOnly.push(name);
+    const configured = info?.configured ?? (present(env[name]) !== undefined);
+    if (configured) sources.set(name, info?.source ?? await launchSource(ctx, name));
+    states[name] = configured ? { configured, source: info?.source === "file" ? "stored" : "environment", secret } : { configured, secret };
   }));
-  return {
-    writable: service !== undefined,
-    states,
-    async resolve(name) {
-      if (!names.includes(name)) throw new MediaSettingError(400, "media-setting-unknown", "该配置项不在本次检查范围内。");
-      if (service === undefined) return present(env[name]);
-      return present((await service.resolve(name as CredentialRef))?.value);
+  for (const name of sources.keys()) {
+    if (ENDPOINT_KEYS[name] && (untrustedEndpoint(name, sources) || !validEndpoint(name, await resolve(name) ?? ""))) {
+      states[name] = { ...states[name]!, configured: false };
     }
-  };
+  }
+  return { writable: service !== undefined && readOnly.length < names.length, ...(readOnly.length ? { readOnly } : {}), states, resolve };
 }
 
-/** Resolve the named values for one child process; unset names are left out. */
+/** Resolve each value and its source together for this run, independent of cached preflight results. */
 export async function resolveMediaSettings(
   ctx: Context | undefined,
   names: readonly string[],
   env: NodeJS.ProcessEnv = process.env
 ): Promise<Record<string, string>> {
-  const service = credentials(ctx);
-  const values = await Promise.all(names.map(async (name) => {
+  const service = await readCredential(() => ctx?.get("credentials"));
+  const sources = new Map<string, string | undefined>();
+  const values: Record<string, string> = {};
+  await Promise.all(names.map(async (name) => {
     checkedName(name);
-    const value = service === undefined ? present(env[name]) : present((await service.resolve(name as CredentialRef))?.value);
-    return value === undefined ? [] : [[name, value] as const];
+    const entry = await resolveOne(service, name, env);
+    const value = present(entry?.value);
+    if (value !== undefined) {
+      values[name] = value;
+      sources.set(name, entry?.source ?? await launchSource(ctx, name));
+    } else if (ENDPOINT_KEYS[name] && present(env[name]) !== undefined) {
+      // Even a provider returning no override cannot remove a URL inherited by the subprocess.
+      sources.set(name, await launchSource(ctx, name));
+    }
   }));
-  return Object.fromEntries(values.flat());
+  for (const name of sources.keys()) {
+    if (!ENDPOINT_KEYS[name]) continue;
+    if (untrustedEndpoint(name, sources)) {
+      throw new MediaSettingError(409, "media-setting-untrusted", `请在工作台保存可信的 ${name}，不能将宿主 Key 发往项目 .env 指定的地址。`);
+    }
+    if (!validEndpoint(name, values[name] ?? env[name] ?? "")) {
+      throw new MediaSettingError(400, "media-setting-invalid", `请检查 ${name} 的服务地址。`);
+    }
+  }
+  return values;
 }
 
 export class MediaSettingError extends Error {
-  constructor(readonly status: 400 | 409, readonly code: string, message: string) {
+  constructor(readonly status: 400 | 409 | 500, readonly code: string, message: string) {
     super(message);
   }
 }
 
-function checkedName(name: unknown): string {
+function checkedName(name: unknown): CredentialRef {
   if (typeof name !== "string" || !MEDIA_SETTING_NAMES.includes(name)) {
     throw new MediaSettingError(400, "media-setting-unknown", "只能设置工作台列出的媒体配置项。");
   }
-  return name;
+  return name as CredentialRef;
 }
 
-function requireService(ctx: Context | undefined): CredentialProvider {
-  const service = credentials(ctx);
+async function requireService(ctx: Context | undefined, ref: CredentialRef): Promise<CredentialProvider> {
+  const service = await readCredential(() => ctx?.get("credentials"));
   if (service === undefined) {
     throw new MediaSettingError(409, "credentials-unavailable", "当前 DSH 没有加载凭据存储，无法在工作台保存；请在启动 DSH 前设置环境变量。");
+  }
+  if (!(await readCredential(() => service.describe(ref))).writable) {
+    throw new MediaSettingError(409, "media-setting-read-only", "当前 DSH 凭据服务不允许修改此项。");
   }
   return service;
 }
@@ -152,11 +219,16 @@ export async function saveMediaSetting(ctx: Context | undefined, name: unknown, 
   if (value.length > MAX_VALUE_LENGTH || /\p{Cc}/u.test(value)) {
     throw new MediaSettingError(400, "media-setting-invalid", "值包含换行或控制字符，或长度超过 4096。");
   }
-  await requireService(ctx).set(ref as CredentialRef, trimmed);
+  if (ENDPOINT_KEYS[ref] && !validEndpoint(ref, trimmed)) {
+    throw new MediaSettingError(400, "media-setting-invalid", "请输入不含用户名和密码的有效服务地址，短剧接口须使用 HTTPS。");
+  }
+  const service = await requireService(ctx, ref);
+  await service.set(ref, trimmed);
 }
 
 /** Remove one allowlisted value from DSH's credential store; an environment value then applies again. */
 export async function removeMediaSetting(ctx: Context | undefined, name: unknown): Promise<void> {
   const ref = checkedName(name);
-  await requireService(ctx).unset(ref as CredentialRef);
+  const service = await requireService(ctx, ref);
+  await service.unset(ref);
 }

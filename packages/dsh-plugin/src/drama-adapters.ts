@@ -311,6 +311,7 @@ export function dramaAdapterStatuses(states: Readonly<Record<string, MediaSettin
   const shellBlind = (name: string): boolean => states[name]?.secret === true || states[name]?.source === "stored" || !visibleToAgentShell(name);
   return DRAMA_ADAPTERS.map((adapter) => {
     const missing = adapter.requiredEnv.filter((name) => !configured(name));
+    missing.push(...adapter.optionalEnv.filter((name) => states[name]?.source !== undefined && !configured(name)));
     const hostOnly = adapter.requiredEnv.filter((name) => configured(name) && shellBlind(name));
     const descriptors = ADAPTER_OPTIONAL_ENV_NOTES[adapter.name];
     const optionalEnv = adapter.optionalEnv.map((name) => {

@@ -45,7 +45,7 @@ export function MediaSettingEditor({ name, state, writable, label, note }: {
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const source = !state.configured ? "未配置" : state.source === "stored" ? "已保存到 DSH" : "环境变量";
+  const source = state.source === undefined ? "未配置" : state.source === "stored" ? "已保存到 DSH" : "环境变量";
   const publicLabel = label ?? name;
   useEffect(() => { if (editing) input.current?.focus(); }, [editing]);
 
@@ -76,7 +76,7 @@ export function MediaSettingEditor({ name, state, writable, label, note }: {
     <div className="oh-media-setting-summary">
       {publicLabel !== name && <strong>{publicLabel}</strong>}
       <code>{name}</code>
-      <output aria-live="polite">{source}</output>
+      <output aria-live="polite">{source}{!state.configured && state.source && " · 请设置有效的可信地址"}{!writable && " · 只读"}</output>
       {writable && <button
         type="button" ref={trigger} aria-expanded={editing}
         aria-label={`${state.configured ? "编辑" : "设置"} ${name}`}
@@ -111,7 +111,7 @@ export function MediaSettingEditor({ name, state, writable, label, note }: {
         >移除</button>}
         <button type="button" disabled={pending} onClick={() => { setEditing(false); trigger.current?.focus(); }}>取消</button>
       </div>
-      {failed && <div role="alert">配置未能更新，请检查输入后重试。</div>}
+      {failed && <div role="alert">配置未能更新，请检查输入后重试。{(name.endsWith("_URL") || name.endsWith("_ENDPOINT")) && "请输入不含用户名和密码的 HTTP(S) 地址，短剧接口须使用 HTTPS。"}</div>}
     </form>}
   </div>;
 }

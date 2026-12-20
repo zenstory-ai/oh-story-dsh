@@ -10,8 +10,9 @@ Status: implemented
 
 - 短剧按供应商展开必需和可选配置，视频解说在运行环境展开配音与转写配置。密码框输入 Key，文本框输入模型名、地址等选项，重新编辑时一律留空。界面说明同名配置跨项目共享，DeepSeek 对话模型本身不生成媒体。
 - 通过 DSH `connection.fetch.register` 挂载 `POST /api/oh-story/media-settings`。宿主 `0.3.0-rc.4` 的 `ConnectionFetchMethod` 只允许 GET、HEAD、POST。请求用 JSON 的 `action` 区分保存和移除。Host 只接受内置短剧适配器和视频解说列出的名称，拒绝空值、控制字符和超过 4096 个字符的值。服务错误不带原始异常返回或写入路由日志。
-- `media-credentials.ts` 通过 `ctx.get("credentials")` 调用 DSH 的凭据服务。按名称保存的引用优先于启动环境，移除后恢复下层来源。宿主缺少该服务时只读环境变量。预检只向浏览器报告配置状态、来源、是否为密钥及是否可写，不回传值或掩码预览。IndexTTS 地址仅在 Host 校验。写入成功和 `credentials/reference-updated` 事件均使两类预检缓存失效。
-- 沿用[媒体脚本工具与审批](2026-12-13-media-keys-through-plugin-tool.md)。`oh_story_media_run` 每次执行重新解析脚本所需的设置，通过 DSH 子进程的显式环境传入。配音和转写使用各自的名称清单。输出遮蔽密钥值，保留非密钥模型名等诊断信息。
+- `media-credentials.ts` 通过 `ctx.get("credentials")` 调用 DSH 的凭据服务。按名称保存的引用优先于启动环境，移除后恢复下层来源。宿主缺少该服务时只读环境变量。读取失败时停止操作，避免切换到其他账号。界面和 Host 都遵守每个引用的写权限。预检只向浏览器报告配置状态、来源、是否为密钥及是否可写，不回传值或掩码预览。服务地址由 Host 校验，短剧要求 HTTPS，配音和转写允许 HTTP(S)，均拒绝含登录信息的地址。写入成功和 `credentials/reference-updated` 事件均使两类预检缓存失效。
+- 沿用[媒体脚本工具与审批](2026-12-13-media-keys-through-plugin-tool.md)。`oh_story_media_run` 每次执行重新解析脚本所需的设置，通过 DSH 子进程的显式环境传入。配音和转写使用各自的名称清单，包括 `TTS_MODEL`、`FISH_MODEL`、`FISH_TTS_MODEL` 和 `ASR_MODEL`。输出遮蔽密钥值，保留非密钥模型名等诊断信息。
+- DSH 子进程默认继承普通环境变量。工具在启动脚本前检查每项来源，拒绝将项目外的 Key 发往项目 `.env` 指定的地址，也拒绝由项目 `.env` 指定 `OH_STORY_DRAMA_ADAPTER_CONFIG`。工作台保存或启动前显式导出的可信地址可以覆盖项目地址。
 
 ## Alternatives considered
 

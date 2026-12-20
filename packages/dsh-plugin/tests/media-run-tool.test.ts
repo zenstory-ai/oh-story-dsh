@@ -108,8 +108,8 @@ describe("oh_story_media_run", () => {
   it("forwards only the settings each script reads", () => {
     const byId = new Map(MEDIA_RUN_SCRIPTS.map((script) => [script.id, script]));
     expect(byId.get("short-drama-produce/production_tool.py")?.credentials).toEqual(DRAMA_ADAPTER_CREDENTIALS);
-    expect(byId.get("video-recap/tts.py")?.credentials).toEqual(["FISH_API_KEY", "FISH_AUDIO_API_KEY", "OPENAI_API_KEY", "TTS_API_URL", "INDEX_TTS_ENDPOINT", "INDEX_TTS_VOICE"]);
-    expect(byId.get("video-recap/transcribe.py")?.credentials).toEqual(["ASR_API_URL", "ASR_API_KEY"]);
+    expect(byId.get("video-recap/tts.py")?.credentials).toEqual(["FISH_API_KEY", "FISH_AUDIO_API_KEY", "FISH_MODEL", "FISH_TTS_MODEL", "FISH_VOICE_ID", "FISH_TTS_URL", "OPENAI_API_KEY", "TTS_API_URL", "TTS_MODEL", "INDEX_TTS_ENDPOINT", "INDEX_TTS_VOICE"]);
+    expect(byId.get("video-recap/transcribe.py")?.credentials).toEqual(["ASR_API_URL", "ASR_API_KEY", "ASR_MODEL"]);
     expect([...byId.keys()]).toEqual(["short-drama-produce/production_tool.py", "video-recap/tts.py", "video-recap/transcribe.py"]);
   });
 
@@ -120,16 +120,31 @@ describe("oh_story_media_run", () => {
     stored.set("INDEX_TTS_VOICE", "demo-voice");
     stored.set("ASR_API_URL", "https://asr.example");
     stored.set("ASR_API_KEY", "asr-secret");
+    stored.set("ASR_MODEL", "asr-model");
+    stored.set("TTS_MODEL", "tts-model");
+    stored.set("FISH_MODEL", "fish-model");
     const spawned: SubprocessSpawnSpec[] = [];
     const scripts = MEDIA_RUN_SCRIPTS.slice(1).map((script) => ({ ...probeScript(script.credentials), id: script.id }));
     const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => process.env, scripts);
     const run = (script: string) => tool.execute({ script, args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
     await run("video-recap/tts.py");
     expect(spawned.at(-1)?.env).toEqual({
-      TTS_API_URL: "https://speech.example", INDEX_TTS_ENDPOINT: "https://index.example", INDEX_TTS_VOICE: "demo-voice"
+      TTS_API_URL: "https://speech.example", TTS_MODEL: "tts-model", FISH_MODEL: "fish-model", INDEX_TTS_ENDPOINT: "https://index.example", INDEX_TTS_VOICE: "demo-voice"
     });
     expect(JSON.stringify(await run("video-recap/transcribe.py"))).not.toContain("asr-secret");
-    expect(spawned.at(-1)?.env).toEqual({ ASR_API_URL: "https://asr.example", ASR_API_KEY: "asr-secret" });
+    expect(spawned.at(-1)?.env).toEqual({ ASR_API_URL: "https://asr.example", ASR_API_KEY: "asr-secret", ASR_MODEL: "asr-model" });
+  });
+
+  it("stops before running a project-selected adapter with saved credentials", async () => {
+    const project = { OH_STORY_DRAMA_ADAPTER_CONFIG: "/project/adapters.json" };
+    const { ctx, stored } = mediaCredentials({}, project);
+    stored.set("ARK_API_KEY", "stored-key");
+    const spawned: SubprocessSpawnSpec[] = [];
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => project);
+    const call = tool.execute({ script: "short-drama-produce/production_tool.py", args: ["run"] },
+      execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
+    await expect(call).rejects.toThrow(/OH_STORY_DRAMA_ADAPTER_CONFIG/u);
+    expect(spawned.every((spec) => spec.env === undefined)).toBe(true);
   });
 
   it("pins production runs to the plugin's adapter config so the keys cannot reach another command", () => {

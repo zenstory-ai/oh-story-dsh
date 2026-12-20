@@ -29,6 +29,7 @@ export type DramaAdapterPreflightStatus = DramaAdapterStatus & {
 /** Mirror of the host `/api/oh-story/drama-preflight` summary: presence only, never values. */
 export interface DramaPreflight {
   readonly writable: boolean;
+  readonly readOnly?: readonly string[];
   readonly settings: Readonly<Record<string, MediaSettingState>>;
   readonly python: { readonly ok: boolean; readonly version?: string; readonly minimum: string };
   readonly adapterConfig: { readonly path: string; readonly generated: boolean; readonly ok: boolean };
@@ -436,11 +437,11 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
                 <summary>配置 {adapter.label}</summary>
                 {adapter.requiredEnv.map((name) => {
                   const state = preflight.settings[name];
-                  return state === undefined ? null : <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable} label="必需" />;
+                  return state === undefined ? null : <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} label="必需" />;
                 })}
                 {optionalEnv.map(({ name, label, note }) => {
                   const state = preflight.settings[name];
-                  return state === undefined ? null : <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable} label={label} note={note} />;
+                  return state === undefined ? null : <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} label={label} note={note} />;
                 })}
               </details>
             </li>;
