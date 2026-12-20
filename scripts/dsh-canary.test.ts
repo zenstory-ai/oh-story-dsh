@@ -11,8 +11,8 @@ test("canary picks undeclared dist-tags newer than the line they would follow", 
   const hosts = await loadHosts(root);
   const declared = Object.fromEntries(hosts.lines.map((line) => [line.id, line.version]));
   // Today's tags: everything is declared or behind its declared minor.
-  assert.deepEqual(canaryVersions(hosts, { latest: declared.default!, next: declared.next!, alpha: "0.3.0-alpha.1" }), []);
-  const next = declared.next!;
+  const next = declared.next ?? declared.default!;
+  assert.deepEqual(canaryVersions(hosts, { latest: declared.default!, next, alpha: "0.3.0-alpha.1" }), []);
   const [major, minor] = next.split(".");
   const newerSameMinor = `${major!}.${minor!}.0-rc.99`;
   const newerMinor = `${major!}.${String(Number(minor) + 1)}.0-alpha.1`;

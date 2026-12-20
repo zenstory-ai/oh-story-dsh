@@ -471,6 +471,7 @@ describe("NovelToGame bundled provider", () => {
       expect(skill?.content).toContain("run it as a DSH subagent visible in this preset, giving it only the playable entry, the run instructions game-qa allows, and normal player input");
       expect(skill?.content).toContain("game-build's graybox playtest or game-qa's first-round blind playtest");
       expect(skill?.content).toContain("tell the user in one sentence that they can already play it in the 游戏 tab");
+      expect(skill?.content).toContain("tell the user that the 游戏 tab cannot run that package");
       expect(skill?.resourceBase).toEqual({ kind: "directory", path: resolve(gameRoot, candidate.name) });
     }
     const route = await provider.get(listed.find((candidate) => candidate.name === "novel-to-game")!, {});
@@ -493,23 +494,30 @@ describe("video-recap bundled provider", () => {
     // video-recap 0.7.0 merges the six production Skills into one self-contained Skill.
     expect(listed.map((candidate) => candidate.name)).toEqual(["video-recap", "video-reference"]);
     expect(listed.every((candidate) => candidate.invocation.userInvocable)).toBe(true);
-    // The bridge excludes 0.8.0's standalone dashboard.py + assets/dashboard.html because DSH owns the 视频 tab.
+    // video-recap 0.10.0 removed the dashboard and resource library; 1.0.0 replaced long-form.md and
+    // editorial-craft.md with four playbooks and shared craft notes, and added the 1.x atomic CLIs.
     await expect(stat(resolve(videoRoot, "video-recap/scripts/dashboard.py"))).rejects.toThrow();
-    await expect(stat(resolve(videoRoot, "video-recap/assets/dashboard.html"))).rejects.toThrow();
-    await expect(stat(resolve(videoRoot, "video-recap/scripts/library.py"))).resolves.toBeDefined();
-    await expect(stat(resolve(videoRoot, "video-recap/scripts/plan.py"))).resolves.toBeDefined();
-    await expect(stat(resolve(videoRoot, "video-recap/references/long-form.md"))).resolves.toBeDefined();
+    await expect(stat(resolve(videoRoot, "video-recap/scripts/library.py"))).rejects.toThrow();
+    for (const script of ["plan.py", "tighten.py", "separate.py", "beats.py", "reframe.py"]) {
+      await expect(stat(resolve(videoRoot, `video-recap/scripts/${script}`))).resolves.toBeDefined();
+    }
+    for (const playbook of ["montage-short", "dialogue-fastcut", "commentary-short", "long-form-recap"]) {
+      await expect(stat(resolve(videoRoot, `video-recap/references/playbooks/${playbook}.md`))).resolves.toBeDefined();
+    }
     for (const candidate of listed) {
       const skill = await provider.get(candidate, {});
       expect(skill?.content).toContain("The Video Studio is a preview and artifact surface");
       expect(skill?.content).toContain("video-recaps/<project>/");
       expect(skill?.content).toContain("on-demand video-reference Skill (analyze_reference.py)");
-      expect(skill?.content).toContain("plan.py");
-      expect(skill?.content).toContain("references/long-form.md");
+      expect(skill?.content).toContain("four playbooks under references/playbooks/");
+      expect(skill?.content).toContain("plan.py, tighten.py, separate.py, beats.py, reframe.py");
       expect(skill?.content).toContain("timeline.json v3 and check.json v1");
+      expect(skill?.content).toContain("probe.py --preflight --format <playbook>");
+      expect(skill?.content).toContain("never start a web server to serve it");
+      expect(skill?.content).toContain("only when BRIEF.md authorizes network access and the user approves");
       expect(skill?.content).toContain("review_hints[]");
       expect(skill?.content).toContain("BRIEF.md, MEDIA_NOTES.md, EDIT_PLAN.md, PROMO.md");
-      expect(skill?.content).toContain("upstream's dashboard.py and assets/dashboard.html are not bundled");
+      expect(skill?.content).toContain("video-recap 1.x ships no dashboard or resource library");
       expect(skill?.content).toContain("ASR_API_KEY, FISH_API_KEY, FISH_AUDIO_API_KEY, OPENAI_API_KEY");
       expect(skill?.content).toContain("meta.voice.consent");
       expect(skill?.resourceBase).toEqual({ kind: "directory", path: resolve(videoRoot, candidate.name) });

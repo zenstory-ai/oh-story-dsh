@@ -30,7 +30,7 @@ export const packageScenario = apiScenario<SmokeWorld>("package", async (world) 
     "package/lib/drama/skills/short-drama-produce/references/builtin-providers.md",
     "package/lib/novel-to-game/skills/novel-to-game/SKILL.md",
     "package/lib/novel-to-game/skills/game-qa/references/qa-contract.md",
-    "package/lib/video-recap/skills/video-recap/references/long-form.md",
+    "package/lib/video-recap/skills/video-recap/references/playbooks/long-form-recap.md",
     "package/lib/video-recap/skills/video-recap/scripts/probe.py",
     "package/lib/video-recap/skills/video-recap/scripts/plan.py",
     "package/lib/video-recap/skills/video-recap/scripts/render.py",

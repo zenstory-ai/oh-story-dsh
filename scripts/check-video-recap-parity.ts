@@ -30,9 +30,15 @@ if (JSON.stringify(skills) !== JSON.stringify(expectedSkills) || JSON.stringify(
 for (const required of [
   "skills/video-recap/SKILL.md",
   "skills/video-recap/references/timeline-schema.md",
-  "skills/video-recap/references/editorial-craft.md",
-  "skills/video-recap/references/long-form.md",
   "skills/video-recap/references/remote-services.md",
+  // 1.0.0 replaces editorial-craft.md and long-form*.md with four playbooks and shared craft notes.
+  "skills/video-recap/references/playbooks/montage-short.md",
+  "skills/video-recap/references/playbooks/dialogue-fastcut.md",
+  "skills/video-recap/references/playbooks/commentary-short.md",
+  "skills/video-recap/references/playbooks/long-form-recap.md",
+  "skills/video-recap/references/craft/pacing-and-story.md",
+  "skills/video-recap/references/craft/framing-and-text.md",
+  "skills/video-recap/references/craft/sound-and-music.md",
   "skills/video-recap/scripts/probe.py",
   "skills/video-recap/scripts/frames.py",
   "skills/video-recap/scripts/transcribe.py",
@@ -40,9 +46,12 @@ for (const required of [
   "skills/video-recap/scripts/render.py",
   "skills/video-recap/scripts/check.py",
   "skills/video-recap/scripts/plan.py",
+  "skills/video-recap/scripts/tighten.py",
+  "skills/video-recap/scripts/separate.py",
+  "skills/video-recap/scripts/beats.py",
+  "skills/video-recap/scripts/reframe.py",
   "skills/video-recap/scripts/packaging.py",
   "skills/video-recap/scripts/export_jianying.py",
-  "skills/video-recap/scripts/library.py",
   "skills/video-reference/SKILL.md",
   "skills/video-reference/scripts/analyze_reference.py"
 ]) {

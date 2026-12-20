@@ -11,6 +11,19 @@
 
 ## [Unreleased]
 
+本次同步上游 Oh Story `0.13.4`、NovelToGame `0.10.0` 与 video-recap-skills `1.1.0`（Drama Skills `0.14.2` 仍是最新发布版本），并跟随 npm `latest` 把宿主线切到 DeepSeek Harness `0.3.0-rc.4`。仍停留在 DSH `0.3.0-rc.3` 的环境请固定插件 `@oh-story/dsh@0.1.34` 或升级 DSH。既有小说、短剧与游戏项目无需迁移；视频解说旧工程里的 `long-form.md` / `editorial-craft.md` 已由四套片型手册取代，审片台与跨项目素材库已在上游移除，续做旧工程时按新的片型重新确认即可，`timeline.json` v3 与 `check.json` v1 保持兼容。
+
+### Changed
+
+- **宿主线切到 DeepSeek Harness `0.3.0-rc.4`（npm `latest` 与 `next`）**：兼容范围收窄为 `>=0.3.0-rc.4 <0.3.1-0`（需 Node.js `24.22.3+` 或 `26.13.1+`），不再声明 `0.3.0-rc.3`（旧宿主请固定插件 `0.1.34`）。
+- 同步 [Oh Story 0.13.4](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.4)（`4ba8602c904383d4208863d2b736745d7d54c201`，`agents_version` 48 → 49，14 Skills、7 Roles，[#184](https://github.com/zenstory-ai/oh-story-dsh/issues/184)）：长短篇检测器、写作规则与 7 个 Role 按篇幅拆离（长篇规则迁入 `long-writer-rules.md`、`long-architect-rules.md`、`long-consistency-rules.md`，短篇写作的立项与交付迁入 `short-plan.md`、`short-delivery.md`）；62 份题材包打通立项、建角、起草、审稿与扫榜；拆文补齐「目标 × 认同 × 上位补偿」三层诊断，长篇排纲建立四档详略；收紧章尾预告腔、破折号与省略号等去 AI 味复核门槛。DSH 正文门禁同步上游短篇策略：只有 `题材与大纲.md`（没有 `设定.md`）的短篇，首写 `正文.md` 前同样需要 `小节大纲.md`。
+- 同步 [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0)（`214d8baa97a5a0ae16a054d56ada3d7834a5cb93`，5 Skills，[#185](https://github.com/zenstory-ai/oh-story-dsh/issues/185)）：新增微信/抖音小游戏与 TapTap 制造全流程适配，收紧视觉优先、控字密度与双视口盲玩验收（文字墙、遮挡主舞台或桌面操作不可发现会判 `P1`，旧作品复验可能不再通过）。游戏标签只预览 `build/app/index.html` 网页版本，小游戏或 TapTap 制造工程由 Agent 说明改在对应平台开发者工具或简报批准的替代环境中验证；云构建与消耗平台积分前都要你逐次确认。
+- 同步 [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0)（`a6b49c207550b7831d13d25fb5aeac4f3c878431`，2 Skills，[#186](https://github.com/zenstory-ai/oh-story-dsh/issues/186)；跨越 `0.10.0`、`1.0.0` 两个版本）：按混剪、原声对白快剪、营销号解说与长篇跨集解说四套片型手册编排，新增 `tighten.py`（去空隙精剪）、`separate.py`（人声分离）、`beats.py`（BGM 卡点）、`reframe.py`（横转竖）与动态花字，开工先跑 `probe.py --preflight` 风险自检，`check.py --inspect-dir` 生成单文件看片页 `out/qa/report.html`。这些新功能需要上游 `pyproject.toml` 列出的 Python 包（缺包时降级并提示）；首次用到人脸/人体检测或人声分离会下载开源模型权重、首次 Remotion 渲染会运行 `npm install`，Agent 只在 `BRIEF.md` 允许联网且你同意后执行，否则带 `--no-download` 跳过并如实记为限制。
+
+### Removed
+
+- 视频解说不再提及上游已移除的审片台（`dashboard.py`）与跨项目素材库（`library.py`）；审片请用视频标签与 `out/qa/report.html`。
+
 ## [0.1.34] - 2026-12-18
 
 本版本同步上游 Oh Story `0.13.3` 与 Drama Skills `0.14.2`（NovelToGame `0.9.0`、video-recap-skills `0.9.0` 仍是最新发布版本），并将默认宿主线切到 DeepSeek Harness `0.3.0-rc.3`（npm `latest`）、同时适配 `0.3.0-rc.4`（npm `next`），正式淘汰 `0.2.2-rc.5` 与 `0.2.3-alpha.4` 兼容层，并按上版预告删除已弃用的插件 `trustedHosts` 配置项。仍停留在 DSH `<0.3.0-rc.3` 的环境请固定插件 `@oh-story/dsh@0.1.33` 或升级 DSH（Node.js 需 `24.22.3+` 或 `26.13.1+`）。既有短剧、游戏与视频项目无需迁移；旧小说若使用了 5 个已改名的题材包（长篇「年代种田经商」「西幻游戏同人」「青春甜宠文娱」「现言脑洞快穿」→「古代种田经商」「西方奇幻领主」「青春校园甜宠」「现言脑洞吃瓜」；短篇「仙侠奇幻末世」→「仙侠奇幻」），写下一章前在 `设定/题材定位.md` 或 `设定.md` 补选新包名即可，书稿、大纲与追踪无需迁移。

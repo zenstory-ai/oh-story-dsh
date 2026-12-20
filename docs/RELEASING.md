@@ -27,8 +27,8 @@ Trusted Publishing to:
 1. Update the root and package versions, installation examples, and
    `CHANGELOG.md`.
 2. Run `pnpm verify:release` locally. Keep fresh packaged Chrome E2E runs on
-   the default DSH `0.3.0-rc.3` line (`pnpm test:dsh`) and the `0.3.0-rc.4`
-   line (`pnpm test:dsh:next`), all included in local `verify:release`; never
+   every declared DSH line — today only the default `0.3.0-rc.4` line
+   (`pnpm test:dsh`) — all included in local `verify:release`; never
    claim support for a host line from `engines.dsh` ranges or unit tests alone. The supported lines live in
    `dsh-hosts.json`; `pnpm hosts:check` (part of `pnpm verify`) fails when
    `engines.dsh`, the peers, the smoke scripts, the CI matrix, the README
@@ -36,7 +36,9 @@ Trusted Publishing to:
    drift from it, and `pnpm typecheck:hosts` (also part of `pnpm verify`)
    compiles the plugin source against every non-default line's own DSH types
    and checks, on each line's real `WebServer`, that game previews are still
-   answered by the plugin ahead of DSH's route admission.
+   answered by the plugin ahead of DSH's route admission (with only the
+   default line declared, `pnpm typecheck` covers it and `compat/hosts/` is
+   absent).
 3. Merge the release PR into `main` once all four required CI checks pass, then
    wait for the `main` push CI run on that exact merge commit to pass all four
    jobs.
@@ -103,15 +105,15 @@ Wait until npm serves the new version before announcing the release:
 ```bash
 VERSION=0.1.34
 npm view "@oh-story/dsh@$VERSION" version dist.integrity
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.3 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
 ```
 
-After the default `0.3.0-rc.3` smoke passes, repeat the isolated install and
-browser check on `@deepseek-ai/dsh@0.3.0-rc.4`; never mix DSH
-versions inside a single profile.
+After the default `0.3.0-rc.4` smoke passes, repeat the isolated install and
+browser check on every other declared line, if any; never mix DSH versions
+inside a single profile.
 
 The GitHub Release tarball provides a registry-independent install path:
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.3 dsh plugin --profile web add "https://github.com/zenstory-ai/oh-story-dsh/releases/download/v$VERSION/oh-story-dsh-$VERSION.tgz"
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add "https://github.com/zenstory-ai/oh-story-dsh/releases/download/v$VERSION/oh-story-dsh-$VERSION.tgz"
 ```

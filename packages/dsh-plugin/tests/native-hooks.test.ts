@@ -831,6 +831,15 @@ describe("registered native hooks", () => {
     await expect(validateStoryMutation(localDshFs(), { root: shortRoot, path: "短篇二/正文.md" }))
       .resolves.toContain("短篇二/小节大纲.md");
 
+    // Oh Story 0.13.4 SHORT_HOOK_POLICY: a 题材与大纲.md book (no 设定.md) is gated the same way.
+    await mkdir(join(shortRoot, "短篇三"));
+    await writeFile(join(shortRoot, "短篇三", "题材与大纲.md"), "# 题材与大纲\n");
+    await expect(validateStoryMutation(localDshFs(), { root: shortRoot, path: "短篇三/正文.md" }))
+      .resolves.toContain("短篇三/小节大纲.md");
+    await mkdir(join(shortRoot, "随笔"));
+    await expect(validateStoryMutation(localDshFs(), { root: shortRoot, path: "随笔/正文.md" }))
+      .resolves.toBeUndefined();
+
     // 2. _tracking-state.json corruption / schema v4 / missing integer fields gate (root and multi-book)
     const trackRoot = await workspace("oh-story-track-gate-");
     await mkdir(join(trackRoot, "书甲", "大纲"), { recursive: true });
