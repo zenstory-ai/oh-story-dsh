@@ -11,15 +11,21 @@
 
 ## [Unreleased]
 
-本次同步上游 Oh Story `0.13.4`、NovelToGame `0.10.0` 与 video-recap-skills `1.1.0`（Drama Skills `0.14.2` 仍是最新发布版本），并跟随 npm `latest` 把宿主线切到 DeepSeek Harness `0.3.0-rc.4`。仍停留在 DSH `0.3.0-rc.3` 的环境请固定插件 `@oh-story/dsh@0.1.34` 或升级 DSH。既有小说、短剧与游戏项目无需迁移；视频解说旧工程里的 `long-form.md` / `editorial-craft.md` 已由四套片型手册取代，审片台与跨项目素材库已在上游移除，续做旧工程时按新的片型重新确认即可，`timeline.json` v3 与 `check.json` v1 保持兼容。
+## [0.1.35] - 2026-12-20
+
+升级前请将 DeepSeek Harness 更新至 `0.3.0-rc.4`。仍使用 `0.3.0-rc.3` 的用户请固定插件 `@oh-story/dsh@0.1.34`。
+
+本版支持在短剧和视频工作台直接配置媒体服务。小说、短剧和游戏项目无需迁移。续做旧视频项目时，请按新片型重新确认制作方案。`timeline.json` v3 与 `check.json` v1 保持兼容。
 
 ### Added
 
-- 短剧和视频解说的「制作详情」现在可以直接保存、替换或移除媒体 Key、模型名和接口地址，并查看配置来源。DSH「设置 → 模型」保存的同名 Key 会自动生效。保存项由本机各项目共享，立即覆盖同名启动环境变量，移除后恢复环境变量。使用项目外的 Key 时，须在工作台或启动环境中确认供应商地址，不能只靠项目 `.env` 指定（[#112](https://github.com/zenstory-ai/oh-story-dsh/issues/112)）。
+- 短剧和视频解说的「制作详情」现在可以直接保存、替换或移除媒体 Key、模型名和接口地址，并查看配置来源。DSH「设置 → 模型」保存的同名 Key 会自动生效。保存项由本机各项目共享，立即覆盖同名启动环境变量，移除后恢复环境变量（[#112](https://github.com/zenstory-ai/oh-story-dsh/issues/112)）。
 
 ### Changed
 
 - **宿主线切到 DeepSeek Harness `0.3.0-rc.4`（npm `latest` 与 `next`）**：兼容范围收窄为 `>=0.3.0-rc.4 <0.3.1-0`（需 Node.js `24.22.3+` 或 `26.13.1+`），不再声明 `0.3.0-rc.3`（旧宿主请固定插件 `0.1.34`）。
+- 点击左上角的当前工作台名称即可切换小说、短剧、游戏或视频。选择起步卡片或在输入框键入 `/` 后，欢迎引导会自动收起，可随时重新展开。
+- 使用项目外的 Key 时，若自定义地址来自项目 `.env`，请在工作台保存可信地址或在启动 DSH 前导出。短剧基础地址须使用 HTTPS，且不能包含查询参数或片段。自定义适配器路径 `OH_STORY_DRAMA_ADAPTER_CONFIG` 也须在启动前显式设置。请确保 Python 位于宿主 `PATH` 的绝对目录中。
 - 同步 [Oh Story 0.13.4](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.4)（`4ba8602c904383d4208863d2b736745d7d54c201`，`agents_version` 48 → 49，14 Skills、7 Roles，[#184](https://github.com/zenstory-ai/oh-story-dsh/issues/184)）：长短篇检测器、写作规则与 7 个 Role 按篇幅拆离（长篇规则迁入 `long-writer-rules.md`、`long-architect-rules.md`、`long-consistency-rules.md`，短篇写作的立项与交付迁入 `short-plan.md`、`short-delivery.md`）；62 份题材包打通立项、建角、起草、审稿与扫榜；拆文补齐「目标 × 认同 × 上位补偿」三层诊断，长篇排纲建立四档详略；收紧章尾预告腔、破折号与省略号等去 AI 味复核门槛。DSH 正文门禁同步上游短篇策略：只有 `题材与大纲.md`（没有 `设定.md`）的短篇，首写 `正文.md` 前同样需要 `小节大纲.md`。
 - 同步 [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0)（`214d8baa97a5a0ae16a054d56ada3d7834a5cb93`，5 Skills，[#185](https://github.com/zenstory-ai/oh-story-dsh/issues/185)）：新增微信/抖音小游戏与 TapTap 制造全流程适配，收紧视觉优先、控字密度与双视口盲玩验收（文字墙、遮挡主舞台或桌面操作不可发现会判 `P1`，旧作品复验可能不再通过）。游戏标签只预览 `build/app/index.html` 网页版本，小游戏或 TapTap 制造工程由 Agent 说明改在对应平台开发者工具或简报批准的替代环境中验证；云构建与消耗平台积分前都要你逐次确认。
 - 同步 [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0)（`a6b49c207550b7831d13d25fb5aeac4f3c878431`，2 Skills，[#186](https://github.com/zenstory-ai/oh-story-dsh/issues/186)；跨越 `0.10.0`、`1.0.0` 两个版本）：按混剪、原声对白快剪、营销号解说与长篇跨集解说四套片型手册编排，新增 `tighten.py`（去空隙精剪）、`separate.py`（人声分离）、`beats.py`（BGM 卡点）、`reframe.py`（横转竖）与动态花字，开工先跑 `probe.py --preflight` 风险自检，`check.py --inspect-dir` 生成单文件看片页 `out/qa/report.html`。这些新功能需要上游 `pyproject.toml` 列出的 Python 包（缺包时降级并提示）；首次用到人脸/人体检测或人声分离会下载开源模型权重、首次 Remotion 渲染会运行 `npm install`，Agent 只在 `BRIEF.md` 允许联网且你同意后执行，否则带 `--no-download` 跳过并如实记为限制。
@@ -27,6 +33,14 @@
 ### Removed
 
 - 视频解说不再提及上游已移除的审片台（`dashboard.py`）与跨项目素材库（`library.py`）；审片请用视频标签与 `out/qa/report.html`。
+
+### Fixed
+
+- 视频解说稿更新后，右侧文稿会同步刷新，播放器保留当前播放位置。修复窄窗口下短剧制作详情被截断的问题。
+
+### Security
+
+- 媒体脚本隔离项目环境对解释器和内置适配器的影响。视频脚本调用 FFmpeg 等辅助程序时不再传递供应商 Key。
 
 ## [0.1.34] - 2026-12-18
 
@@ -684,7 +698,8 @@
 - 提供 13 个 Oh Story 小说 Skills、7 个专业 Roles 与 10 个 Drama Skills。
 - 提供文件树、Markdown/JSONL 编辑预览与官方 DSH Chat 同屏的三栏工作台。
 
-[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.34...HEAD
+[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.35...HEAD
+[0.1.35]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.34...v0.1.35
 [0.1.34]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.33...v0.1.34
 [0.1.33]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.32...v0.1.33
 [0.1.32]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.31...v0.1.32

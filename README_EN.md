@@ -40,14 +40,14 @@
 | **Interactive game** | [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) · 5 Skills | `/novel-to-game quick`, `/game-build`, `/game-qa` |
 | **Video recap** | [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) · 2 Skills | `/video-recap`, `/video-reference` |
 
-> Latest release: **v0.1.34**, paired by default with DeepSeek Harness `0.3.0-rc.4` (npm `latest` and `next`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
+> Latest release: **v0.1.35**, paired by default with DeepSeek Harness `0.3.0-rc.4` (npm `latest` and `next`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
 
 ## Installation
 
 Paired by default with DSH `0.3.0-rc.4` on **Node.js 24.22.3+ or 26.13.1+** (the command brings a temporary `pnpm`, so nothing else needs to be installed globally):
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.34 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.35 &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
@@ -61,7 +61,7 @@ Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0-rc.4 <0.3
 <summary>Install the prebuilt tarball from GitHub Releases</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.34/oh-story-dsh-0.1.34.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.35/oh-story-dsh-0.1.35.tgz &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
@@ -107,7 +107,7 @@ Video Recap 1.1.0 is local-first; the basic workflow only requires **Python 3.10
 Bundled Skills load in any session preset that enables the skill tool (`Standard` or `PTC`; `Minimal` skips skills). To leave your default `web` profile untouched, install into a separate `story` profile:
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.34
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.35
 ```
 
 Then edit `~/.dsh/profiles/story/package.json` so DSH's Web UI loads before the plugin:
@@ -131,7 +131,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 --profile story --port 3081  # creation workb
 
 ## The four workbenches
 
-All four workbenches run inside official DSH Web, keeping native DSH chat, model switching, token counts, and tool approvals on the right. Use **Workbench settings** beside the tabs to hide unused tabs per workspace and restore them anytime with **Show all**; hiding tabs never deletes files or disables Skills.
+All four workbenches run inside official DSH Web, keeping native DSH chat, model switching, token counts, and tool approvals on the right. Click the current workbench name at the top left to switch. Use **Workbench settings** beside it to hide unused entries per workspace or restore them with **Show all**. Hiding an entry keeps its files and Skills intact.
 
 ### Novel workbench
 
@@ -171,7 +171,7 @@ Built around `video-recaps/<project>/` with **Preview / Creative canvas / Docume
 
 Click **Add workspace** beside **Workspaces** in the left sidebar, choose your project folder, and start a session:
 
-- **Existing creative folder**: the `小说 / 短剧 / 游戏 / 视频` tabs open automatically regardless of session preset.
+- **Existing creative folder**: the matching workbench opens automatically. Click its name to switch between `小说 / 短剧 / 游戏 / 视频`.
 - **Empty folder**: pick a skill-enabled preset (`Standard` or `PTC`) and send `/story`, `/short-drama`, `/novel-to-game quick`, or `/video-recap` in Chat; the workbench opens as soon as the first project file is written. Dismiss the welcome card inline or toggle it under **Plugins → `@oh-story/dsh`** (`welcomeGuide: false` in `cordis.patch.yml`).
 
 Copy and adapt any starter prompt below:
@@ -267,9 +267,9 @@ No — the workbenches stay hidden unless the workspace contains creative projec
 
 The plugin makes no hidden model calls; DSH natively meters every chat turn and Role call below each reply. DeepSeek writes scripts, storyboards, and prompts, while `short-drama-produce` calls the external media APIs you configure for images, video, speech, and music. Without video keys, you can still complete all five short-drama files and generate keyframe images.
 
-### Troubleshooting install, authentication, or missing workbench tabs
+### Troubleshooting install, authentication, or a missing workbench
 
-If `plugin add` reports `pnpm not found on PATH`, run the full command under [Installation](#installation) with `--package pnpm@11.7.0`. For authentication prompts or port `3080` conflicts, open the full `?token=...` URL printed in the terminal or restart with `web --port 3081`. If the workbench tabs are missing, make sure `plugin add` and `web` use the same DSH version and profile (with `@deepseek-ai/dsh-web-app` in custom `bundles`), and run `/story` or another creation command in an empty folder to create the first project file.
+If `plugin add` reports `pnpm not found on PATH`, run the full command under [Installation](#installation) with `--package pnpm@11.7.0`. For authentication prompts or port `3080` conflicts, open the full `?token=...` URL printed in the terminal or restart with `web --port 3081`. Click the current workbench name at the top left to switch. If the workbench is missing, make sure `plugin add` and `web` use the same DSH version and profile (with `@deepseek-ai/dsh-web-app` in custom `bundles`), and run `/story` or another creation command in an empty folder to create the first project file.
 
 ### Does it run on Windows, macOS, and Linux?
 
