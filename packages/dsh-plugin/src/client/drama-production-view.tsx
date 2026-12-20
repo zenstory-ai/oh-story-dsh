@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // without a label below becomes a type error instead of an unlabelled chip.
 import type { DramaAdapterModality, DramaAdapterStatus } from "../drama-adapters.js";
 import { productionCompleteness, targetDisplayName, type DramaDocumentTarget, type DramaEpisodeProduction, type DramaMusicPrompt, type DramaProductionSection, type DramaShot } from "./drama-production.js";
+import type { MediaSettingState } from "../media-credentials.js";
+import { MediaSettingEditor, MediaSettingsHelp, useMediaSettingsRefresh } from "./media-setting-editor.js";
 import { endpoint, handleTabKey } from "./workbench-ui.js";
 
 export { targetDisplayName };
@@ -24,8 +26,11 @@ export type DramaAdapterPreflightStatus = DramaAdapterStatus & {
   readonly optionalEnv?: readonly DramaAdapterOptionalEnvStatus[] | undefined;
 };
 
-/** Mirror of the host `/oh-story/drama-preflight` summary: presence only, never values. */
+/** Mirror of the host `/api/oh-story/drama-preflight` summary: presence only, never values. */
 export interface DramaPreflight {
+  readonly writable: boolean;
+  readonly readOnly?: readonly string[];
+  readonly settings: Readonly<Record<string, MediaSettingState>>;
   readonly python: { readonly ok: boolean; readonly version?: string; readonly minimum: string };
   readonly adapterConfig: { readonly path: string; readonly generated: boolean; readonly ok: boolean };
   readonly adapters: readonly DramaAdapterPreflightStatus[];
@@ -294,6 +299,9 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
 }) {
   const [preflight, setPreflight] = useState<DramaPreflight | "failed" | undefined>(initialPreflight);
   const [attempt, setAttempt] = useState(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const refresh = useCallback(() => { setAttempt((value) => value + 1); }, []);
+  useMediaSettingsRefresh(refresh, typeof preflight === "object" ? preflight.settings : undefined);
   const [open, setOpen] = useState(initialOpen);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const statusRef = useRef<HTMLDivElement>(null);
@@ -311,9 +319,16 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
         const summary = await response.json() as DramaPreflight;
-        if (!controller.signal.aborted) setPreflight(summary);
+        if (!controller.signal.aborted) {
+          setPreflight(summary);
+          setRefreshFailed(false);
+        }
       })
-      .catch(() => { if (!controller.signal.aborted) setPreflight("failed"); });
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setPreflight((current) => current ?? "failed");
+        setRefreshFailed(true);
+      });
     return () => { controller.abort(); };
   }, [attempt, initialPreflight, sessionId]);
 
@@ -379,7 +394,7 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
               : anyConfigured ? "部分能力可用" : "未配置媒体 API";
   return <div ref={statusRef} className="oh-story-production-status">
     <div className="oh-story-status-pills">
-      <button ref={triggerRef} type="button" className="oh-story-status-pill" data-tone={detailTone} aria-expanded={open} aria-controls="oh-story-production-details" onClick={() => { setOpen((current) => !current); }}>
+      <button ref={triggerRef} type="button" className="oh-story-status-pill" data-tone={detailTone} aria-expanded={open} aria-controls="oh-story-production-details" onClick={() => { if (!open) refresh(); setOpen(!open); }}>
         <i aria-hidden="true" />制作详情<em>{detailSummary}</em><b aria-hidden="true" />
       </button>
       {pipeline !== undefined && pipeline.length > 0 && <div className="oh-story-pipeline-strip" role="group" aria-label="本集制作进度">
@@ -402,6 +417,7 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
     {open && <div id="oh-story-production-details" className="oh-story-production-details" role="region" aria-label="制作详情面板">
       {preflight === "failed" && <section className="oh-story-status-panel" aria-label="制作环境检查失败"><p>暂时无法检查制作能力。你仍可整理画布和素材，生成前请重新检查。</p><button type="button" onClick={() => { setPreflight(undefined); setAttempt((value) => value + 1); }}>重新检查</button></section>}
       {typeof preflight === "object" && <section className="oh-story-status-panel" id="oh-story-production-environment" aria-label="媒体生成环境详情">
+        {refreshFailed && <button type="button" onClick={refresh}>媒体配置状态刷新失败 · 重试</button>}
         <ul className="oh-story-provider-list">
           <li data-ready={preflight.python.ok || undefined} data-error={!preflight.python.ok || undefined}><i aria-hidden="true" /><span>运行</span><strong>Python</strong><small>{preflight.python.ok ? preflight.python.version : `${preflight.python.version ?? "未找到"} · 短剧脚本需要 ${preflight.python.minimum}+`}</small></li>
           {preflight.adapters.map((adapter) => {
@@ -415,21 +431,26 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
                 : needsModel
                   ? <small>需指定模型或设置 {missingModels.map((item) => <code key={item.name}>{item.name}</code>)}</small>
                   : adapter.hostOnly.length > 0
-                    ? <small data-host-only="">DSH 进程已设置 · Agent 的 shell 看不到 {adapter.hostOnly.map((name) => <code key={name}>{name}</code>)}，生成时由 <code>oh_story_media_run</code> 传入</small>
+                    ? <small data-host-only="">本机已配置 · Agent 的 shell 看不到 {adapter.hostOnly.map((name) => <code key={name}>{name}</code>)}，生成时由 <code>oh_story_media_run</code> 传入</small>
                     : <small>已配置</small>}
-              {optionalEnv.length > 0 && <div className="oh-story-provider-optional-env">
-                {optionalEnv.map((envItem) => <span key={envItem.name} className="oh-story-provider-env-item" data-configured={envItem.configured || undefined}>
-                  <code>{envItem.name}</code>
-                  <em>{envItem.label} · {envItem.configured ? "已设置" : "未设置"}</em>
-                  {envItem.note !== "" && <small>{envItem.note}</small>}
-                </span>)}
-              </div>}
+              <details className="oh-media-settings oh-story-provider-settings">
+                <summary>配置 {adapter.label}</summary>
+                {adapter.requiredEnv.map((name) => {
+                  const state = preflight.settings[name];
+                  return state === undefined ? null : <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} label="必需" />;
+                })}
+                {optionalEnv.map(({ name, label, note }) => {
+                  const state = preflight.settings[name];
+                  return state === undefined ? null : <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} label={label} note={note} />;
+                })}
+              </details>
             </li>;
           })}
         </ul>
-        <p>DeepSeek 只负责写剧本、分镜和提示词，图片、视频、语音与配乐由上方供应商接口生成。请在启动 DSH 前通过宿主机环境变量配置所需 Key{!anyConfigured ? "（当前均未配置，调用外部接口前会先停下提醒）" : ""}，变量说明见 README「媒体 API」一节。DSH 会从 Agent 的 shell 中移除名字含 KEY、SECRET、TOKEN、PASSWORD 的变量，所以付费生成由插件的 <code>oh_story_media_run</code> 工具在本机运行并传入这些 Key。以上为运行 DSH 的本机检测结果，Session 选了远程执行主机时不代表远程机器。</p>
+        <MediaSettingsHelp writable={preflight.writable} />
+        <p>生成时由 <code>oh_story_media_run</code> 在本机传入媒体配置。以上结果适用于运行 DSH 的本机。远程 Session 请检查实际执行环境。</p>
         <footer>
-          <span>媒体接口配置{preflight.adapterConfig.generated ? "（自动登记）" : "（自定义）"}{preflight.adapterConfig.ok ? "" : " · 写入失败"}</span>
+          <span>媒体接口配置{preflight.adapterConfig.generated ? "（自动登记）" : "（自定义）"}{preflight.adapterConfig.ok ? "" : preflight.adapterConfig.generated ? " · 写入失败" : " · 请在启动前指定可信的配置文件"}</span>
           <code title={preflight.adapterConfig.path}>{adapterFile}</code>
           <button type="button" onClick={() => { copyAdapterPath(preflight.adapterConfig.path); }}>{copyState === "copied" ? "已复制" : copyState === "failed" ? "复制失败" : "复制路径"}</button>
         </footer>

@@ -1042,10 +1042,17 @@
 .oh-story-provider-list li[data-partial] small { color: var(--dsw-alias-state-warn-label); }
 .oh-story-provider-list li[data-error] i { background: var(--dsw-alias-state-error-primary); box-shadow: none; }
 .oh-story-provider-list li[data-error] small { color: var(--dsw-alias-state-error-primary); }
-.oh-story-provider-optional-env { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 10.5px; color: var(--os-muted); }
-.oh-story-provider-env-item { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px; }
-.oh-story-provider-env-item em { font-style: normal; }
-.oh-story-provider-env-item[data-configured] em { color: var(--dsw-alias-state-success-primary); }
+.oh-story-provider-settings { grid-column: 2 / -1; }
+.oh-media-settings { min-width: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.oh-media-settings > summary { padding: 4px 0; cursor: pointer; }
+.oh-media-setting { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--os-border); }
+.oh-media-setting-summary, .oh-media-setting-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.oh-media-setting-summary > output, .oh-media-setting-note { color: var(--os-muted); }
+.oh-media-setting-summary > code { overflow-wrap: anywhere; white-space: normal; }
+.oh-media-setting-form { display: grid; gap: 4px; }
+.oh-media-setting-form input { box-sizing: border-box; flex: 1 1 132px; min-width: min(132px, 100%); max-width: 100%; min-height: 28px; padding: 4px 6px; border: 1px solid var(--os-border); border-radius: 6px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font: inherit; }
+.oh-media-setting-form [role="alert"] { color: var(--dsw-alias-state-error-primary); }
+.oh-media-settings-help { margin: 4px 0; color: var(--os-muted); font-size: 11px; line-height: 1.5; }
 .oh-story-audio-preview { width: 100%; height: 36px; align-self: center; }
 .oh-story-shot-card > .oh-story-media-preview,
 .oh-story-asset-media > .oh-story-media-preview { background: var(--dsw-alias-button-ghost-active-fill); }

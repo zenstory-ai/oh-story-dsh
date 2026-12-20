@@ -28,7 +28,7 @@ export function WorkbenchSettingsForm({ modes, onChange }: SettingsProps) {
     <section aria-label="模型与 API 配置说明">
       <h3>模型与 API</h3>
       <p>对话模型与 API 在 DSH 设置中管理。</p>
-      <p>图片、视频、配音与配乐使用各制作工具的供应商配置，不会自动复用对话模型。请按短剧或视频工作台「制作详情」中的提示，在启动 DSH 的环境里配置；Agent 使用沙箱或远程环境时，需在对应执行环境配置。</p>
+      <p>图片、视频、配音与配乐使用各制作工具的供应商配置。可在短剧或视频工作台的「制作详情」里保存。本机 DSH 中保存的同名配置为各工作台共享，并优先于启动环境变量。</p>
     </section>
   </>;
 }

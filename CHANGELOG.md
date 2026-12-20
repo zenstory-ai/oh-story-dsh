@@ -13,6 +13,10 @@
 
 本次同步上游 Oh Story `0.13.4`、NovelToGame `0.10.0` 与 video-recap-skills `1.1.0`（Drama Skills `0.14.2` 仍是最新发布版本），并跟随 npm `latest` 把宿主线切到 DeepSeek Harness `0.3.0-rc.4`。仍停留在 DSH `0.3.0-rc.3` 的环境请固定插件 `@oh-story/dsh@0.1.34` 或升级 DSH。既有小说、短剧与游戏项目无需迁移；视频解说旧工程里的 `long-form.md` / `editorial-craft.md` 已由四套片型手册取代，审片台与跨项目素材库已在上游移除，续做旧工程时按新的片型重新确认即可，`timeline.json` v3 与 `check.json` v1 保持兼容。
 
+### Added
+
+- 短剧和视频解说的「制作详情」现在可以直接保存、替换或移除媒体 Key、模型名和接口地址，并查看配置来源。DSH「设置 → 模型」保存的同名 Key 会自动生效。保存项由本机各项目共享，立即覆盖同名启动环境变量，移除后恢复环境变量。使用项目外的 Key 时，须在工作台或启动环境中确认供应商地址，不能只靠项目 `.env` 指定（[#112](https://github.com/zenstory-ai/oh-story-dsh/issues/112)）。
+
 ### Changed
 
 - **宿主线切到 DeepSeek Harness `0.3.0-rc.4`（npm `latest` 与 `next`）**：兼容范围收窄为 `>=0.3.0-rc.4 <0.3.1-0`（需 Node.js `24.22.3+` 或 `26.13.1+`），不再声明 `0.3.0-rc.3`（旧宿主请固定插件 `0.1.34`）。

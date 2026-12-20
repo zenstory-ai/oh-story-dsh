@@ -301,11 +301,18 @@ describe("production sequence view", () => {
       initialPreflight={{
         python: { ok: true, version: "3.12.0", minimum: "3.10" },
         adapterConfig: { path: "/tmp/drama-adapters.json", generated: true, ok: true },
+        writable: true,
+        settings: {
+          OPENAI_API_KEY: { configured: true, source: "stored", secret: true },
+          OPENAI_IMAGE_MODEL: { configured: false, secret: false },
+          ARK_API_KEY: { configured: true, source: "environment", secret: true }
+        },
         adapters: [
           {
             name: "openai-image",
             label: "OpenAI Image",
             modality: "image",
+            requiredEnv: ["OPENAI_API_KEY"],
             configured: true,
             missing: [],
             hostOnly: ["OPENAI_API_KEY"],
@@ -317,6 +324,7 @@ describe("production sequence view", () => {
             name: "seedance",
             label: "Seedance",
             modality: "video",
+            requiredEnv: ["ARK_API_KEY", "SEEDANCE_MODEL"],
             configured: true,
             missing: [],
             hostOnly: ["ARK_API_KEY"]
@@ -340,7 +348,11 @@ describe("production sequence view", () => {
     expect(html).toContain("Agent 的 shell 看不到 <code>ARK_API_KEY</code>");
     expect(html).not.toContain("<small>已配置</small>");
     expect(html).toContain("oh_story_media_run");
-    expect(html).toContain('class="oh-story-provider-optional-env"');
+    expect(html).toContain("配置 OpenAI Image");
+    expect(html).toContain('aria-label="编辑 OPENAI_API_KEY"');
+    expect(html).toContain('aria-label="设置 OPENAI_IMAGE_MODEL"');
+    expect(html).toContain("已保存到 DSH");
+    expect(html).toContain("环境变量");
     expect(html).toContain("未设置时需在任务参数显式指定模型");
     expect(html).toContain('id="oh-story-production-environment"');
     expect(html).toContain('id="oh-story-production-diagnostics"');
@@ -423,9 +435,11 @@ describe("production sequence view", () => {
       initialPreflight={{
         python: { ok: true, version: "3.12.0", minimum: "3.9" },
         adapterConfig: { path: "/tmp/drama-adapters.json", generated: true, ok: true },
+        writable: false,
+        settings: {},
         adapters: [
-          { name: "openai-image", label: "OpenAI Image", modality: "image", configured: false, missing: ["OPENAI_API_KEY"], hostOnly: [] },
-          { name: "seedance", label: "Seedance", modality: "video", configured: false, missing: ["ARK_API_KEY"], hostOnly: [] }
+          { name: "openai-image", label: "OpenAI Image", modality: "image", requiredEnv: ["OPENAI_API_KEY"], configured: false, missing: ["OPENAI_API_KEY"], hostOnly: [] },
+          { name: "seedance", label: "Seedance", modality: "video", requiredEnv: ["ARK_API_KEY", "SEEDANCE_MODEL"], configured: false, missing: ["ARK_API_KEY"], hostOnly: [] }
         ]
       }}
       diagnostics={[]}

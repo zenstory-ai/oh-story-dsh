@@ -24,7 +24,7 @@ Status: implemented
   - Skill 桥接改写：短剧 `prepare`/`confirm`/`status`/`audit` 仍在 shell 里跑，`run`/`run-batch`/`collect` 走工具；视频解说的云端配音与远程转写走工具；工具不可见时告诉创作者原因。两个桥接都提到 `load_workspace_dependencies`（三条线的 web-app bundle 都挂载了 `tool-workspace-dependencies`）。
 - **预检按 DSH 自己的规则判断可见性**（`src/credential-env.ts`）：值导入 `@deepseek-ai/dsh-subprocess` 的 `SENSITIVE_ENV_PATTERN` 与 `DSH_ENV_PREFIX`（三条线都导出，故加为 peer），`visibleToAgentShell(name)` 与 `presentOnHost`。`DramaAdapterStatus.hostOnly` 与 `VideoPreflightStatus.hostOnlyKeys` 列出「DSH 进程已设置、Agent 的 shell 看不到」的变量，界面不再写「已配置」，并说明由 `oh_story_media_run` 传入。
 - **探测经 `ctx.subprocess`**（`hostCommandProbe`）：预检、媒体工具与插件启动时的适配器预热都用 DSH 的子进程服务，看到的就是 DSH 子进程看到的环境；没有该服务的宿主退回 `execFile`。
-- **适配器配置位置**：Linux 改到 `$XDG_CACHE_HOME`（须是绝对路径）或 `~/.cache` 下，macOS 与 Windows 仍在 `os.tmpdir()`。
+- **适配器配置位置**：Linux 改到 `$XDG_CACHE_HOME`（须是绝对路径）或 `~/.cache` 下，macOS 与 Windows 最初仍在 `os.tmpdir()`，后续[工作台凭据配置](2026-12-20-media-credentials-in-workbench.md)将这两端也迁至用户缓存目录。
 
 ## Alternatives considered
 
