@@ -24,7 +24,7 @@ metadata: {"openclaw":{"source":"https://github.com/zenstory-ai/oh-story-claudec
 
 主会话按作者与项目约定确定篇幅，未指定时读梗概、正文和章节结构判断。路径用于定位书目录，文件名不决定篇幅。短篇必读 [references/short-deslop.md](references/short-deslop.md)，其规则覆盖表优先于通用默认值。
 
-读取 [references/deslop-guide.md](references/deslop-guide.md)（含表达/用笔/局部因果三层方法、deslop-guide.md「按检测类别或问题限定范围」与 31 类脚本信号索引）；需核对具体词条时再查 [references/banned-words.md](references/banned-words.md)。通读本次正文并按需查相关前文/已定设计，不整读无关全书；资料缺失标明未知。多章时逐章跑完 Phase 1–4 再进下一章。
+读取 [references/deslop-guide.md](references/deslop-guide.md)（含表达/用笔/局部因果三层方法与 deslop-guide.md「按检测类别或问题限定范围」）；脚本命中非自明类别时按需查 [references/signal-index.md](references/signal-index.md)，需核对具体词条时再查 [references/banned-words.md](references/banned-words.md)。通读本次正文并按需查相关前文/已定设计，不整读无关全书；资料缺失标明未知。多章时逐章跑完 Phase 1–4 再进下一章。
 
 本地正文先预检（在本 skill 根执行，正文用绝对路径）。下列 `MODE` 换成已判定的 `short`（含独立正文和任意文件名）或 `long`，长短篇分批运行：
 
@@ -54,7 +54,7 @@ node scripts/check-ai-patterns.js --check --fail-on=review_required --mode=MODE 
 
 ### Phase 3：按授权改稿
 
-> 宿主与版本：只查当前宿主的 `narrative-writer`：Claude `.claude/agents/{agent}.md`（`subagent_type`）、OpenCode `.opencode/agents/{agent}.md`（`subagent` 的 `agent`）、Codex `.codex/agents/{agent}.toml`（`agent_type`）、Antigravity `.agents/agents/agent-name/agent.md`（`invoke_subagent` + `TypeName`）、ZCode 插件注册角色（`Agent` 按当前 schema）。先读项目根 `.story-deployed` 的 `agents_version`：与 `agents_version: 48` 不一致时照常检查并 spawn，用一句白话提示更新（小于 48 提示跑 `/story-setup` 后新开会话，大于 48 提示先更新插件/仓库、勿旧版降级覆盖）。仅当前宿主角色缺失或不可调用时降级直接改，白话告诉作者「这次由我直接改」，不加技术备注行。
+> 宿主与版本：只查当前宿主的 `narrative-writer`：Claude `.claude/agents/{agent}.md`（`subagent_type`）、OpenCode `.opencode/agents/{agent}.md`（`subagent` 的 `agent`）、Codex `.codex/agents/{agent}.toml`（`agent_type`）、Antigravity `.agents/agents/agent-name/agent.md`（`invoke_subagent` + `TypeName`）、ZCode 插件注册角色（`Agent` 按当前 schema）。先读项目根 `.story-deployed` 的 `agents_version`：与 `agents_version: 49` 不一致时照常检查并 spawn，用一句白话提示更新（小于 49 提示跑 `/story-setup` 后新开会话，大于 49 提示先更新插件/仓库、勿旧版降级覆盖）。仅当前宿主角色缺失或不可调用时降级直接改，白话告诉作者「这次由我直接改」，不加技术备注行。
 
 改文件前先备份原文到书内 `.story/work/去味原稿/{YYYYMMDD}_{原文件名}`，供 Phase 4 对照与作者撤回。已在 `narrative-writer` 内或宿主无可用角色时直接改；否则派当前宿主 `narrative-writer` 执行（方法由写手按自身读取表加载，不抄规则正文）：
 

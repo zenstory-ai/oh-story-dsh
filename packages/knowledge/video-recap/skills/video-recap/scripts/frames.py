@@ -10,9 +10,9 @@ import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
-from _common import has_tool, parse_fps, probe_media, run_cmd, save_json
+from _common import canvas_cover_aspect, cover_crop_filter, has_tool, load_json, parse_focus, parse_fps, probe_media, resolve_source, run_cmd, save_json
 
-__all__ = ["build_contact_sheet", "build_shot_sheet", "extract_frames", "main", "shot_pieces"]
+__all__ = ["build_contact_sheet", "build_reframe_sheet", "build_shot_sheet", "extract_frames", "load_notes", "main", "shot_pieces"]
 
 _FONT_CANDIDATES = (
     "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -77,6 +77,31 @@ def _parse_crop(raw: str | None) -> tuple[int, int, int, int] | None:
     return parts[0], parts[1], parts[2], parts[3]
 
 
+def _parse_aspect(raw: str | None) -> float | None:
+    if not raw:
+        return None
+    sep = ":" if ":" in raw else ("x" if "x" in raw.lower() else "")
+    if sep:
+        a_s, _, b_s = raw.lower().partition(sep)
+        a, b = float(a_s.strip()), float(b_s.strip())
+        if a > 0 and b > 0:
+            return a / b
+    val = float(raw)
+    if val <= 0:
+        raise ValueError(f"Invalid --aspect '{raw}'; expected W:H or positive ratio")
+    return val
+
+
+def _parse_focus_arg(raw: str | None) -> tuple[float, float] | None:
+    if not raw:
+        return None
+    parts = [float(p.strip()) for p in raw.split(",")]
+    parsed = parse_focus(parts)
+    if parsed is None:
+        raise ValueError(f"Invalid --focus '{raw}'; expected cx,cy in [0,1]")
+    return parsed
+
+
 def _extract_single_frame(
     video: Path,
     t_s: float,
@@ -84,6 +109,8 @@ def _extract_single_frame(
     *,
     width: int | None = None,
     crop: tuple[int, int, int, int] | None = None,
+    aspect: float | None = None,
+    focus: tuple[float, float] | None = None,
     label: str | None = None,
     font_path: str | None = None,
 ) -> bool:
@@ -92,6 +119,8 @@ def _extract_single_frame(
     if crop is not None:
         x, y, w, h = crop
         filters.append(f"crop={w}:{h}:{x}:{y}")
+    if aspect is not None:
+        filters.append(cover_crop_filter(aspect, focus))
     if width and width > 0:
         filters.append(f"scale={int(width)}:-2")
 
@@ -129,6 +158,8 @@ def extract_frames(
     *,
     width: int | None = None,
     crop: tuple[int, int, int, int] | None = None,
+    aspect: float | None = None,
+    focus: tuple[float, float] | None = None,
     labels: bool = True,
 ) -> dict[str, Any]:
     """Extract frames at explicit timestamps to a file (if 1 timestamp) or directory."""
@@ -152,7 +183,7 @@ def extract_frames(
         out_img = target if single_file else target / f"frame_{idx:04d}_{int(round(t_s * 1000)):07d}ms.jpg"
         lbl = _fmt_mmss(t_s) if labels else None
         was_labeled = _extract_single_frame(
-            video, t_s, out_img, width=width, crop=crop, label=lbl, font_path=font
+            video, t_s, out_img, width=width, crop=crop, aspect=aspect, focus=focus, label=lbl, font_path=font
         )
         any_labeled = any_labeled or was_labeled
         tiles.append({
@@ -178,6 +209,8 @@ def build_contact_sheet(
     window: tuple[float, float] | None = None,
     width: int = 320,
     crop: tuple[int, int, int, int] | None = None,
+    aspect: float | None = None,
+    focus: tuple[float, float] | None = None,
     labels: bool = True,
 ) -> dict[str, Any]:
     """Build a `cols x rows` annotated contact sheet over `window` via fast input-seek sampling."""
@@ -213,7 +246,7 @@ def build_contact_sheet(
             tile_img = tmp / f"tile_{idx:04d}.jpg"
             lbl = _fmt_mmss(t_s) if labels else None
             was_labeled = _extract_single_frame(
-                video, t_s, tile_img, width=width, crop=crop, label=lbl, font_path=font
+                video, t_s, tile_img, width=width, crop=crop, aspect=aspect, focus=focus, label=lbl, font_path=font
             )
             any_labeled = any_labeled or was_labeled
             tiles.append({
@@ -256,13 +289,36 @@ def shot_pieces(cuts: Sequence[float], duration: float, window: tuple[float, flo
     return pieces
 
 
+def load_notes(path: str | Path) -> list[dict[str, Any]]:
+    """Timed notes for candidate pieces: a JSON list (or {"segments": [...]}, e.g. a transcript) of {start[, end], text} or {t, text}."""
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    rows = raw.get("segments") if isinstance(raw, dict) else raw
+    out = []
+    for r in rows or []:
+        t0 = r.get("start", r.get("t"))
+        if t0 is None or not str(r.get("text") or "").strip():
+            continue
+        out.append({"start": float(t0), "end": float(r.get("end", t0)), "text": str(r["text"]).strip()})
+    return out
+
+
 def build_shot_sheet(video_path: str | Path, cuts: Sequence[float], out_image: str | Path, *, window: tuple[float, float],
-                     width: int = 240, crop: tuple[int, int, int, int] | None = None, split_s: float = 3.0,
-                     labels: bool = True) -> dict[str, Any]:
-    """One head+tail tile pair per shot piece inside `window`, labelled `#n len` / source time, 3 pieces per row."""
+                     width: int = 240, crop: tuple[int, int, int, int] | None = None, aspect: float | None = None,
+                     focus: tuple[float, float] | None = None, split_s: float = 3.0,
+                     labels: bool = True, far: tuple[float, float] | None = None, marks: Sequence[float] = (),
+                     notes: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
+    """One head+tail tile pair per shot piece inside `window` (plus pieces of the wider `far` range, tagged `far`), labelled
+    `#n len` / source time, 3 pieces per row. A piece holding `marks[j]` is tagged `*j`; `notes` overlapping it become its `note`."""
     video = Path(video_path)
     duration = float(probe_media(video).get("duration_s") or 0.0)
-    pieces = shot_pieces(cuts, duration, window, split_s)
+    span = (min(window[0], far[0]), max(window[1], far[1])) if far else window
+    pieces = shot_pieces(cuts, duration, span, split_s)
+    for pc in pieces:
+        pc["far"] = pc["out"] < window[0] or pc["in"] > window[1]
+        pc["marks"] = [j for j, t in enumerate(marks) if pc["in"] - 0.1 <= float(t) <= pc["out"] + 0.1]
+        hit = [nt["text"] for nt in notes if nt["start"] <= pc["out"] and nt["end"] >= pc["in"]]
+        if hit:
+            pc["note"] = " / ".join(hit)[:160]
     if not pieces:
         raise RuntimeError(f"No shot of at least 0.6s inside window {window}")
     font, out = (_probe_font() if labels else None), Path(out_image)
@@ -271,9 +327,10 @@ def build_shot_sheet(video_path: str | Path, cuts: Sequence[float], out_image: s
     with tempfile.TemporaryDirectory(prefix="frames_shots_") as tmp_dir:
         tmp, idx = Path(tmp_dir), 0
         for pc in pieces:
-            for t_s, lbl in ((pc["in"] + 0.1, f"#{pc['n']} {pc['len']:.1f}s"), (pc["out"] - 0.1, _fmt_mmss(pc["in"]))):
+            tag = f"#{pc['n']} {pc['len']:.1f}s" + (" far" if pc["far"] else "") + ("".join(f" *{j}" for j in pc["marks"]))
+            for t_s, lbl in ((pc["in"] + 0.1, tag), (pc["out"] - 0.1, _fmt_mmss(pc["in"]))):
                 was_labeled = _extract_single_frame(
-                    video, t_s, tmp / f"tile_{idx:04d}.jpg", width=width, crop=crop,
+                    video, t_s, tmp / f"tile_{idx:04d}.jpg", width=width, crop=crop, aspect=aspect, focus=focus,
                     label=(lbl if labels else None), font_path=font,
                 )
                 any_labeled = any_labeled or was_labeled
@@ -284,6 +341,52 @@ def build_shot_sheet(video_path: str | Path, cuts: Sequence[float], out_image: s
         "video": str(video), "sheet": str(out), "window": [round(window[0], 3), round(window[1], 3)],
         "labels_burned": any_labeled, "pieces": pieces,
     }
+
+
+def build_reframe_sheet(
+    timeline_path: str | Path,
+    out_image: str | Path,
+    *,
+    width: int = 240,
+    labels: bool = True,
+) -> dict[str, Any]:
+    """Render one cover-cropped midpoint frame per clip in `timeline.json` into a review contact sheet."""
+    tl_p = Path(timeline_path).resolve()
+    tl = load_json(tl_p)
+    clips = list(tl.get("video") or ())
+    if not clips:
+        raise ValueError("timeline.json has empty 'video' track")
+    aspect = canvas_cover_aspect(tl)
+    if aspect is None:
+        cw = float((tl.get("canvas") or {}).get("width") or 1080)
+        ch = float((tl.get("canvas") or {}).get("height") or 1440)
+        aspect = cw / max(1.0, ch)
+    font = _probe_font() if labels else None
+    out = Path(out_image)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cols = min(4, max(1, len(clips)))
+    rows = (len(clips) + cols - 1) // cols
+    meta_clips: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory(prefix="vr_rfprev_") as tmp_s:
+        tmp = Path(tmp_s)
+        for idx, clip in enumerate(clips):
+            src_p = resolve_source(tl, str(clip["source"]), tl_p.parent)
+            mid_t = round((float(clip["in"]) + float(clip["out"])) / 2.0, 4)
+            c = clip.get("crop")
+            crop_t = (int(c["x"]), int(c["y"]), int(c["w"]), int(c["h"])) if isinstance(c, dict) else None
+            focus_t = parse_focus(clip.get("focus"))
+            tile_p = tmp / f"clip_{idx:04d}.jpg"
+            cid = str(clip.get("id") or f"v{idx + 1}")
+            lbl = f"{cid} @{_fmt_mmss(mid_t)}" if labels else None
+            _extract_single_frame(src_p, mid_t, tile_p, width=width, crop=crop_t, aspect=aspect, focus=focus_t, label=lbl, font_path=font)
+            meta_clips.append({"clip_id": cid, "source": clip["source"], "t": mid_t, "focus": list(focus_t) if focus_t else None})
+        run_cmd([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-framerate", "1", "-i", str(tmp / "clip_%04d.jpg"),
+            "-vf", f"tile={cols}x{rows}:padding=2:margin=2:color=black",
+            "-frames:v", "1", "-q:v", "3", str(out),
+        ], check=True)
+    return {"timeline": str(tl_p), "sheet": str(out), "aspect": round(aspect, 4), "clips": meta_clips}
 
 
 def _probe_cuts(probe_json: str, video: str) -> list[float]:
@@ -312,26 +415,45 @@ def _probe_cuts(probe_json: str, video: str) -> list[float]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Extract timestamped frames or tiled contact sheets.")
-    parser.add_argument("video", help="Source video path.")
+    parser.add_argument("video", nargs="?", help="Source video path (optional when --timeline is set).")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--grid", help="Contact sheet layout CxR, e.g. 4x4.")
     mode.add_argument("--at", help="Comma-separated timestamps in seconds, e.g. 1.5,4.2,9.0.")
     mode.add_argument("--interval", type=float, help="Extract one frame every N seconds.")
     mode.add_argument("--shots", help="probe.json with --scenes cuts: one head/tail pair per shot inside --window (candidate sheet).")
+    mode.add_argument("--timeline", help="timeline.json path: render one cover+focus midpoint preview per clip.")
     parser.add_argument("--split", type=float, default=3.0, help="With --shots, split shots longer than 2x this many seconds.")
+    parser.add_argument("--far", help="With --shots, also show shots of this wider START:END range, tagged 'far'.")
+    parser.add_argument("--marks", help="With --shots, comma-separated intended picture times; holding pieces are tagged *index.")
+    parser.add_argument("--notes", help="With --shots, timed notes JSON ({start,end,text} list or a transcript) attached to each piece.")
     parser.add_argument("--window", help="Optional time window START:END in seconds.")
     parser.add_argument("--crop", help="Optional source pixel crop x,y,w,h.")
+    parser.add_argument("--aspect", help="Optional cover-crop target aspect ratio (e.g. 3:4, 9:16, 1080x1440).")
+    parser.add_argument("--focus", help="Optional normalized subject center cx,cy in [0,1] for --aspect cover preview.")
     parser.add_argument("--width", type=int, default=None, help="Target frame/tile width in px (default 240 for --shots, 320 otherwise).")
     parser.add_argument("--no-labels", action="store_true", help="Do not burn timestamp labels.")
     parser.add_argument("--out", required=True, help="Output image path (grid/shots/single) or directory.")
     parser.add_argument("--out-json", help="Optional JSON metadata path.")
     args = parser.parse_args(argv)
+    labels = not args.no_labels
+    if args.timeline:
+        meta = build_reframe_sheet(args.timeline, args.out, width=args.width or 240, labels=labels)
+        if args.out_json:
+            save_json(args.out_json, meta)
+        else:
+            sys.stdout.write(json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
+        return 0
+    if not args.video:
+        parser.error("provide a video path, or use --timeline")
 
     info = probe_media(args.video)
     duration = float(info.get("duration_s") or 0.0)
     win = _parse_window(args.window, duration) if args.window else None
     crop = _parse_crop(args.crop)
-    labels = not args.no_labels
+    aspect = _parse_aspect(args.aspect)
+    focus = _parse_focus_arg(args.focus)
+    if focus is not None and aspect is None:
+        raise ValueError("--focus requires --aspect (e.g. 3:4 or 9:16)")
     width = args.width if args.width is not None else (240 if args.shots else 320)
 
     if args.shots:
@@ -340,14 +462,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.split <= 0:
             raise ValueError("--split must be positive")
         meta = build_shot_sheet(args.video, _probe_cuts(args.shots, args.video), args.out, window=win,
-                                width=width, crop=crop, split_s=args.split, labels=labels)
+                                width=width, crop=crop, aspect=aspect, focus=focus, split_s=args.split, labels=labels,
+                                far=_parse_window(args.far, duration) if args.far else None,
+                                marks=[float(x) for x in (args.marks or "").split(",") if x.strip()],
+                                notes=load_notes(args.notes) if args.notes else ())
     elif args.grid:
         cols_s, sep, rows_s = args.grid.lower().partition("x")
         if not sep:
             raise ValueError(f"Invalid --grid '{args.grid}'; expected CxR")
         meta = build_contact_sheet(
             args.video, int(cols_s), int(rows_s), args.out,
-            window=win, width=width, crop=crop, labels=labels,
+            window=win, width=width, crop=crop, aspect=aspect, focus=focus, labels=labels,
         )
     else:
         if args.at:
@@ -362,7 +487,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             while cur < s1:
                 ts.append(round(cur, 4))
                 cur += step
-        meta = extract_frames(args.video, ts, args.out, width=width, crop=crop, labels=labels)
+        meta = extract_frames(args.video, ts, args.out, width=width, crop=crop, aspect=aspect, focus=focus, labels=labels)
 
     if args.out_json:
         save_json(args.out_json, meta)

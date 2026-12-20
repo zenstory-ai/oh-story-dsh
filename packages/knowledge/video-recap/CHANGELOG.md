@@ -10,6 +10,90 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-20
+
+**真实视觉/音频能力闭环、单文件看片对比页与实战剪辑工艺深化版本**：补齐 v1.0 全部工程断链（真 `onnxruntime` YOLOX-s 人物检测、带 `crop` 坐标系、剪映横转竖导出、长片分块响度拉齐、`beats.py` 频谱卡点与副歌切段、动态花字接入 Remotion、双色字幕与安全去雾），新增零依赖单文件 `out/qa/report.html` 看片与 A/B 盲评页，并将大量实战剪辑 Know-How 沉淀进工具与四大 Playbook / Craft。
+
+### Added
+
+- **片源与字幕时长错配前置校验（`probe.py`、`transcribe.py`）**：`probe.py --preflight` 与 `transcribe.py` 读取外挂 `.srt`/`.vtt` 时自动比对字幕末句与视频总时长，末句超出 >5s 或长片（>180s）早于 75% 时报 `subtitle_duration_mismatch`，动工前拦住双版本错配。
+- **真实 ONNX YOLOX-s 人物检测与跨切点拆段（`_vision.py`、`reframe.py`、`export_jianying.py`）**：`_vision.py` 真实接入 `onnxruntime` YOLOX-s 人物/头肩框（替代 OpenCV HOG 占位），有脸时辅助防切双肩/后脑、无脸时叠加清晰度防锁死虚焦前景；`reframe.py` 新增 `--split-on-cuts`（含 `0.6s` 最小子段防密集闪切碎片保护）、`locked: true` 手调保护与结构化 `warnings` 透传；`export_jianying.py` 完整换算并导出 `cover`/`focus`/`crop` 竖屏构图参数。
+- **多源精剪、声学低谷吸附与真实频谱卡点（`tighten.py`、`beats.py`）**：`tighten.py --transcript` 支持多源 `sid=path` 映射、切点 ±0.18s 局部声学低谷吸附、删空隙后自动联动重映射 `subtitles[]`/`overlays[]`/`sfx[]`/`audio.bgm[].out` 以及长单镜（默认 `>5.0s`）反应镜触发守卫；`beats.py` 升级为 `numpy`/`scipy` 40–200 Hz 低频鼓点 + STFT Spectral Flux 起音包络，新增 `--probe` 防吸附跨原生切点与 `--apply-chorus-lift` 副歌自动切段。
+- **双色字幕、安全亮度去雾、台标避让与 Remotion 动效打通（`_subtitles.py`、`render.py`、`packaging.py`、`PackagingOverlay.tsx`）**：`_subtitles.py` 在旁白与原声混排时自动双色区分（旁白暖黄 `#FFE600` / 原声纯白 `#FFFFFF`，支持 `narration_color`/`dialogue_color`），增强拉丁/越南/泰语词边界折行与自适应防超 2 行；`render.py` 新增 `voice_bgm_snr_db` 实测人声-BGM 信噪比遥测与可选纯亮度去灰 `color.dehaze_luma`（不动色相保肤色）；`packaging.py kinetic` 支持 `avoid_rects` 与画面四角 5% 台标热区避让，`remotion-init` 自动把 `overlays[].kinetic` 透传至 `PackagingOverlay.tsx` 渲染流畅动效。
+- **全维度质检升级与零依赖单文件看片页（`check.py`、`_qc_probes.py`）**：`check.py` 支持多源 `--transcript sid=path`、自适应 16/24 镜双帧口部帧差检测（附哭喊/痛呼/震惊豁免提示）、源-成片对照 `portrait_cropped_out_face`（消除空镜误报）、5 点四维封面打分（居中/不切边/亮度/清晰度/脸占比）、手持抖动/曝光突变（`shaky_or_whip_pan`/`luma_jump`）与超 2 行字幕提示；`--inspect-dir` 自动生成单文件 `out/qa/report.html`（内置播放器、`review_hints` 一键跳转与全部拼图），支持 `--compare prev.mp4` 并排同步与一键盲评。
+
+### Changed
+
+- **模型注册与质检下载策略统一（`_models.py`、`check.py`、`scripts/smoke_models.py`）**：`_models.py` 精简为全部真实可运行的 `{"yunet", "yolox_s"}` 零空壳注册表；`check.py` 默认允许按需本地缓存并提供 `--no-download`，视觉模型跳过或降级时透明披露至 `check.json["limitations"]`；`scripts/smoke_models.py` 同步升级为真实 `yunet` + `yolox_s` 前向推理冒烟，CI 新增 Linux 真实依赖冒烟作业。
+- **README、Schema 与实战剪辑 Know-How 全面同步**：双语 `README.md` / `README_EN.md` 更新为四层架构、四大片型、主依赖安装与 13 支 CLI 完整口径；`timeline-schema.md` 补全 `reframe_hint`/`locked`/`color`/`kinetic`/`narration_color`/`dialogue_color`/`auto_balance_voices`；`SKILL.md`、`craft/` 与 `playbooks/` 沉淀便宜确认点、选材优先级、花字“翻一层”原则、选歌避坑、情绪解读与事实红线解绑等实战工艺。
+
+### Fixed
+
+- **修复长片分块渲染响度拉齐失效与延迟 BGM 副歌静音（`render.py`）**：`_render_chunked`（>48 段）改为在压平 `__chunks` 前基于原始 `audible_spans` 完成 `auto_balance_voice_gains` 与 `voice_bgm_snr_db` 测量并透传；在 `bgm` 与 `_delay_bus` 的 `adelay` 后补齐 `asetpts=PTS-STARTPTS`，修复 44.1kHz FLAC 等素材在第二段副歌切入后静音的问题。
+- **修复带 `crop` 横转竖坐标错位与分离覆盖反应镜音轨（`reframe.py`、`separate.py`）**：`reframe.py` 启用 `--trim-bottom` 或已有 `crop` 时按 `crop` 局部归一化坐标对齐检测框；`separate.py --update-timeline` 按实际 `audio_source or source` 匹配并保留 `audio_in` 与 `locked` 镜头，避免覆写 `tighten.py --inserts` 生成的反应镜借用音轨。
+
+## [1.0.0] - 2026-12-20
+
+**四层体系化架构正式版**：保持单一总编排入口（`skills/video-recap/SKILL.md`）与 `timeline.json` v3 统一契约，将原先杂糅的片型、剪辑心法、原子能力与质检彻底解耦为「极简拉片摸底 → 四大片型独立 Playbook 与公共心法 → 视听原子 CLI 与开箱即用主依赖 → 全维度双层质检闭环」四层体系，并同步升级 `video-reference` 拆片标准。
+
+### Added
+
+- **开箱即用主依赖与开源小模型缓存管理器（`pyproject.toml`、`_models.py`、`scripts/smoke_models.py`）**：在 `pyproject.toml` 正式声明 `[project]` 主依赖（`numpy`、`scipy`、`opencv-python-headless`、`onnxruntime`、`demucs`、`torchaudio`、`soundfile`、`Pillow`）；`_models.py` 统一管理 OpenCV Zoo 轻量 Apache-2.0/MIT 开源 ONNX 权重（`yunet`、`mediapipe_pose`、`mediapipe_person`、`yolox_s`），首次按 SHA-256 原子下载校验落本机缓存目录（支持 `VIDEO_RECAP_MODEL_CACHE_DIR` 与镜像回退），大文件不提交进 git。
+- **第 1 层极简拉片能力（`transcribe.py`、`probe.py`）**：`transcribe.py` 新增自然停顿分块（`--pause-gap`、`--block-minutes`、`--digest`），按空档 ≥5 秒或每 2–3 分钟静音点输出易读文本块，并结合 `--probe` 标出 ≥10 秒无台词但镜头切点密集的 `visual_active_gaps`；`probe.py` 新增 `--transcript` 与按四大片型定制的 `--preflight --format <片型>` 风险自检。
+- **第 2 层四大片型独立 Playbook 与公共剪辑心法**：新增 `references/playbooks/`（`montage-short.md` 混剪 30–60s、`dialogue-fastcut.md` 原声对白快剪 30–90s、`commentary-short.md` 营销号快节奏解说 1–2 分钟、`long-form-recap.md` 长篇跨集连续解说 15–40 分钟）与 `references/craft/`（`pacing-and-story.md`、`framing-and-text.md`、`sound-and-music.md`），明确联网摸底防幻觉铁律（搜索仅用于认关系与找脉络，进片事件与台词必须以本片字幕和定向抽帧为准）。
+- **第 3 层视听原子能力（`separate.py`、`beats.py`、`tighten.py`、`reframe.py`、`_vision.py`、`packaging.py kinetic`）**：
+  - `separate.py`：基于 `demucs` 分离人声与原片 BGM，内置「对白能量守卫」在字幕句界局部补声，对两侧持续有声存在原唱残留风险的窗口不死锁出片并记入 `review_hints`。
+  - `beats.py`：分析歌曲能量包络识别高能起段与副歌抬升点，检测 BPM 与重拍网格并支持混剪 `beat_snap`（兼容剪映导出）。
+  - `tighten.py` + `timeline.json` J/L-Cut 扩展：自动挖掉对话间死空隙并锁定同机位画框/脸位静态对齐；`video[].audio_source`/`audio_in` 原生支持反应插入镜（1.8–3.0s）与声画错开，编译期自动拦冷开场误插、同人同机位跳切与源帧重叠，同步映射到 `render.py` 与 `export_jianying.py`；`_audio.py` 与 `render.py` 新增 `mix.auto_balance_voices` 自动拉齐旁白与原声响度。
+  - `reframe.py` + `frames.py --timeline`：VLM 定语义 + YuNet 双眼居中与轻量头肩检测做静态水平精修，防切半脸/后脑/手势、保护双人近景对称、无脸虚焦前景兜底、同机位与跨镜重返静态对齐，默认禁非必要硬推近与镜头内横移；`frames.py --timeline` 一键出全片重取景预览拼图。
+  - `packaging.py kinetic`：提供通用开源动态花字三类原语（`keyword_pop` 重点词高亮弹出、`emphasis` 情绪短强调词/短标题、`chapter_card` 章节卡），结合 `_vision.py` 人脸框与字幕安全区自动选位避让，并在 `export_jianying.py` 同步映射为原生可编辑文字轨。
+- **第 4 层全维度双层质检闭环（`check.py`、`_qc_probes.py`）**：补齐孤立短镜与 `A→X→A` 闪帧检测、结合 `--probe` 原生切点 ±3 帧残镜头检测、片尾说完即硬断与 `--transcript` 字幕整体偏移检测、分离后对白能量骤降透传、无声混剪/旁白底下张嘴说话特写与竖屏切半脸/空框/黑边抽检，以及 `cover_candidates.jpg` 封面候选与 `PROMO.md` 核对；仅物理损坏判 `fail`，其余输出带精确秒数与证据的结构化 `review_hints`。
+
+### Changed
+
+- **总编排入口瘦身与拆片对齐**：`skills/video-recap/SKILL.md` 收敛为四层总路由与契约说明；`skills/video-reference/SKILL.md` 与 `analyze_reference.py` 新增顶层 `craft_signals`（前 3 秒爆点、原片压缩比、删废话空隙统计、音频能量抬升与四大片型对齐提示），置于镜长切点统计之前。
+- **架构护栏与预算更新**：在 `.agents/notes/implemented/architecture/2026-12-19-v1-four-layer-architecture.md` 记录 v1.0 四层架构与预算调整，保持单脚本 ≤550 行、单参考 ≤2,500 字符、单 `SKILL.md` ≤4,300 字符的硬上限不变。
+
+### Removed
+
+- 移除原先杂糅的 `skills/video-recap/references/editorial-craft.md`、`long-form.md`、`long-form-script.md`，由 4 套 `references/playbooks/` 与 3 篇 `references/craft/` 取代。
+
+### Fixed
+
+- **横转竖抗水印与中心锁定（`reframe.py`）**：无脸清晰度兜底采样区收窄至画面中段 `[14%..78%]`，避开顶部角标水印与底部烧录字幕的伪高对比干扰；当 VLM 显式指定 `keep="center"` 且无脸时直接锁定居中，避免将居中主体剪出画框。
+- **自动人声响度拉齐与本地转写参数修复（`_audio.py`、`transcribe.py`、`packaging.py`）**：`_audio.auto_balance_voice_gains` 改为先过滤静音 B-roll 再采样保留原声片段，解决开篇多段静音旁白镜头导致自动拉齐跳过的问题；修复 `transcribe.py` 调用 `mlx_whisper` 的连字符参数（`--output-format` / `--output-dir`）；收口 OpenCV YuNet 冗余告警并优化移动端动态花字字号与描边。
+
+## [0.10.0] - 2026-12-19
+
+**长篇精剪体验升级、开工风险预检与架构瘦身版本**：本次发布一方面补齐了开工前素材与环境风险自检、长篇剧本通读改稿与抽帧质检、恒定铺底 BGM 与自然换气、片尾平滑淡出、RTL 语种字幕以及剪映变速整帧对齐；另一方面为聚焦核心视频解说生产链路，**移除了审片台（`dashboard.py`）与跨项目素材库（`library.py`）**。
+
+> **升级提示**：若现有工作流依赖 `dashboard.py` 或 `library.py`，成片审片请改用 `check.py --inspect-dir` / `plan.py qa` / `frames.py` 或 `export_jianying.py` 导入剪映查看时间轴，跨项目素材与频道预设请交由外部工作区管理；需保留旧工具请暂留 `v0.9.0`。
+
+### Added
+
+- **开工前环境与素材风险预检（`probe.py --preflight`）**：`probe.py` 输出自动附带 `preflight` 能力探测与风险清单（支持无素材单跑 `--preflight` 及 `--srt` / `--bgm` / `--remotion-dir`），动工前主动提示缺字幕/ASR、未配置高质量 TTS（将退回系统机械音）、缺 Node/Remotion 动态包装、缺独立 BGM 等降级风险；`SKILL.md` 与参考文档要求先向创作者说明并确认补齐或降级方案后再开剪。
+- **长篇剧本通读改稿与抽帧质检（`long-form-script.md`、`plan.py script`、`plan.py qa`）**：长篇写稿规则独立沉淀为 `references/long-form-script.md`，新增「名场面清单」、讲到中途时的具体悬念结尾钩子与观众视角通读改稿清单；`plan.py script` 按播放顺序输出旁白与每段原声转写台词便于通读核稿；`plan.py qa` 在 `build` 后均匀抽查 40 个正文旁白小句生成头/中/尾三帧抽查图与 `sample.json`，`check.py --inspect-dir` 同步新增片头/片尾 3 秒及旁白抽帧图。
+- **长篇配乐响度指引与带标注选镜候选图**：`long-form.md` 新增第 5 节配乐与响度规范（原片自带配乐先做人声分离再作原声、解说与原声同响度、BGM 全片连续铺底比人声低约 18 dB）；`recap.narration_gain` 由 `plan.py voice` 写入每句旁白 `gain` 统一对齐响度；`frames.py --shots` 新增 `--notes`（时间笔记/转写）、`--marks`（写稿画面意图）与 `--far`（跨窗放宽）；`recap.items[]` 支持单条 `crop` 覆盖 `recap.crop`。
+- **静音短镜头放慢与片尾平滑收束淡出**：`video[]` 镜头新增 `speed`（`0.5–2`，仅静音镜头），`plan.py build` 在候选镜头略短于小句配音时自动微幅放慢补足，成片仍占满小句时长；`timeline.json` 新增 `end_fade_s` 与 `render.py --end-fade`，支持全片片尾音画平滑淡出且绝不压暗或压低最后一句人声（分块渲染同步支持）。
+- **RTL 语种字幕、逐镜构图与交付一致性核验**：`_subtitles.py` 自动或按 `rtl` / `language` / `encoding` 输出 ASS `Encoding=-1`，补齐 RTL 整词换行与阿拉伯标点处理；`plan.py` 支持单镜头/单条 `focus` 透传与同源删停顿跳接构图一致性检查，`frames.py` 新增 `--aspect` / `--focus` 横转竖构图预览；`plan.py` 切原声时核验外挂/多语字幕整体偏移，`check.py --promo` 核对 `PROMO.md` 引句/时间戳与成片 `timeline.json` 一致性。
+
+### Changed
+
+- **BGM 默认恒定铺底**：`render.py` / `_audio.py` 改为默认保持配乐平稳垫底，不再随旁白停顿反复闪避压低（仅显式配置低于 `gain` 的 `duck.under_narration` 时压低），消除短片配乐忽大忽小的听感跳动。
+- **自然换气留白与防机械减速**：`plan.py` 将句间换气留白放宽至约 `0.32s`（转折/换场约 `0.48s`）；默认自动放慢最低倍率收紧至 `0.90x`（需显式声明 `slow: true` 才放宽至 `0.75x`，低于 `0.95x` 提示避开说话或眨眼特写）。
+- **横转竖 `focus` 主体居中映射**：`_common.py` 将 `cover` 裁切改为先以 `focus` 坐标为中心对齐目标画幅再夹紧边界，避免边缘行程误解导致人物偏心；若旧时间线曾手动补偿过 `focus`，升级后建议用 `frames.py --aspect --focus` 复查构图。
+- **剪辑方法论与 `plan.py build` 提示调整**：`editorial-craft.md`、`long-form-script.md`、`video-reference/SKILL.md` 将“每秒剧情推进信息密度、前 3 秒冲突、结尾兑现”置于机械切点密度之前，并平衡长篇旁白的克制与悬念趣味；`plan.py build` 新增同源原声重叠（含钩子在正文重放）与旁白字数（8–40 字）提示，原声重叠不再重复报画面复用，「画面出窗」放宽为离窗口超过 45 秒才提示。
+
+### Removed
+
+- **审片台（`dashboard.py` / `assets/dashboard.html`）与跨项目素材库（`library.py` / `references/material-library.md` / `examples/resource-library/`）**：两者偏周边运维与展示，不在核心视频解说生产链路上；现彻底移除本地只读 HTTP 审片服务、单文件审片页、跨项目素材目录与频道预设管理代码、演示素材与截图（`docs/dashboard-film.png`、`docs/dashboard-templates.png`）及对应单测，仓库聚焦核心视频解说能力（6 支核心原子 CLI + 3 支制作配套工具 `plan.py` / `packaging.py` / `export_jianying.py` + `video-reference`），运行时 Python 代码预算同步收紧回 `5,600` 行。
+  - *替代做法*：成片审片改用 `check.py --inspect-dir`、`plan.py qa`、`frames.py` 多模态抽帧核验，或通过 `export_jianying.py` 导入剪映查看完整时间轴；跨项目素材、频道预设与缓存由个人工作区或外部资产工具管理；仍需旧工具可暂留 `v0.9.0`。
+
+### Fixed
+
+- **修复剪映导出变速镜头时间轴错位**：`export_jianying.py` 按镜头 `speed` 与整帧时长排布视频片段（与 `render.py` 共用同一时间线），放慢镜头同步写入剪映变速素材，修复此前放慢镜头在草稿中偏短导致后续画面整体前移、与旁白和字幕逐步错位的问题。
+- **增强 SRT/WebVTT 字幕解析兼容性**：`_subtitles.py` 的 `parse_srt` 兼容时间戳与正文间存在空行、省略毫秒以及 WebVTT 的 `NOTE`/`STYLE`/`REGION` 块与 cue 标识。
+
 ## [0.9.0] - 2026-11-25
 
 **长篇连续解说、百段级长片渲染加固与 Google Antigravity (AGY) 宿主适配版本**：`video-recap` 正式覆盖从 30–240 秒短片到多集几十分钟「一口气看完」长篇解说的全场景生产。新增第 5 支配套叶工具 `plan.py`、`references/long-form.md` 长篇工艺参考与 `frames.py --shots` 按切点镜头候选图；全面打通百段级长片在 FFmpeg 9.x 下的分批渲染、分段闪避与整帧音画对位，降低低反差切镜漏检；同时新增 **Google Antigravity (AGY)** 宿主安装与校验支持，并彻底清理 v0.7 历史残留与死代码、校准文档与代码实情。
@@ -600,7 +684,12 @@ recap feels like a recap, not captions over a clip.
   MiMo API key. Five independent skills (understanding, script, cut, voiceover, assemble)
   plus a thin orchestrator; optional 剪映 draft export.
 
-[Unreleased]: https://github.com/zenstory-ai/video-recap-skills/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/zenstory-ai/video-recap-skills/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/zenstory-ai/video-recap-skills/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/zenstory-ai/video-recap-skills/compare/v0.10.0...v1.0.0
+[0.10.0]: https://github.com/zenstory-ai/video-recap-skills/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/zenstory-ai/video-recap-skills/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/zenstory-ai/video-recap-skills/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/zenstory-ai/video-recap-skills/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/zenstory-ai/video-recap-skills/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/zenstory-ai/video-recap-skills/compare/v0.6.1...v0.6.2

@@ -14,12 +14,16 @@ from pathlib import Path
 from typing import Any, Sequence
 
 __all__ = [
+    "canvas_cover_aspect",
     "color_tag_args",
+    "cover_crop_filter",
     "filter_script_args",
+    "fit_scale_filter",
     "frame_count",
     "has_tool",
     "load_json",
     "output_color_tags",
+    "parse_focus",
     "parse_fps",
     "probe_media",
     "resolve_source",
@@ -170,6 +174,53 @@ def filter_script_args(flag: str, expr: str, work_dir: Path, threshold: int = 40
     return [script_flag, str(path)], path
 
 
+def parse_focus(focus: Any) -> tuple[float, float] | None:
+    """Parse normalized `[cx, cy]` focus point clamped to `[0.0, 1.0]` (None if unset/invalid)."""
+    if not isinstance(focus, (list, tuple)) or len(focus) != 2:
+        return None
+    try:
+        fx, fy = float(focus[0]), float(focus[1])
+    except (TypeError, ValueError):
+        return None
+    return (max(0.0, min(1.0, fx)), max(0.0, min(1.0, fy))) if math.isfinite(fx) and math.isfinite(fy) else None
+
+
+def cover_crop_filter(aspect_ratio: float, focus: Any = None) -> str:
+    """Crop source frame to `aspect_ratio` centering the window on normalized subject `focus` `[cx, cy]`."""
+    fx, fy = parse_focus(focus) or (0.5, 0.5)
+    r = max(0.05, float(aspect_ratio))
+    return (
+        f"crop=if(gt(iw/ih\\,{r:.6f})\\,trunc(ih*{r:.6f}/2)*2\\,iw)"
+        f":if(gt(iw/ih\\,{r:.6f})\\,ih\\,trunc(iw/{r:.6f}/2)*2)"
+        f":min(iw-ow\\,max(0\\,iw*{fx:.3f}-ow/2)):min(ih-oh\\,max(0\\,ih*{fy:.3f}-oh/2))"
+    )
+
+
+def fit_scale_filter(tw: int, th: int, fit: str, focus: Any = None) -> str:
+    """Build ffmpeg scale+crop/pad filter for `contain` or subject-centered `cover` framing."""
+    if str(fit or "contain") == "cover":
+        fx, fy = parse_focus(focus) or (0.5, 0.5)
+        return (
+            f"scale={tw}:{th}:force_original_aspect_ratio=increase,"
+            f"crop={tw}:{th}:min(iw-ow\\,max(0\\,iw*{fx:.3f}-ow/2)):min(ih-oh\\,max(0\\,ih*{fy:.3f}-oh/2)),setsar=1"
+        )
+    return f"scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+
+
+def canvas_cover_aspect(timeline: dict[str, Any]) -> float | None:
+    """Target foreground aspect ratio (w/h) when `canvas.viewport.fit == 'cover'`, else None."""
+    canvas = timeline.get("canvas") or {}
+    vp = canvas.get("viewport") or {}
+    if str(vp.get("fit") or "contain") != "cover":
+        return None
+    cw, ch = float(canvas.get("width") or 0), float(canvas.get("height") or 0)
+    if cw <= 0 or ch <= 0:
+        return None
+    if str((canvas.get("backdrop") or {}).get("kind") or "none") in {"blur", "color"}:
+        return (float(vp.get("w", 1.0)) * cw) / max(1.0, float(vp.get("h", 1.0)) * ch)
+    return cw / ch
+
+
 def resolve_source(timeline: dict[str, Any], ref: str, base_dir: str | Path | None = None) -> Path:
     raw = (timeline.get("sources") or {}).get(ref, ref)
     candidate = Path(str(raw))
@@ -182,13 +233,16 @@ def timeline_video_spans(timeline: dict[str, Any], *, default_fps: Any = None) -
     fps = parse_fps((timeline.get("canvas") or {}).get("fps"), default=parse_fps(default_fps))
     for idx, clip in enumerate(timeline.get("video") or ()):
         src_in, src_out = float(clip["in"]), float(clip["out"])
-        dur = src_out - src_in
+        speed = float(clip.get("speed") or 1.0)  # <1 slows the picture down: timeline length = source length / speed
+        if not 0.5 <= speed <= 2.0:
+            raise ValueError(f"Video clip {clip.get('id', idx)} speed {speed} outside [0.5, 2.0]")
+        dur = (src_out - src_in) / speed
         if dur <= 0:
             raise ValueError(f"Video clip {clip.get('id', idx)} has non-positive duration")
         out_dur = frame_count(dur, fps) / float(fps)  # 画面按整帧出，游标同口径累加，几百段不漂移
         spans.append({
             "index": idx, "id": clip.get("id", f"v{idx + 1}"), "source": clip["source"],
-            "in": src_in, "out": src_out, "duration": dur,
+            "in": src_in, "out": src_out, "duration": dur, "speed": speed,
             "timeline_start": round(cursor, 6), "timeline_end": round(cursor + out_dur, 6), "clip": clip,
         })
         cursor += out_dur

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "upstream": {
-    "repository": "git@github.com:zenstory-ai/video-recap-skills.git",
-    "commit": "94994e217078152ac5a17957efd1bff29ae9339f",
-    "releaseVersion": "0.9.0"
+    "repository": "https://github.com/zenstory-ai/video-recap-skills.git",
+    "commit": "a6b49c207550b7831d13d25fb5aeac4f3c878431",
+    "releaseVersion": "1.1.0"
   },
-  "generatedAt": "2026-11-28T14:05:02.141Z",
+  "generatedAt": "2026-12-20T14:44:19.734Z",
   "skills": [
     "video-recap",
     "video-reference"
@@ -13,8 +13,8 @@
   "files": [
     {
       "path": "CHANGELOG.md",
-      "sha256": "bc94dd684347e9ddd17ca0f46fc013f105039518bc84d66e0af33142b1ac944c",
-      "bytes": 140238
+      "sha256": "b4201aa38189c88bc3a19e23a8bbe34b7a61c211ed2f5380bdc6d1ec45093e23",
+      "bytes": 157820
     },
     {
       "path": "LICENSE",
@@ -23,18 +23,18 @@
     },
     {
       "path": "README.md",
-      "sha256": "9d454177ae3fa95b41c3734d2790d744f9118eac0d7bcd5ceb72e9c017534baa",
-      "bytes": 14377
+      "sha256": "f1d9a4814d475105679ec763dc581ff8eac4261d2825afc27da88f99b3e6af35",
+      "bytes": 15456
     },
     {
       "path": "README_EN.md",
-      "sha256": "15f9c1373ab88a9ad5e461fccb3c0239c4b424b4d8653b7a0f2950a33dbd630a",
-      "bytes": 14740
+      "sha256": "0428cc2fdd29aea1873fb0b01b05a062a489280c460c91b8c4271fa328cebfb2",
+      "bytes": 16110
     },
     {
       "path": "skills/video-recap/SKILL.md",
-      "sha256": "b0385b40b54873f3eee8eea527b0ffeeaf923fa5cf84fd965d543b9be7efbcff",
-      "bytes": 6733
+      "sha256": "5501f5e9b0ab69cc005ef194005ea8b7a1e926c05833ff5932d8826d1e145112",
+      "bytes": 6683
     },
     {
       "path": "skills/video-recap/assets/remotion/package.json",
@@ -48,8 +48,8 @@
     },
     {
       "path": "skills/video-recap/assets/remotion/src/PackagingOverlay.tsx",
-      "sha256": "eadd46f5d9f62ea9e3593422591eda9a9cc044c9b68f907c4b14c54cba620c13",
-      "bytes": 27373
+      "sha256": "d314eaed311e587c9b79102dca3d488b5d067b3a4b3c11da4bfe17c0b46b237f",
+      "bytes": 30237
     },
     {
       "path": "skills/video-recap/assets/remotion/src/Root.tsx",
@@ -87,9 +87,19 @@
       "bytes": 1163
     },
     {
-      "path": "skills/video-recap/references/editorial-craft.md",
-      "sha256": "75e9002d73c7c9eecff04e5b214c987fe8c3f35caa43bc827c256807393af33c",
-      "bytes": 4077
+      "path": "skills/video-recap/references/craft/framing-and-text.md",
+      "sha256": "ed3315e083e4dbca686014f3e737f47d347e319554babfd974be9feadcf946dd",
+      "bytes": 2520
+    },
+    {
+      "path": "skills/video-recap/references/craft/pacing-and-story.md",
+      "sha256": "a7c7888e543500e4d32327e2ff6a517dc16a44580720fe3b44e3b527dda82fa2",
+      "bytes": 1961
+    },
+    {
+      "path": "skills/video-recap/references/craft/sound-and-music.md",
+      "sha256": "7f31763e2d60911b39e57df21f85a6715b23fa8612140f699a1303ad3146a177",
+      "bytes": 2064
     },
     {
       "path": "skills/video-recap/references/jianying-export.md",
@@ -147,89 +157,129 @@
       "bytes": 2447
     },
     {
-      "path": "skills/video-recap/references/long-form.md",
-      "sha256": "d0bb5216fe2be265af67b9f6c7ba2bf19a388e7ec72f7a29f53e232b09c054b7",
-      "bytes": 3649
-    },
-    {
-      "path": "skills/video-recap/references/material-library.md",
-      "sha256": "71a325a853ebab9240ec855ee40c9c4b81866c4c01b24d9ff08d2f438d8be8bd",
-      "bytes": 2194
-    },
-    {
       "path": "skills/video-recap/references/packaging-and-sfx.md",
-      "sha256": "66598bdfcc36fc15074e77fb6ee3af904da56061576c3f8af097c0506eb2e0cf",
-      "bytes": 3588
+      "sha256": "7f72b822247ff7f581d07aa2cda248ec51bb79d767af33ab230d0bc032a16f35",
+      "bytes": 3683
+    },
+    {
+      "path": "skills/video-recap/references/playbooks/commentary-short.md",
+      "sha256": "7da273c90cc57d386ebf178a4c3db8e10b1151225179046abb9706296d92ca4d",
+      "bytes": 2561
+    },
+    {
+      "path": "skills/video-recap/references/playbooks/dialogue-fastcut.md",
+      "sha256": "c1ca89a087508989d70e3a0dd8f6344af5ee286ed0e9b5e80946da57e2f9e390",
+      "bytes": 2677
+    },
+    {
+      "path": "skills/video-recap/references/playbooks/long-form-recap.md",
+      "sha256": "1670739b271e8672d5e28fdf8aaab41eabdc7ef8a05df06e10fa65a14b7f7ade",
+      "bytes": 2869
+    },
+    {
+      "path": "skills/video-recap/references/playbooks/montage-short.md",
+      "sha256": "ea76243649bb8d64967b51c68bde136352595473cbb5e90c053d53b29f4a49fe",
+      "bytes": 2864
     },
     {
       "path": "skills/video-recap/references/remote-services.md",
-      "sha256": "f3f54282cbd70d7465ff27b171310446be55feee348c1d849da3c5257607dbc6",
-      "bytes": 3114
+      "sha256": "5cfb83f9735ecf5282293e3a78f1006c4a6d19cfa66aa55183f641db7061f2b6",
+      "bytes": 2544
     },
     {
       "path": "skills/video-recap/references/timeline-schema.md",
-      "sha256": "2bd0de113b371f6bbab08985dc1bc3a11d20c3114c564f94fd629523ae5d50cb",
-      "bytes": 2790
+      "sha256": "37866a229f569e1bbf4002e65963ec87c730d10412a1284860ac8aa454012a89",
+      "bytes": 2731
     },
     {
       "path": "skills/video-recap/scripts/_audio.py",
-      "sha256": "4a127650be98ac626dea2352fe5d93ce18e682c4ccf058c9f9530fa92340aed4",
-      "bytes": 15222
+      "sha256": "77f2390fd1096e8ff992191bcd02f359a88a4b3ca4b2015337a971e35bd42b25",
+      "bytes": 25553
     },
     {
       "path": "skills/video-recap/scripts/_common.py",
-      "sha256": "41dd4fbaf98a8076e2e7261b29ebfd25dcf72676cc5432608ef656c63767b3d7",
-      "bytes": 12869
+      "sha256": "c5e2f973237187489b298e72acec7ad33f482e7eb922beb83cb6d7578b664d7d",
+      "bytes": 15448
+    },
+    {
+      "path": "skills/video-recap/scripts/_models.py",
+      "sha256": "4a9b9b10be42ff6e0f6d047bb2fc583408570189694a95c4c7fb675433cab273",
+      "bytes": 6440
+    },
+    {
+      "path": "skills/video-recap/scripts/_qc_probes.py",
+      "sha256": "ef9c333f33068f56dfc0945b06d4997bc352a46f807a3f43701b35350607eb46",
+      "bytes": 28357
     },
     {
       "path": "skills/video-recap/scripts/_subtitles.py",
-      "sha256": "b2f944af8ee41af04591b7e172e361f84cb901e332a743a7e764d690faa367ea",
-      "bytes": 10012
+      "sha256": "0e3ee8d918a172fe48e511752822af5c886ee914f323206e6bb9efc64c6d0189",
+      "bytes": 13019
+    },
+    {
+      "path": "skills/video-recap/scripts/_vision.py",
+      "sha256": "fe74e13239d5307199cba3148849b5930d4414b01f9a7ee023f4947e72db1013",
+      "bytes": 16581
+    },
+    {
+      "path": "skills/video-recap/scripts/beats.py",
+      "sha256": "4896ec767b910b74135ed785c91a6028b64333e9cbc63dcf29630a4daccd6415",
+      "bytes": 17753
     },
     {
       "path": "skills/video-recap/scripts/check.py",
-      "sha256": "496b64204ea4e8d40909b218cef3764925f00c222294df49b4ae689b84060bce",
-      "bytes": 16392
+      "sha256": "6060626658cf39d98e8f4f9ccd199da6d7c539ce373d66c22e76e509af351cd3",
+      "bytes": 29517
     },
     {
       "path": "skills/video-recap/scripts/export_jianying.py",
-      "sha256": "90edc8207c5e8e5c00797b03947e54f52cceccf8de4df7a607a902713a2571ba",
-      "bytes": 23886
+      "sha256": "20ce5efbb30e45ca7efd9cd0cba83533ee86837abf78a8c892b63b599b1c45d3",
+      "bytes": 28698
     },
     {
       "path": "skills/video-recap/scripts/frames.py",
-      "sha256": "51116c971efbd138e73c798e2a0149f1d85f37c52b1a5f7e8c8f9f7d283fdb70",
-      "bytes": 15260
-    },
-    {
-      "path": "skills/video-recap/scripts/library.py",
-      "sha256": "1b979c66cf6192685caabd3f7177a6992bb7dd4cd8a58f747f84f6edbde32a47",
-      "bytes": 18793
+      "sha256": "a01727262e220c7774aa12c92185b84b7cf444717227b064be0058b4c34afdeb",
+      "bytes": 22039
     },
     {
       "path": "skills/video-recap/scripts/packaging.py",
-      "sha256": "7392cf5cf02596fc02733e27ffbd843c26c972b62135b763da0808577d3b9a58",
-      "bytes": 29757
+      "sha256": "cf09511b22fd18b4a65535e7e2797b27aff91c947736fd663ad90dbe93c9cf79",
+      "bytes": 35072
     },
     {
       "path": "skills/video-recap/scripts/plan.py",
-      "sha256": "f333ccf98e2a6ae0e0b8fd5f0a172a4a70933b384f70a2ac2bbbf4365dc4cc39",
-      "bytes": 19204
+      "sha256": "17b080bbd9d6b28f0ce1bab65f7d6848fc777f0169c755cf607f7cbbb1a1ed10",
+      "bytes": 31245
     },
     {
       "path": "skills/video-recap/scripts/probe.py",
-      "sha256": "9a6915428965c071e02a56aeb154531a28d0f5e4dd973e9eec951442720e281e",
-      "bytes": 6214
+      "sha256": "a6e59601f60dff339c77b51440d0a5b627783c08a23b4d65d19c11d8cacbf4b4",
+      "bytes": 20205
+    },
+    {
+      "path": "skills/video-recap/scripts/reframe.py",
+      "sha256": "efaab0e3e7012cebb6716f8859cf2d0e2b7c40488cf68e6404591325dcdb6cfb",
+      "bytes": 22280
     },
     {
       "path": "skills/video-recap/scripts/render.py",
-      "sha256": "9409bcf278e8c5e593a81a4ccdf84fb3f1b6ddb715ed588aa43f6c9cb8878ed3",
-      "bytes": 28397
+      "sha256": "2ed3ad9ff48420a57532c33d4fc72f9aa9160f78465e364c7b268b984b039185",
+      "bytes": 32228
+    },
+    {
+      "path": "skills/video-recap/scripts/separate.py",
+      "sha256": "c7ce10353aea0a04c0eebfb22c168d0abc8d03262e04e15126da5a51ed3b7b69",
+      "bytes": 11962
+    },
+    {
+      "path": "skills/video-recap/scripts/tighten.py",
+      "sha256": "2f73e4d27026c8e06f472e055fe9a4050643b17dc35975751868c4b5a52d1909",
+      "bytes": 19620
     },
     {
       "path": "skills/video-recap/scripts/transcribe.py",
-      "sha256": "f131e7fb888f747e68efb79caa0099cc8c67f50d6ccac4edb49f82dac4464a65",
-      "bytes": 10118
+      "sha256": "bb1293fa9beb32c4c0a1bcd1524450a42dc2faae023c7fb6b93ddf90690ab983",
+      "bytes": 19283
     },
     {
       "path": "skills/video-recap/scripts/tts.py",
@@ -238,13 +288,13 @@
     },
     {
       "path": "skills/video-reference/SKILL.md",
-      "sha256": "481c026c38894260bc36ad2c45b8ae6e041d84a56812898e86fb4e0ccf5f35b2",
-      "bytes": 3101
+      "sha256": "7e99b2b461998a2df87647571f8457731c77970762a375a460528f2d908e8585",
+      "bytes": 4006
     },
     {
       "path": "skills/video-reference/scripts/analyze_reference.py",
-      "sha256": "0132e35f1de7d5eb26e78d891d2dd6de0ffc62ebadf628197ce96fbfc10e0497",
-      "bytes": 13868
+      "sha256": "ce20f53f7965a117b4120e10db746f4474bded7fa15953745448ffef0a2eec6e",
+      "bytes": 18902
     }
   ]
 }
