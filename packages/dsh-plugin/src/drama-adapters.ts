@@ -253,6 +253,10 @@ export function dramaAdapterConfigDocument(skillRoot: string, python = "python3"
   return { adapters };
 }
 
+// On Windows, simultaneous renames over the same target can fail even with distinct staging files.
+// Queue only writers targeting the same generated path and release the entry after the last write.
+const adapterWrites = new Map<string, Promise<boolean>>();
+
 /**
  * Register the bundled adapters for this host. A creator-owned config is left
  * untouched and only checked for existence.
@@ -266,22 +270,33 @@ export async function ensureDramaAdapterConfig(
   if (!location.generated) {
     return { ...location, ok: await access(location.path).then(() => true, () => false) };
   }
+  const previous = adapterWrites.get(location.path) ?? Promise.resolve(true);
+  const write = previous.then(() => writeAdapterConfig(location.path, skillRoot, options.python ?? "python3"));
+  adapterWrites.set(location.path, write);
   try {
-    if (!(await privateDirectory(dirname(location.path)))) return { ...location, ok: false };
-    const existing = await lstat(location.path).catch(() => undefined);
-    if (existing !== undefined && !existing.isFile()) return { ...location, ok: false };
+    return { ...location, ok: await write };
+  } finally {
+    if (adapterWrites.get(location.path) === write) adapterWrites.delete(location.path);
+  }
+}
+
+async function writeAdapterConfig(path: string, skillRoot: string, python: string): Promise<boolean> {
+  try {
+    if (!(await privateDirectory(dirname(path)))) return false;
+    const existing = await lstat(path).catch(() => undefined);
+    if (existing !== undefined && !existing.isFile()) return false;
     // Temp file + rename: a reader never sees a truncated document.
-    const staging = `${location.path}.${randomUUID()}.tmp`;
-    await writeFile(staging, `${JSON.stringify(dramaAdapterConfigDocument(skillRoot, options.python ?? "python3"), null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
+    const staging = `${path}.${randomUUID()}.tmp`;
+    await writeFile(staging, `${JSON.stringify(dramaAdapterConfigDocument(skillRoot, python), null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
     try {
-      await rename(staging, location.path);
+      await rename(staging, path);
     } catch (error) {
       await unlink(staging).catch(() => undefined);
       throw error;
     }
-    return { ...location, ok: true };
+    return true;
   } catch {
-    return { ...location, ok: false };
+    return false;
   }
 }
 

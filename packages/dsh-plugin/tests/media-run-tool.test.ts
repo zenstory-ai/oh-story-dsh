@@ -11,6 +11,7 @@ import {
   createOhStoryMediaRunTool,
   MEDIA_RUN_SCRIPTS,
   mediaRunArguments,
+  windowsVideoArguments,
   OH_STORY_MEDIA_RUN_TOOL_NAME,
   type MediaRunResult,
   type MediaRunScript
@@ -191,6 +192,38 @@ describe("oh_story_media_run", () => {
       return spec.env ? { ...handle, done: handle.done.then(() => { throw new Error("private-provider-error"); }) } : handle;
     };
     await expect(run()).rejects.toThrow(/媒体脚本执行失败/u);
+  });
+
+  it("keeps video keys in the bundled Python script and out of its helpers", async () => {
+    await writeFile(join(probeRoot, "probe.py"), `import os, subprocess, sys
+assert os.environ.get("OPENAI_API_KEY") == "fake-video-key"
+subprocess.run([sys.executable, "-I", "-c", "import os; assert 'OPENAI_API_KEY' not in os.environ"], check=True)
+print("isolated")
+`);
+    const script = { ...probeScript(["OPENAI_API_KEY"]), id: "video-recap/tts.py" };
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(), () => ({ OPENAI_API_KEY: "fake-video-key" }), [script]);
+    const result = await tool.execute({ script: script.id, args: [] }, execution()) as MediaRunResult;
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.trim()).toBe("isolated");
+  });
+
+  it("preserves relative media paths when Windows helpers run outside the workspace", () => {
+    const cwd = String.raw`C:\Story Folder`;
+    expect(windowsVideoArguments(["--timeline", "a.json", "--out-dir=audio", "--voice", "v", "--out", "b.json"], cwd)).toEqual([
+      "--timeline", String.raw`C:\Story Folder\a.json`, String.raw`--out-dir=C:\Story Folder\audio`, "--voice", "v", "--out", String.raw`C:\Story Folder\b.json`
+    ]);
+    expect(windowsVideoArguments(["--provider", "api", "clip.mp4", "--probe=p.json", "--out-srt", "captions.srt"], cwd)).toEqual([
+      "--provider", "api", String.raw`C:\Story Folder\clip.mp4`, String.raw`--probe=C:\Story Folder\p.json`, "--out-srt", String.raw`C:\Story Folder\captions.srt`
+    ]);
+  });
+
+  it("loads both bundled video CLIs in isolated Python without contacting providers", async () => {
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(), () => ({}));
+    for (const script of MEDIA_RUN_SCRIPTS.slice(1)) {
+      const result = await tool.execute({ script: script.id, args: ["--help"] }, execution()) as MediaRunResult;
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("usage:");
+    }
   });
 
   it("stops before running a project-selected adapter with saved credentials", async () => {

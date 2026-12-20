@@ -24,7 +24,7 @@
  * project files may live on the remote host, so the tool must never run under a remote selection.
  * 0.2.2-rc.5 has no execution hosts, so every call there is local.
  */
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
 import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
@@ -112,6 +112,49 @@ function scriptById(scripts: readonly MediaRunScript[], id: string): MediaRunScr
   return script;
 }
 
+// The bundled video scripts use os.environ, while their subprocess.run helpers inherit the
+// native environment. os.unsetenv intentionally leaves Python's existing mapping unchanged.
+// Isolated mode keeps the workspace off sys.path. Only the bundled script directory is added.
+const VIDEO_ENTRY = `import os, runpy, sys
+for name in tuple(os.environ):
+    if name.endswith("_API_KEY"):
+        os.unsetenv(name)
+sys.argv.pop(0)
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")`;
+
+const VIDEO_PATH_OPTIONS = new Set(["--timeline", "--segments", "--out-dir", "--cache-dir", "--out", "--srt", "--probe", "--digest", "--out-srt"]);
+const VIDEO_SWITCHES = new Set(["-h", "--help", "--", "--whole-article", "--measure-only", "--update-timeline", "--sync-subtitles"]);
+const VIDEO_VALUE_OPTIONS = new Set(["--engine", "--voice", "--speed", "--temperature", "--top-p", "--provider", "--lang", "--pause-gap", "--block-minutes"]);
+
+/** Windows searches cwd before PATH for helpers such as ffmpeg. Run in the installed Skill
+ * directory and anchor all file arguments to the Session, including transcribe's positional input. */
+export function windowsVideoArguments(args: readonly string[], cwd: string): string[] {
+  let next: "path" | "value" | undefined;
+  let positional = false;
+  return args.map((arg) => {
+    if (next !== undefined) {
+      const path = next === "path";
+      next = undefined;
+      if (path && (!arg || arg.startsWith("-"))) throw new ToolArgsError(["视频文件参数缺少路径。"]);
+      return path ? win32.resolve(cwd, arg) : arg;
+    }
+    if (positional || !arg.startsWith("-")) return win32.resolve(cwd, arg);
+    if (arg === "--") positional = true;
+    const separator = arg.indexOf("=");
+    const flag = separator < 0 ? arg : arg.slice(0, separator);
+    if (VIDEO_PATH_OPTIONS.has(flag)) {
+      if (separator >= 0) return flag + "=" + win32.resolve(cwd, arg.slice(separator + 1));
+      next = "path";
+    } else if (VIDEO_VALUE_OPTIONS.has(flag)) {
+      if (separator < 0) next = "value";
+    } else if (!VIDEO_SWITCHES.has(arg)) {
+      throw new ToolArgsError(["请使用视频脚本支持的完整参数名。"]);
+    }
+    return arg;
+  });
+}
+
 /** Limit explicit engine choices to their own settings. Leave automatic selection to the script. */
 function settingsForRun(script: MediaRunScript, args: readonly string[]) {
   const option = (flag: string) => {
@@ -194,7 +237,10 @@ export function createOhStoryMediaRunTool(
       if (mode === "drama" && await projectAdapterConfig(ctx, hostEnv)) {
         throw new ToolArgsError(["请在启动 DSH 前显式设置 OH_STORY_DRAMA_ADAPTER_CONFIG，不能由项目 .env 指定适配器。"]);
       }
-      const argv = mediaRunArguments(script, args.args, hostEnv);
+      const video = script.id === "video-recap/tts.py" || script.id === "video-recap/transcribe.py";
+      const windowsVideo = video && process.platform === "win32";
+      const argsForScript = mediaRunArguments(script, args.args, hostEnv);
+      const argv = windowsVideo ? windowsVideoArguments(argsForScript, cwd) : argsForScript;
       const runtime = subprocess();
       const python = await mediaPython(script.python, subprocessCommandOutput(runtime, cwd));
       if (!python.probe.ok || python.command === undefined) {
@@ -208,8 +254,8 @@ export function createOhStoryMediaRunTool(
       const childEnv = await mediaChildEnv(ctx, hostEnv, credentials);
       try {
         const handle = runtime.spawn({
-          argv: [python.command, join(script.root(), script.path), ...argv],
-          cwd,
+          argv: [python.command, ...(video ? ["-I", "-B", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
+          cwd: windowsVideo ? script.root() : cwd,
           stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
           graceMs: GRACE_MS,
           signal: exec.signal,
