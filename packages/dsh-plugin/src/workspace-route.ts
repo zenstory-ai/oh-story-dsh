@@ -32,7 +32,7 @@ import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterStatuses, ensureDramaAdapterConf
 import { isChildSessionHeader } from "./session-origin.js";
 import { DRAMA_PYTHON, hostCommandProbe, hostPython, VIDEO_PYTHON, type CommandProbe, type PythonProbe } from "./host-python.js";
 import {
-  MEDIA_SETTING_NAMES, MediaSettingError, readMediaSettings, removeMediaSetting, saveMediaSetting,
+  MEDIA_SETTING_NAMES, MediaSettingError, projectAdapterConfig, readMediaSettings, removeMediaSetting, saveMediaSetting,
   VIDEO_RECAP_SETTINGS, type MediaSettingState
 } from "./media-credentials.js";
 import { defaultDramaSkillRoot } from "./skill-provider.js";
@@ -296,7 +296,9 @@ function cachedPreflight<T>(probe: () => Promise<T>) {
 
 async function dramaPreflight(context: Context): Promise<DramaPreflightSummary> {
   const python = await hostPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")));
-  const adapterConfig = await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command });
+  const adapterConfig = await projectAdapterConfig(context, process.env)
+    ? { path: "OH_STORY_DRAMA_ADAPTER_CONFIG", generated: false, ok: false }
+    : await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command });
   const { writable, states, readOnly } = await readMediaSettings(context, DRAMA_ADAPTER_CREDENTIALS);
   return { python: python.probe, adapterConfig, adapters: dramaAdapterStatuses(states), writable, ...(readOnly ? { readOnly } : {}), settings: states };
 }

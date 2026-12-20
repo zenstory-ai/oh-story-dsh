@@ -30,9 +30,9 @@ import type {} from "@deepseek-ai/dsh-sandbox-policy";
 import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
 import { defineTool, ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME, redactCredentials } from "./credential-env.js";
-import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "./drama-adapters.js";
+import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, ensureDramaAdapterConfig } from "./drama-adapters.js";
 import { DRAMA_PYTHON, hostPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
-import { ASR_SETTINGS, checkDramaAdapterSource, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
+import { ASR_SETTINGS, mediaChildEnv, projectAdapterConfig, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
 import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
 
 export { OH_STORY_MEDIA_RUN_TOOL_NAME };
@@ -112,6 +112,27 @@ function scriptById(scripts: readonly MediaRunScript[], id: string): MediaRunScr
   return script;
 }
 
+/** Limit explicit engine choices to their own settings. Leave automatic selection to the script. */
+function settingsForRun(script: MediaRunScript, args: readonly string[]) {
+  const option = (flag: string) => {
+    const index = args.findLastIndex((arg) => arg === flag || arg.startsWith(flag + "="));
+    return index < 0 ? undefined : args[index] === flag ? args[index + 1] : args[index]?.slice(flag.length + 1);
+  };
+  const names = script.credentials;
+  if (script.id === "short-drama-produce/production_tool.py") return { names, mode: "drama" as const };
+  if (script.id === "video-recap/tts.py") {
+    switch (option("--engine")) {
+      case "local": return { names: [] };
+      case "fish": return { names: names.filter((name) => name.startsWith("FISH_")) };
+      case "indextts": return { names: names.filter((name) => name.startsWith("INDEX_TTS_")) };
+      case "openai": return { names: names.filter((name) => name === "OPENAI_API_KEY" || name.startsWith("TTS_")) };
+      default: return { names, mode: "tts-auto" as const };
+    }
+  }
+  if (script.id === "video-recap/transcribe.py" && ["srt", "embedded", "whisper"].includes(option("--provider") ?? "")) return { names: [] };
+  return { names };
+}
+
 export interface MediaRunResult {
   readonly script: string;
   /** Absent when the process ended on a signal. */
@@ -168,33 +189,47 @@ export function createOhStoryMediaRunTool(
       if (cwd === undefined) throw new ToolArgsError(["The Session has no working directory."]);
       const script = scriptById(scripts, args.script);
       const hostEnv = env();
-      if (script.id === "short-drama-produce/production_tool.py") await checkDramaAdapterSource(exec.agent?.ctx, hostEnv);
+      const ctx = exec.agent?.ctx;
+      const { names, mode } = settingsForRun(script, args.args);
+      if (mode === "drama" && await projectAdapterConfig(ctx, hostEnv)) {
+        throw new ToolArgsError(["请在启动 DSH 前显式设置 OH_STORY_DRAMA_ADAPTER_CONFIG，不能由项目 .env 指定适配器。"]);
+      }
       const argv = mediaRunArguments(script, args.args, hostEnv);
       const runtime = subprocess();
       const python = await hostPython(script.python, subprocessCommandOutput(runtime, cwd));
       if (!python.probe.ok) {
         throw new Error(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`);
       }
-      const credentials = await resolveMediaSettings(exec.agent?.ctx, script.credentials, hostEnv);
-      const handle = runtime.spawn({
-        argv: [python.command, join(script.root(), script.path), ...argv],
-        cwd,
-        stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
-        graceMs: GRACE_MS,
-        signal: exec.signal,
-        env: credentials
-      });
-      const outcome = await handle.done;
-      const stdout = handle.collected.stdout?.readFrom(0);
-      const stderr = handle.collected.stderr?.readFrom(0);
-      return {
-        script: script.id,
-        ...(outcome.exitCode === null ? {} : { exitCode: outcome.exitCode }),
-        ...(outcome.signal === null ? {} : { signal: outcome.signal }),
-        stdout: redactCredentials(tail(stdout?.text ?? "", stdout?.lossy ?? false), credentials),
-        stderr: redactCredentials(tail(stderr?.text ?? "", stderr?.lossy ?? false), credentials),
-        forwarded: Object.keys(credentials)
-      };
+      if (mode === "drama") {
+        const config = await ensureDramaAdapterConfig(script.root(), { python: python.command, env: hostEnv });
+        if (!config.ok || config.path !== argv.at(-1)) throw new Error("无法确认短剧适配器配置。");
+      }
+      const credentials = await resolveMediaSettings(ctx, names, hostEnv, mode);
+      const childEnv = await mediaChildEnv(ctx, hostEnv, credentials);
+      try {
+        const handle = runtime.spawn({
+          argv: [python.command, join(script.root(), script.path), ...argv],
+          cwd,
+          stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
+          graceMs: GRACE_MS,
+          signal: exec.signal,
+          env: childEnv
+        });
+        const outcome = await handle.done;
+        const stdout = handle.collected.stdout?.readFrom(0);
+        const stderr = handle.collected.stderr?.readFrom(0);
+        return {
+          script: script.id,
+          ...(outcome.exitCode === null ? {} : { exitCode: outcome.exitCode }),
+          ...(outcome.signal === null ? {} : { signal: outcome.signal }),
+          stdout: redactCredentials(tail(stdout?.text ?? "", stdout?.lossy ?? false), credentials),
+          stderr: redactCredentials(tail(stderr?.text ?? "", stderr?.lossy ?? false), credentials),
+          forwarded: Object.keys(credentials)
+        };
+      } catch {
+        // Node and provider exceptions can contain the child environment.
+        throw new Error("媒体脚本执行失败，请检查本机运行环境。");
+      }
     }
   });
 }

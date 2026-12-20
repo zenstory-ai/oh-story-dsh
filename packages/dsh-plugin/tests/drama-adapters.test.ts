@@ -233,7 +233,10 @@ print("builtin video admitted; non-video and undeclared custom rejected; explici
     expect(defaultAdapterConfigRoot({ XDG_CACHE_HOME: "/home/a/.cache-x" }, "linux")).toBe("/home/a/.cache-x");
     expect(defaultAdapterConfigRoot({}, "linux")).toBe(join(homedir(), ".cache"));
     expect(defaultAdapterConfigRoot({ XDG_CACHE_HOME: "relative" }, "linux")).toBe(join(homedir(), ".cache"));
-    expect(defaultAdapterConfigRoot({}, "darwin")).toBe(tmpdir());
+    for (const platform of ["darwin", "win32"] as const) {
+      const env = { TMPDIR: "/project", TEMP: "/project", TMP: "/project" };
+      expect(defaultAdapterConfigRoot(env, platform)).toBe(join(homedir(), ".cache"));
+    }
   });
 
   it("tells the produce Skill where the adapters are registered and which variables each needs", async () => {
@@ -250,6 +253,18 @@ print("builtin video admitted; non-video and undeclared custom rejected; explici
 });
 
 describe("adapter config hardening", () => {
+  it("allows concurrent regeneration and replaces stale adapter commands", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-adapters-"));
+    temporary.push(root);
+    const options = { env: {}, temporaryRoot: root };
+    const location = await ensureDramaAdapterConfig(dramaRoot, options);
+    await writeFile(location.path, "{}");
+    const results = await Promise.all(Array.from({ length: 4 }, () => ensureDramaAdapterConfig(dramaRoot, options)));
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(JSON.parse(await readFile(location.path, "utf8"))).toEqual(dramaAdapterConfigDocument(dramaRoot));
+    expect(await readdir(dirname(location.path))).toEqual([basename(location.path)]);
+  });
+
   it("reports a write failure instead of throwing when the directory cannot be created", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-adapters-"));
     temporary.push(root);

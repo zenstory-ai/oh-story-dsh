@@ -135,6 +135,59 @@ describe("oh_story_media_run", () => {
     expect(spawned.at(-1)?.env).toEqual({ ASR_API_URL: "https://asr.example", ASR_API_KEY: "asr-secret", ASR_MODEL: "asr-model" });
   });
 
+  it("isolates unrelated invalid endpoints without switching the automatic TTS provider", async () => {
+    const { ctx, stored } = mediaCredentials({ INDEX_TTS_ENDPOINT: "invalid", OPENAI_BASE_URL: "http://local.invalid" });
+    stored.set("FISH_API_KEY", "fish-key");
+    stored.set("ARK_API_KEY", "seedance-key");
+    stored.set("OPENAI_API_KEY", "openai-key");
+    const spawned: SubprocessSpawnSpec[] = [];
+    const scripts = MEDIA_RUN_SCRIPTS.map((script) => ({ ...probeScript(script.credentials), id: script.id }));
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => ({}), scripts);
+    const run = (script: string, args: string[]) => tool.execute({ script, args }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
+    await run("video-recap/tts.py", ["--engine", "local"]);
+    expect(spawned.at(-1)?.env).toEqual({});
+    await run("video-recap/tts.py", ["--engine=fish"]);
+    expect(spawned.at(-1)?.env).toEqual({ FISH_API_KEY: "fish-key" });
+    await run("video-recap/tts.py", []);
+    expect(spawned.at(-1)?.env?.FISH_API_KEY).toBe("fish-key");
+    stored.delete("FISH_API_KEY");
+    await expect(run("video-recap/tts.py", [])).rejects.toThrow(/INDEX_TTS_ENDPOINT/u);
+    await run("short-drama-produce/production_tool.py", ["collect"]);
+    expect(spawned.at(-1)?.env).toEqual({ ARK_API_KEY: "seedance-key", OPENAI_BASE_URL: "" });
+  });
+
+  it("clears project-level interpreter overrides while retaining approved media settings", async () => {
+    const project = { PYTHONUSERBASE: "/project", TMPDIR: "/project", FISH_MODEL: "selected" };
+    const { ctx, stored } = mediaCredentials({}, project);
+    stored.set("FISH_API_KEY", "stored-key");
+    const spawned: SubprocessSpawnSpec[] = [];
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => project, [probeScript(["FISH_API_KEY", "FISH_MODEL"])]);
+    const result = await tool.execute({ script: "probe.py", args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } })) as MediaRunResult;
+    expect(spawned.at(-1)?.env).toStrictEqual({ PYTHONUSERBASE: undefined, TMPDIR: undefined, FISH_MODEL: "selected", FISH_API_KEY: "stored-key" });
+    expect(result.forwarded.sort()).toEqual(["FISH_API_KEY", "FISH_MODEL"]);
+  });
+
+  it("keeps invalid stored keys and subprocess exceptions out of tool errors", async () => {
+    const { ctx, stored } = mediaCredentials();
+    const runtime = dshLikeSubprocess();
+    const spawn = runtime.spawn;
+    runtime.spawn = (spec) => {
+      if (spec.env) throw new Error("private-provider-error");
+      return spawn(spec);
+    };
+    const tool = createOhStoryMediaRunTool(() => runtime, () => ({}), [probeScript(["OPENAI_API_KEY"])]);
+    const run = () => tool.execute({ script: "probe.py", args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
+    stored.set("OPENAI_API_KEY", "secret\0invalid");
+    await expect(run()).rejects.toMatchObject({ code: "media-setting-invalid" });
+    stored.set("OPENAI_API_KEY", "valid");
+    await expect(run()).rejects.toThrow(/媒体脚本执行失败/u);
+    runtime.spawn = (spec) => {
+      const handle = spawn(spec);
+      return spec.env ? { ...handle, done: handle.done.then(() => { throw new Error("private-provider-error"); }) } : handle;
+    };
+    await expect(run()).rejects.toThrow(/媒体脚本执行失败/u);
+  });
+
   it("stops before running a project-selected adapter with saved credentials", async () => {
     const project = { OH_STORY_DRAMA_ADAPTER_CONFIG: "/project/adapters.json" };
     const { ctx, stored } = mediaCredentials({}, project);

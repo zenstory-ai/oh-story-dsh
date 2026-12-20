@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
-import { access, lstat, mkdir, rename, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { createHash, randomUUID } from "node:crypto";
+import { access, lstat, mkdir, rename, unlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
 import type { MediaSettingState } from "./media-credentials.js";
@@ -199,21 +199,13 @@ export const DRAMA_ADAPTER_ALIASES: Readonly<Record<string, string>> = {
   "gpt-image-2": "openai-image"
 };
 
-/**
- * Where the generated config lives. The Agent's sandboxed bash must be able to read it: DSH's Linux
- * bwrap profile mounts the host root read-only but gives the command an ephemeral `/tmp`
- * (`packages/sandbox/sandbox-local/README.md` on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.1), so a
- * file under the Host's `/tmp` is invisible there. On Linux the file therefore goes to the user's
- * cache directory; Seatbelt (macOS) and the Windows ACL rung leave reads unconfined, so the platform
- * temporary directory stays readable there.
- */
+// A project .env may choose TMPDIR/TEMP/TMP. Never take an executable adapter config from there.
+// DSH protects HOME, USERPROFILE and XDG_* at launch. The user cache is also visible inside bwrap.
 export function defaultAdapterConfigRoot(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  if (platform !== "linux") return tmpdir();
   const cache = env.XDG_CACHE_HOME ?? "";
-  return cache.startsWith("/") ? cache : join(homedir(), ".cache");
+  return platform === "linux" && cache.startsWith("/") ? cache : join(homedir(), ".cache");
 }
 
-/** Directory owned by this user: `/tmp` is world-writable on Linux, so the name carries the uid. */
 function generatedDirectory(temporaryRoot: string): string {
   const uid = process.getuid?.();
   return join(temporaryRoot, uid === undefined ? "oh-story-dsh" : `oh-story-dsh-${String(uid)}`);
@@ -279,9 +271,14 @@ export async function ensureDramaAdapterConfig(
     const existing = await lstat(location.path).catch(() => undefined);
     if (existing !== undefined && !existing.isFile()) return { ...location, ok: false };
     // Temp file + rename: a reader never sees a truncated document.
-    const staging = `${location.path}.${String(process.pid)}.tmp`;
-    await writeFile(staging, `${JSON.stringify(dramaAdapterConfigDocument(skillRoot, options.python ?? "python3"), null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-    await rename(staging, location.path);
+    const staging = `${location.path}.${randomUUID()}.tmp`;
+    await writeFile(staging, `${JSON.stringify(dramaAdapterConfigDocument(skillRoot, options.python ?? "python3"), null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
+    try {
+      await rename(staging, location.path);
+    } catch (error) {
+      await unlink(staging).catch(() => undefined);
+      throw error;
+    }
     return { ...location, ok: true };
   } catch {
     return { ...location, ok: false };

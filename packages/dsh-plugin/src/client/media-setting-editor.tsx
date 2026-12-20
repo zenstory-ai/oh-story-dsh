@@ -5,18 +5,28 @@ import { ohStoryEndpointUrl } from "./workbench-ui.js";
 const MEDIA_SETTINGS_CHANGED = "oh-story:media-settings-changed";
 
 function notifyMediaSettingsChanged(name: string): void {
-  window.dispatchEvent(new CustomEvent(MEDIA_SETTINGS_CHANGED, { detail: name }));
+  if (typeof window.BroadcastChannel === "undefined") {
+    window.dispatchEvent(new CustomEvent(MEDIA_SETTINGS_CHANGED, { detail: name }));
+    return;
+  }
+  // The sender is separate from the panel listeners, so this reaches the current tab as well.
+  const sender = new window.BroadcastChannel(MEDIA_SETTINGS_CHANGED);
+  sender.postMessage(name);
+  sender.close();
 }
 
 export function useMediaSettingsRefresh(refresh: () => void, settings: Readonly<Record<string, MediaSettingState>> | undefined): void {
   useEffect(() => {
-    const onChange = (event: Event) => {
-      const name = (event as CustomEvent<string>).detail;
-      if (settings === undefined || Object.hasOwn(settings, name)) refresh();
+    const changed = (name: unknown) => {
+      if (typeof name === "string" && (settings === undefined || Object.hasOwn(settings, name))) refresh();
     };
+    const channel = typeof window.BroadcastChannel === "undefined" ? undefined : new window.BroadcastChannel(MEDIA_SETTINGS_CHANGED);
+    if (channel) channel.onmessage = (event) => { changed(event.data); };
+    const onChange = (event: Event) => { changed((event as CustomEvent<string>).detail); };
     window.addEventListener(MEDIA_SETTINGS_CHANGED, onChange);
     window.addEventListener("focus", refresh);
     return () => {
+      channel?.close();
       window.removeEventListener(MEDIA_SETTINGS_CHANGED, onChange);
       window.removeEventListener("focus", refresh);
     };
@@ -111,7 +121,7 @@ export function MediaSettingEditor({ name, state, writable, label, note }: {
         >移除</button>}
         <button type="button" disabled={pending} onClick={() => { setEditing(false); trigger.current?.focus(); }}>取消</button>
       </div>
-      {failed && <div role="alert">配置未能更新，请检查输入后重试。{(name.endsWith("_URL") || name.endsWith("_ENDPOINT")) && "请输入不含用户名和密码的 HTTP(S) 地址，短剧接口须使用 HTTPS。"}</div>}
+      {failed && <div role="alert">配置未能更新，请检查输入后重试。{(name.endsWith("_URL") || name.endsWith("_ENDPOINT")) && "请输入不含用户名和密码的 HTTP(S) 地址，短剧接口须使用不带查询参数或片段的 HTTPS 地址。"}</div>}
     </form>}
   </div>;
 }

@@ -450,7 +450,7 @@ export function ProductionStatus({ sessionId, diagnostics, onNavigate, onSection
         <MediaSettingsHelp writable={preflight.writable} />
         <p>生成时由 <code>oh_story_media_run</code> 在本机传入媒体配置。以上结果适用于运行 DSH 的本机。远程 Session 请检查实际执行环境。</p>
         <footer>
-          <span>媒体接口配置{preflight.adapterConfig.generated ? "（自动登记）" : "（自定义）"}{preflight.adapterConfig.ok ? "" : " · 写入失败"}</span>
+          <span>媒体接口配置{preflight.adapterConfig.generated ? "（自动登记）" : "（自定义）"}{preflight.adapterConfig.ok ? "" : preflight.adapterConfig.generated ? " · 写入失败" : " · 请在启动前指定可信的配置文件"}</span>
           <code title={preflight.adapterConfig.path}>{adapterFile}</code>
           <button type="button" onClick={() => { copyAdapterPath(preflight.adapterConfig.path); }}>{copyState === "copied" ? "已复制" : copyState === "failed" ? "复制失败" : "复制路径"}</button>
         </footer>

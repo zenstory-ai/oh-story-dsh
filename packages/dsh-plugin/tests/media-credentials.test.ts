@@ -49,7 +49,8 @@ describe("DSH media settings", () => {
   it("validates provider URLs on save, preflight and execution without disclosing them", async () => {
     const { ctx, stored } = mediaCredentials();
     for (const [name, value] of [
-      ["OPENAI_BASE_URL", "http://private.invalid"], ["TTS_API_URL", "https:private"],
+      ["OPENAI_BASE_URL", "http://private.invalid"], ["SEEDANCE_BASE_URL", "https://example.org/?private"],
+      ["MINIMAX_BASE_URL", "https://example.org/#private"], ["TTS_API_URL", "https:private"],
       ["FISH_TTS_URL", "https://user:private@example.org"], ["ASR_API_URL", "file:///private"],
       ["INDEX_TTS_ENDPOINT", "http:///private"]
     ] as const) {
@@ -110,6 +111,7 @@ describe("DSH media settings", () => {
       const { ctx, stored } = mediaCredentials({}, project);
       stored.set(key, "stored-key");
       expect((await readMediaSettings(ctx, [key, endpoint])).states[endpoint]?.configured).toBe(false);
+      expect((await readMediaSettings(ctx, [endpoint])).states[endpoint]?.configured).toBe(false);
       await expect(resolveMediaSettings(ctx, [key, endpoint])).rejects.toMatchObject({ code: "media-setting-untrusted" });
       stored.set(endpoint, "https://trusted.invalid");
       expect(await resolveMediaSettings(ctx, [key, endpoint])).toEqual({ [key]: "stored-key", [endpoint]: "https://trusted.invalid" });

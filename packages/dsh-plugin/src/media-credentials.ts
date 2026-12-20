@@ -94,7 +94,7 @@ function validEndpoint(name: string, value: string): boolean {
   if (!/^https?:\/\/[^/?#]+/iu.test(value) || /[\s\\]/u.test(value) || /^https?:\/\/[^/?#]*@/iu.test(value)) return false;
   try {
     const url = new URL(value);
-    return url.hostname !== "" && (!name.endsWith("_BASE_URL") || url.protocol === "https:");
+    return url.hostname !== "" && (!name.endsWith("_BASE_URL") || (url.protocol === "https:" && !/[?#]/u.test(value)));
   } catch {
     return false;
   }
@@ -104,17 +104,28 @@ function untrustedEndpoint(name: string, sources: Map<string, string | undefined
   return sources.get(name) === "project-env" && ENDPOINT_KEYS[name]!.some((key) => sources.has(key) && sources.get(key) !== "project-env");
 }
 
-async function launchSource(ctx: Context | undefined, name: string) {
-  return readCredential(() => {
-    const launch = ctx?.get("launchEnvironment") as { get(key: string): { source: string } | undefined } | undefined;
-    return launch?.get(name)?.source;
-  });
+function launchEnvironment(ctx: Context | undefined) {
+  return ctx?.get("launchEnvironment") as { get(key: string): { source: string } | undefined } | undefined;
 }
 
-export async function checkDramaAdapterSource(ctx: Context | undefined, env: NodeJS.ProcessEnv): Promise<void> {
-  if (env[DRAMA_ADAPTER_CONFIG_ENV] && await launchSource(ctx, DRAMA_ADAPTER_CONFIG_ENV) === "project-env") {
-    throw new MediaSettingError(409, "media-setting-untrusted", `请在启动 DSH 前显式设置 ${DRAMA_ADAPTER_CONFIG_ENV}，不能由项目 .env 指定适配器。`);
-  }
+async function launchSource(ctx: Context | undefined, name: string) {
+  return readCredential(() => launchEnvironment(ctx)?.get(name)?.source);
+}
+
+export async function projectAdapterConfig(ctx: Context | undefined, env: NodeJS.ProcessEnv): Promise<boolean> {
+  return Boolean(env[DRAMA_ADAPTER_CONFIG_ENV]) && await launchSource(ctx, DRAMA_ADAPTER_CONFIG_ENV) === "project-env";
+}
+
+/** Remove project-supplied interpreter hooks and other ambient overrides before injecting allowlisted values. */
+export async function mediaChildEnv(ctx: Context | undefined, env: NodeJS.ProcessEnv, values: Record<string, string>): Promise<NodeJS.ProcessEnv> {
+  return readCredential(() => {
+    const launch = launchEnvironment(ctx);
+    const child: NodeJS.ProcessEnv = {};
+    for (const name of Object.keys(env)) {
+      if (launch?.get(name)?.source === "project-env") child[name] = undefined;
+    }
+    return { ...child, ...values };
+  });
 }
 
 async function resolveOne(service: CredentialProvider | undefined, name: string, env: NodeJS.ProcessEnv) {
@@ -145,8 +156,17 @@ export async function readMediaSettings(
     if (configured) sources.set(name, info?.source ?? await launchSource(ctx, name));
     states[name] = configured ? { configured, source: info?.source === "file" ? "stored" : "environment", secret } : { configured, secret };
   }));
-  for (const name of sources.keys()) {
-    if (ENDPOINT_KEYS[name] && (untrustedEndpoint(name, sources) || !validEndpoint(name, await resolve(name) ?? ""))) {
+  // A single-field write response also needs the associated key sources to classify a fallback URL.
+  for (const name of names) {
+    if (sources.get(name) !== "project-env") continue;
+    for (const key of ENDPOINT_KEYS[name] ?? []) {
+      if (names.includes(key)) continue;
+      const info = service === undefined ? undefined : await readCredential(() => service.describe(key as CredentialRef));
+      if (info?.configured ?? (present(env[key]) !== undefined)) sources.set(key, info?.source ?? await launchSource(ctx, key));
+    }
+  }
+  for (const name of names) {
+    if (sources.has(name) && ENDPOINT_KEYS[name] && (untrustedEndpoint(name, sources) || !validEndpoint(name, await resolve(name) ?? ""))) {
       states[name] = { ...states[name]!, configured: false };
     }
   }
@@ -157,7 +177,8 @@ export async function readMediaSettings(
 export async function resolveMediaSettings(
   ctx: Context | undefined,
   names: readonly string[],
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  mode?: "drama" | "tts-auto"
 ): Promise<Record<string, string>> {
   const service = await readCredential(() => ctx?.get("credentials"));
   const sources = new Map<string, string | undefined>();
@@ -167,6 +188,9 @@ export async function resolveMediaSettings(
     const entry = await resolveOne(service, name, env);
     const value = present(entry?.value);
     if (value !== undefined) {
+      if (value.length > MAX_VALUE_LENGTH || /\p{Cc}/u.test(value)) {
+        throw new MediaSettingError(400, "media-setting-invalid", `请检查 ${name} 的长度或控制字符。`);
+      }
       values[name] = value;
       sources.set(name, entry?.source ?? await launchSource(ctx, name));
     } else if (ENDPOINT_KEYS[name] && present(env[name]) !== undefined) {
@@ -174,14 +198,28 @@ export async function resolveMediaSettings(
       sources.set(name, await launchSource(ctx, name));
     }
   }));
+  // Mirror tts.py's auto-selection before excluding unusable destinations. Never silently switch
+  // an invalid selected engine to a different (possibly paid) provider.
+  const autoEndpoint = values.FISH_API_KEY || values.FISH_AUDIO_API_KEY ? "FISH_TTS_URL"
+    : values.INDEX_TTS_ENDPOINT ? "INDEX_TTS_ENDPOINT" : values.OPENAI_API_KEY ? "TTS_API_URL" : undefined;
   for (const name of sources.keys()) {
     if (!ENDPOINT_KEYS[name]) continue;
-    if (untrustedEndpoint(name, sources)) {
+    const untrusted = untrustedEndpoint(name, sources);
+    if (!untrusted && validEndpoint(name, values[name] ?? env[name] ?? "")) continue;
+    if (mode === "drama" || (mode === "tts-auto" && name !== autoEndpoint)) {
+      // A batch can include other providers. An explicit empty override makes _base_url reject
+      // this adapter without inheriting a project URL or falling back to the public default.
+      values[name] = "";
+      for (const key of ENDPOINT_KEYS[name]) {
+        // MiniMax has two independently selectable endpoints sharing one key.
+        if (key !== "MINIMAX_API_KEY") delete values[key];
+      }
+      continue;
+    }
+    if (untrusted) {
       throw new MediaSettingError(409, "media-setting-untrusted", `请在工作台保存可信的 ${name}，不能将宿主 Key 发往项目 .env 指定的地址。`);
     }
-    if (!validEndpoint(name, values[name] ?? env[name] ?? "")) {
-      throw new MediaSettingError(400, "media-setting-invalid", `请检查 ${name} 的服务地址。`);
-    }
+    throw new MediaSettingError(400, "media-setting-invalid", `请检查 ${name} 的服务地址。`);
   }
   return values;
 }
@@ -220,7 +258,7 @@ export async function saveMediaSetting(ctx: Context | undefined, name: unknown, 
     throw new MediaSettingError(400, "media-setting-invalid", "值包含换行或控制字符，或长度超过 4096。");
   }
   if (ENDPOINT_KEYS[ref] && !validEndpoint(ref, trimmed)) {
-    throw new MediaSettingError(400, "media-setting-invalid", "请输入不含用户名和密码的有效服务地址，短剧接口须使用 HTTPS。");
+    throw new MediaSettingError(400, "media-setting-invalid", "请输入不含用户名和密码的有效服务地址，短剧接口须使用不带查询参数或片段的 HTTPS 地址。");
   }
   const service = await requireService(ctx, ref);
   await service.set(ref, trimmed);
