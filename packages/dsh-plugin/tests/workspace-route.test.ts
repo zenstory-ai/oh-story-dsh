@@ -15,6 +15,7 @@ import {
   type WorkspacePayload,
   type WorkspaceRouteOptions
 } from "../src/workspace-route.js";
+import { mediaCredentials } from "./support/media-credentials.js";
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -95,6 +96,7 @@ function createHarness(
     readonly lookup?: (id: string) => Promise<unknown>;
     /** The Host's `clientModules` service, when the test stands one in. */
     readonly clientModules?: unknown;
+    readonly credentials?: unknown;
   } = {}
 ) {
   let handler!: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -121,13 +123,15 @@ function createHarness(
   };
   const live = new Set(options.live ?? ["sess-1"]);
   const lookupResolve = vi.fn(options.lookup ?? (async (id: string) => id === "sess-1" ? agent : undefined));
+  const events = new EventEmitter();
   const context = {
-    get: (key: string) => key === "agents" ? { get: (id: string) => live.has(id) ? agent : undefined } : key === "clientModules" ? options.clientModules : undefined,
+    get: (key: string) => key === "credentials" ? options.credentials : key === "agents" ? { get: (id: string) => live.has(id) ? agent : undefined } : key === "clientModules" ? options.clientModules : undefined,
     effect: (fn: () => (() => void | Promise<void>) | void) => {
       const cleanup = fn();
       if (cleanup !== undefined) cleanups.push(cleanup);
     },
     on: (event: string, listener: (...args: unknown[]) => unknown) => {
+      events.on(event, listener);
       if (event === "webserver/index-inject") indexInjectListeners.push(listener as (table: unknown[]) => void);
       if (event === "webserver/request") requestListeners.push(listener as (req: IncomingMessage, res: ServerResponse, next: () => Promise<void>) => Promise<void>);
       return () => {};
@@ -211,7 +215,7 @@ function createHarness(
     return { status: res.status, headers: responseHeaders, body };
   }
 
-  return { invoke, invokeApi, previewSecret, connection, fetchRoutes, indexInjectListeners, requestListeners, dispose, lookupResolve, live };
+  return { invoke, invokeApi, events, previewSecret, connection, fetchRoutes, indexInjectListeners, requestListeners, dispose, lookupResolve, live };
 }
 
 describe("workspace route security, media, scanning, and preflight", () => {
@@ -265,6 +269,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",
+      "/api/oh-story/media-settings",
       "/api/oh-story/skill-shadows",
       "/api/oh-story/video-preflight",
       "/api/oh-story/workspace"
@@ -527,6 +532,59 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(payload.truncated).toBe(false);
   });
 
+  it("refreshes both preflights immediately after an authenticated change or a DSH credential event", async () => {
+    const { service, stored } = mediaCredentials({ OPENAI_API_KEY: "inherited-key" });
+    const harness = createHarness(".", makeLocalFs("."), { credentials: service });
+    const route = harness.fetchRoutes.get("/api/oh-story/media-settings")!;
+    expect(route.methods).toEqual(["POST"]);
+    const update = (action: string, name: string, value?: string) => route.fetch(new Request("http://localhost" + route.path, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, name, value })
+    }));
+    const check = async (source: string) => {
+      for (const kind of ["drama", "video"]) {
+        const response = await harness.invokeApi("GET", `/api/oh-story/${kind}-preflight`);
+        expect(response.status).toBe(200);
+        const body = response.body.toString();
+        expect(body).not.toMatch(/inherited-key|private-key|private-preview|private-url/u);
+        expect(JSON.parse(body)).toMatchObject({ writable: true, settings: { OPENAI_API_KEY: { configured: true, secret: true, source } } });
+      }
+    };
+    await check("environment");
+    const saved = await update("save", "OPENAI_API_KEY", "private-key");
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get("cache-control")).toBe("no-store");
+    expect(await saved.json()).toEqual({ writable: true, settings: { OPENAI_API_KEY: { configured: true, secret: true, source: "stored" } } });
+    await check("stored");
+    expect((await update("save", "INDEX_TTS_ENDPOINT", "https://private-url.example/tts")).ok).toBe(true);
+    const video = await harness.invokeApi("GET", "/api/oh-story/video-preflight");
+    expect(JSON.parse(video.body.toString())).toMatchObject({ tts: { indexTts: true } });
+    expect((await update("remove", "OPENAI_API_KEY")).ok).toBe(true);
+    await check("environment");
+    stored.set("OPENAI_API_KEY", "private-key");
+    harness.events.emit("credentials/reference-updated", "OPENAI_API_KEY");
+    await check("stored");
+    expect((await update("save", "DEEPSEEK_API_KEY", "private-key")).status).toBe(400);
+    expect((await update("invalid", "OPENAI_API_KEY")).status).toBe(400);
+    expect((await update("save", "OPENAI_API_KEY", " ")).status).toBe(400);
+    await harness.dispose();
+  });
+
+  it("refuses writes without a credential service and suppresses provider error details", async () => {
+    const { service } = mediaCredentials();
+    service.set = async () => { throw new Error("provider echoed private-key"); };
+    for (const credentials of [undefined, service]) {
+      const harness = createHarness(".", makeLocalFs("."), { credentials });
+      const route = harness.fetchRoutes.get("/api/oh-story/media-settings")!;
+      const response = await route.fetch(new Request("http://localhost" + route.path, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "save", name: "ARK_API_KEY", value: "private-key" })
+      }));
+      expect(response.status).toBe(credentials === undefined ? 409 : 500);
+      expect(await response.text()).not.toContain("private-key");
+      await harness.dispose();
+    }
+  });
+
   it("reports Video Recap 0.8.0 local-first TTS/ASR preflight without dead MiMo checks", async () => {
     const status = await probeVideoPreflight({
       platform: "darwin",
@@ -549,6 +607,8 @@ describe("workspace route security, media, scanning, and preflight", () => {
       }
     });
     expect(status).toEqual({
+      writable: false,
+      settings: expect.objectContaining({ OPENAI_API_KEY: { configured: true, source: "environment", secret: true } }),
       python: { ok: true, version: "3.12.2", minimum: "3.10" },
       ffmpeg: { ok: true, subtitles: true },
       ffprobe: { ok: true },
@@ -630,12 +690,13 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const fs = makeLocalFs(root);
     const harness = createHarness(root, fs);
 
-    // All 7 non-game endpoints register on connection.fetch under /api/oh-story/*
+    // All non-game endpoints register on connection.fetch under /api/oh-story/*
     expect([...harness.fetchRoutes.keys()].sort()).toEqual([
       "/api/oh-story/config",
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",
+      "/api/oh-story/media-settings",
       "/api/oh-story/skill-shadows",
       "/api/oh-story/video-preflight",
       "/api/oh-story/workspace"

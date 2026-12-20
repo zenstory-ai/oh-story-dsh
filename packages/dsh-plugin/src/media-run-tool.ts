@@ -29,15 +29,13 @@ import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
 import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
 import { defineTool, ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
-import { OH_STORY_MEDIA_RUN_TOOL_NAME, pickHostEnv, redactCredentials } from "./credential-env.js";
+import { OH_STORY_MEDIA_RUN_TOOL_NAME, redactCredentials } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "./drama-adapters.js";
 import { DRAMA_PYTHON, hostPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
+import { ASR_SETTINGS, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
 import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
 
 export { OH_STORY_MEDIA_RUN_TOOL_NAME };
-
-/** Video Recap credentials DSH scrubs: `tts.py` (Fish Audio, OpenAI) and `transcribe.py` (remote ASR). */
-export const VIDEO_RECAP_CREDENTIALS: readonly string[] = ["FISH_API_KEY", "FISH_AUDIO_API_KEY", "OPENAI_API_KEY", "ASR_API_KEY"];
 
 const DRAMA_RUN_COMMANDS = ["run", "run-batch", "collect"] as const;
 const OUTPUT_BYTES = 64 * 1_024;
@@ -65,14 +63,14 @@ export const MEDIA_RUN_SCRIPTS: readonly MediaRunScript[] = [
     path: "video-recap/scripts/tts.py",
     root: defaultVideoRecapSkillRoot,
     python: VIDEO_PYTHON,
-    credentials: VIDEO_RECAP_CREDENTIALS
+    credentials: TTS_SETTINGS
   },
   {
     id: "video-recap/transcribe.py",
     path: "video-recap/scripts/transcribe.py",
     root: defaultVideoRecapSkillRoot,
     python: VIDEO_PYTHON,
-    credentials: VIDEO_RECAP_CREDENTIALS
+    credentials: ASR_SETTINGS
   }
 ];
 
@@ -136,7 +134,7 @@ export function createOhStoryMediaRunTool(
 ): ToolDefinition {
   return defineTool({
     name: OH_STORY_MEDIA_RUN_TOOL_NAME,
-    description: `Run a bundled provider script that needs the creator's API keys: short-drama-produce/production_tool.py (run, run-batch, collect), video-recap/tts.py, or video-recap/transcribe.py. DSH removes *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variables from shell commands, so these scripts cannot see the creator's keys when run in the shell; this tool starts them on the DSH machine with the keys set on the DSH process, in the Session's working directory. Pass the script's own arguments; production runs always use the bundled adapter config. Keys never appear in the arguments or the result. Run prepare/confirm/status/audit and every key-free script in the shell as usual.`,
+    description: `Run a bundled provider script that needs the creator's API keys: short-drama-produce/production_tool.py (run, run-batch, collect), video-recap/tts.py, or video-recap/transcribe.py. DSH removes *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variables from shell commands, so these scripts cannot see the creator's keys when run in the shell; this tool starts them on the DSH machine with the media settings saved in DSH or supplied by the launch environment, in the Session's working directory. Pass the script's own arguments; production runs always use the bundled adapter config. Keys never appear in the arguments or the result. Run prepare/confirm/status/audit and every key-free script in the shell as usual.`,
     parameters: {
       script: { type: "string", required: true, enum: scripts.map((candidate) => candidate.id), description: "The bundled script to run." },
       args: { type: "array", required: true, items: { type: "string" }, description: "The script's own arguments, exactly as on its command line (project paths relative to the Session's working directory)." }
@@ -158,7 +156,7 @@ export function createOhStoryMediaRunTool(
         type: "text",
         text: [
           `${value.script} exited with ${value.exitCode === undefined ? `signal ${value.signal ?? "unknown"}` : String(value.exitCode)}.`,
-          `Keys passed from the DSH process: ${value.forwarded.length === 0 ? "none set" : value.forwarded.join(", ")}.`,
+          `Media settings passed from DSH: ${value.forwarded.length === 0 ? "none set" : value.forwarded.join(", ")}.`,
           value.stdout === "" ? "" : `stdout:\n${value.stdout}`,
           value.stderr === "" ? "" : `stderr:\n${value.stderr}`
         ].filter((line) => line !== "").join("\n")
@@ -176,7 +174,7 @@ export function createOhStoryMediaRunTool(
       if (!python.probe.ok) {
         throw new Error(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`);
       }
-      const credentials = pickHostEnv(script.credentials, hostEnv);
+      const credentials = await resolveMediaSettings(exec.agent?.ctx, script.credentials, hostEnv);
       const handle = runtime.spawn({
         argv: [python.command, join(script.root(), script.path), ...argv],
         cwd,

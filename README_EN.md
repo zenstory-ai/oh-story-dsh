@@ -70,7 +70,9 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 <details>
 <summary>Configure short-drama media APIs (images / video / speech / music)</summary>
 
-DeepSeek writes the screenplay, storyboard, and prompts; `short-drama-produce` calls external vendor APIs for images, video, speech, and music (requires Python 3.9+ locally, plus `ffmpeg`/`ffprobe` for final-cut assembly). Export only the keys you need before starting DSH; without a video key you can still finish all five documents and generate keyframe images:
+DeepSeek writes the screenplay, storyboard, and prompts; `short-drama-produce` calls external vendor APIs for images, video, speech, and music (requires Python 3.9+ locally, plus `ffmpeg`/`ffprobe` for final-cut assembly). You can finish all five documents and generate keyframe images without a video key.
+
+Open **Production details** in the drama workbench and expand a provider to save or remove keys, model names, and endpoints. In the video workbench, open **Production details → Runtime environment** for speech and transcription settings. **DSH stores these settings on the host and shares them across projects.** A key saved under the same name in **Settings → Models** (such as `OPENAI_API_KEY`) works automatically. Changes affect every workbench and model using that name. Saved settings override launch environment variables immediately. Removing a saved setting restores the environment fallback without restarting DSH. The workbench displays only status and source. Use trusted endpoints because provider requests may send your key there.
 
 | Modality | Vendor | Required variables | Optional variables |
 | --- | --- | --- | --- |
@@ -80,20 +82,22 @@ DeepSeek writes the screenplay, storyboard, and prompts; `short-drama-produce` c
 | Speech | MiniMax Speech | `MINIMAX_API_KEY` | `MINIMAX_BASE_URL` |
 | Music | MiniMax Music | `MINIMAX_API_KEY` | `MINIMAX_MUSIC_MODEL` (or job `parameters.model`), `MINIMAX_BASE_URL` |
 
+You can also export variables before starting DSH. Use this option if the host has no credential service.
+
 ```bash
 export OPENAI_API_KEY=...
 export ARK_API_KEY=... SEEDANCE_MODEL=...
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
-DSH removes every environment variable whose name contains `KEY`, `TOKEN`, `SECRET` or `PASSWORD` from the Agent's shell, so the Agent cannot see these keys in a terminal. To generate media the Agent uses the plugin's `oh_story_media_run` tool instead: it runs only the bundled generation scripts and hands the matching keys to that one child process, so keys never enter the conversation or a file, and any key echoed in the output is masked; every run asks for your approval (except in full-access mode). It runs only on the machine running DSH, so DSH refuses it while the Session has selected a remote execution host. **Production details** shows which vendors are ready, which variables are missing, and which keys are "set on the DSH process · hidden from the Agent's shell" (checking presence only, never reading or returning secret values; it reflects the machine running DSH only). The built-in `seedance` and `minimax-h3` profiles accept character voice references (`reference_audio`) by default; confirm that your configured model supports audio input. For custom adapters, timeouts, or external `reference_roles`, point `OH_STORY_DRAMA_ADAPTER_CONFIG` at your config file. See the bundled `short-drama-produce/references/builtin-providers.md` for parameter limits.
+DSH removes every environment variable whose name contains `KEY`, `TOKEN`, `SECRET` or `PASSWORD` from the Agent's shell, so the Agent cannot see these keys in a terminal. To generate media the Agent uses the plugin's `oh_story_media_run` tool instead: it runs only the bundled generation scripts and hands the matching keys to that one child process, so keys never enter the conversation or project files, and any key echoed in the output is masked; every run asks for your approval (except in full-access mode). It runs only on the machine running DSH, so DSH refuses it while the Session has selected a remote execution host. **Production details** shows vendor readiness and missing settings on the machine running DSH. The built-in `seedance` and `minimax-h3` profiles accept character voice references (`reference_audio`) by default; confirm that your configured model supports audio input. For custom adapters, timeouts, or external `reference_roles`, point `OH_STORY_DRAMA_ADAPTER_CONFIG` at your config file. See the bundled `short-drama-produce/references/builtin-providers.md` for parameter limits.
 
 </details>
 
 <details>
 <summary>Local dependencies for the video-recap workbench (Python / ffmpeg)</summary>
 
-Video Recap 1.1.0 is local-first; the basic workflow only requires **Python 3.10+** and **ffmpeg / ffprobe** on `PATH` (for example `sudo apt install ffmpeg` on Debian/Ubuntu). Vocal separation, beat snapping, vertical reframing, and visual QC also need the Python packages listed in upstream's `pyproject.toml` (numpy, scipy, opencv-python-headless, onnxruntime, demucs, torchaudio, soundfile, Pillow); without them those features degrade with a notice. The first face/person detection or vocal separation downloads open-source model weights, and the Agent asks before it does. For optional cloud ASR or TTS, export `ASR_API_URL` / `ASR_API_KEY`, `FISH_API_KEY` (or `FISH_AUDIO_API_KEY`), `OPENAI_API_KEY`, or self-hosted `INDEX_TTS_ENDPOINT` before starting DSH; `oh_story_media_run` hands these keys to the TTS and transcription scripts in the same way. When `ffmpeg` includes `libass`, subtitles are burned into the video.
+Video Recap 1.1.0 is local-first; the basic workflow only requires **Python 3.10+** and **ffmpeg / ffprobe** on `PATH` (for example `sudo apt install ffmpeg` on Debian/Ubuntu). Vocal separation, beat snapping, vertical reframing, and visual QC also need the Python packages listed in upstream's `pyproject.toml` (numpy, scipy, opencv-python-headless, onnxruntime, demucs, torchaudio, soundfile, Pillow); without them those features degrade with a notice. The first face/person detection or vocal separation downloads open-source model weights, and the Agent asks before it does. For optional cloud ASR or TTS, use **Production details → Runtime environment** or export `ASR_API_URL` / `ASR_API_KEY`, `FISH_API_KEY` (or `FISH_AUDIO_API_KEY`), `OPENAI_API_KEY` (plus `TTS_API_URL` for auto-selection), or self-hosted `INDEX_TTS_ENDPOINT` (optional `INDEX_TTS_VOICE`) before starting DSH. The `oh_story_media_run` tool hands these keys to the TTS and transcription scripts in the same way. When `ffmpeg` includes `libass`, subtitles are burned into the video.
 
 </details>
 

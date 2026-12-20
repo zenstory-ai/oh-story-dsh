@@ -27,21 +27,11 @@ export function presentOnHost(name: string, env: NodeJS.ProcessEnv = process.env
   return (env[name] ?? "").trim() !== "";
 }
 
-/** The named variables that are set on the Host, by name: only these values ever leave the process. */
-export function pickHostEnv(names: Iterable<string>, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const picked: Record<string, string> = {};
-  for (const name of names) {
-    const value = env[name];
-    if (value !== undefined && value.trim() !== "") picked[name] = value;
-  }
-  return picked;
-}
-
 /** Replace every forwarded credential value in `text`, so a script that echoes one never puts it in context. */
 export function redactCredentials(text: string, credentials: Readonly<Record<string, string>>): string {
   let redacted = text;
   for (const [name, value] of Object.entries(credentials)) {
-    if (value.length < 4) continue;
+    if (visibleToAgentShell(name) || value === "") continue;
     redacted = redacted.split(value).join(`[${name} redacted]`);
   }
   return redacted;

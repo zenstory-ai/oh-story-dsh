@@ -28,11 +28,13 @@ import {
   STORY_DIRECTORIES,
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
-import { dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
+import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
 import { isChildSessionHeader } from "./session-origin.js";
-import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
 import { DRAMA_PYTHON, hostCommandProbe, hostPython, VIDEO_PYTHON, type CommandProbe, type PythonProbe } from "./host-python.js";
-import { VIDEO_RECAP_CREDENTIALS } from "./media-run-tool.js";
+import {
+  MEDIA_SETTING_NAMES, MediaSettingError, readMediaSettings, removeMediaSetting, saveMediaSetting,
+  VIDEO_RECAP_SETTINGS, type MediaSettingState
+} from "./media-credentials.js";
 import { defaultDramaSkillRoot } from "./skill-provider.js";
 import type { SkillShadowReport } from "./skill-shadowing.js";
 import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary } from "./video-project.js";
@@ -54,10 +56,10 @@ const PREVIEW_FILE_LIMIT = 32 * 1024 * 1024;
 const PREVIEW_TOKEN_TTL_SECONDS = 24 * 3_600;
 const PREVIEW_TOKEN_BUCKET_SECONDS = 12 * 3_600;
 
-let videoPreflightCache: { readonly expires: number; readonly value: VideoPreflightStatus } | undefined;
-let videoPreflightInFlight: Promise<VideoPreflightStatus> | undefined;
-let dramaPreflightCache: { readonly expires: number; readonly value: DramaPreflightSummary } | undefined;
-let dramaPreflightInFlight: Promise<DramaPreflightSummary> | undefined;
+interface MediaPreflight {
+  readonly writable: boolean;
+  readonly settings: Readonly<Record<string, MediaSettingState>>;
+}
 
 export interface WorkspaceRouteOptions {
   readonly maxBytes: number;
@@ -69,7 +71,7 @@ export interface WorkspaceRouteOptions {
 }
 
 /** Host-process capability probe for Video Recap 0.8.0 (local-first; zero MiMo dependencies). */
-export interface VideoPreflightStatus {
+export interface VideoPreflightStatus extends MediaPreflight {
   readonly python: PythonProbe;
   readonly ffmpeg: { readonly ok: boolean; readonly subtitles: boolean };
   readonly ffprobe: { readonly ok: boolean };
@@ -98,7 +100,7 @@ export interface VideoPreflightStatus {
  * have their environment set, and where the adapter config the Agent passes to
  * `production_tool.py run` lives. Values never leave the process.
  */
-export interface DramaPreflightSummary {
+export interface DramaPreflightSummary extends MediaPreflight {
   readonly python: PythonProbe;
   readonly adapterConfig: { readonly path: string; readonly generated: boolean; readonly ok: boolean };
   readonly adapters: readonly DramaAdapterStatus[];
@@ -192,17 +194,6 @@ function errorBody(error: WorkspaceHttpError | undefined): WorkspaceErrorBody {
     : { code: error.code, message: error.message };
 }
 
-function configured(env: NodeJS.ProcessEnv, ...names: readonly string[]): boolean {
-  return names.some((name) => (env[name] ?? "").trim() !== "");
-}
-
-function resetPreflightCaches(): void {
-  videoPreflightCache = undefined;
-  videoPreflightInFlight = undefined;
-  dramaPreflightCache = undefined;
-  dramaPreflightInFlight = undefined;
-}
-
 export function createPreviewTokenSecret(): Buffer {
   return randomBytes(32);
 }
@@ -286,20 +277,27 @@ export function verifyPreviewToken(tokenValue: string, secret: Uint8Array, nowMs
   return { sessionId, root, host, exp };
 }
 
-async function dramaPreflight(probe: CommandProbe): Promise<DramaPreflightSummary> {
-  if (dramaPreflightCache !== undefined && dramaPreflightCache.expires > Date.now()) return dramaPreflightCache.value;
-  // One probe per cache miss: concurrent requests share the write instead of
-  // racing it, and the write itself is atomic (temp file + rename).
-  dramaPreflightInFlight ??= (async () => {
-    try {
-      const python = await hostPython(DRAMA_PYTHON, probe);
-      const adapterConfig = await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command });
-      const value: DramaPreflightSummary = { python: python.probe, adapterConfig, adapters: dramaAdapterStatuses() };
-      dramaPreflightCache = { expires: Date.now() + 30_000, value };
-      return value;
-    } finally { dramaPreflightInFlight = undefined; }
-  })();
-  return dramaPreflightInFlight;
+// Each mount owns its cache. Dropping a pending promise also prevents an older probe from
+// repopulating the cache after a credential change.
+function cachedPreflight<T>(probe: () => Promise<T>) {
+  let entry: { expires: number; result: Promise<T> } | undefined;
+  return {
+    read() {
+      if (entry !== undefined && entry.expires > Date.now()) return entry.result;
+      const result = probe();
+      entry = { expires: Date.now() + 30_000, result };
+      void result.catch(() => { if (entry?.result === result) entry = undefined; });
+      return result;
+    },
+    reset() { entry = undefined; }
+  };
+}
+
+async function dramaPreflight(context: Context): Promise<DramaPreflightSummary> {
+  const python = await hostPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")));
+  const adapterConfig = await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command });
+  const { writable, states } = await readMediaSettings(context, DRAMA_ADAPTER_CREDENTIALS);
+  return { python: python.probe, adapterConfig, adapters: dramaAdapterStatuses(states), writable, settings: states };
 }
 
 async function commandExistsOnPath(
@@ -340,6 +338,7 @@ async function isRegularFile(path: string): Promise<boolean> {
  * offline/cloud TTS and local Whisper / remote ASR backends.
  */
 export async function probeVideoPreflight(options: {
+  readonly context?: Context;
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly probeCommand?: CommandProbe;
@@ -390,8 +389,10 @@ export async function probeVideoPreflight(options: {
       : hasMlxWhisper ? "mlx_whisper"
         : whisperCliReady ? "whisper-cli"
           : undefined;
-  const openaiApiKey = configured(env, "OPENAI_API_KEY");
-  const openaiAuto = openaiApiKey && configured(env, "TTS_API_URL");
+  const { writable, states, resolve } = await readMediaSettings(options.context, VIDEO_RECAP_SETTINGS, env);
+  const configured = (name: string) => states[name]?.configured === true;
+  const openaiApiKey = configured("OPENAI_API_KEY");
+  const openaiAuto = openaiApiKey && configured("TTS_API_URL");
 
   return {
     python: pythonResult.probe,
@@ -399,30 +400,49 @@ export async function probeVideoPreflight(options: {
     ffprobe: { ok: ffprobeOutput !== undefined },
     tts: {
       local: { ok: localTtsEngine !== undefined, engine: localTtsEngine },
-      fish: configured(env, "FISH_API_KEY", "FISH_AUDIO_API_KEY"),
+      fish: configured("FISH_API_KEY") || configured("FISH_AUDIO_API_KEY"),
       openai: openaiAuto,
       openaiApiKey,
-      indexTts: isValidIndexTtsEndpoint(env.INDEX_TTS_ENDPOINT),
-      indexTtsVoice: configured(env, "INDEX_TTS_VOICE")
+      indexTts: isValidIndexTtsEndpoint(await resolve("INDEX_TTS_ENDPOINT")),
+      indexTtsVoice: configured("INDEX_TTS_VOICE")
     },
     asr: {
       localWhisper: { ok: localWhisperCli !== undefined, cli: localWhisperCli },
-      remote: configured(env, "ASR_API_URL") && configured(env, "ASR_API_KEY")
+      remote: configured("ASR_API_URL") && configured("ASR_API_KEY")
     },
-    hostOnlyKeys: VIDEO_RECAP_CREDENTIALS.filter((name) => presentOnHost(name, env) && !visibleToAgentShell(name))
+    writable,
+    settings: states,
+    hostOnlyKeys: VIDEO_RECAP_SETTINGS.filter((name) => configured(name) && states[name]?.secret)
   };
 }
 
-async function videoPreflight(probe: CommandProbe): Promise<VideoPreflightStatus> {
-  if (videoPreflightCache !== undefined && videoPreflightCache.expires > Date.now()) return videoPreflightCache.value;
-  videoPreflightInFlight ??= (async () => {
-    try {
-      const value = await probeVideoPreflight({ probeCommand: probe });
-      videoPreflightCache = { expires: Date.now() + 30_000, value };
-      return value;
-    } finally { videoPreflightInFlight = undefined; }
-  })();
-  return videoPreflightInFlight;
+function createMediaPreflights(context: Context) {
+  const drama = cachedPreflight(() => dramaPreflight(context));
+  const video = cachedPreflight(() => probeVideoPreflight({ context, probeCommand: hostCommandProbe(context.get("subprocess")) }));
+  const reset = () => { drama.reset(); video.reset(); };
+  context.on("credentials/reference-updated", (ref) => { if (MEDIA_SETTING_NAMES.includes(ref)) reset(); });
+  return { drama, video, reset };
+}
+
+async function updateMediaSetting(context: Context, request: Request, reset: () => void): Promise<Response> {
+  if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+    throw new WorkspaceHttpError(415, "bad-request", "请使用 JSON 提交媒体配置。");
+  }
+  const { action, name, value } = await fetchJsonBody(request, 4096 * 6 + 1024);
+  if (typeof name !== "string" || (action !== "save" && action !== "remove")) {
+    throw new WorkspaceHttpError(400, "bad-request", "请指定媒体配置项和保存或移除操作。");
+  }
+  try {
+    if (action === "save") await saveMediaSetting(context, name, value);
+    else await removeMediaSetting(context, name);
+    reset();
+    const { writable, states } = await readMediaSettings(context, [name]);
+    return jsonResponse(200, { writable, settings: states });
+  } catch (error) {
+    // Provider errors may contain values. Never pass them to the generic route logger.
+    if (error instanceof MediaSettingError) throw new WorkspaceHttpError(error.status, error.code, error.message);
+    throw new WorkspaceHttpError(500, "media-setting-failed", "无法更新 DSH 媒体配置，请检查凭据存储。");
+  }
 }
 
 function send(response: ServerResponse, status: number, value: unknown): void {
@@ -1373,6 +1393,7 @@ function errorToFetchResponse(context: Context, error: unknown): Response {
 
 async function handleApiFetch(
   context: Context,
+  preflights: ReturnType<typeof createMediaPreflights>,
   routeName: string,
   request: Request,
   options: WorkspaceRouteOptions,
@@ -1414,13 +1435,16 @@ async function handleApiFetch(
       const report: SkillShadowReport = await options.skillShadows?.(realm.agent, realm.cwd, signal) ?? { shadows: [], complete: true };
       return jsonResponse(200, report);
     }
+    if (routeName === "media-settings" && request.method === "POST") {
+      return await updateMediaSetting(context, request, preflights.reset);
+    }
     // Host probes spawn through DSH's subprocess seam when the Host composes it (every DSH Web
     // line does), so they see the environment DSH gives its children.
     if (routeName === "video-preflight" && request.method === "GET") {
-      return jsonResponse(200, await videoPreflight(hostCommandProbe(context.get("subprocess"))));
+      return jsonResponse(200, await preflights.video.read());
     }
     if (routeName === "drama-preflight" && request.method === "GET") {
-      return jsonResponse(200, await dramaPreflight(hostCommandProbe(context.get("subprocess"))));
+      return jsonResponse(200, await preflights.drama.read());
     }
     if (routeName === "file" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
@@ -1507,48 +1531,55 @@ function buildConnectionFetchRoutes(
   options: WorkspaceRouteOptions,
   previewSecret: Uint8Array
 ): readonly ConnectionFetchRoute[] {
+  const preflights = createMediaPreflights(context);
   return [
     {
       path: "/api/oh-story/config",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, "config", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, preflights, "config", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/workspace",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, "workspace", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, preflights, "workspace", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/file",
       methods: ["GET", "POST"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, "file", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, preflights, "file", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/media",
       methods: ["GET", "HEAD"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, "media", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, preflights, "media", request, options, previewSecret)
+    },
+    {
+      path: "/api/oh-story/media-settings",
+      methods: ["POST"],
+      requestBody: "buffered",
+      fetch: (request) => handleApiFetch(context, preflights, "media-settings", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/drama-preflight",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, "drama-preflight", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, preflights, "drama-preflight", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/skill-shadows",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, "skill-shadows", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, preflights, "skill-shadows", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/video-preflight",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, "video-preflight", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, preflights, "video-preflight", request, options, previewSecret)
     }
   ];
 }
@@ -1597,9 +1628,6 @@ export function registerWorkspaceRoute(context: Context, options: WorkspaceRoute
       auth: "anonymous",
       handler: (request, response) => handleGamePreview(context, request, response, previewSecret)
     });
-    return () => {
-      disposeWeb();
-      resetPreflightCaches();
-    };
+    return disposeWeb;
   }, "oh-story: DSH-session workspace API");
 }

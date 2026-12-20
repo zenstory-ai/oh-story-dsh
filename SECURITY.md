@@ -16,11 +16,11 @@ Vulnerabilities in DeepSeek Harness itself belong to the
 
 ## Trust boundary
 
-`@oh-story/dsh` runs as a Cordis plugin inside a DSH process. DSH owns models, credentials, sandbox policy, tool permissions, and approvals. The plugin opens no network listener of its own and starts no second agent runtime. Host preflight checks only whether media environment variables are set and returns readiness status, never secret values. Media adapters run through the current DSH execution environment.
+`@oh-story/dsh` runs as a Cordis plugin inside a DSH process. DSH owns models, credentials, sandbox policy, tool permissions, and approvals. The plugin opens no network listener of its own and starts no second agent runtime. Media preflight reports readiness and source without returning values. The authenticated media settings route accepts only allowlisted names. DSH stores these settings across projects and may share them with model profiles. Use trusted provider endpoints, as the local media scripts can send credentials to those endpoints.
 
-The plugin mounts `/oh-story` routes on DSH's existing web server for creative files, read-only media and game previews, plugin config state, and runtime preflight:
+The plugin registers `/api/oh-story/*` on DSH Connection and serves isolated game previews under `/oh-story/game-preview/`.
 
-- **Browser trust.** Workspace, file, media, config, and preflight requests enforce Host, `Origin`, and Fetch Metadata checks matching DSH's native API boundary. Only loopback authorities are trusted by default; non-loopback deployments must list each authority in `trustedHosts`, and malformed entries fail plugin loading. Generated-game previews additionally allow isolated document navigation under a trusted Host and apply a restrictive CSP to preview responses.
+- **Browser trust.** API requests inherit DSH Connection authentication and Host, `Origin`, and Fetch Metadata checks. DSH manages trusted authorities through `client-connection.trustedHosts`. Generated-game previews additionally allow isolated document navigation under a trusted Host and apply a restrictive CSP to preview responses.
 - **Session scoping.** Workspace paths come from the DSH Session, never from a request-supplied working directory. Child-Agent Sessions receive no editor route.
 - **Path containment.** Creative file access uses an allowlist of directories and extensions covering the documented novel, short-drama, `game-adaptations`, and `video-recaps` roots. The current Agent's DSH `FileSystem` resolves paths and verifies containment inside its workspace. Workspace game-preview assets are confined to that game's `build/app` directory; media previews are extension-allowlisted and read-only.
 - **Concurrent writes.** Reads return the DSH filesystem's opaque version. Writes pass that version to atomic `replaceIfVersion` under the current Session's sandbox policy, rejecting stale saves instead of overwriting concurrent changes.

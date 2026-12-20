@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import type { SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import type { ToolDefinition, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { dramaAdapterConfigPath } from "../src/drama-adapters.js";
+import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "../src/drama-adapters.js";
 import { DRAMA_PYTHON, hostPython } from "../src/host-python.js";
 import {
   createMediaRunApproval,
@@ -15,6 +15,7 @@ import {
   type MediaRunResult,
   type MediaRunScript
 } from "../src/media-run-tool.js";
+import { mediaCredentials } from "./support/media-credentials.js";
 import { dshLikeSubprocess } from "./support/dsh-like-subprocess.js";
 
 const PROBE = `import json, os, sys
@@ -88,11 +89,47 @@ describe("oh_story_media_run", () => {
     expect(spawned.at(-1)?.cwd).toBe(probeRoot);
   });
 
-  it("forwards each Skill set's own credentials and nothing else", () => {
+  it("uses fresh DSH settings for the child and redacts keys without masking model names", async () => {
+    const { ctx, stored } = mediaCredentials();
+    stored.set("OPENAI_API_KEY", "stored-key");
+    stored.set("SEEDANCE_MODEL", "stored-model");
+    const spawned: SubprocessSpawnSpec[] = [];
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => process.env, [probeScript(DRAMA_ADAPTER_CREDENTIALS)]);
+    const run = () => tool.execute({ script: "probe.py", args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
+    const result = await run() as MediaRunResult;
+    expect(spawned.at(-1)?.env).toEqual({ OPENAI_API_KEY: "stored-key", SEEDANCE_MODEL: "stored-model" });
+    expect(result.stdout).toContain("stored-model");
+    expect(JSON.stringify(result)).not.toContain("stored-key");
+    stored.set("OPENAI_API_KEY", "xyz");
+    expect(JSON.stringify(await run())).not.toContain("xyz");
+    expect(spawned.at(-1)?.env?.OPENAI_API_KEY).toBe("xyz");
+  });
+
+  it("forwards only the settings each script reads", () => {
     const byId = new Map(MEDIA_RUN_SCRIPTS.map((script) => [script.id, script]));
-    expect(byId.get("short-drama-produce/production_tool.py")?.credentials).toEqual(["OPENAI_API_KEY", "ARK_API_KEY", "MINIMAX_API_KEY"]);
-    expect(byId.get("video-recap/tts.py")?.credentials).toEqual(["FISH_API_KEY", "FISH_AUDIO_API_KEY", "OPENAI_API_KEY", "ASR_API_KEY"]);
+    expect(byId.get("short-drama-produce/production_tool.py")?.credentials).toEqual(DRAMA_ADAPTER_CREDENTIALS);
+    expect(byId.get("video-recap/tts.py")?.credentials).toEqual(["FISH_API_KEY", "FISH_AUDIO_API_KEY", "OPENAI_API_KEY", "TTS_API_URL", "INDEX_TTS_ENDPOINT", "INDEX_TTS_VOICE"]);
+    expect(byId.get("video-recap/transcribe.py")?.credentials).toEqual(["ASR_API_URL", "ASR_API_KEY"]);
     expect([...byId.keys()]).toEqual(["short-drama-produce/production_tool.py", "video-recap/tts.py", "video-recap/transcribe.py"]);
+  });
+
+  it("passes stored TTS and ASR endpoints to their respective subprocesses", async () => {
+    const { ctx, stored } = mediaCredentials();
+    stored.set("TTS_API_URL", "https://speech.example");
+    stored.set("INDEX_TTS_ENDPOINT", "https://index.example");
+    stored.set("INDEX_TTS_VOICE", "demo-voice");
+    stored.set("ASR_API_URL", "https://asr.example");
+    stored.set("ASR_API_KEY", "asr-secret");
+    const spawned: SubprocessSpawnSpec[] = [];
+    const scripts = MEDIA_RUN_SCRIPTS.slice(1).map((script) => ({ ...probeScript(script.credentials), id: script.id }));
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => process.env, scripts);
+    const run = (script: string) => tool.execute({ script, args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
+    await run("video-recap/tts.py");
+    expect(spawned.at(-1)?.env).toEqual({
+      TTS_API_URL: "https://speech.example", INDEX_TTS_ENDPOINT: "https://index.example", INDEX_TTS_VOICE: "demo-voice"
+    });
+    expect(JSON.stringify(await run("video-recap/transcribe.py"))).not.toContain("asr-secret");
+    expect(spawned.at(-1)?.env).toEqual({ ASR_API_URL: "https://asr.example", ASR_API_KEY: "asr-secret" });
   });
 
   it("pins production runs to the plugin's adapter config so the keys cannot reach another command", () => {

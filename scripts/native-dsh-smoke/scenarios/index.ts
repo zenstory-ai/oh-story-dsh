@@ -11,6 +11,7 @@ import { dramaScenario } from "./drama.js";
 import { firstRunScenario } from "./first-run.js";
 import { gameScenario } from "./game.js";
 import { longWriteGateScenario } from "./long-write-gate.js";
+import { mediaSettingsScenario } from "./media-settings.js";
 import { packageScenario } from "./package.js";
 import { routesScenario } from "./routes.js";
 import { shadowedSkillScenario } from "./shadowed-skill.js";
@@ -27,6 +28,7 @@ export const SCENARIOS: readonly Scenario<SmokeWorld>[] = [
   agentToolsScenario,
   routesScenario,
   workbenchGateScenario,
+  mediaSettingsScenario,
   storyScenario,
   longWriteGateScenario,
   gameScenario,

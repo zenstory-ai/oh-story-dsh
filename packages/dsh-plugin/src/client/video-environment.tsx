@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { VideoPreflightStatus } from "../workspace-route.js";
+import { MediaSettingEditor, MediaSettingsHelp, useMediaSettingsRefresh } from "./media-setting-editor.js";
 import { endpoint } from "./workbench-ui.js";
 
 export type VideoPreflight = VideoPreflightStatus;
@@ -28,13 +29,13 @@ export function VideoEnvironmentReport({ preflight }: { readonly preflight: Vide
       本地离线 TTS {preflight.tts.local.ok ? `可用（${preflight.tts.local.engine ?? "系统语音"}）` : "未找到（say / espeak-ng）"}
     </span>
     <span data-ready={preflight.tts.fish || undefined} data-optional={!preflight.tts.fish && anyTts ? "true" : undefined}>
-      Fish Audio（FISH_API_KEY / FISH_AUDIO_API_KEY）{preflight.tts.fish ? `DSH 进程已设置${hidden("FISH_API_KEY", "FISH_AUDIO_API_KEY")}` : "未配置（可选）"}
+      Fish Audio（FISH_API_KEY / FISH_AUDIO_API_KEY）{preflight.tts.fish ? `本机已配置${hidden("FISH_API_KEY", "FISH_AUDIO_API_KEY")}` : "未配置（可选）"}
     </span>
     <span data-ready={preflight.tts.openai || undefined} data-optional={!preflight.tts.openai && anyTts ? "true" : undefined}>
       OpenAI TTS（OPENAI_API_KEY + TTS_API_URL）{preflight.tts.openai
-        ? `DSH 进程已设置（自动选择）${hidden("OPENAI_API_KEY")}`
+        ? `本机已配置（自动选择）${hidden("OPENAI_API_KEY")}`
         : preflight.tts.openaiApiKey === true
-          ? `DSH 进程已设置 OPENAI_API_KEY（需配 TTS_API_URL 自动启用，或显式 --engine openai）${hidden("OPENAI_API_KEY")}`
+          ? `本机已配置 OPENAI_API_KEY（需配 TTS_API_URL 自动启用，或显式 --engine openai）${hidden("OPENAI_API_KEY")}`
           : "未配置（可选）"}
     </span>
     <span data-ready={preflight.tts.indexTts || undefined} data-optional={!preflight.tts.indexTts && anyTts ? "true" : undefined}>
@@ -49,9 +50,16 @@ export function VideoEnvironmentReport({ preflight }: { readonly preflight: Vide
       本地 Whisper {preflight.asr.localWhisper.ok ? `可用（${preflight.asr.localWhisper.cli ?? "CLI"}）` : "未找到（whisper / faster-whisper / mlx_whisper / whisper-cli）"}
     </span>
     <span data-ready={preflight.asr.remote || undefined} data-optional={!preflight.asr.remote && anyAsr ? "true" : undefined}>
-      远程 ASR（ASR_API_URL / ASR_API_KEY）{preflight.asr.remote ? `DSH 进程已设置${hidden("ASR_API_KEY")}` : "未配置（可选）"}
+      远程 ASR（ASR_API_URL / ASR_API_KEY）{preflight.asr.remote ? `本机已配置${hidden("ASR_API_KEY")}` : "未配置（可选）"}
     </span>
-    <em>Key、环境变量与 PATH 在启动 DSH 的终端里设置，重启 DSH 后生效。这里只检查运行 DSH 的本机（Session 选了远程执行主机时不代表远程机器）；Agent 运行环境以 <code>scripts/probe.py</code> 与 <code>scripts/check.py</code> 的结果为准。</em>
+    <details className="oh-media-settings">
+      <summary>配置语音合成与转写</summary>
+      {Object.entries(preflight.settings).map(([name, state]) =>
+        <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable} />
+      )}
+    </details>
+    <MediaSettingsHelp writable={preflight.writable} />
+    <em>这里只检查运行 DSH 的本机。Agent 运行环境以 <code>scripts/probe.py</code> 与 <code>scripts/check.py</code> 的结果为准。</em>
   </>;
 }
 
@@ -62,19 +70,32 @@ export function VideoEnvironmentReport({ preflight }: { readonly preflight: Vide
 export function VideoEnvironment({ sessionId }: { readonly sessionId: string }) {
   const [preflight, setPreflight] = useState<VideoPreflight | "failed">();
   const [attempt, setAttempt] = useState(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const refresh = useCallback(() => { setAttempt((value) => value + 1); }, []);
+  useMediaSettingsRefresh(refresh, typeof preflight === "object" ? preflight.settings : undefined);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(endpoint("video-preflight", sessionId), { signal: controller.signal }).then(async (response) => {
       if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
       const summary = await response.json() as VideoPreflight;
-      if (!controller.signal.aborted) setPreflight(summary);
-    }).catch(() => { if (!controller.signal.aborted) setPreflight("failed"); });
+      if (!controller.signal.aborted) {
+        setPreflight(summary);
+        setRefreshFailed(false);
+      }
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setPreflight((current) => current ?? "failed");
+      setRefreshFailed(true);
+    });
     return () => { controller.abort(); };
   }, [attempt, sessionId]);
   return <div className="oh-video-environment" role="group" aria-label="视频运行环境">
     <strong>运行环境</strong>
-    {typeof preflight === "object" ? <VideoEnvironmentReport preflight={preflight} />
-      : preflight === "failed" ? <button type="button" onClick={() => { setPreflight(undefined); setAttempt((value) => value + 1); }}>环境检查失败 · 重试</button>
+    {typeof preflight === "object" ? <>
+      {refreshFailed && <button type="button" onClick={refresh}>媒体配置状态刷新失败 · 重试</button>}
+      <VideoEnvironmentReport preflight={preflight} />
+    </>
+      : preflight === "failed" ? <button type="button" onClick={() => { setPreflight(undefined); refresh(); }}>环境检查失败 · 重试</button>
         : <em>正在检查 Python、ffmpeg、TTS 与 ASR 运行环境…</em>}
   </div>;
 }

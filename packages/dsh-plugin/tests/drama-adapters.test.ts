@@ -15,7 +15,8 @@ import {
   dramaAdapterConfigPath,
   dramaAdapterStatuses,
   dramaAdapterSummary,
-  ensureDramaAdapterConfig
+  ensureDramaAdapterConfig,
+  environmentSettingStates
 } from "../src/drama-adapters.js";
 import { DRAMA_PYTHON, hostPython, VIDEO_PYTHON } from "../src/host-python.js";
 import { createDramaSkillProvider } from "../src/skill-provider.js";
@@ -171,14 +172,14 @@ print("builtin video admitted; non-video and undeclared custom rejected; explici
   });
 
   it("reports presence per adapter including v0.13.0 optional model/site env hints without exposing values", () => {
-    const statuses = dramaAdapterStatuses({
+    const statuses = dramaAdapterStatuses(environmentSettingStates({
       OPENAI_API_KEY: "sk-secret",
       OPENAI_IMAGE_MODEL: "gpt-image-2.6",
       MINIMAX_API_KEY: "mm",
       MINIMAX_VIDEO_MODEL: "",
       MINIMAX_BASE_URL: "https://api.minimaxi.com/v1",
       ARK_API_KEY: "ark"
-    });
+    }));
     expect(statuses.map((status) => [status.name, status.configured, status.missing])).toEqual([
       ["openai-image", true, []],
       ["seedance", false, ["SEEDANCE_MODEL"]],
@@ -200,7 +201,7 @@ print("builtin video admitted; non-video and undeclared custom rejected; explici
   });
 
   it("reports which configured variables DSH hides from the Agent's shell, using DSH's own scrub rule", async () => {
-    const statuses = dramaAdapterStatuses({ OPENAI_API_KEY: "sk", ARK_API_KEY: "ark", SEEDANCE_MODEL: "seedance-1" });
+    const statuses = dramaAdapterStatuses(environmentSettingStates({ OPENAI_API_KEY: "sk", ARK_API_KEY: "ark", SEEDANCE_MODEL: "seedance-1" }));
     expect(statuses.find((status) => status.name === "openai-image")?.hostOnly).toEqual(["OPENAI_API_KEY"]);
     // SEEDANCE_MODEL passes DSH's scrub, so only the key is host-only.
     expect(statuses.find((status) => status.name === "seedance")?.hostOnly).toEqual(["ARK_API_KEY"]);
@@ -218,7 +219,14 @@ print("builtin video admitted; non-video and undeclared custom rejected; explici
       for (const name of Object.keys(process.env)) if (!(name in saved)) Reflect.deleteProperty(process.env, name);
       Object.assign(process.env, saved);
     }
-    expect(DRAMA_ADAPTER_CREDENTIALS).toEqual(["OPENAI_API_KEY", "ARK_API_KEY", "MINIMAX_API_KEY"]);
+    expect(new Set(DRAMA_ADAPTER_CREDENTIALS)).toEqual(new Set(DRAMA_ADAPTERS.flatMap((spec) => [...spec.requiredEnv, ...spec.optionalEnv])));
+    for (const spec of DRAMA_ADAPTERS) {
+      const status = statuses.find((item) => item.name === spec.name);
+      expect(status?.requiredEnv).toEqual(spec.requiredEnv);
+      expect(status?.optionalEnv?.map((item) => item.name)).toEqual(spec.optionalEnv);
+    }
+    const stored = dramaAdapterStatuses({ SEEDANCE_MODEL: { configured: true, source: "stored", secret: false } });
+    expect(stored.find((item) => item.name === "seedance")?.hostOnly).toEqual(["SEEDANCE_MODEL"]);
   });
 
   it("keeps the generated config out of /tmp on Linux, where DSH's bwrap sandbox mounts an empty /tmp", () => {

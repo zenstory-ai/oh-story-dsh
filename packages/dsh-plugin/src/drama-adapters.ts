@@ -3,6 +3,7 @@ import { access, lstat, mkdir, rename, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
+import type { MediaSettingState } from "./media-credentials.js";
 
 /**
  * Drama Skills generates no media by itself and neither does DeepSeek: every
@@ -44,12 +45,14 @@ export interface DramaAdapterStatus {
   readonly name: string;
   readonly label: string;
   readonly modality: DramaAdapterModality;
-  /** Every required variable is set in the Host process environment. */
+  /** The variables the adapter refuses to run without, in display order. */
+  readonly requiredEnv: readonly string[];
+  /** Every required variable resolves (DSH credential store or launch environment). */
   readonly configured: boolean;
   readonly missing: readonly string[];
   /**
-   * Required variables set on the Host that DSH scrubs from the Agent's shell: a script the Agent
-   * runs in bash never sees them, only `oh_story_media_run` forwards them.
+   * Required variables the Agent's shell never sees — secrets DSH scrubs from it, and anything saved
+   * only in DSH's credential store — so only `oh_story_media_run` forwards them.
    */
   readonly hostOnly: readonly string[];
   readonly optionalEnv?: readonly DramaAdapterOptionalEnvStatus[];
@@ -285,30 +288,44 @@ export async function ensureDramaAdapterConfig(
   }
 }
 
-/** Every variable a bundled adapter reads that DSH scrubs from the Agent's shell. */
-export const DRAMA_ADAPTER_CREDENTIALS: readonly string[] = [...new Set(DRAMA_ADAPTERS.flatMap((adapter) => [...adapter.requiredEnv, ...adapter.optionalEnv]))]
-  .filter((name) => !visibleToAgentShell(name));
+/**
+ * Every variable a bundled adapter reads. `oh_story_media_run` resolves each one through DSH's
+ * credential service and hands it to the child: secrets because DSH scrubs them from the shell,
+ * and the rest because a value saved only in DSH's store is not in the process environment.
+ */
+export const DRAMA_ADAPTER_CREDENTIALS: readonly string[] = [...new Set(DRAMA_ADAPTERS.flatMap((adapter) => [...adapter.requiredEnv, ...adapter.optionalEnv]))];
 
-/** Presence only: a variable counts as configured when it is set and non-empty. */
-export function dramaAdapterStatuses(env: NodeJS.ProcessEnv = process.env): DramaAdapterStatus[] {
+/** Presence in the launch environment only, for a Host without DSH's credential service. */
+export function environmentSettingStates(env: NodeJS.ProcessEnv = process.env): Record<string, MediaSettingState> {
+  const states: Record<string, MediaSettingState> = {};
+  for (const name of DRAMA_ADAPTER_CREDENTIALS) {
+    const secret = !visibleToAgentShell(name);
+    states[name] = presentOnHost(name, env) ? { configured: true, source: "environment", secret } : { configured: false, secret };
+  }
+  return states;
+}
+
+/** Presence only: a variable counts as configured when it resolves to a non-empty value. */
+export function dramaAdapterStatuses(states: Readonly<Record<string, MediaSettingState>> = environmentSettingStates()): DramaAdapterStatus[] {
+  const configured = (name: string): boolean => states[name]?.configured === true;
+  const shellBlind = (name: string): boolean => states[name]?.secret === true || states[name]?.source === "stored" || !visibleToAgentShell(name);
   return DRAMA_ADAPTERS.map((adapter) => {
-    const missing = adapter.requiredEnv.filter((name) => !presentOnHost(name, env));
-    const hostOnly = adapter.requiredEnv.filter((name) => presentOnHost(name, env) && !visibleToAgentShell(name));
+    const missing = adapter.requiredEnv.filter((name) => !configured(name));
+    const hostOnly = adapter.requiredEnv.filter((name) => configured(name) && shellBlind(name));
     const descriptors = ADAPTER_OPTIONAL_ENV_NOTES[adapter.name];
-    const optionalEnv = descriptors?.map((item) => ({
-      name: item.name,
-      label: item.label,
-      configured: presentOnHost(item.name, env),
-      note: item.note
-    }));
+    const optionalEnv = adapter.optionalEnv.map((name) => {
+      const item = descriptors?.find((candidate) => candidate.name === name);
+      return { name, label: item?.label ?? name, configured: configured(name), note: item?.note ?? "" };
+    });
     return {
       name: adapter.name,
       label: adapter.label,
       modality: adapter.modality,
+      requiredEnv: adapter.requiredEnv,
       configured: missing.length === 0,
       missing,
       hostOnly,
-      ...(optionalEnv === undefined ? {} : { optionalEnv })
+      optionalEnv
     };
   });
 }
