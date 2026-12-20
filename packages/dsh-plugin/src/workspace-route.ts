@@ -28,9 +28,9 @@ import {
   STORY_DIRECTORIES,
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
-import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
+import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
 import { isChildSessionHeader } from "./session-origin.js";
-import { DRAMA_PYTHON, hostCommandProbe, hostPython, VIDEO_PYTHON, type CommandProbe, type PythonProbe } from "./host-python.js";
+import { DRAMA_PYTHON, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandProbe, type PythonProbe } from "./host-python.js";
 import {
   MEDIA_SETTING_NAMES, MediaSettingError, projectAdapterConfig, readMediaSettings, removeMediaSetting, saveMediaSetting,
   VIDEO_RECAP_SETTINGS, type MediaSettingState
@@ -295,10 +295,11 @@ function cachedPreflight<T>(probe: () => Promise<T>) {
 }
 
 async function dramaPreflight(context: Context): Promise<DramaPreflightSummary> {
-  const python = await hostPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")));
+  const python = await mediaPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")));
   const adapterConfig = await projectAdapterConfig(context, process.env)
     ? { path: "OH_STORY_DRAMA_ADAPTER_CONFIG", generated: false, ok: false }
-    : await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command });
+    : python.command === undefined ? { ...dramaAdapterConfigPath(defaultDramaSkillRoot()), ok: false }
+      : await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command });
   const { writable, states, readOnly } = await readMediaSettings(context, DRAMA_ADAPTER_CREDENTIALS);
   return { python: python.probe, adapterConfig, adapters: dramaAdapterStatuses(states), writable, ...(readOnly ? { readOnly } : {}), settings: states };
 }
@@ -350,7 +351,7 @@ export async function probeVideoPreflight(options: {
     hasWhisperCli,
     whisperModelExists
   ] = await Promise.all([
-    hostPython(VIDEO_PYTHON, probeCommand, platform),
+    options.context ? mediaPython(VIDEO_PYTHON, probeCommand) : hostPython(VIDEO_PYTHON, probeCommand, platform),
     probeCommand("ffmpeg", ["-version"]),
     probeCommand("ffmpeg", ["-hide_banner", "-filters"]),
     probeCommand("ffprobe", ["-version"]),

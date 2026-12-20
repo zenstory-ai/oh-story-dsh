@@ -90,7 +90,12 @@ const ENDPOINT_KEYS: Readonly<Record<string, readonly string[]>> = {
   INDEX_TTS_ENDPOINT: []
 };
 
+function validValue(value: string): boolean {
+  return value.length <= MAX_VALUE_LENGTH && !/\p{Cc}/u.test(value);
+}
+
 function validEndpoint(name: string, value: string): boolean {
+  if (!validValue(value)) return false;
   if (!/^https?:\/\/[^/?#]+/iu.test(value) || /[\s\\]/u.test(value) || /^https?:\/\/[^/?#]*@/iu.test(value)) return false;
   try {
     const url = new URL(value);
@@ -188,7 +193,7 @@ export async function resolveMediaSettings(
     const entry = await resolveOne(service, name, env);
     const value = present(entry?.value);
     if (value !== undefined) {
-      if (value.length > MAX_VALUE_LENGTH || /\p{Cc}/u.test(value)) {
+      if (!ENDPOINT_KEYS[name] && !validValue(value)) {
         throw new MediaSettingError(400, "media-setting-invalid", `请检查 ${name} 的长度或控制字符。`);
       }
       values[name] = value;
@@ -254,7 +259,7 @@ export async function saveMediaSetting(ctx: Context | undefined, name: unknown, 
   if (typeof value !== "string") throw new MediaSettingError(400, "media-setting-invalid", "值必须是字符串。");
   const trimmed = value.trim();
   if (trimmed === "") throw new MediaSettingError(400, "media-setting-invalid", "值不能为空；要清除请用「移除」。");
-  if (value.length > MAX_VALUE_LENGTH || /\p{Cc}/u.test(value)) {
+  if (!validValue(value)) {
     throw new MediaSettingError(400, "media-setting-invalid", "值包含换行或控制字符，或长度超过 4096。");
   }
   if (ENDPOINT_KEYS[ref] && !validEndpoint(ref, trimmed)) {

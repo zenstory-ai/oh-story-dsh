@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { posix, win32 } from "node:path";
 import { promisify } from "node:util";
 import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
 
@@ -100,4 +102,33 @@ export async function hostPython(
     if (parsed.version !== undefined) fallback ??= { command: candidate.command, probe: parsed };
   }
   return fallback ?? { command: "python3", probe: { ok: false, minimum: pythonVersion(undefined, floor).minimum } };
+}
+
+/** Windows runners search the Session cwd before PATH for bare executable names. Restrict
+ * media probes, scripts and generated adapter commands to absolute host PATH entries. */
+export function mediaPythonPaths(name: string, searchPath: string, platform: NodeJS.Platform): string[] {
+  const windows = platform === "win32";
+  const paths = windows ? win32 : posix;
+  const candidates = new Set<string>();
+  for (const entry of searchPath.split(paths.delimiter)) {
+    const root = windows ? entry.replace(/^"|"$/gu, "") : entry;
+    if (!paths.isAbsolute(root) || (windows && paths.parse(root).root.length < 3)) continue;
+    candidates.add(paths.join(root, windows ? name + ".exe" : name));
+  }
+  return [...candidates];
+}
+
+export async function mediaPython(floor: PythonFloor, probe: CommandProbe) {
+  const resolved = new Map<string, string>();
+  const result = await hostPython(floor, async (name, args) => {
+    for (const path of mediaPythonPaths(name, process.env.PATH ?? "", process.platform)) {
+      if (!await stat(path).then((info) => info.isFile(), () => false)) continue;
+      const output = await probe(path, args);
+      if (pythonVersion(output, floor).version === undefined) continue;
+      resolved.set(name, path);
+      return output;
+    }
+    return undefined;
+  });
+  return { command: resolved.get(result.command), probe: result.probe };
 }

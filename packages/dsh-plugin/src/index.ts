@@ -8,7 +8,7 @@ import { Config, readWelcomeGuideConfig } from "./config.js";
 import { createDramaSkillProvider, createNovelToGameSkillProvider, createOhStorySkillProvider, createVideoRecapSkillProvider, defaultDramaSkillRoot } from "./skill-provider.js";
 import { createSkillShadowCheck, PublishedSkills, skillShadows } from "./skill-shadowing.js";
 import { ensureDramaAdapterConfig } from "./drama-adapters.js";
-import { DRAMA_PYTHON, hostCommandProbe, hostPython } from "./host-python.js";
+import { DRAMA_PYTHON, hostCommandProbe, mediaPython } from "./host-python.js";
 import { registerOhStoryHooks } from "./native-hooks.js";
 import { registerOhStoryRoleTool } from "./role-tool.js";
 import { registerOhStoryProductionTool } from "./production-tool.js";
@@ -50,9 +50,9 @@ export async function apply(context: Context, config: Config): Promise<void> {
   // never blocks on Python subprocess probes; cancellation stops writes on dispose.
   context.effect(() => {
     let disposed = false;
-    void hostPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")))
+    void mediaPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")))
       .then((probe) => {
-        if (disposed || context.fiber.uid === null) return;
+        if (disposed || context.fiber.uid === null || probe.command === undefined) return;
         return ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: probe.command });
       })
       .catch((error: unknown) => { logger.warn("preparing the bundled Drama adapter config failed: %s", error); });

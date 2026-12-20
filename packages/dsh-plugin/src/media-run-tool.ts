@@ -31,7 +31,7 @@ import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
 import { defineTool, ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME, redactCredentials } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, ensureDramaAdapterConfig } from "./drama-adapters.js";
-import { DRAMA_PYTHON, hostPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
+import { DRAMA_PYTHON, mediaPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
 import { ASR_SETTINGS, mediaChildEnv, projectAdapterConfig, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
 import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
 
@@ -196,8 +196,8 @@ export function createOhStoryMediaRunTool(
       }
       const argv = mediaRunArguments(script, args.args, hostEnv);
       const runtime = subprocess();
-      const python = await hostPython(script.python, subprocessCommandOutput(runtime, cwd));
-      if (!python.probe.ok) {
+      const python = await mediaPython(script.python, subprocessCommandOutput(runtime, cwd));
+      if (!python.probe.ok || python.command === undefined) {
         throw new Error(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`);
       }
       if (mode === "drama") {

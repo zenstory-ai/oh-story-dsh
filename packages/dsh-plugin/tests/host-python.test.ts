@@ -1,9 +1,17 @@
 import type { SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import { describe, expect, it } from "vitest";
-import { commandOutput, DRAMA_PYTHON, hostCommandProbe, hostPython, subprocessCommandOutput } from "../src/host-python.js";
+import { commandOutput, DRAMA_PYTHON, hostCommandProbe, hostPython, mediaPythonPaths, subprocessCommandOutput } from "../src/host-python.js";
 import { dshLikeSubprocess } from "./support/dsh-like-subprocess.js";
 
 describe("Host probes", () => {
+  it("never searches the Session directory for media interpreters", () => {
+    const path = String.raw`.;C:relative;\relative;"C:\Program Files\Python";;D:\Python;D:\Python`;
+    expect(mediaPythonPaths("python", path, "win32")).toEqual([
+      String.raw`C:\Program Files\Python\python.exe`, String.raw`D:\Python\python.exe`
+    ]);
+    expect(mediaPythonPaths("python3", ".:/usr/bin:local/bin::/opt/bin", "linux")).toEqual(["/usr/bin/python3", "/opt/bin/python3"]);
+  });
+
   it("run through DSH's subprocess service when the Host composes one, in the scrubbed environment DSH's children get", async () => {
     const spawned: SubprocessSpawnSpec[] = [];
     const probe = hostCommandProbe(dshLikeSubprocess(spawned));

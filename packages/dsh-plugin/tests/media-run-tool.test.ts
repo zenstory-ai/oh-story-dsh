@@ -1,6 +1,6 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import type { ToolDefinition, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -87,6 +87,7 @@ describe("oh_story_media_run", () => {
     expect(result.stderr.replace(/\r\n/gu, "\n")).toBe("echo:[OPENAI_API_KEY redacted]\n");
     expect(JSON.stringify(spawned.at(-1)?.argv)).not.toContain("sk-host-openai");
     expect(spawned.at(-1)?.cwd).toBe(probeRoot);
+    expect(spawned.every((spec) => isAbsolute(spec.argv[0]!))).toBe(true);
   });
 
   it("uses fresh DSH settings for the child and redacts keys without masking model names", async () => {
@@ -150,8 +151,12 @@ describe("oh_story_media_run", () => {
     expect(spawned.at(-1)?.env).toEqual({ FISH_API_KEY: "fish-key" });
     await run("video-recap/tts.py", []);
     expect(spawned.at(-1)?.env?.FISH_API_KEY).toBe("fish-key");
+    stored.set("INDEX_TTS_ENDPOINT", "https://localhost/\0");
+    await run("video-recap/tts.py", []);
+    expect(spawned.at(-1)?.env?.INDEX_TTS_ENDPOINT).toBe("");
     stored.delete("FISH_API_KEY");
     await expect(run("video-recap/tts.py", [])).rejects.toThrow(/INDEX_TTS_ENDPOINT/u);
+    stored.set("OPENAI_BASE_URL", "https://example.org/" + "x".repeat(4096));
     await run("short-drama-produce/production_tool.py", ["collect"]);
     expect(spawned.at(-1)?.env).toEqual({ ARK_API_KEY: "seedance-key", OPENAI_BASE_URL: "" });
   });
