@@ -61,10 +61,10 @@ pnpm typecheck:hosts --update   # 某条非默认线换了版本后，刷新它�
 - NovelToGame：`packages/knowledge/novel-to-game`
 - video-recap-skills：`packages/knowledge/video-recap`
 
-从本地相邻目录同步：
+从相邻目录同步时，Oh Story 默认读取 `../oh-story`。新目录不存在时仍能使用改名前的 `../oh-story-claudecode`。也可以显式指定上游位置。
 
 ```bash
-OH_STORY_UPSTREAM_DIR=/path/to/oh-story-claudecode pnpm assets:sync:story
+OH_STORY_UPSTREAM_DIR=/path/to/oh-story pnpm assets:sync:story
 DRAMA_SKILLS_UPSTREAM_DIR=/path/to/drama-skills pnpm assets:sync:drama
 NOVEL_TO_GAME_UPSTREAM_DIR=/path/to/novel-to-game pnpm assets:sync:game
 VIDEO_RECAP_UPSTREAM_DIR=/path/to/video-recap-skills pnpm assets:sync:video

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
@@ -64,7 +65,10 @@ export interface AssetManifest {
 }
 
 export function upstreamRoot(): string {
-  return resolve(process.env.OH_STORY_UPSTREAM_DIR ?? join(repoRoot, "..", "oh-story-claudecode"));
+  if (process.env.OH_STORY_UPSTREAM_DIR !== undefined) return resolve(process.env.OH_STORY_UPSTREAM_DIR);
+  const current = join(repoRoot, "..", "oh-story");
+  const legacy = join(repoRoot, "..", "oh-story-claudecode");
+  return !existsSync(current) && existsSync(legacy) ? legacy : current;
 }
 
 export async function buildManifest(root: string, generatedAt: string): Promise<AssetManifest> {
