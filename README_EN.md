@@ -35,7 +35,7 @@
 
 | Workbench | Bundled skill suite (pinned per release) | Main entry points |
 | --- | --- | --- |
-| **Novel** | [Oh Story 0.13.4](https://github.com/zenstory-ai/oh-story-claudecode/releases/tag/v0.13.4) · 14 Skills · 7 Roles | `/story`, `/story-long-write`, `/story-review`, `/story-publish` |
+| **Novel** | [Oh Story 0.14.0](https://github.com/zenstory-ai/oh-story/releases/tag/v0.14.0) · 14 Skills · 7 Roles | `/story`, `/story-long-write`, `/story-review`, `/story-publish` |
 | **Short drama** | [Drama Skills 0.14.2](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.2) · 12 Skills | `/short-drama`, `/short-drama-write`, `/short-drama-storyboard`, `/short-drama-edit` |
 | **Interactive game** | [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) · 5 Skills | `/novel-to-game quick`, `/game-build`, `/game-qa` |
 | **Video recap** | [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) · 2 Skills | `/video-recap`, `/video-reference` |
@@ -194,7 +194,7 @@ Use /video-recap to turn /path/to/video.mp4 into a 3-minute Chinese-narrated rec
 
 ## See what it produces
 
-Excerpts below come from the sample workspaces in this repository (synced from the [oh-story-claudecode demo](https://github.com/zenstory-ai/oh-story-claudecode/tree/abe96630d115afbd528f2329e2d8d604d5d5673c/demo/%E9%95%BF%E7%AF%87) and the [drama-skills sample](https://github.com/zenstory-ai/drama-skills/tree/fae8c424cfce276224f8368ae8c311e2225d3546/examples/creator-first/EP001)).
+Excerpts below come from the sample workspaces in this repository (synced from the [oh-story demo](https://github.com/zenstory-ai/oh-story/tree/abe96630d115afbd528f2329e2d8d604d5d5673c/demo/%E9%95%BF%E7%AF%87) and the [drama-skills sample](https://github.com/zenstory-ai/drama-skills/tree/fae8c424cfce276224f8368ae8c311e2225d3546/examples/creator-first/EP001)).
 
 ### 1. Novel: continuity tracking and outline gate
 
@@ -257,7 +257,7 @@ IMG-JIANGCHEN-SHEET is duplicated in this episode; the later entry shadows the f
 
 ### I already use Claude Code or Codex — do I need this plugin?
 
-No — all four skill suites are standalone open-source repositories ([oh-story-claudecode](https://github.com/zenstory-ai/oh-story-claudecode), [drama-skills](https://github.com/zenstory-ai/drama-skills), [novel-to-game](https://github.com/zenstory-ai/novel-to-game), [video-recap-skills](https://github.com/zenstory-ai/video-recap-skills)) for general coding agents, and [ZenStory](https://app.zenstory.ai) offers a zero-setup browser workspace for novels and short dramas. This plugin packages them for DeepSeek Harness and adds the four graphical workbenches in DSH Web. If `~/.agents/skills` already contains same-named skills, set `DSH_AGENTS_HOME=~/.dsh-agents` before launch to use the bundled versions.
+No — all four skill suites are standalone open-source repositories ([oh-story](https://github.com/zenstory-ai/oh-story), [drama-skills](https://github.com/zenstory-ai/drama-skills), [novel-to-game](https://github.com/zenstory-ai/novel-to-game), [video-recap-skills](https://github.com/zenstory-ai/video-recap-skills)) for general coding agents, and [ZenStory](https://app.zenstory.ai) offers a zero-setup browser workspace for novels and short dramas. This plugin packages them for DeepSeek Harness and adds the four graphical workbenches in DSH Web. If `~/.agents/skills` already contains same-named skills, set `DSH_AGENTS_HOME=~/.dsh-agents` before launch to use the bundled versions.
 
 ### Will installing this affect normal coding sessions in DSH?
 
@@ -290,7 +290,7 @@ Maintained by [ZenStory AI](https://zenstory.ai) (GitHub: [@zenstory-ai](https:/
 
 | Project | What it does |
 | --- | --- |
-| [oh-story-claudecode](https://github.com/zenstory-ai/oh-story-claudecode) | Web-fiction skill pack: chart scanning, deconstruction, outlining, long/short drafting, continuity tracking, de-AI-flavor polish, and covers |
+| [oh-story](https://github.com/zenstory-ai/oh-story) | Web-fiction skill pack: chart scanning, deconstruction, outlining, long/short drafting, continuity tracking, de-AI-flavor polish, and covers |
 | [drama-skills](https://github.com/zenstory-ai/drama-skills) | AI short-drama & motion-comic skill suite: source/benchmark breakdown, scripts, visual settings, storyboards, image/video prompts, confirmed production, and final cuts |
 | [novel-to-game](https://github.com/zenstory-ai/novel-to-game) | Novel-to-game skill pack: source analysis, gameplay & art design, builds, and blind-playtest QA for web games, interactive films, and WeChat/Douyin/TapTap mini-games |
 | [video-recap-skills](https://github.com/zenstory-ai/video-recap-skills) | AI video-recap skill pack: auto shot-cutting, visual narration scripting, voiceover/mix with burned-in subtitles, and editable JianYing / CapCut draft export |

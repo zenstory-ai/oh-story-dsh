@@ -13,18 +13,18 @@ import { join } from "node:path";
  *   that a DSH bridge restates. `pnpm assets:sync:story` checks it against the upstream checkout
  *   before copying anything.
  *
- * Last reviewed against Oh Story 0.13.4 (oh-story-claudecode 4ba8602c9043).
+ * Last reviewed against Oh Story 0.14.0 (oh-story 07f0475470d1).
  */
 export const REVIEWED_NATIVE_SKILLS: Readonly<Record<string, string>> = {
-  "browser-cdp/SKILL.md": "3a012fe45aa26aa4c7ddadb38e744bf686699a0d98b26ef2ae4896ac69f9351c",
-  "story/SKILL.md": "44b770da6bf5a5607621d1a521510a3ec98714c2388f34b884325e753b6ef6a8",
-  "story-long-scan/SKILL.md": "fe34bdf34f0caf1757799ffff4c5d784c5c31c0dda10df8111737748ae4ff52e",
-  "story-setup/SKILL.md": "58ff79c6be0fbd5f4246d03eb40f39aa6e6101a16fa5db7de1599b7ec7765c63",
-  "story-short-scan/SKILL.md": "3121d59ddfdc564b687f56b066d9de908681cabf27d4d59d902869453f7f1cb9"
+  "browser-cdp/SKILL.md": "2e4ecb1e0a731058ef094934a6f0a12191bc87f00cb76bca355f233c18d8460e",
+  "story/SKILL.md": "a8d8c335d24944e44c7284dc6f9cda8a12297c0038d927c00d988f0cb0b60b21",
+  "story-long-scan/SKILL.md": "da5ca702d70210ac16211ae7c937f2ef2c5daf3162887622dde3beff27b2eaf9",
+  "story-setup/SKILL.md": "42498d4660eea3d640288e3ec515fdfa2ce4e223f70cca2f4683c95e708d3d67",
+  "story-short-scan/SKILL.md": "8887f45b7c8b21190884a7dd6416928dfdc5c50d391e21bc13789e8ccee498d5"
 };
 
 export interface ReviewedUpstreamSection {
-  /** Path inside the upstream oh-story-claudecode checkout. */
+  /** Path inside the upstream oh-story checkout. */
   readonly path: string;
   /** The Markdown heading line that opens the section; it ends at the next heading of the same level. */
   readonly heading: string;

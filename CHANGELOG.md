@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 小说工作台同步 [Oh Story 0.14.0](https://github.com/zenstory-ai/oh-story/releases/tag/v0.14.0)（`07f0475470d1`）。上游仓库已改名为 `zenstory-ai/oh-story`，原有书稿和技能用法不变。更新 14 份题材包的情节示例，移除 62 份题材包的“常见毒点 / 劝退点”小节。
+
 ## [0.1.35] - 2026-12-20
 
 升级前请将 DeepSeek Harness 更新至 `0.3.0-rc.4`。仍使用 `0.3.0-rc.3` 的用户请固定插件 `@oh-story/dsh@0.1.34`。
