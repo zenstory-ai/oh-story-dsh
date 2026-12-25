@@ -9,7 +9,7 @@ Local release checks passed on 2026-12-25 with Node.js 25.9.0 and pnpm 11.7.0; C
 - `pnpm verify` passed lint, type checks, `typecheck:hosts`, all four asset parity checks, the DSH boundary and host checks, the script suites, 522 unit tests across 52 files, and the build (stylesheet under the 200 KB budget and smaller than 0.2.0).
 - The packaged real-Chrome DSH Web run passed all **45/45** scenarios with the local model fixture: `pnpm test:dsh` (`0.3.0-rc.4`), `pnpm test:dsh:next` (`0.3.0-rc.5`), and `pnpm test:dsh:alpha` (`0.4.0-alpha.1`), 15/15 each. New assertions cover the discussion card's place, reading position across views and workbenches, the drama episode across workbenches, fullscreen discussion, and narration editing.
 - The four workbenches were reviewed in a live DSH session in light and dark at 1440, 1100, and 390 px wide.
-- The paid provider check (`pnpm test:dsh:real`) was not run for this release; prompts, Roles, and pinned Skills are unchanged from 0.2.0 apart from the video discussion text.
+- The paid provider check (`pnpm test:dsh:real`) was not run for this release; Roles and pinned Skills are unchanged from 0.2.0, and only the wording of workbench discussion prompts differs.
 - `node scripts/release.mjs check --tag v0.2.1` passed.
 
 ## 0.2.0 release evidence
