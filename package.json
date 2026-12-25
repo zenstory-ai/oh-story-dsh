@@ -31,6 +31,7 @@
     "demo:drama": "tsx scripts/render-workbench-demo.ts drama",
     "demo:game": "tsx scripts/render-workbench-demo.ts game",
     "demo:video": "tsx scripts/render-workbench-demo.ts video",
+    "demo:screenshots": "tsx scripts/render-readme-images.ts",
     "assets:sync": "pnpm assets:sync:story && pnpm assets:sync:drama && pnpm assets:sync:game && pnpm assets:sync:video",
     "assets:sync:story": "tsx scripts/sync-oh-story-assets.ts",
     "assets:sync:drama": "tsx scripts/sync-drama-assets.ts",
@@ -56,6 +57,7 @@
     "tsx": "4.23.16",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
+    "vite": "8.2.6",
     "vitest": "5.1.2"
   }
 }

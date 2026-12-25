@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "director_intent": {
+    "viewer_promise": "四十秒看懂孙悟空为什么要借三次扇子",
+    "pov": "跟着孙悟空，从求人到骗人，再到还扇",
+    "dramatic_question": "一把扇子，为什么借了三次才借到？",
+    "emotional_start": "进退两难",
+    "emotional_end": "雨过天晴",
+    "ending_aftertaste": "借来的东西还了回去，欠下的情分还在"
+  },
+  "hypotheses": [
+    {
+      "id": "h1",
+      "spine": "被扇飞、被骗、再骗回来，三次借扇一次比一次难开口",
+      "hook": "八百里火焰山，连地皮都是红的",
+      "payoff": "火灭了，扇子还了，师徒继续西行"
+    }
+  ],
+  "chosen_hypothesis": "h1"
+}

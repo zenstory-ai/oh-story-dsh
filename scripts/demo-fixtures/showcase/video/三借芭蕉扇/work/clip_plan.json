@@ -1,0 +1,28 @@
+{
+  "clips": [
+    {
+      "source_start": 1.0,
+      "source_end": 7.5
+    },
+    {
+      "source_start": 19.0,
+      "source_end": 24.5
+    },
+    {
+      "source_start": 31.0,
+      "source_end": 37.0
+    },
+    {
+      "source_start": 46.0,
+      "source_end": 52.5
+    },
+    {
+      "source_start": 54.0,
+      "source_end": 60.0
+    },
+    {
+      "source_start": 62.5,
+      "source_end": 70.0
+    }
+  ]
+}

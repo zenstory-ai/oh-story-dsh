@@ -3,7 +3,7 @@
  * with a scripted text or tool call, records what it was asked, and lets a test hold chosen turns
  * open so in-flight UI is asserted against a running Session rather than a timer.
  */
-import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpServer, type ServerResponse } from "node:http";
 
 import { MUTATION_TOOL_ARGUMENTS } from "../../packages/dsh-plugin/src/tool-arguments.js";
 
@@ -53,6 +53,17 @@ import {
 
 /** Turns a test can hold open: the drama production stages and the Agent's streamed `write`. */
 export type HeldTurn = "production" | "write";
+
+/** A caller's own answer to a prompt containing `prompt`, for surfaces that are shown rather than asserted. */
+export interface ScriptedReply {
+  readonly prompt: string;
+  readonly reply: string;
+}
+
+export interface MockDeepSeekOptions {
+  /** Checked before the smoke's own script; without any, every prompt gets the smoke's answer. */
+  readonly replies?: readonly ScriptedReply[];
+}
 
 export interface MockDeepSeek {
   readonly baseURL: string;
@@ -147,7 +158,30 @@ function waitUntil(listeners: Set<() => void>, ready: () => boolean, describe: (
   });
 }
 
-export async function startMockDeepSeek(): Promise<MockDeepSeek> {
+/** Stream a scripted reply at a reading pace, reporting token counts in proportion to the real text. */
+async function streamScripted(response: ServerResponse, reply: string, requestLength: number): Promise<void> {
+  const chunks = reply.match(/[\s\S]{1,6}/gu) ?? [reply];
+  const usage = { input_tokens: Math.round(requestLength / 4), output_tokens: Math.round(reply.length * 0.7) };
+  response.writeHead(200, { "cache-control": "no-cache", "content-type": "text/event-stream", connection: "keep-alive" });
+  for (const event of messagesText(chunks)) {
+    if (response.destroyed) return;
+    const counted = event.type === "message_start"
+      ? { ...event, message: { ...event.message as object, usage: { input_tokens: usage.input_tokens, output_tokens: 0 } } }
+      : event.type === "message_delta" ? { ...event, usage: { output_tokens: usage.output_tokens } } : event;
+    response.write(`event: ${event.type}\ndata: ${JSON.stringify(counted)}\n\n`);
+    if (event.type === "content_block_delta") await new Promise((accept) => setTimeout(accept, 45));
+  }
+  response.end();
+}
+
+/** Text of the user turn, so a scripted prompt matches whatever characters JSON would escape. */
+function promptText(message: WireMessage | undefined): string {
+  if (message === undefined) return "";
+  if (typeof message.content === "string") return message.content;
+  return wireBlocks(message).map((block) => (block as { readonly text?: unknown }).text).filter((text): text is string => typeof text === "string").join("\n");
+}
+
+export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Promise<MockDeepSeek> {
   const requests: string[] = [];
   const gates = new Map<HeldTurn, Deferred>();
   const parked = new Map<HeldTurn, number>();
@@ -172,6 +206,8 @@ export async function startMockDeepSeek(): Promise<MockDeepSeek> {
       const messages = (payload as { readonly messages?: readonly WireMessage[] }).messages ?? [];
       const lastUserIndex = messages.findLastIndex((message) => message.role === "user" && !isToolResult(message));
       const currentTurn = JSON.stringify(messages.slice(Math.max(lastUserIndex, 0)));
+      const userText = promptText(messages[lastUserIndex]);
+      const scripted = options.replies?.find((entry) => userText.includes(entry.prompt));
       const gameUpdateTurn = currentTurn.includes(gameUpdatePrompt);
       const videoUpdateTurn = currentTurn.includes(videoUpdatePrompt);
       const plainWriteTurn = currentTurn.includes(plainWritePrompt);
@@ -189,6 +225,11 @@ export async function startMockDeepSeek(): Promise<MockDeepSeek> {
       const hasToolResult = messages.slice(lastUserIndex + 1).some(isToolResult);
       const applyPatchGateTurn = currentTurn.includes(applyPatchGatePrompt);
       let events: MessagesEvent[];
+      if (scripted !== undefined) {
+        record("scripted");
+        await streamScripted(response, scripted.reply, serialized.length);
+        return;
+      }
       if (applyPatchGateTurn && !hasToolResult) {
         const offered = ((payload as { readonly tools?: readonly { readonly name?: unknown }[] }).tools ?? []).some((tool) => tool.name === "apply_patch");
         if (!offered) {
