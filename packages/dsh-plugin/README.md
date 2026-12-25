@@ -16,14 +16,14 @@
 默认配套 DSH `0.3.0-rc.4`，需要 **Node.js 24.22.3+ 或 26.13.1+**（命令已自带临时 `pnpm`，无需提前全局安装）：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.35 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.1.36 &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
 也可直接安装 GitHub Release 预构建包：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.35/oh-story-dsh-0.1.35.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.1.36/oh-story-dsh-0.1.36.tgz &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
@@ -73,7 +73,7 @@ DeepSeek 对话模型负责文字创作。短剧在「制作详情」展开供�
 想让默认 `web` 环境保持原样，可把插件装进独立的 `story` profile：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.35
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.1.36
 ```
 
 将 `~/.dsh/profiles/story/package.json` 中的 `dsh.profile.bundles` 设为 `["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "@oh-story/dsh"]`，之后即可用 `npx -y @deepseek-ai/dsh@0.3.0-rc.4 --profile story --port 3081` 单独启动创作工作台。

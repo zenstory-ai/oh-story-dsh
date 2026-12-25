@@ -1,6 +1,6 @@
 {
   "name": "@oh-story/dsh",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "description": "A DSH plugin for fiction, short-drama, interactive-game, and video-recap production",
   "icon": "./icon.svg",
   "keywords": [

@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.1.36] - 2026-12-24
+
+默认配套 DeepSeek Harness `0.3.0-rc.4`（npm `latest`），同时新增适配 `0.3.0-rc.5`（`next`）与 `0.4.0-alpha.1`（`alpha`），需 Node.js `24.22.3+` 或 `26.13.1+`。仍使用 DSH `<0.3.0-rc.4` 的用户请固定插件 `@oh-story/dsh@0.1.34`。既有小说、短剧、游戏和视频项目无需迁移。
+
 ### Added
 
 - 新增 DeepSeek Harness `0.3.0-rc.5`（npm `next`）与 `0.4.0-alpha.1`（npm `alpha`）宿主兼容线与类型/契约验证工程（`compat/hosts/{next,alpha}`），兼容范围扩展为 `>=0.3.0-rc.4 <0.3.1-0 || >=0.3.0-rc.5 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.1-0`，`@deepseek-ai/schemastery` peer 范围扩展至 `^3.20.1 || ^3.20.2-alpha.3`。
