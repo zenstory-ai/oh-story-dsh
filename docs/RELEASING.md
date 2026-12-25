@@ -27,8 +27,9 @@ Trusted Publishing to:
 1. Update the root and package versions, installation examples, and
    `CHANGELOG.md`.
 2. Run `pnpm verify:release` locally. Keep fresh packaged Chrome E2E runs on
-   every declared DSH line — today only the default `0.3.0-rc.4` line
-   (`pnpm test:dsh`) — all included in local `verify:release`; never
+   every declared DSH line — today `0.3.0-rc.4` (`pnpm test:dsh`), `0.3.0-rc.5`
+   (`pnpm test:dsh:next`), and `0.4.0-alpha.1` (`pnpm test:dsh:alpha`) — all
+   included in local `verify:release`; never
    claim support for a host line from `engines.dsh` ranges or unit tests alone. The supported lines live in
    `dsh-hosts.json`; `pnpm hosts:check` (part of `pnpm verify`) fails when
    `engines.dsh`, the peers, the smoke scripts, the CI matrix, the README
@@ -103,7 +104,7 @@ that requires investigation rather than overwriting published artifacts.
 Wait until npm serves the new version before announcing the release:
 
 ```bash
-VERSION=0.1.35
+VERSION=0.1.36
 npm view "@oh-story/dsh@$VERSION" version dist.integrity
 npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
 ```
