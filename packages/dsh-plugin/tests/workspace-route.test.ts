@@ -533,6 +533,8 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(payload.truncated).toBe(false);
   });
 
+  // Every refresh runs the real Host probes (python, ffmpeg, whisper…) again, nine rounds in all; a
+  // busy macOS or Windows runner has needed more than Vitest's default 5 seconds for that.
   it("refreshes both preflights immediately after an authenticated change or a DSH credential event", async () => {
     const { service, stored } = mediaCredentials({ OPENAI_API_KEY: "inherited-key" });
     const harness = createHarness(".", makeLocalFs("."), { credentials: service });
@@ -568,7 +570,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect((await update("invalid", "OPENAI_API_KEY")).status).toBe(400);
     expect((await update("save", "OPENAI_API_KEY", " ")).status).toBe(400);
     await harness.dispose();
-  });
+  }, 30_000);
 
   it("does not send credential lookup failures to the route logger or the browser", async () => {
     const { service } = mediaCredentials();
