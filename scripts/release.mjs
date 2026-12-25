@@ -635,6 +635,11 @@ async function commandNpmPublish(args) {
 }
 
 export const npmPropagationRetry = { attempts: 120, delayMs: 10_000 };
+export const npmInstallRetry = { attempts: 36, delayMs: 10_000 };
+
+export function anonymousInstallArguments(packageName, version) {
+  return ["install", "--prefer-online", "--ignore-scripts", "--legacy-peer-deps", "--no-audit", "--no-fund", "--package-lock=false", `${packageName}@${version}`];
+}
 
 async function retry(label, operation, { attempts = 12, delayMs = 10_000 } = {}) {
   let lastError;
@@ -678,11 +683,14 @@ async function commandVerifyPublic(args) {
   const npmConfig = path.join(temp, "anonymous.npmrc");
   await writeFile(npmConfig, "registry=https://registry.npmjs.org/\nalways-auth=false\n");
   await writeFile(path.join(temp, "package.json"), '{"private":true}\n');
-  await run(
+  // The version document goes public before every CDN edge refreshes the package index npm installs
+  // from (cached 5 minutes): v0.2.1 failed here 4 seconds later with ETARGET. --prefer-online keeps a
+  // retry from reading the stale index back out of npm's own cache.
+  await retry("anonymous npm install", () => run(
     "npm",
-    ["install", "--ignore-scripts", "--legacy-peer-deps", "--no-audit", "--no-fund", "--package-lock=false", `${manifest.package}@${manifest.version}`],
+    anonymousInstallArguments(manifest.package, manifest.version),
     { cwd: temp, env: { ...process.env, NODE_AUTH_TOKEN: "", NPM_CONFIG_USERCONFIG: npmConfig } },
-  );
+  ), npmInstallRetry);
   const installed = JSON.parse(await readFile(path.join(temp, "node_modules", "@oh-story", "dsh", "package.json"), "utf8"));
   invariant(installed.version === manifest.version, `anonymous install resolved ${installed.version}`);
   process.stdout.write(`${JSON.stringify({ github: "SUCCESS", npm: "SUCCESS", version: manifest.version })}\n`);

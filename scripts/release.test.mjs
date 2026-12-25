@@ -6,9 +6,11 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  anonymousInstallArguments,
   classifyHttpStatus,
   createCiProof,
   createReleaseManifest,
+  npmInstallRetry,
   npmPropagationRetry,
   npmPublicationDecision,
   npmPublishArguments,
@@ -451,5 +453,9 @@ test("re-running failed release jobs keeps the building attempt and outlasts npm
   const waitMinutes = npmPropagationRetry.attempts * npmPropagationRetry.delayMs / 60_000;
   const jobMinutes = Number(/^ {2}verify-public:[\s\S]*?timeout-minutes: (\d+)/m.exec(release)?.[1]);
   assert.ok(waitMinutes >= 15, `npm wait is only ${waitMinutes} minutes`);
-  assert.ok(jobMinutes >= waitMinutes + 5, `job timeout ${jobMinutes} leaves no room after a ${waitMinutes}-minute wait`);
+  // The install reads a separately cached index, so it needs its own wait past npm's 5-minute cache.
+  const installMinutes = npmInstallRetry.attempts * npmInstallRetry.delayMs / 60_000;
+  assert.ok(installMinutes > 5, `npm install wait is only ${installMinutes} minutes`);
+  assert.ok(anonymousInstallArguments("@oh-story/dsh", "0.2.1").includes("--prefer-online"));
+  assert.ok(jobMinutes >= waitMinutes + installMinutes + 5, `job timeout ${jobMinutes} leaves no room after ${waitMinutes + installMinutes} minutes of waiting`);
 });

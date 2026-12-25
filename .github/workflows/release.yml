@@ -75,6 +75,15 @@ jobs:
       - name: Ensure Chrome for the official DSH Web smoke
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chrome
       - run: pnpm verify:release
+      # A smoke failure here blocks the release; keep its trace and screenshots, as CI does.
+      - name: Upload smoke failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: native-dsh-smoke-release-${{ github.run_attempt }}
+          path: test-results/native-dsh-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
       - run: pnpm pack:release
       - name: Create source-bound release manifest
         run: |
@@ -165,7 +174,7 @@ jobs:
     needs: [verify, github-release, npm]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       actions: read
       contents: read
