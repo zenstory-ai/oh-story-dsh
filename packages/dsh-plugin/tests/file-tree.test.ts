@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFileTree } from "../src/client/file-tree.js";
+import { buildFileTree, displayFileName } from "../src/client/file-tree.js";
 
 describe("file tree", () => {
   it("preserves arbitrarily deep project directories", () => {
@@ -33,6 +33,14 @@ describe("file tree", () => {
         fileCount: 1,
         children: [{ kind: "file", name: "screenplay.md", path: "剧集/EP002/screenplay.md", bytes: 100 }]
       }
+    ]);
+  });
+
+  it("shows chapter and document names the way a creator says them", () => {
+    expect([
+      "第012章_他们才是真正的偶像啊.md", "细纲_第001章.md", "第3回_旧_信.md", "大纲.md", "README.MD", "shots.jsonl", "_tracking-state.json", ".md"
+    ].map(displayFileName)).toEqual([
+      "第012章 他们才是真正的偶像啊", "细纲 第001章", "第3回 旧_信", "大纲", "README", "shots.jsonl", "_tracking-state.json", ".md"
     ]);
   });
 

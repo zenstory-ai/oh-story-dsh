@@ -185,9 +185,9 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     return { editor, tabs, save };
   });
   if (compactHeaderControls.editor === undefined || compactHeaderControls.tabs === undefined || compactHeaderControls.save === undefined
-    || compactHeaderControls.tabs.right > compactHeaderControls.save.left + 1
-    || compactHeaderControls.tabs.left < compactHeaderControls.editor.left - 1
-    || compactHeaderControls.save.right > compactHeaderControls.editor.right + 1) {
+    || compactHeaderControls.save.right > compactHeaderControls.tabs.left + 1
+    || compactHeaderControls.save.left < compactHeaderControls.editor.left - 1
+    || compactHeaderControls.tabs.right > compactHeaderControls.editor.right + 1) {
     throw new Error(`500px dirty editor controls overlapped or escaped the editor: ${JSON.stringify(compactHeaderControls)}`);
   }
 });

@@ -105,6 +105,14 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(css("plugin.css"), ".oh-story-editor-path")).toMatch(/min-width: min\(\d+em, 100%\)/u);
   });
 
+  it("sets 预览 and 源码 in the same text column", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, '.oh-story-editor textarea[data-format="prose"]')).toContain("max(clamp(24px, 6%, 48px), calc((100% - 42rem) / 2))");
+    expect(declarations(sheet, ".oh-story-editor > .oh-story-markdown")).toContain("clamp(24px, 6%, 48px) 64px");
+    expect(declarations(sheet, ".oh-story-markdown > :not(.oh-story-markdown-table)")).toContain("max-width: 42rem");
+    for (const selector of [".oh-story-editor textarea", ".oh-story-markdown"]) expect(declarations(sheet, selector)).toContain("font: 16px/1.85");
+  });
+
   it("grants preview fullscreen through allow alone", () => {
     expect(source("index.tsx")).toContain('allow="autoplay; fullscreen; gamepad"');
     expect(source("index.tsx")).not.toMatch(/\ballowFullScreen\b/u);
