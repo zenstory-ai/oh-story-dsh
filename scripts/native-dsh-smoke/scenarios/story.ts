@@ -225,6 +225,21 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     || restoredPosition.selectionEnd !== editorPosition.selectionEnd) {
     throw new Error(`Editor preview/source toggle lost its position: ${JSON.stringify({ editorPosition, restoredPosition })}`);
   }
+  // Reading on in 预览 moves 源码 along, and coming back lands on the same paragraph.
+  await previewTab.click();
+  const chapterPreview = page.getByRole("article", { name: `${chapterPath} 渲染预览` });
+  await chapterPreview.evaluate(async (element) => {
+    element.scrollTop = 900;
+    await new Promise((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); });
+  });
+  await sourceTab.click();
+  const followedSource = await chapterEditor.evaluate((element) => element.scrollTop);
+  await previewTab.click();
+  const followedPreview = await chapterPreview.evaluate((element) => element.scrollTop);
+  if (followedSource <= 0 || Math.abs(followedSource - editorPosition.scrollTop) <= 1 || Math.abs(followedPreview - 900) > 2) {
+    throw new Error(`Preview scrolling did not carry over to the source view: ${JSON.stringify({ editorPosition, followedSource, followedPreview })}`);
+  }
+  await sourceTab.click();
   const draftChapter = `${chapter.content}\n<!-- session draft smoke -->\n`;
   await chapterEditor.fill(draftChapter);
   await selectSession(page, s.dramaWorkspace.title, dramaSessionTitle);
