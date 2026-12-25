@@ -2,11 +2,11 @@
   "schemaVersion": 2,
   "upstream": {
     "repository": "https://github.com/zenstory-ai/oh-story.git",
-    "commit": "07f0475470d101f6d2d866b384a36dfd39eb5478",
+    "commit": "7806f35843c1bd083f0d3f5c138e097f3564e47a",
     "releaseVersion": "0.14.0",
     "agentsVersion": 51
   },
-  "generatedAt": "2026-12-21T08:44:45.876Z",
+  "generatedAt": "2026-12-25T03:57:49.289Z",
   "skills": [
     "browser-cdp",
     "story",
@@ -1290,73 +1290,73 @@
     },
     {
       "path": "skills/story-short-write/references/genre-styles/宅斗宫斗.md",
-      "sha256": "5ceca2284a0c5a7c82c80ba251243650f4987b8e6d2cc1d2e0f0d5cea019cdd0",
-      "bytes": 13959
+      "sha256": "48a091fe77cc0a1804c8b102f84e155a2608df6e34fa98e8fa9fbeea0d9df5ee",
+      "bytes": 13380
     },
     {
       "path": "skills/story-short-write/references/genre-styles/年代重生打脸.md",
-      "sha256": "2b1d2eafb5f821bff6b0c2e509f9b4a9d58064831c9f505ab946cae5760208b7",
-      "bytes": 13443
+      "sha256": "5dc885b84dd72ccdcd9cf2c46f5f2d05801fe2d99ecaf573e324f001925c7b11",
+      "bytes": 13303
     },
     {
       "path": "skills/story-short-write/references/genre-styles/总裁豪门.md",
-      "sha256": "1e75f4a8d9bdae1e63d27598fccc020b6527b5adaf181f51353f7067ffc12b7a",
-      "bytes": 13576
+      "sha256": "d39815940806faf1a7bc45d672f6b53c9fd45b165756bccf7c68add810adab48",
+      "bytes": 14185
     },
     {
       "path": "skills/story-short-write/references/genre-styles/悬疑.md",
-      "sha256": "2d704bf94eca0971fcafb8b98edd8591777082ac12097b006865d52bb36c17c0",
-      "bytes": 14432
+      "sha256": "4181cc706488a504192bf2fe5e5cb706ec88523f21a7e1506df80de20a6c7fa3",
+      "bytes": 15550
     },
     {
       "path": "skills/story-short-write/references/genre-styles/末世重生求生.md",
-      "sha256": "7f6d7aaabc882a32b4ebee522e52689af546131b8ece932f17cc2297d2cc2324",
-      "bytes": 13764
+      "sha256": "3aa52ec94220be4f3791ab7afeff3147603641a2fad724389847ed9f6cbe934a",
+      "bytes": 14636
     },
     {
       "path": "skills/story-short-write/references/genre-styles/校园青春暗恋.md",
-      "sha256": "4443581b0d35cfe3f12ec6b91c4e8000642080bd202c4fbb196b1f7ecf6ae8fc",
-      "bytes": 14158
+      "sha256": "43d357e9a5e31dd9df1c109729baed5f6229bc1ae1a5d29da3af95a6f3d3694b",
+      "bytes": 13037
     },
     {
       "path": "skills/story-short-write/references/genre-styles/甜宠.md",
-      "sha256": "0f73f2add6889bd6ef856481b344a9102012dca41f1fff56c03bb48bbfb9d789",
-      "bytes": 13886
+      "sha256": "6c63fd5fb4ab88e43b3db946760d7ee33154dd90726346c90ee98455881c918d",
+      "bytes": 13877
     },
     {
       "path": "skills/story-short-write/references/genre-styles/男频历史架空.md",
-      "sha256": "a49228052156c2de565de5acb0834a8dfba3d726af4541e6dc66d9f547483e87",
-      "bytes": 14005
+      "sha256": "121bee929ef2d2d8cdcd9d28b8303b3cd8d3fea2be73f450537f6166c98fca4f",
+      "bytes": 14654
     },
     {
       "path": "skills/story-short-write/references/genre-styles/男频玄幻高武.md",
-      "sha256": "4773a61b5039be5be45de313795d1589abd2e3a01d8dbcd53d0a2dcc3deafca3",
-      "bytes": 13875
+      "sha256": "2e781374a24050b4800b84b8a6fe98b05a5449e59cc634624a6bc87aa16f3ff9",
+      "bytes": 14204
     },
     {
       "path": "skills/story-short-write/references/genre-styles/男频都市反杀.md",
-      "sha256": "4a34d3e73c0cb873cf35085f895d1c945cf0100a0ee5689e13ba72cdde75281b",
-      "bytes": 13325
+      "sha256": "a04d7eeccda6130eb3f87f87a4b234cee0c8e4369589f2670d0e886b3e600f69",
+      "bytes": 13823
     },
     {
       "path": "skills/story-short-write/references/genre-styles/男频重生校园.md",
-      "sha256": "ebf4670545bc2366d18edc3dca20b1fc03173bdab13c907bca92742a5dff976e",
-      "bytes": 14016
+      "sha256": "94c8394291c5cc9a3837224b65c703a090b3fa1f5dfbe38c86b59aadc0fb852c",
+      "bytes": 12004
     },
     {
       "path": "skills/story-short-write/references/genre-styles/职场行业反杀.md",
-      "sha256": "a0127a4e54c73d33bd9dc4155028d7fb7c9d6743167e6236359f7780ebd3431c",
-      "bytes": 13852
+      "sha256": "0f45174c0d271f3b7eb513ae7b97b143c1b0c3f48e29ff4e2c8441c7c06ca826",
+      "bytes": 13188
     },
     {
       "path": "skills/story-short-write/references/genre-styles/脑洞设定流.md",
-      "sha256": "35d66dc0c96472340da94b1de39ed90126a67d7968618a937a614e7740ab464b",
-      "bytes": 13931
+      "sha256": "aff80f72f70b9152c76a6a09f8ed2b1c5f64d5474981b9d90bcaa817e53705fc",
+      "bytes": 13147
     },
     {
       "path": "skills/story-short-write/references/genre-styles/规则民俗怪谈.md",
-      "sha256": "8744cf2b7cd3d13a7c3be2bd14dd4e9caf24f637e5f9ea0b2f6a220fce5bb695",
-      "bytes": 13847
+      "sha256": "191592a54c462cf2250a16129a1a71009ef6b13a6088ad9d9f6cd6983c9196e3",
+      "bytes": 13111
     },
     {
       "path": "skills/story-short-write/references/genre-styles/追妻火葬场.md",
@@ -1370,8 +1370,8 @@
     },
     {
       "path": "skills/story-short-write/references/genre-styles/都市玄学奇幻.md",
-      "sha256": "308b3eab7f35450f07ca53c57cd6563abf0a081fdd78cc8cde44e94c9ae66edd",
-      "bytes": 14163
+      "sha256": "5b9208c94ede8db68c3044b035781c265897418ed0dd457feafbd423c3244f50",
+      "bytes": 13931
     },
     {
       "path": "skills/story-short-write/references/short-delivery.md",

@@ -15,6 +15,7 @@ from typing import Any, Sequence
 from _common import has_tool, load_json, probe_media, run_cmd, save_json
 from _models import model_status
 from _subtitles import parse_srt
+from _vision import probe_video_faces
 
 __all__ = [
     "PLAYBOOK_FORMATS",
@@ -208,8 +209,20 @@ def preflight_report(
     bgm: str | Path | None = None,
     remotion_dir: str | Path | None = None,
     edit_format: str | None = None,
+    reference_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Inspect local setup and provided assets to surface quality/degradation risks before editing."""
+    ref_summary: dict[str, Any] | None = None
+    if reference_path and Path(reference_path).is_file():
+        try:
+            rdata = load_json(reference_path)
+            if isinstance(rdata, dict):
+                rhints = rdata.get("recap_hints") or {}
+                ref_summary = {"path": str(reference_path), "reference_count": int(rdata.get("reference_count") or 1), "mode": rdata.get("mode") or "single_reference", "recap_hints": rhints}
+                if not edit_format and rhints.get("recommended_playbook") in PLAYBOOK_FORMATS:
+                    edit_format = str(rhints["recommended_playbook"])
+        except (OSError, ValueError, TypeError):
+            ref_summary = None
     if edit_format is not None and edit_format not in PLAYBOOK_FORMATS:
         raise ValueError(f"Unsupported edit_format {edit_format!r}; expected one of {PLAYBOOK_FORMATS}")
     ffmpeg_ok, ffprobe_ok = bool(has_tool("ffmpeg")), bool(has_tool("ffprobe"))
@@ -290,6 +303,7 @@ def preflight_report(
             "packaging": {"node": node_ok, "npx": npx_ok, "npm": npm_ok, "remotion_cached": remotion_cached, "static_renderer": static_pkg, "best_mode": "remotion_ready" if (node_ok and npx_ok and remotion_cached) else ("remotion_cold_start" if (node_ok and npx_ok and npm_ok) else ("static" if static_pkg else "none"))},
         },
         "risks": risks,
+        **({"reference": ref_summary} if ref_summary else {}),
     }
 
 
@@ -298,8 +312,10 @@ def probe_sources(
     silence: bool = False, silence_db: float = -45.0, silence_min: float = 0.4,
     srt: str | Path | None = None, bgm: str | Path | None = None, remotion_dir: str | Path | None = None,
     edit_format: str | None = None, transcript_path: str | Path | None = None,
+    reference_path: str | Path | None = None, faces: bool = False, allow_download: bool = True,
+    face_detector: Any = None,
 ) -> dict[str, Any]:
-    """Probe one or more media files, attach optional cuts/silences/visual-active gaps, and run preflight."""
+    """Probe one or more media files, attach optional cuts/silences/visual-active gaps/faces, and run preflight."""
     transcript_segs: list[dict[str, Any]] | None = None
     if transcript_path:
         raw_tr = load_json(transcript_path)
@@ -314,17 +330,22 @@ def probe_sources(
                 entry["visual_active_gaps"] = detect_visual_active_gaps(
                     entry["cuts"], transcript_segs, float(info.get("duration_s") or 0.0),
                 )
+        if faces and info.get("has_video"):
+            entry["faces"] = probe_video_faces(
+                raw_path, cuts=entry.get("cuts") or (), duration_s=float(info.get("duration_s") or 0.0),
+                allow_download=allow_download, face_detector=face_detector,
+            )
         if silence and info.get("has_audio"):
             entry["silences"] = detect_silences(raw_path, noise_db=silence_db, min_duration=silence_min, total_duration=info.get("duration_s"))
         rows.append(entry)
     return {
         "sources": rows,
-        "preflight": preflight_report(rows, srt=srt, bgm=bgm, remotion_dir=remotion_dir, edit_format=edit_format),
+        "preflight": preflight_report(rows, srt=srt, bgm=bgm, remotion_dir=remotion_dir, edit_format=edit_format, reference_path=reference_path),
     }
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Probe media metadata, scene cuts, silences, visual-active gaps, and pre-edit risks.")
+    parser = argparse.ArgumentParser(description="Probe media metadata, scene cuts, silences, visual-active gaps, optional YuNet faces, and pre-edit risks.")
     parser.add_argument("media", nargs="*", help="Input media file paths (optional when --preflight is set).")
     parser.add_argument("--preflight", action="store_true", help="Run pre-edit capability & risk check (works even with no media files).")
     parser.add_argument("--format", dest="edit_format", choices=PLAYBOOK_FORMATS, help="Optional target format for tailored preflight risk checks.")
@@ -333,10 +354,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--remotion-dir", help="Optional Remotion directory to check cached node_modules.")
     parser.add_argument("--scenes", action="store_true", help="Detect hard-cut timestamps (per-frame scene score vs local median).")
     parser.add_argument("--scene-threshold", type=float, default=0.08, help="Minimum per-frame scene score for a cut (0..1).")
+    parser.add_argument("--faces", action="store_true", help="Run upstream YuNet face hints per segment (`eye_cx`, `face_pair`) into probe.json for Agent reference.")
+    parser.add_argument("--no-download", action="store_true", help="Do not download missing YuNet ONNX weights when --faces is enabled.")
     parser.add_argument("--silence", action="store_true", help="Detect silence intervals.")
     parser.add_argument("--silence-db", type=float, default=-45.0, help="Silence threshold in dB.")
     parser.add_argument("--silence-min", type=float, default=0.4, help="Minimum silence duration (s).")
     parser.add_argument("--transcript", help="Optional transcript JSON to pair with --scenes and flag dialogue-free visually active gaps.")
+    parser.add_argument("--reference", help="Optional reference_metrics.json to load soft format/canvas/pacing starting hints into preflight.")
     parser.add_argument("--out", help="Optional output JSON path (prints to stdout if omitted).")
     args = parser.parse_args(argv)
     if not args.media and not args.preflight:
@@ -345,7 +369,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.media, scenes=args.scenes, scene_threshold=args.scene_threshold,
         silence=args.silence, silence_db=args.silence_db, silence_min=args.silence_min,
         srt=args.srt, bgm=args.bgm, remotion_dir=args.remotion_dir,
-        edit_format=args.edit_format, transcript_path=args.transcript,
+        edit_format=args.edit_format, transcript_path=args.transcript, reference_path=args.reference,
+        faces=args.faces, allow_download=not args.no_download,
     )
     if args.out:
         save_json(args.out, payload)

@@ -144,23 +144,23 @@ describe("DSH-native production prompts", () => {
     expect(prompt).toContain("配音可用负起点做 J-cut，也可跨切点做 L-cut");
     expect(prompt).not.toContain("零依赖");
     expect(prompt).toContain("剪辑单的「声音」行只是记录，render 不执行它");
-    expect(prompt).toContain("这一步最后要像 render 一样按剪辑单的「交付响度」对整片做两遍 loudnorm（I=交付响度、TP=真峰值上限（默认 -1.5）、LRA=11，第二遍代入第一遍的实测值并用 linear=true），音频编码为 AAC 192k、48 kHz，然后才替换 剧集/EP001/制作成果/成片/成片.mp4");
+    expect(prompt).toContain("这一步最后要像 render 一样按剪辑单的「交付响度」对整片做恒定增益响度统一（先测整片 LUFS/真峰并按 交付响度 - 实测 LUFS 施加恒定 volume 增益以保住停顿安静，仅当叠加增益后会超真峰上限默认 -1.5 dBTP 时才串接 alimiter 限峰并做一次响度补齐），音频编码为 AAC 192k、48 kHz，然后才替换 剧集/EP001/制作成果/成片/成片.mp4");
     expect(prompt).toContain("最后对交付的这份成片.mp4 运行 edit_tool.py verify");
     expect(prompt).toContain("「未测」项照实写未测");
   });
 
-  it("ends an external mix with the loudnorm pass the pinned render runs", async () => {
-    // Pin render's own two-pass loudnorm and audio encode, then hold both the prompt and the overlay to them.
+  it("ends an external mix with the constant-gain loudness pass the pinned render runs", async () => {
+    // Pin render's own constant-gain + alimiter loudness pass and audio encode, then hold both the prompt and the overlay to them.
     const tool = await readFile(resolve(dramaRoot, "short-drama-edit/scripts/edit_tool.py"), "utf8");
     expect(tool).toContain("DEFAULT_TRUE_PEAK_DBTP = -1.5");
-    expect(tool).toContain('common = f"I={target}:TP={true_peak:g}:LRA=11"');
-    expect(tool).toContain(":offset={measured['target_offset']}:linear=true:print_format=summary");
-    expect(tool).toContain('command += ["-af", loudnorm, "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]');
+    expect(tool).toContain('return f"volume={gain:.2f}dB:precision=float", None');
+    expect(tool).toContain("alimiter=limit=");
+    expect(tool).toContain('"-c:a", "aac", "-b:a", "192k", "-ar", "48000"');
 
     const composition = createPendingJob({ id: "compose-004", targetId: episodeDirectory, kind: "composition", prompt: "合成" });
-    expect(nativeCompositionPrompt(production, composition, videoSources.slice(0, 1))).toContain("I=交付响度、TP=真峰值上限（默认 -1.5）、LRA=11");
+    expect(nativeCompositionPrompt(production, composition, videoSources.slice(0, 1))).toContain("施加恒定 volume 增益以保住停顿安静，仅当叠加增益后会超真峰上限默认 -1.5 dBTP 时才串接 alimiter 限峰");
     const overlay = dshDramaSkillContent("short-drama-edit", "", dramaRoot);
-    expect(overlay).toContain("ends as render does with whole-film two-pass loudnorm to the declared 交付响度 (I=<交付响度>:TP=<真峰值上限，默认 -1.5>:LRA=11, the second pass fed the first pass's measurements with linear=true, audio re-encoded as AAC 192k at 48 kHz), and only then replaces 剧集/<EP>/制作成果/成片/成片.mp4");
+    expect(overlay).toContain("ends as render does with whole-film constant-gain loudness normalisation to the declared 交付响度 (measure LUFS/true peak, apply constant `volume` gain so silences stay quiet, chain `alimiter` only when peaks would cross the true-peak ceiling default -1.5 dBTP with a one-time make-up pass, and re-encode audio as AAC 192k at 48 kHz), and only then replaces 剧集/<EP>/制作成果/成片/成片.mp4");
   });
 
   it("writes 未采用镜头 in the exact form the pinned edit_tool.py accepts", async () => {

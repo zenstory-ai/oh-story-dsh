@@ -36,11 +36,11 @@
 | Workbench | Bundled skill suite (pinned per release) | Main entry points |
 | --- | --- | --- |
 | **Novel** | [Oh Story 0.14.0](https://github.com/zenstory-ai/oh-story/releases/tag/v0.14.0) · 14 Skills · 7 Roles | `/story`, `/story-long-write`, `/story-review`, `/story-publish` |
-| **Short drama** | [Drama Skills 0.14.2](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.2) · 12 Skills | `/short-drama`, `/short-drama-write`, `/short-drama-storyboard`, `/short-drama-edit` |
+| **Short drama** | [Drama Skills 0.14.3](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.3) · 12 Skills | `/short-drama`, `/short-drama-write`, `/short-drama-storyboard`, `/short-drama-edit` |
 | **Interactive game** | [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) · 5 Skills | `/novel-to-game quick`, `/game-build`, `/game-qa` |
 | **Video recap** | [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) · 2 Skills | `/video-recap`, `/video-reference` |
 
-> Latest release: **v0.1.35**, paired by default with DeepSeek Harness `0.3.0-rc.4` (npm `latest` and `next`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
+> Latest release: **v0.1.35**, paired by default with DeepSeek Harness `0.3.0-rc.4` (npm `latest`), also supporting `0.3.0-rc.5` (`next`) and `0.4.0-alpha.1` (`alpha`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
 
 ## Installation
 
@@ -54,7 +54,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 Keep the terminal open; if the browser does not launch automatically, open the full `http://127.0.0.1:3080/?token=...` URL printed in the terminal (first-time login uses the `token` query parameter). Add a provider and API key under **Settings → Models** or export `DEEPSEEK_API_KEY` before launching; to browse local projects without an API key, click **Configure later** in the first-run guide.
 
 <!-- dsh-hosts:begin readme-en -->
-Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0-rc.4 <0.3.1-0` is supported. For older DSH `<0.3.0-rc.4`, pin `@oh-story/dsh@0.1.34` or upgrade DSH).
+Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0-rc.4 <0.3.1-0`, `>=0.3.0-rc.5 <0.3.1-0`, and `>=0.4.0-alpha.1 <0.4.1-0` are supported; update both commands together if you run `0.3.0-rc.5` or `0.4.0-alpha.1`. For older DSH `<0.3.0-rc.4`, pin `@oh-story/dsh@0.1.34` or upgrade DSH).
 <!-- dsh-hosts:end -->
 
 <details>

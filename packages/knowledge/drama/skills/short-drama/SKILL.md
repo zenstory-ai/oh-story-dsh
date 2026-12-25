@@ -57,7 +57,7 @@ license: MIT
 `config-patch.json` 可按需包含 `prompt_language`、`pacing`、`production_profile`、`rhythm_profile` 等配置块（中文项目若剧本可能含少量英文借词，建议同时填写 `spoken_characters_per_second` 与 `spoken_words_per_second`，例如 `{"prompt_language":"zh-CN","pacing":{"spoken_characters_per_second":4.2,"spoken_words_per_second":3.0,"seconds_per_action_paragraph":2.5},"rhythm_profile":{"form":"国漫二次元","first_hook_seconds":5}}`）；单个 JSON 参数亦支持 `@<文件路径>`（如 `--production-profile-json @profile.json`）。
 
 - **模型配置（`production_profile`）**。创作者选定视频模型后，先用 `configure` 记录模型标识、提示词语言、时长范围、是否一次生成多个镜头（`multi_shot_containers`）以及下一段如何接着上一段生成（`continuation_route`）。
-  - 单次生成时长按对应模型卡填写。Kling 4.5 Preview（`kling-4.5-preview`）为 `3–45` 秒，Kling 4.0 为 `3–30` 秒，Seedance 2.5 和 MAGI-2 为 `4–30` 秒，HappyWan 为 `2–45` 秒，Seedance 2.0 和 MiniMax H3 为 `4–15` 秒。
+  - 单次生成时长按对应模型卡填写。Kling 4.5 Preview（`kling-4.5-preview`）为 `3–45` 秒，Kling 4.0 为 `3–30` 秒，Seedance 2.5、Seedance 2.6（`seedance-2.6`）和 MAGI-2 为 `4–30` 秒，HappyWan 为 `2–45` 秒，Seedance 2.0 和 MiniMax H3 为 `4–15` 秒。
   - 项目默认用英文写提示词。如果图片、首帧和视频的提示词都要用中文，设置 `--prompt-language zh-CN`，同时将 `video_prompt_language` 设为 `zh-CN`。
 - **节奏目标（`rhythm_profile`）**：支持实拍、二维动态漫、风格化三维、水墨笔触、Q 版表达、国漫二次元等全部制作形态名称，按需填写已敲定的部分指标即可，不必凑齐全部字段。可用 `status` 查看当前生效配置。
 - **确定性分集骨架与缺口清单（`scaffold-episode`）**：从已有单集草稿升级为正式项目结构，或快速检查某集缺少哪些标准文档与结构编号时运行：
@@ -78,7 +78,7 @@ license: MIT
 <PYTHON> "<SKILL_DIR>/scripts/dashboard_server.py" --workspace <workspace> --stop
 ```
 
-`--detach` 在后台运行并把会话信息记入 `<workspace>/.short-drama/dashboard.json`（更换端口或令牌加 `--restart`）。创作台以只读卡片展示五份文档、素材与成片，可在「编辑原文」中直接保存 Markdown。
+`--detach` 在后台运行并把会话信息记入 `<workspace>/.short-drama/dashboard.json`（更换端口或令牌加 `--restart`）。技能更新后再运行同一条命令，会自动关掉旧版服务，换成新版并给出新链接，端口尽量不变。创作台以只读卡片展示五份文档、素材与成片，可在「编辑原文」中直接保存 Markdown。
 
 - **无图形界面 / SSH / 容器环境兜底**：去掉 `--open` 启动后台服务，按 `--status` 输出的回环地址做端口转发访问（如 `ssh -L <本地端口>:127.0.0.1:<服务端口> ...`）；若当前环境不便开端口或无需预览界面，直接跳过创作台，编辑项目内的 Markdown 文档即可。
 

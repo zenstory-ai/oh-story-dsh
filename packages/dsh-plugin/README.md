@@ -7,7 +7,7 @@
 | 工作台 | 内置技能包（随插件固定版本打包） | 常用入口 |
 | --- | --- | --- |
 | **小说** | [Oh Story 0.14.0](https://github.com/zenstory-ai/oh-story/releases/tag/v0.14.0) · 14 Skills · 7 Roles | `/story`、`/story-long-write`、`/story-review`、`/story-publish` |
-| **短剧** | [Drama Skills 0.14.2](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.2) · 12 Skills | `/short-drama`、`/short-drama-write`、`/short-drama-storyboard`、`/short-drama-edit` |
+| **短剧** | [Drama Skills 0.14.3](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.3) · 12 Skills | `/short-drama`、`/short-drama-write`、`/short-drama-storyboard`、`/short-drama-edit` |
 | **互动游戏** | [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) · 5 Skills | `/novel-to-game quick`、`/game-build`、`/game-qa` |
 | **视频解说** | [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) · 2 Skills | `/video-recap`、`/video-reference` |
 
@@ -30,7 +30,7 @@ npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 保持终端开启；浏览器若未自动弹出，复制终端打印的完整 `http://127.0.0.1:3080/?token=...` 链接打开（首次登录靠链接里的 `token` 认证）。进入后在「设置 → 模型」填入 Provider 与 API Key，或在启动前设置环境变量 `DEEPSEEK_API_KEY`；只看本地已有工程可在首次引导点「稍后配置 / Configure later」。
 
 <!-- dsh-hosts:begin plugin-zh -->
-安装和启动请保持同一个 DSH 版本。默认配套 `0.3.0-rc.4`（兼容范围 `>=0.3.0-rc.4 <0.3.1-0`；旧版 DSH `<0.3.0-rc.4` 请固定插件 `0.1.34`）。
+安装和启动请保持同一个 DSH 版本。默认配套 `0.3.0-rc.4`，并支持 `0.3.0-rc.5` 与 `0.4.0-alpha.1`（兼容范围 `>=0.3.0-rc.4 <0.3.1-0 || >=0.3.0-rc.5 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.1-0`；旧版 DSH `<0.3.0-rc.4` 请固定插件 `0.1.34`）。
 <!-- dsh-hosts:end -->
 
 ## 四个创作工作台

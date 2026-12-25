@@ -434,7 +434,7 @@ describe("Drama Skills bundled provider", () => {
     expect(edit?.content).toContain("complex 画面文字 panels (卡片/系统面板/任务面板/角标)");
     expect(edit?.content).toContain("mixes in the `音效` lines");
     expect(edit?.content).toContain("`- 接镜匹配：无` in the delivery spec turns it off");
-    expect(edit?.content).toContain("ends as render does with whole-film two-pass loudnorm to the declared 交付响度");
+    expect(edit?.content).toContain("ends as render does with whole-film constant-gain loudness normalisation to the declared 交付响度");
     expect(edit?.content).toContain("and only then replaces 剧集/<EP>/制作成果/成片/成片.mp4");
     expect(edit?.content).toContain("Run edit_tool.py verify last, on that delivered file, and report every 未测 item as untested");
     expect(edit?.content).toContain("Static cuts are rendered to the delivery specification");
@@ -442,11 +442,12 @@ describe("Drama Skills bundled provider", () => {
     expect(edit?.content).toContain("The native production sequence accepts video and accepted keyframe images");
     expect(edit?.content).toContain("edit_tool.py check --plan-only can pre-check the cut list on paper");
     expect(edit?.content).toContain("This stage never generates footage");
-    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2 video prompt dialect cards; 0.14.1 adds HappyWan; 0.14.2 adds Kling 4.5 Preview.
+    // Drama Skills 0.14.0 adds Kling 4.0 and MAGI-2; 0.14.1 adds HappyWan; 0.14.2 adds Kling 4.5 Preview; 0.14.3 adds Seedance 2.6.
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/kling-4.0.md"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/kling-4.5-preview.md"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/magi-2.md"), "utf8")).resolves.toMatch(/\S/u);
     await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/happywan.md"), "utf8")).resolves.toMatch(/\S/u);
+    await expect(readFile(resolve(dramaRoot, "short-drama-video-prompts/references/seedance-2.6.md"), "utf8")).resolves.toMatch(/\S/u);
   });
 });
 
