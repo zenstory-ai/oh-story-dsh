@@ -151,6 +151,9 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   if (await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).getAttribute("aria-selected") !== "true") {
     throw new Error("Selecting an episode left the document workspace.");
   }
+  await selectWorkbenchMode(page, "小说");
+  await selectWorkbenchMode(page, "短剧");
+  await page.locator('.oh-story-editor-path[title="剧集/EP002/剧本.md"]').waitFor({ state: "visible", timeout: 10_000 });
   await selectPopoverOption(episodeSelector, "剧集/EP001");
   await page.getByRole("tab", { name: "预览", exact: true }).click();
   await page.getByRole("article", { name: "剧集/EP001/剧本.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });

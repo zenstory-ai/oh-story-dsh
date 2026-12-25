@@ -29,3 +29,9 @@ export function positionAfterPreviewScroll(previous: ReadingPosition | undefined
   if (previous !== undefined && Math.abs(box.scrollTop - scrollTopForRatio(box, previous.ratio)) <= 1) return previous;
   return { selectionStart: 0, selectionEnd: 0, ...previous, ratio: scrollRatio(box), scrollTop: undefined };
 }
+
+/** The width text wraps at. Side padding changes with the layout while the box itself keeps its width. */
+export function textWidth(element: HTMLElement): number {
+  const style = getComputedStyle(element);
+  return element.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+}

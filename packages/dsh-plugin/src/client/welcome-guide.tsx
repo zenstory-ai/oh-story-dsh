@@ -205,7 +205,7 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
         type="button"
         className="oh-story-welcome-starter"
         data-mode={card.id}
-        title={onStartPrompt === undefined ? `复制 ${card.prompt} 到剪贴板` : `在输入框填入 ${card.prompt}`}
+        title={onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框"}
         onClick={() => { handleSelect(card); }}
       >
         <strong>{card.title}</strong>
@@ -238,7 +238,7 @@ export function WelcomeGuide({
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
           <h2><ZenStoryMark size={18} /><span>Oh Story 创作工作台</span></h2>
-          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入 <code>{compactPrompt}</code>，按回车或补充想法即可开始</span>}
+          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入输入框，按回车或补充想法即可开始</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
           {onToggleCompact !== undefined && <button

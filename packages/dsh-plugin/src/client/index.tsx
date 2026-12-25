@@ -86,7 +86,7 @@ import { focusChatContext } from "./chat-context.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ClapperIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
 import { WorkbenchSelect } from "./workbench-select.js";
-import { positionAfterPreviewScroll, scrollRatio, scrollTopForRatio, type ReadingPosition } from "./reading-position.js";
+import { positionAfterPreviewScroll, scrollRatio, scrollTopForRatio, textWidth, type ReadingPosition } from "./reading-position.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { endpoint, handleTabKey } from "./workbench-ui.js";
@@ -1258,8 +1258,10 @@ function CreativeWorkbench({
   const setEditorMode = actions.setEditorMode;
   const modeSelection = useRef(selected);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const previewRef = useRef<HTMLElement>(null);
+  const previewRef = useRef<HTMLElement | null>(null);
+  const previewObserver = useRef<ResizeObserver | undefined>(undefined);
   const editorPositions = useRef(new Map<string, ReadingPosition>());
+  const previewWidth = useRef<number | undefined>(undefined);
   const editorReady = buffer !== undefined && buffer.missing !== true;
   // A Session starts on 小说; once per workspace, move to the workbench that actually holds work.
   // A blank workspace does not use up that once: the first work the Agent creates there (a
@@ -1290,8 +1292,23 @@ function CreativeWorkbench({
       selectionEnd: element.selectionEnd
     });
   }, [selected]);
+  // The preview gets its real text width after the first layout, and again whenever 对话 or 目录
+  // toggles; text reflows each time, so put the same paragraph back.
+  const attachPreview = useCallback((preview: HTMLElement | null): void => {
+    previewRef.current = preview;
+    previewObserver.current?.disconnect();
+    previewWidth.current = undefined;
+    if (preview === null || selected === undefined || typeof ResizeObserver === "undefined") return;
+    previewWidth.current = textWidth(preview);
+    previewObserver.current = new ResizeObserver(() => {
+      previewWidth.current = textWidth(preview);
+      if (preview.clientWidth > 0) preview.scrollTop = scrollTopForRatio(preview, editorPositions.current.get(selected)?.ratio ?? 0);
+    });
+    previewObserver.current.observe(preview);
+  }, [selected]);
   const rememberPreviewPosition = (event: UIEvent<HTMLElement>): void => {
-    if (selected === undefined) return;
+    // A scroll at a width not laid out yet is the browser clamping, not the creator reading on.
+    if (selected === undefined || (previewWidth.current !== undefined && textWidth(event.currentTarget) !== previewWidth.current)) return;
     editorPositions.current.set(selected, positionAfterPreviewScroll(editorPositions.current.get(selected), event.currentTarget));
   };
 
@@ -1906,7 +1923,9 @@ function CreativeWorkbench({
       }
       return;
     }
-    const target = workspace === undefined ? undefined : preferredWorkbenchFile(workspace.files, next);
+    const preferred = workspace === undefined ? undefined : preferredWorkbenchFile(workspace.files, next);
+    // The episode picker survives the trip to another workbench, so 文稿 must reopen that episode.
+    const target = next === "drama" ? episodeDocumentToReveal(workspace?.files ?? [], dramaEpisode, preferred) ?? preferred : preferred;
     if (target === undefined) setSelected(undefined);
     else revealPath(target);
   };
@@ -2157,7 +2176,7 @@ function CreativeWorkbench({
     <SkillShadowBanner key={sessionId} report={skillShadows} />
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
     {manualChatContext !== undefined && chatVisible && <div className="oh-story-context-anchor"><aside className="oh-story-context-fallback" aria-live="polite" aria-label="带到 Chat 的讨论内容">
-      <header><strong>输入框里还有未发送的内容</strong><button type="button" className="oh-workbench-icon-btn" aria-label="关闭讨论内容" title="关闭" onClick={() => { setManualChatContext(undefined); }}><CloseIcon size={14} /></button></header>
+      <header><strong>讨论内容已保留</strong><button type="button" className="oh-workbench-icon-btn" aria-label="关闭讨论内容" title="关闭" onClick={() => { setManualChatContext(undefined); }}><CloseIcon size={14} /></button></header>
       <p>{contextCopyStatus === "failed" ? "没能自动复制，请选中下面的内容手动复制。" : contextCopyStatus === "copied" ? "已复制，贴进输入框就能继续讨论。" : "这段讨论没有自动填入，可以复制后贴进去。"}</p>
       <blockquote data-full={contextCopyStatus === "failed" || undefined}>{manualChatContext}</blockquote>
       <button type="button" aria-label="复制讨论内容" onClick={() => { void navigator.clipboard.writeText(manualChatContext).then(() => { setContextCopyStatus("copied"); }).catch(() => { setContextCopyStatus("failed"); }); }}>{contextCopyStatus === "copied" ? "已复制" : "复制"}</button>
@@ -2366,7 +2385,7 @@ function CreativeWorkbench({
           ? dramaProductionView
         : previewable && editorMode === "preview"
           ? markdown
-            ? <MarkdownPreview content={buffer.content} label={selected} resolveImageSrc={resolveImageSrc} scrollRef={previewRef} onScroll={rememberPreviewPosition} />
+            ? <MarkdownPreview content={buffer.content} label={selected} resolveImageSrc={resolveImageSrc} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />
             : <JsonlPreview content={buffer.content} label={selected} />
           : <textarea
             ref={textareaRef}

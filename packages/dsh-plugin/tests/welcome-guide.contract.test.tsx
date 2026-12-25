@@ -143,9 +143,8 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(markup).toContain('class="oh-story-welcome-starters"');
     for (const starter of WELCOME_STARTERS) {
       expect(markup).toContain(starter.title);
-      expect(markup).toContain(starter.prompt);
-      // The command is what the click fills in, not something the creator has to read.
-      expect(markup).not.toContain(`<code>${starter.prompt}</code>`);
+      // The command is what the click fills in, not something the creator has to read or hover.
+      expect(markup).not.toContain(starter.prompt);
     }
     // Visible without opening the details: Standard loads the Skills, Minimal does not.
     expect(markup.slice(markup.indexOf("</details>"))).toContain("Minimal");
@@ -164,7 +163,8 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     const compactMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} compact compactPrompt="/story" onToggleCompact={vi.fn()} />);
     expect(compactMarkup).toContain('data-compact="true"');
     expect(compactMarkup).toContain("展开引导");
-    expect(compactMarkup).toContain("<code>/story</code>");
+    expect(compactMarkup).toContain("已填入输入框，按回车或补充想法即可开始");
+    expect(compactMarkup).not.toContain("/story");
     expect(compactMarkup).not.toContain('class="oh-story-welcome-starters"');
   });
 

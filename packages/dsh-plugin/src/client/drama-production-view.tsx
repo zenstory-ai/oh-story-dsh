@@ -1054,7 +1054,6 @@ function OverviewBoard(props: Props) {
   const readyKeyframeCount = shotPreviews.filter((item) => item.keyframe !== undefined).length;
   const readyVideoCount = shotPreviews.filter((item) => item.video !== undefined).length;
   const shotCount = props.production.shots.length;
-  const illustratedShotCount = shotPreviews.filter((item) => item.media !== undefined).length;
   const imagePromptCount = dedupAssets.filter((entry) => entry.kind === "prompt" && entry.asset.prompt !== undefined).length;
   const videoPromptCount = props.production.shots.filter((shot) => productionCompleteness(shot).motion).length;
 
@@ -1095,7 +1094,7 @@ function OverviewBoard(props: Props) {
     {
       id: "shots",
       label: "分镜",
-      state: stageState(illustratedShotCount, shotCount),
+      state: stageState(readyKeyframeCount + readyVideoCount, shotCount * 2),
       fact: shotCount > 0
         ? [
           `${String(shotCount)} 镜`,
@@ -1632,7 +1631,9 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
             {shot?.durationSeconds !== undefined && <span className="oh-story-sequence-badge">{shot.durationSeconds}s</span>}
             {rowCut !== undefined && timeline.source === "cutlist" && <span className="oh-story-sequence-badge oh-story-sequence-cut-badge">CUT {rowCut.label}</span>}
           </div>
-          {choices.length === 0 && !explicitMissing ? <button type="button" className="oh-story-sequence-generate" aria-label={`去分镜生成 ${shotName}`} onClick={() => { props.onSelect?.(item.shotId); props.onSectionChange?.("shots"); }}>去分镜生成</button> : <select aria-label={`选择 ${shotName} 成片素材`} title={version?.path} value={item.sourceVersionId ?? ""} onChange={(event) => { chooseSource(item.shotId, event.target.value); }}>
+          <div className="oh-story-sequence-pick">
+            {version === undefined && !explicitMissing && <button type="button" className="oh-story-sequence-generate" aria-label={`去分镜生成 ${shotName}`} onClick={() => { props.onSelect?.(item.shotId); props.onSectionChange?.("shots"); }}>去分镜生成</button>}
+            {(choices.length > 0 || explicitMissing) && <select aria-label={`选择 ${shotName} 成片素材`} title={version?.path} value={item.sourceVersionId ?? ""} onChange={(event) => { chooseSource(item.shotId, event.target.value); }}>
             <option value="">自动（视频优先）</option>
             {explicitMissing && <option value={item.sourceVersionId} disabled>已选素材不可用</option>}
             {choices.map((choice) => {
@@ -1643,6 +1644,7 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
               return <option value={choice.id} title={choice.path} key={choice.id}>{`${own ? "" : `${targetDisplayName(props.production, choice.targetId)} · `}${choice.kind === "video" ? "视频" : "静帧"}${number}`}</option>;
             })}
           </select>}
+          </div>
         </div>
         <div className="oh-story-sequence-move">
           <button type="button" aria-label={`上移 ${shotName}`} disabled={index === 0} onClick={() => { move(index, -1); }}><ChevronUpIcon /></button>

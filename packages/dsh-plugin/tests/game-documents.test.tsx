@@ -139,7 +139,7 @@ describe("GameDocuments", () => {
       justSaved
       onChat={vi.fn()}
     />);
-    expect(savedHtml).toContain("✓ 已保存");
+    expect(savedHtml).toMatch(/<svg[^>]*>.*<\/svg>已保存<\/span>/u);
 
     const missingHtml = renderToStaticMarkup(<GameDocuments
       project={project}

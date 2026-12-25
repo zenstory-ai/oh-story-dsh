@@ -184,6 +184,18 @@ describe("production sequence view", () => {
     expect(html).toContain('aria-label="去分镜生成 SHOT-EP001-002"');
     expect(html).not.toContain("<select");
     expect(html).not.toContain("/media/other");
+
+    // A 设定 still can stand in for the shot, but the way to 分镜 stays.
+    const borrowableHtml = renderToStaticMarkup(<SequenceBoard
+      jobs={[]}
+      sequence={[{ shotId: "SHOT-EP001-002" }]}
+      versions={[versions[2]!]}
+      episodeDirectory="剧集/EP001"
+      onSequenceChange={() => undefined}
+      onCompose={() => undefined}
+    />);
+    expect(borrowableHtml).toContain('aria-label="去分镜生成 SHOT-EP001-002"');
+    expect(borrowableHtml).toContain('aria-label="选择 SHOT-EP001-002 成片素材"');
     expect(html).toMatch(/<button type="button" disabled="" title="[^"]*">合成成片<\/button>/u);
 
     const singleShotHtml = renderToStaticMarkup(<SequenceBoard
@@ -554,6 +566,8 @@ describe("production sequence view", () => {
     expect(overviewHtml).toContain("司仪台上的新娘");
     expect(overviewHtml).toContain('class="oh-drama-overview-player" src="/media/final.mp4"');
     expect(overviewHtml.match(/class="oh-drama-stage-row"/gu)).toHaveLength(5);
+    // Every shot has a picture, yet 首帧 1/2 · 视频 1/2 is not finished.
+    expect(overviewHtml).toContain('data-stage="shots" data-state="partial"');
     expect(overviewHtml).toContain("分镜预览");
     expect(overviewHtml).toContain("场次脉络");
     expect(overviewHtml).toContain("星澜酒店婚礼大礼堂");

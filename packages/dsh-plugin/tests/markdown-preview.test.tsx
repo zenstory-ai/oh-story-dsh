@@ -7,6 +7,8 @@ describe("MarkdownPreview", () => {
     const frontMatter = "---\nname: 江晨\n别名:\n  - 小江\n\n# 备注\ntags: [主角]\n---\n\n# 江晨\n";
     expect(parseMarkdownBlocks(frontMatter)).toEqual([{ kind: "heading", level: 1, text: "江晨" }]);
     expect(parseMarkdownBlocks(frontMatter.replaceAll("\n", "\r\n"))).toHaveLength(1);
+    expect(renderToStaticMarkup(<MarkdownPreview content={"---\nname: 江晨\n---\n"} label="人物" />)).toContain("内容可在源码里查看");
+    expect(renderToStaticMarkup(<MarkdownPreview content="" label="人物" />)).toContain("还是空的");
     // Still streaming, or never closed: nothing may disappear.
     expect(parseMarkdownBlocks("---\nname: 江晨\n\n正文").map(({ kind }) => kind)).toEqual(["rule", "paragraph", "paragraph"]);
     // Prose between two rules is not front matter, and neither is a block further down.

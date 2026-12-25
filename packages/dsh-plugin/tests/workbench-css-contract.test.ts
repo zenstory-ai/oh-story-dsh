@@ -106,7 +106,8 @@ describe("workbench stylesheet contracts", () => {
     const scope = ".oh-media-settings:not(.oh-video-details-card)";
     expect(declarations(sheet, `${scope} > summary`)).toContain("list-style: none");
     expect(declarations(sheet, `${scope}[open] > summary::before`)).toContain("rotate(45deg)");
-    expect(sheet).toContain(":is(.oh-story-production, .oh-game-documents, .oh-story-welcome) details > summary::before");
+    expect(sheet).toContain(":is(.oh-story-production, .oh-game-documents, .oh-story-welcome, .oh-story-tree, .oh-story-jsonl) details > summary::before");
+    expect(sheet).not.toContain('content: "›"');
   });
 
   it("keeps a readable file name beside the editor's save state", () => {
@@ -209,8 +210,9 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(pluginSheet, ".oh-story-production")).toContain("container-type: inline-size");
     expect(pluginSheet).toContain("@container (max-width: 920px)");
 
-    // #10: Turnaround character sheets use object-fit: contain to keep both full-body and closeup faces intact
-    expect(declarations(pluginSheet, '.oh-story-asset-media[data-kind="character"] > img.oh-story-media-preview')).toContain("object-fit: contain");
+    // #10: Every still in 设定 shows whole, whatever its kind or orientation
+    expect(declarations(pluginSheet, ".oh-story-media-preview")).toContain("object-fit: contain");
+    expect(pluginSheet).not.toMatch(/\.oh-story-asset-media[^{}]*\{[^}]*object-fit: cover/u);
     expect(declarations(pluginSheet, '.oh-drama-overview-asset-pic[data-kind="character"] img')).toContain("object-fit: contain");
   });
 

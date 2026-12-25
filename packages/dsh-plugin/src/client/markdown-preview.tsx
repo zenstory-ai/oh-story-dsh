@@ -617,7 +617,7 @@ export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, on
   readonly onScroll?: UIEventHandler<HTMLElement> | undefined;
 }) {
   const parsed = parseMarkdownBlocks(content);
-  if (parsed.length === 0) return <div className="oh-story-markdown-empty">这个 Markdown 文件还是空的。</div>;
+  if (parsed.length === 0) return <div className="oh-story-markdown-empty">{content.trim() === "" ? "这个 Markdown 文件还是空的。" : "这个文件没有可预览的正文，内容可在源码里查看。"}</div>;
   return <article ref={scrollRef} onScroll={onScroll} className="oh-story-markdown" aria-label={`${label} 渲染预览`}>
     {parsed.map((block, index) => {
       const key = `block-${String(index)}`;

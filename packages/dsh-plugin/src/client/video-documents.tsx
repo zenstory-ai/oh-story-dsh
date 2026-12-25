@@ -3,6 +3,7 @@ import type { VideoArtifactSummary } from "../video-project.js";
 import { ConfirmButton } from "./confirm-button.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { MarkdownPreview } from "./markdown-preview.js";
+import { CheckIcon } from "./workbench-icons.js";
 import {
   editVideoNarration,
   videoCreativeDocuments,
@@ -64,6 +65,22 @@ export function readableJson(content: string): readonly ReadablePlanItem[] {
   return result;
 }
 
+/** Where narration `row` sits in a raw timeline.json, so 改稿 can select it; undefined when it has no text there. */
+export function timelineNarrationRange(content: string, row: number): readonly [start: number, end: number] | undefined {
+  try {
+    const items = (JSON.parse(content) as { audio?: { narration?: readonly { text?: unknown; spoken_text?: unknown }[] } }).audio?.narration ?? [];
+    const texts = items.map((item) => [item.text, item.spoken_text].find((value) => typeof value === "string" && value.trim() !== ""));
+    const text = texts[row];
+    if (typeof text !== "string" || text === "") return undefined;
+    const plain = JSON.stringify(text);
+    const escaped = plain.replace(/[\u0080-\uffff]/gu, (unit) => unit.split("").map((char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+    const token = content.includes(plain) ? plain : escaped;
+    let at = content.indexOf('"narration"');
+    for (let seen = texts.slice(0, row).filter((other) => other === text).length; seen >= 0 && at !== -1; seen -= 1) at = content.indexOf(token, at + 1);
+    return at === -1 ? undefined : [at + 1, at + token.length - 1];
+  } catch { return undefined; }
+}
+
 export function VideoDocuments({
   project,
   editor,
@@ -122,13 +139,26 @@ export function VideoDocuments({
   const narration = path?.endsWith("/narration.json") === true;
   const rows = buffer === undefined || !narration ? [] : narrationRows(buffer.content);
   const rowList = useRef<HTMLDivElement>(null);
+  const loaded = buffer?.content;
   useEffect(() => {
-    if (editRow?.current === undefined || !source || rows.length === 0) return;
-    const box = rowList.current?.querySelector<HTMLTextAreaElement>(`[data-row="${String(editRow.current)}"]`);
+    if (editRow?.current === undefined || !source || loaded === undefined) return;
+    const row = editRow.current;
     editRow.current = undefined;
+    if (rows.length === 0) {
+      const range = path?.endsWith("/timeline.json") === true ? timelineNarrationRange(loaded, row) : undefined;
+      if (range === undefined) return;
+      const box = editor.textareaRef.current;
+      if (box === null) return;
+      box.setSelectionRange(...range);
+      box.focus();
+      // Browsers don't reveal a selection made by script; line count is close enough to bring it into view.
+      box.scrollTop = loaded.slice(0, range[0]).split("\n").length / loaded.split("\n").length * box.scrollHeight - box.clientHeight / 2;
+      return;
+    }
+    const box = rowList.current?.querySelector<HTMLTextAreaElement>(`[data-row="${String(row)}"]`);
     box?.scrollIntoView({ block: "center" });
     box?.focus({ preventScroll: true });
-  }, [editRow, rows.length, source]);
+  }, [editRow, editor.textareaRef, loaded, path, rows.length, source]);
   const title = selected === undefined ? "创作文稿" : videoDocumentTitle(selected);
   const structured = buffer === undefined || narration ? [] : readableJson(buffer.content);
   const isCodeArtifact = path !== undefined && (path.endsWith(".srt") || path.endsWith(".ass") || path.endsWith(".json"));
@@ -159,7 +189,7 @@ export function VideoDocuments({
         <div className="oh-video-doc-title-group">
           <h2 title={path}>{title}</h2>
           {dirty && <span className="oh-game-draft-label oh-video-doc-dirty-pill" role="status">改稿草稿 · 尚未保存</span>}
-          {!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status">✓ 已保存</span>}
+          {!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}
           {!dirty && buffer?.saving !== true && justSaved !== true && source && buffer !== undefined && buffer.missing !== true && <span className="oh-video-doc-saved-hint" role="status">当前已保存</span>}
         </div>
         <div className="oh-video-doc-actions">
