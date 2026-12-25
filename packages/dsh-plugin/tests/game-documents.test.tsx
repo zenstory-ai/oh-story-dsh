@@ -1,7 +1,7 @@
 import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { GameDocuments, type GameDocumentEditor } from "../src/client/game-documents.js";
+import { GameDocuments, isGameNote, type GameDocumentEditor } from "../src/client/game-documents.js";
 import type { GameProject } from "../src/client/game-workspace-types.js";
 
 const project: GameProject = {
@@ -58,6 +58,28 @@ describe("GameDocuments", () => {
     />);
     expect(html).toContain("verification.json");
     expect(html).toContain('aria-current="page"');
+  });
+
+  it("keeps readable notes apart from the game's own files", () => {
+    for (const path of ["PLAYTEST_NOTES.md", "source/西游记.txt", "qa/playtest-report.MD"]) expect(isGameNote(path)).toBe(true);
+    for (const path of ["build/app/RUN.md", "build/app/js/main.js", "qa/verification.json", ".omc/notepad.md", "build/app/.gitignore"]) expect(isGameNote(path)).toBe(false);
+
+    const file = (relative: string) => ({ path: `${project.root}/${relative}`, bytes: 10, version: "1", kind: "text" as const });
+    const html = renderToStaticMarkup(<GameDocuments
+      project={project}
+      files={[file("build/app/js/main.js"), file("PLAYTEST_NOTES.md")]}
+      editor={makeEditor()}
+      onChat={vi.fn()}
+    />);
+    const [notes, engineering] = html.split("<details").slice(1);
+    expect(notes).toContain("<summary>更多项目文件</summary>");
+    expect(notes).toContain('title="game-adaptations/snow-ferry/PLAYTEST_NOTES.md" aria-current="page"');
+    expect(notes).not.toContain("main.js");
+    expect(engineering).toContain("<summary>游戏工程文件</summary>");
+    expect(engineering).toContain('aria-label="game-adaptations/snow-ferry/build/app/js/main.js"');
+    expect(html).not.toContain("<select");
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('aria-label="讨论这份文稿">讨论</button>');
   });
 
   it("renders conflict resolution buttons in the unified disk-first order and copy", () => {

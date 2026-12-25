@@ -630,11 +630,10 @@ function PreviewProbe({ href, onResult }: { readonly href: string; readonly onRe
   return null;
 }
 
-function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
+function GamePreview({ project, building, onDiscuss }: {
   readonly project: GameProject;
   readonly building: boolean;
-  readonly onDiscuss: () => void;
-  readonly onFixRuntimeError: (prompt: string) => void;
+  readonly onDiscuss: (prompt: string) => void;
 }) {
   const shellRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -675,6 +674,21 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
     return () => { document.removeEventListener("fullscreenchange", sync); };
   }, []);
   useEffect(() => {
+    // Clicks inside the frame never reach the iframe element's own focus events; only this window's do.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sync = (): void => {
+      globalThis.clearTimeout(timer);
+      timer = globalThis.setTimeout(() => { setFocused(iframeRef.current !== null && document.activeElement === iframeRef.current); }, 0);
+    };
+    globalThis.addEventListener("blur", sync);
+    globalThis.addEventListener("focus", sync);
+    return () => {
+      globalThis.clearTimeout(timer);
+      globalThis.removeEventListener("blur", sync);
+      globalThis.removeEventListener("focus", sync);
+    };
+  }, []);
+  useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       if (iframeRef.current === null || event.source !== iframeRef.current.contentWindow) return;
       const data = event.data as { readonly type?: unknown } | null | undefined;
@@ -687,11 +701,11 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
   }, []);
   const playable = lastPlayable.current;
   const effectivePreviewUrl = acceptedPreviewUrl ?? playable.previewUrl;
-  if (!playable.previewReady || effectivePreviewUrl === undefined) return <div className="oh-game-preview-empty">
+  if (!playable.previewReady || effectivePreviewUrl === undefined) return <div className="oh-game-create-empty">
     <span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span>
-    <strong>还没有可试玩版本</strong>
+    <h2>还没有可试玩版本</h2>
     <p>先基于现有故事做一小段能玩的体验。</p>
-    <button type="button" onClick={onDiscuss}>和 AI 做一段试玩</button>
+    <button type="button" className="oh-game-primary" onClick={() => { onDiscuss(`先把「${project.title}」做成一小段可以玩的体验，请先和我核对故事、玩法和范围。`); }}>和 AI 做一段试玩</button>
   </div>;
   const previewBase = typeof globalThis.document === "object"
     && typeof globalThis.document.baseURI === "string"
@@ -747,44 +761,51 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
       setFullscreenNotice("当前环境暂不支持全屏试玩。");
     });
   };
+  /** 对话 is behind a fullscreen game, so leave fullscreen first and let the Composer take the focus. */
+  const toChat = (prompt: string): void => {
+    const doc = shellRef.current?.ownerDocument;
+    const discuss = (): void => { onDiscuss(prompt); };
+    if (doc === undefined || doc.fullscreenElement !== shellRef.current) { discuss(); return; }
+    restoreFullscreenFocus.current = false;
+    void doc.exitFullscreen().then(discuss, discuss);
+  };
   return <div ref={shellRef} className="oh-game-preview-shell" data-state={status.tone} data-device={device} data-update={pending && !building ? "pending" : undefined} data-runtime-error={latestRuntimeError !== null || undefined}>
     {fullscreenNotice !== undefined && <div className="oh-story-production-notice" role="status"><span>{fullscreenNotice}</span><button type="button" aria-label="关闭提示" onClick={() => { setFullscreenNotice(undefined); }}><CloseIcon size={14} /></button></div>}
-    {pending && !building && latestRuntimeError === null && <div className="oh-game-new-version" role="status"><div><strong>新的试玩版本已准备好</strong><span>可以先玩完这里，再选择载入更新。</span></div><button type="button" onClick={reload}>载入新版本</button></div>}
+    {pending && !building && latestRuntimeError === null && <div className="oh-game-new-version" role="status"><p><strong>新的试玩版本已准备好</strong><span>可以玩完这一局再载入。</span></p><button type="button" onClick={reload}>载入新版本</button></div>}
     {latestRuntimeError !== null && <div className="oh-game-runtime-error" role="alert">
       <div className="oh-game-runtime-error-copy">
-        <strong>运行期错误{runtimeErrors.length > 1 ? `（${String(runtimeErrors.length)} 条）` : ""}</strong>
-        <span title={latestRuntimeError}>{latestRuntimeError}</span>
-        {runtimeErrors.length > 1 && errorsExpanded && <ol className="oh-game-runtime-error-list">
-          {runtimeErrors.map((item) => <li key={item}>{item}</li>)}
-        </ol>}
+        <strong>游戏出错了</strong>
+        {runtimeErrors.length > 1 && errorsExpanded
+          ? <ol className="oh-game-runtime-error-list">{runtimeErrors.map((item) => <li key={item}>{item}</li>)}</ol>
+          : <span title={runtimeErrors[0]}>{runtimeErrors[0]}</span>}
       </div>
       <div className="oh-game-runtime-error-actions">
         {/* A build loaded while the Agent was still writing it reports errors from half-written files;
             the finished build is one press away here instead of in a second banner. */}
-        {pending && !building && <button type="button" className="oh-game-runtime-error-reload" onClick={reload}>载入新版本</button>}
+        {pending && !building && <button type="button" onClick={reload}>载入新版本</button>}
         {runtimeErrors.length > 1 && <button type="button" aria-expanded={errorsExpanded} onClick={() => { setErrorsExpanded((current) => !current); }}>
-          {errorsExpanded ? "收起" : `查看全部 (${String(runtimeErrors.length)})`}
+          {errorsExpanded ? "收起" : `查看全部 ${String(runtimeErrors.length)} 条`}
         </button>}
-        <button type="button" onClick={() => { onFixRuntimeError(formatRuntimeErrorsPrompt(project.title, runtimeErrors)); }}>
-          {runtimeErrors.length > 1 ? "全部带去 Chat 修复" : "带报错去 Chat 修复"}
-        </button>
-        <button type="button" aria-label="忽略运行期错误" onClick={() => { setRuntimeErrors([]); setErrorsExpanded(false); }}><CloseIcon size={14} /></button>
+        <button type="button" onClick={() => { toChat(formatRuntimeErrorsPrompt(project.title, runtimeErrors)); }}>让 AI 修复</button>
+        <button type="button" className="oh-workbench-icon-btn" aria-label="忽略这次出错" title="忽略" onClick={() => { setRuntimeErrors([]); setErrorsExpanded(false); }}><CloseIcon size={14} /></button>
       </div>
     </div>}
     <div className="oh-game-preview-status">
       <span className="oh-game-runtime-state" role="status" aria-live="polite" title={runtimeState}><i aria-hidden /><em>{runtimeState}</em></span>
       {/* In the status bar, not over the stage: a game's own corner controls stay visible. */}
-      <span className="oh-game-focus-hint" data-focused={focused || undefined}>{focused ? "键鼠已激活" : "点击画面激活键鼠"}</span>
+      {!focused && status.tone === "ready" && <span className="oh-game-focus-hint">点一下画面即可操作</span>}
       <div>
         <button type="button" className="oh-game-device" title="桌面端预览" aria-label="桌面预览" aria-pressed={device === "desktop"} onClick={() => { setDevice("desktop"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="2" y="3" width="16" height="11" rx="1" /><path d="M10 14v3M6 17h8" /></svg></button>
         <button type="button" className="oh-game-device" title="手机端预览 (9:19.5)" aria-label="手机预览" aria-pressed={device === "phone"} onClick={() => { setDevice("phone"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="6" y="2" width="8" height="16" rx="1" /><path d="M9 15h2" /></svg></button>
-        <button className="oh-game-reload" type="button" disabled={pending || building || !project.previewReady} title={pending ? "请通过载入新版本更新试玩" : "重新载入当前游戏版本"} onClick={refresh} aria-label="重新载入游戏"><RefreshIcon size={14} /><b>刷新</b></button>
-        <button type="button" className="oh-game-discuss" title="把试玩体验带去 Chat 讨论调整方向" onClick={() => { onFixRuntimeError(`我刚试玩了《${project.title}》，想一起聊聊当前手感、节奏和接下来想调整的地方。`); }}>讨论试玩</button>
+        <button className="oh-game-reload" type="button" disabled={pending || building || !project.previewReady} title={pending ? "请先载入新版本" : "从头重新载入这一版"} onClick={refresh} aria-label="重新载入游戏"><RefreshIcon size={14} /><b>重玩</b></button>
+        <button type="button" className="oh-game-discuss" title="和 AI 聊聊手感和想调整的地方" onClick={() => { toChat(`我刚试玩了《${project.title}》，想一起聊聊当前手感、节奏和接下来想调整的地方。`); }}>讨论试玩</button>
         <button ref={fullscreenButtonRef} type="button" aria-pressed={isFullscreen} onClick={fullscreen}>{isFullscreen ? "退出全屏" : "全屏试玩"}</button>
       </div>
     </div>
     <PreviewProbe href={preview.probeHref} onResult={(href, result) => { setProbe({ href, result }); }} />
     <div className="oh-game-iframe-stage">
+      {/* Behind the frame, so the game covers it with its first painted screen. */}
+      {!loaded && status.tone !== "error" && <p aria-hidden="true">正在载入试玩…</p>}
       <iframe
         ref={iframeRef}
         key={`${project.id}:${loadedVersion}:${String(revision)}`}
@@ -797,15 +818,13 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
         referrerPolicy="no-referrer"
         onLoad={() => { setLoaded(true); }}
         onError={() => { setLoaded(false); setLoadError(true); }}
-        onFocus={() => { setFocused(true); }}
-        onBlur={() => { setFocused(false); }}
       />
       {status.tone === "error" && latestRuntimeError === null && <div className="oh-game-error-overlay" role="alert">
         <strong>预览暂时无法载入</strong>
         <p>{status.label}</p>
         <div>
           <button type="button" onClick={refresh}>重试载入</button>
-          <button type="button" onClick={() => { onFixRuntimeError(`《${project.title}》的网页试玩预览无法载入（${status.label}），请帮我检查构建产物并修复。`); }}>去 Chat 排查</button>
+          <button type="button" onClick={() => { toChat(`《${project.title}》的网页试玩预览无法载入（${status.label}），请帮我检查构建产物并修复。`); }}>让 AI 排查</button>
         </div>
       </div>}
     </div>
@@ -844,8 +863,12 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
   useLayoutEffect(() => {
     const studio = studioRef.current;
     if (studio === null) return;
-    // Below this width the workbench tabs no longer fit beside the 制作/对话 switch.
-    const measure = () => { studio.toggleAttribute("data-oh-game-narrow", studio.clientWidth <= 340); };
+    const measure = () => {
+      // The document list no longer fits beside the text.
+      studio.toggleAttribute("data-oh-game-compact", studio.clientWidth <= 580);
+      // The workbench tabs no longer fit beside the 制作/对话 switch.
+      studio.toggleAttribute("data-oh-game-narrow", studio.clientWidth <= 340);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(studio);
@@ -886,7 +909,7 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
     {project === undefined ? <div className="oh-game-create-empty"><span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span><h2>把故事做成可玩的世界</h2><p>聊聊题材或想法，直接开始做试玩。</p><button type="button" className="oh-game-primary" onClick={() => { onContinueInChat("我有一个游戏想法，想先聊聊故事和玩家的体验。"); }}>和 AI 讨论游戏想法</button></div>
       : <div className="oh-game-panels">
         <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
-          <GamePreview key={project.id} project={project} building={building} onDiscuss={() => { onContinueInChat(`先把「${project.title}」做成一小段可以玩的体验，请先和我核对故事、玩法和范围。`); }} onFixRuntimeError={onContinueInChat} />
+          <GamePreview key={project.id} project={project} building={building} onDiscuss={onContinueInChat} />
         </div>
         <div className="oh-game-panel" role="tabpanel" id={`${tabsId}-design-panel`} aria-labelledby={`${tabsId}-design-tab`} hidden={effectiveTab !== "design"}>{!hidden && effectiveTab === "design" && <GameDocuments project={project} files={workspace.files} editor={editor} onChat={onContinueInChat} fileReadError={fileReadError} onRetryRead={onRetryRead} resolveImageSrc={resolveImageSrc} justSaved={justSaved} />}</div>
       </div>}

@@ -270,7 +270,6 @@
   /* Documented exception: the stage is a fixed dark canvas for the playable game in
      every DSH theme, so its surface colors are the plugin's own. State colors follow DSH's tokens. */
   --game-stage: #0d100e;
-  --game-stage-raised: #161a17;
   --game-accent: var(--os-accent);
   --game-warning: var(--dsw-alias-state-warn-primary, #f4bd55);
   --game-danger: var(--dsw-alias-state-error-primary, #f06b63);
@@ -406,7 +405,6 @@
   position: relative;
   overflow: hidden;
   border-top: 2px solid var(--game-accent);
-  background-color: var(--game-stage);
 }
 .oh-game-preview-shell[data-state="building"] { border-top-color: var(--game-warning); animation: oh-game-build-line 1.4s linear infinite; }
 .oh-game-preview-shell[data-state="error"] { border-top-color: var(--game-danger); }
@@ -420,50 +418,46 @@
   justify-content: space-between;
   gap: 12px;
   padding: 0 10px 0 12px;
-  color: rgb(244 248 240 / 76%);
-  background: var(--game-stage-raised);
-  font-size: 11px;
 }
 .oh-game-runtime-state { display: inline-flex; overflow: hidden; min-width: 0; align-items: center; gap: 7px; text-overflow: ellipsis; white-space: nowrap; }
 .oh-game-runtime-state > i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--dsw-alias-state-success-primary, #45b96f); }
-.oh-game-preview-shell[data-state="loading"] .oh-game-runtime-state > i { background: rgb(255 255 255 / 42%); box-shadow: none; }
+.oh-game-preview-shell[data-state="loading"] .oh-game-runtime-state > i { background: var(--os-muted); }
 .oh-game-preview-shell[data-state="building"] .oh-game-runtime-state > i { background: var(--game-warning); }
 .oh-game-preview-shell[data-state="error"] .oh-game-runtime-state > i { background: var(--game-danger); }
 .oh-game-preview-status > div { display: flex; flex: none; gap: 6px; }
-.oh-game-preview-status button {
-  min-height: 36px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 6px;
-  color: rgb(255 255 255 / 84%);
-  background: rgb(255 255 255 / 5%);
-  padding: 3px 8px;
-  cursor: pointer;
-  font: inherit;
-}
-.oh-game-preview-status button:hover { background: rgb(255 255 255 / 11%); }
 .oh-game-reload { display: inline-flex; align-items: center; gap: 5px; }
 .oh-game-reload b { font: inherit; font-weight: 500; }
 .oh-game-preview-shell > .oh-game-iframe-stage { position: relative; display: grid; flex: 1 1 0; width: 100%; height: auto; min-width: 0; min-height: 0; overflow: hidden; background: var(--game-stage); }
-.oh-game-preview-shell iframe { width: 100%; height: 100%; min-width: 0; min-height: 0; border: 0; background: var(--game-stage); }
-.oh-game-runtime-error { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--game-danger) 35%, var(--os-border)); color: var(--os-fg); background: color-mix(in srgb, var(--game-danger) 10%, var(--os-bg)); font-size: 11px; }
-.oh-game-runtime-error-copy { display: flex; flex: 1 1 12em; min-width: 0; flex-direction: column; gap: 2px; }
-.oh-game-runtime-error-copy strong { color: var(--os-danger-text); font-weight: 600; }
-.oh-game-runtime-error-copy span { display: -webkit-box; overflow: hidden; color: var(--os-fg2); -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-.oh-game-runtime-error-list { margin: 6px 0 0; padding-left: 18px; max-height: 120px; overflow: auto; color: var(--os-fg2); font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.oh-game-runtime-error-list li { margin: 2px 0; overflow-wrap: anywhere; }
+.oh-game-preview-shell iframe { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; border: 0; }
+.oh-game-iframe-stage > p { position: absolute; inset: 0; margin: auto; height: 1em; color: rgb(255 255 255 / 70%); font: 13px/1 var(--os-font); text-align: center; }
+.oh-game-new-version,
+.oh-game-runtime-error { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--os-border); color: var(--os-fg); background: color-mix(in srgb, var(--os-accent) 5%, var(--os-bg)); font-size: 13px; }
+.oh-game-runtime-error { background: color-mix(in srgb, var(--game-danger) 6%, var(--os-bg)); }
+.oh-game-new-version > p { flex: 1 1 12em; margin: 0; }
+.oh-game-runtime-error-copy { flex: 1 1 14em; min-width: 0; }
+.oh-game-new-version strong,
+.oh-game-runtime-error-copy strong { margin-right: 10px; font-weight: 500; }
+.oh-game-new-version span,
+.oh-game-runtime-error-copy span,
+.oh-game-runtime-error-list { color: var(--os-fg2); font-size: 12px; overflow-wrap: anywhere; }
+.oh-game-runtime-error-list { margin: 4px 0; padding-left: 18px; max-height: 120px; overflow: auto; line-height: 1.6; }
 .oh-game-workspace-error { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--game-danger) 35%, var(--os-border)); color: var(--os-danger-text); background: color-mix(in srgb, var(--game-danger) 10%, var(--os-bg)); font-size: 12px; }
 .oh-game-workspace-error button { flex: none; min-height: 26px; border: 1px solid var(--os-border); border-radius: 5px; padding: 2px 9px; color: var(--os-fg); background: var(--os-bg); cursor: pointer; font: inherit; }
 .oh-game-runtime-error-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
-.oh-game-runtime-error-actions button { min-height: 26px; border: 1px solid var(--os-border); border-radius: 5px; padding: 2px 8px; color: var(--os-fg); background: var(--os-bg); cursor: pointer; font: inherit; }
-.oh-game-error-overlay { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--os-fg); background: color-mix(in srgb, var(--os-bg) 92%, transparent); text-align: center; }
+.oh-game-new-version > button,
+.oh-game-runtime-error-actions > button:not(.oh-workbench-icon-btn),
+.oh-game-error-overlay button,
+.oh-game-design-empty > button { height: 28px; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 0 10px; color: var(--os-fg); background: var(--os-surface-subtle); cursor: pointer; font: 500 13px/1 var(--os-font); }
+.oh-game-new-version > button:hover,
+.oh-game-runtime-error-actions > button:not(.oh-workbench-icon-btn):hover,
+.oh-game-error-overlay button:hover,
+.oh-game-design-empty > button:hover { background: var(--os-surface-hover); }
+.oh-game-error-overlay { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--os-fg); background: var(--os-bg); text-align: center; }
 .oh-game-error-overlay p { margin: 0; max-width: 420px; color: var(--os-fg2); font-size: 12px; line-height: 1.6; }
 .oh-game-error-overlay > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.oh-game-error-overlay button { min-height: 30px; border: 1px solid var(--os-border); border-radius: 6px; padding: 4px 10px; color: var(--os-fg); background: var(--os-l1); cursor: pointer; font: 12px/1.4 var(--os-font); }
-.oh-game-focus-hint { flex: none; margin-left: auto; color: rgb(255 255 255 / 52%); font-size: 10px; white-space: nowrap; }
-.oh-game-focus-hint[data-focused] { color: var(--game-accent); }
+.oh-game-focus-hint { flex: none; margin-left: auto; color: var(--os-muted); white-space: nowrap; }
 .oh-game-studio[data-oh-game-narrow] .oh-game-focus-hint { display: none; }
 
-.oh-game-preview-empty,
 .oh-game-design-empty {
   display: grid;
   max-width: 560px;
@@ -475,13 +469,8 @@
   text-align: center;
   line-height: 1.65;
 }
-.oh-game-preview-empty { width: 100%; max-width: none; min-height: 0; flex: 1; box-sizing: border-box; align-content: center; color: rgb(244 248 240 / 70%); background: var(--game-stage); }
-.oh-game-preview-empty > span { color: var(--game-accent); font-size: 30px; }
-.oh-game-preview-empty strong,
 .oh-game-design-empty strong { color: inherit; font-size: 15px; }
-.oh-game-preview-empty p,
 .oh-game-design-empty p { margin: 0; }
-.oh-game-preview-empty code,
 .oh-game-design-empty code { font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 
 .oh-game-source { box-sizing: border-box; min-height: 0; flex: 1; overflow: auto; margin: 0; padding: 18px 22px 48px; color: var(--os-fg2); background: var(--dsw-alias-markdown-code-block); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.65 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
@@ -2059,70 +2048,64 @@ video.oh-story-media-preview { object-fit: contain; object-position: center; }
 .oh-game-studio .oh-game-project { min-width: 0; max-width: 300px; flex: 0 1 auto; }
 .oh-game-studio .oh-game-project > span { display: none; }
 .oh-game-studio .oh-game-project .oh-select { max-width: 100%; min-width: 120px; }
-.oh-game-toolbar-actions { display: flex; flex: none; align-items: center; gap: 4px; }
-.oh-game-studio .oh-game-toolbar > .oh-workbench-cluster + .oh-game-toolbar-actions { margin-left: auto; }
-.oh-game-toolbar-actions > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-height: 28px; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); padding: 0 10px; color: var(--os-fg2); background: transparent; cursor: pointer; font: 500 13px/1 var(--os-font); white-space: nowrap; transition: background-color .12s ease, color .12s ease; }
+.oh-game-toolbar-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
 .oh-game-document-body > header button,
-.oh-game-create-empty button,
-.oh-game-design-empty > button { min-height: 30px; border: 1px solid var(--os-border); border-radius: var(--dsw-radius-sm, 8px); padding: 4px 12px; color: var(--os-fg2); background: var(--os-bg); cursor: pointer; font: 500 12.5px/1.4 var(--os-font); }
+.oh-game-toolbar-actions > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-height: 28px; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); padding: 0 10px; color: var(--os-fg2); background: transparent; cursor: pointer; font: 500 13px/1 var(--os-font); white-space: nowrap; transition: background-color .12s ease, color .12s ease; }
 .oh-game-toolbar-actions > button.oh-workbench-icon-btn,
 .oh-game-toolbar-actions > button.oh-workbench-collapse { width: 28px; height: 28px; min-width: 28px; padding: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); color: var(--os-fg2); background: transparent; }
 .oh-game-toolbar-actions > button.oh-workbench-icon-btn:hover,
 .oh-game-toolbar-actions > button.oh-workbench-collapse:hover,
-.oh-game-toolbar-actions > button:hover { color: var(--os-fg); background: var(--os-hover); }
 .oh-game-document-body > header button:hover,
-.oh-game-create-empty button:hover { color: var(--os-fg); background: var(--os-hover); }
+.oh-game-toolbar-actions > button:hover { color: var(--os-fg); background: var(--os-hover); }
 .oh-game-toolbar-actions > button[aria-expanded="true"],
 .oh-game-toolbar-actions > button[aria-pressed="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-button-ghost-active-fill); }
-.oh-game-studio .oh-game-tabs { min-width: 0; flex: none; margin-left: auto; }
+.oh-game-studio .oh-game-tabs { min-width: 0; flex: none; }
 .oh-game-studio .oh-game-tabs button { min-width: 0; white-space: nowrap; }
 .oh-game-studio button:focus-visible,
 .oh-game-documents select:focus-visible,
 .oh-game-documents textarea:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 .oh-game-play-panel { gap: 15px; box-sizing: border-box; padding: 22px 24px 14px; background: var(--os-l1); }
+.oh-game-play-panel:has(> .oh-game-create-empty) { background: none; }
 .oh-game-play-panel > .oh-game-preview-shell { --oh-game-status-height: 40px; min-height: 180px; border: 1px solid var(--os-border); border-radius: var(--dsw-radius-md, 12px); box-shadow: var(--dsw-shadow-lv1, 0 2px 12px rgb(0 0 0 / 3%)); }
 .oh-game-preview-shell:fullscreen { border: 0; border-radius: 0; width: 100%; height: 100%; }
 .oh-game-preview-status { color: var(--os-fg2); border-bottom: 1px solid var(--os-border); background: var(--os-bg); font-size: 12px; }
-.oh-game-preview-status button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; height: 28px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); color: var(--os-fg2); background: transparent; font: 500 12px/1 var(--os-font); }
+.oh-game-preview-status button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); padding: 3px 8px; color: var(--os-fg2); background: transparent; cursor: pointer; font: 500 13px/1 var(--os-font); }
 .oh-game-preview-status button:hover { color: var(--os-fg); background: var(--os-hover); }
-.oh-game-focus-hint { color: var(--os-fg2); }
 .oh-game-preview-status .oh-game-device { width: 28px; height: 28px; padding: 0; }
 .oh-game-device[aria-pressed="true"] { color: var(--os-fg); background: var(--os-active); }
 .oh-game-preview-shell[data-device="phone"] .oh-game-iframe-stage { place-items: center; }
 .oh-game-preview-shell[data-device="phone"] iframe { aspect-ratio: 9 / 19.5; width: auto; max-width: min(390px, 100%); height: 100%; max-height: 100%; border: 1px solid rgb(255 255 255 / 18%); border-radius: 14px; justify-self: center; align-self: center; }
 .oh-game-preview-shell:fullscreen[data-device="phone"] iframe { aspect-ratio: 9 / 19.5; width: auto; max-width: min(430px, 100vw); height: 100%; max-height: 100%; }
-.oh-game-new-version { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; color: var(--os-fg); border-bottom: 1px solid var(--os-border); background: color-mix(in srgb, var(--os-accent) 5%, var(--os-bg)); }
-.oh-game-new-version > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.oh-game-new-version strong { font-size: 11px; font-weight: 500; }
-.oh-game-new-version span { color: var(--os-fg2); font-size: 10px; }
-.oh-game-new-version > button { flex: none; min-height: 29px; border: 1px solid var(--os-border); border-radius: 5px; padding: 3px 9px; color: var(--os-accent); background: var(--os-bg); font: 11px var(--os-font); cursor: pointer; }
-.oh-game-play-panel .oh-game-preview-empty { color: var(--os-fg2); border-radius: 8px; background: var(--os-bg); }
 .oh-game-documents { display: flex; flex: 1; min-height: 0; overflow: hidden; background: var(--os-bg); }
 .oh-game-documents > nav { width: 178px; min-width: 0; flex: none; overflow: auto; box-sizing: border-box; padding: 21px 10px; border-right: 1px solid var(--os-border); background: var(--os-l1); }
-.oh-game-documents nav button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; border: 0; border-radius: 5px; padding: 8px 9px; color: var(--os-fg2); background: transparent; text-align: left; font: 11px/1.7 var(--os-font); cursor: pointer; overflow-wrap: anywhere; }
+.oh-game-documents nav button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 6px 9px; color: var(--os-fg2); background: transparent; text-align: left; font: 13px/1.5 var(--os-font); cursor: pointer; overflow-wrap: anywhere; }
+.oh-game-documents nav button:hover { color: var(--os-fg); background: var(--os-hover); }
 .oh-game-documents nav button[aria-current="page"] { color: var(--os-accent); background: color-mix(in srgb, var(--os-accent) 7%, transparent); }
 .oh-game-documents nav button > i { width: 5px; height: 5px; flex: none; border-radius: 50%; background: var(--os-accent); }
-.oh-game-documents nav details { margin-top: 17px; color: var(--os-fg2); font-size: 10px; }
+.oh-game-documents nav details { margin-top: 8px; color: var(--os-fg2); font-size: 12px; }
 .oh-game-documents nav summary { padding: 8px; }
 .oh-game-document-body { display: flex; min-height: 0; min-width: 0; flex: 1; flex-direction: column; overflow: auto; }
-.oh-game-document-body > header { display: flex; flex: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 18px 26px 14px; border-bottom: 1px solid var(--os-border); }
+.oh-game-document-body > header { position: sticky; z-index: 3; top: 0; display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 12px 28px; border-bottom: 1px solid var(--os-border); background: var(--os-bg); }
+.oh-game-document-body > header > div:first-child { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 2px 10px; overflow-wrap: anywhere; }
 .oh-game-document-body > header h2 { margin: 0; color: var(--os-fg); font-size: 19px; font-weight: 550; line-height: 1.5; }
-.oh-game-document-body > header > div:last-child { display: flex; align-items: center; gap: 6px; }
-.oh-game-draft-label { display: block; margin-top: 8px; color: var(--os-fg2); font-size: 10px; }
+.oh-game-document-body > header > div:last-child { display: flex; flex: none; align-items: center; gap: 4px; }
+.oh-game-document-body > header > div > .oh-story-save { padding: 0 10px; font-size: 13px; }
+.oh-game-draft-label { color: var(--os-fg2); font-size: 12px; }
 .oh-game-document-body > textarea { display: block; box-sizing: border-box; width: 100%; min-height: 240px; flex: 1; resize: none; border: 0; padding: 24px 28px 40px; color: var(--os-fg); background: var(--os-bg); font: 13px/1.9 var(--os-font); outline-offset: -3px; }
 /* The body scrolls as a whole: the article keeps its full height instead of shrinking under the source footer. */
 .oh-game-document-body > .oh-story-markdown { flex: none; min-width: 0; min-height: auto; overflow: visible; padding: 24px 28px 35px; font-size: 13px; }
 .oh-game-doc-picker { display: none; }
-.oh-game-create-empty { display: flex; min-height: 0; flex: 1; overflow: auto; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; gap: 10px; padding: 40px 28px; color: var(--os-fg2); background: var(--os-bg); text-align: center; }
-.oh-game-studio[data-oh-game-narrow] .oh-game-play-panel { gap: 12px; padding: 15px 10px 10px; }
-.oh-game-studio[data-oh-game-narrow] .oh-game-documents { flex-direction: column; }
-.oh-game-studio[data-oh-game-narrow] .oh-game-documents > nav { display: none; }
-.oh-game-studio[data-oh-game-narrow] .oh-game-doc-picker { display: flex; flex: none; align-items: center; gap: 8px; padding: 10px; color: var(--os-fg2); font-size: 10px; }
+.oh-game-create-empty { display: flex; min-height: 0; flex: 1; overflow: auto; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; gap: 10px; padding: 40px 28px; color: var(--os-fg2); text-align: center; }
+.oh-game-studio[data-oh-game-compact] .oh-game-play-panel { padding: 10px; }
+.oh-game-studio[data-oh-game-compact] .oh-game-documents { flex-direction: column; }
+.oh-game-studio[data-oh-game-compact] .oh-game-documents > nav { display: none; }
+.oh-game-studio[data-oh-game-compact] .oh-game-doc-picker { display: flex; flex: none; padding: 10px 10px 0; }
+.oh-game-doc-picker .oh-select { flex: 1; }
 .oh-game-doc-picker select { width: 100%; min-width: 0; flex: 1; border: 1px solid var(--os-border); border-radius: 5px; padding: 5px; color: var(--os-fg); background: var(--os-bg); font: inherit; }
-.oh-game-studio[data-oh-game-narrow] .oh-game-document-body > header { padding: 15px 13px; }
-.oh-game-studio[data-oh-game-narrow] .oh-game-document-body > header h2 { font-size: 16px; }
-.oh-game-studio[data-oh-game-narrow] .oh-game-document-body > textarea,
-.oh-game-studio[data-oh-game-narrow] .oh-game-document-body > .oh-story-markdown { padding: 18px 13px; }
+.oh-game-studio[data-oh-game-compact] .oh-game-document-body > header { padding: 10px 6px 10px 13px; }
+.oh-game-studio[data-oh-game-compact] .oh-game-document-body > header h2 { font-size: 16px; }
+.oh-game-studio[data-oh-game-compact] .oh-game-document-body > textarea,
+.oh-game-studio[data-oh-game-compact] .oh-game-document-body > .oh-story-markdown { padding: 18px 13px; }
 /* 制作/对话 owns the chat drawer toggle below 720px; reserve right clearance on row 1 so the floating switcher never overlaps toolbar actions. */
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-chat-toggle { display: none; }
 [data-oh-story-scroller][data-oh-story-workbench="game"][data-oh-story-layout="compact"] .oh-game-toolbar { min-height: 46px; padding: 7px 118px 7px 10px; gap: 7px 9px; }

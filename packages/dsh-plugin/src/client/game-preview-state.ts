@@ -101,7 +101,7 @@ export function gamePreviewStatus(state: GamePreviewObservation): GamePreviewSta
   if (state.building) return { tone: "building", label: "Agent 正在更新游戏文件 · 当前预览保持不变" };
   if (state.pending) return { tone: state.frameLoaded && !failed && runtimeError === null ? "ready" : "loading", label: "新版本已就绪 · 由你决定何时载入" };
   if (failed) return { tone: "error", label: "预览载入失败 · 可重新载入" };
-  if (runtimeError !== null) return { tone: "error", label: "游戏运行报错 · 可刷新或带报错去 Chat 修复" };
+  if (runtimeError !== null) return { tone: "error", label: "游戏运行报错 · 可重玩或让 AI 修复" };
   if (state.frameLoaded) {
     return { tone: "ready", label: state.isolated ? "预览已载入" : "预览已载入 · 当前预览环境暂不支持本地存档" };
   }
