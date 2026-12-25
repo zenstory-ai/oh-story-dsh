@@ -104,7 +104,7 @@ that requires investigation rather than overwriting published artifacts.
 Wait until npm serves the new version before announcing the release:
 
 ```bash
-VERSION=0.1.36
+VERSION=0.2.0
 npm view "@oh-story/dsh@$VERSION" version dist.integrity
 npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
 ```

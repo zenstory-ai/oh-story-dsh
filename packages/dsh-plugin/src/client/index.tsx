@@ -76,14 +76,15 @@ import {
   OhStoryPluginConfig,
   type WelcomeConfigForm
 } from "./welcome-guide.js";
-import { GameCanvas } from "./game-canvas.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
 import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
-import { EMPTY_GAME_CANVAS, type GameCanvasState, type GameProject, type GameWorkspaceTab } from "./game-workspace-types.js";
+import type { GameCanvasState, GameProject, GameWorkspaceTab } from "./game-workspace-types.js";
 import { videoCreativeDocuments } from "./video-workspace-model.js";
 import { appendRuntimeError, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, previewUrls } from "./game-preview-state.js";
 import { focusChatContext } from "./chat-context.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
+import { BookSparkIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
+import { WorkbenchSelect } from "./workbench-select.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { endpoint, handleTabKey } from "./workbench-ui.js";
@@ -147,6 +148,12 @@ class WorkbenchErrorBoundary extends Component<
 export const name = "oh-story";
 export const inject = ["slots", "sessions", "conversation"];
 
+declare module "@deepseek-ai/cordis" {
+  interface Events {
+    "connection/reset"(): void;
+  }
+}
+
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "oh-story.workspace": { kind: "single"; scope: "session" };
@@ -204,6 +211,7 @@ interface WorkbenchMemory {
   dramaChatOpen: boolean;
   dramaEpisode: string | undefined;
   storyPane: "studio" | "chat";
+  storyChatOpen: boolean;
   storyFilesOpen: boolean;
   storySidebarCollapsed: boolean;
   expanded: Record<string, boolean>;
@@ -244,6 +252,22 @@ function applyUpdate<T>(current: T, update: Update<T>): T {
 const MAX_SESSION_MEMORY = 32;
 const WorkbenchMemoryContext = createContext<SessionMemoryCache<WorkbenchMemory> | undefined>(undefined);
 
+/** Apply-scoped pub/sub fan-out triggered on DSH `connection/reset` so mounted workbenches silently re-sync. */
+class WorkspaceReconnectSignal {
+  private readonly listeners = new Set<() => void>();
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  emit(): void {
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
+const ReconnectSignalContext = createContext<WorkspaceReconnectSignal | undefined>(undefined);
+
 function useWorkbenchMemoryCache(): SessionMemoryCache<WorkbenchMemory> {
   const cache = useContext(WorkbenchMemoryContext);
   if (cache === undefined) throw new Error("oh-story workbench rendered outside its plugin runtime.");
@@ -261,6 +285,7 @@ function createWorkbenchStore() {
       dramaChatOpen: false,
       dramaEpisode: undefined,
       storyPane: "studio",
+      storyChatOpen: true,
       storyFilesOpen: false,
       storySidebarCollapsed: false,
       expanded: {},
@@ -276,7 +301,7 @@ function createWorkbenchStore() {
       videoCanvas: {},
       videoProjectId: undefined,
       videoPane: "studio",
-      productionSection: "canvas",
+      productionSection: "overview",
       productionSelectedIds: {},
       productionJobs: {},
       productionSelections: {},
@@ -314,6 +339,7 @@ function createWorkbenchStore() {
       setDramaChatOpen: (draft, open: boolean) => { draft.dramaChatOpen = open; },
       setDramaEpisode: (draft, episode: string | undefined) => { draft.dramaEpisode = episode; },
       setStoryPane: (draft, pane: WorkbenchMemory["storyPane"]) => { draft.storyPane = pane; },
+      setStoryChatOpen: (draft, open: boolean) => { draft.storyChatOpen = open; },
       setStoryFilesOpen: (draft, open: boolean) => { draft.storyFilesOpen = open; },
       setStorySidebarCollapsed: (draft, collapsed: boolean) => { draft.storySidebarCollapsed = collapsed; },
       setExpanded: (draft, update: Update<Record<string, boolean>>) => {
@@ -499,6 +525,7 @@ function useWorkspace(sessionId: string, live: boolean): {
   readonly loading: boolean;
   readonly reload: () => void;
 } {
+  const reconnect = useContext(ReconnectSignalContext);
   const [version, setVersion] = useState(0);
   const [workspace, setWorkspace] = useState<WorkspacePayload>();
   const [error, setError] = useState<string>();
@@ -563,6 +590,12 @@ function useWorkspace(sessionId: string, live: boolean): {
       globalThis.removeEventListener?.("focus", refreshQuietly);
     };
   }, []);
+  useEffect(() => {
+    if (reconnect === undefined) return;
+    return reconnect.subscribe(() => {
+      setVersion((value) => value + 1);
+    });
+  }, [reconnect]);
   return { workspace, error, loading, reload };
 }
 
@@ -648,11 +681,10 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
   const playable = lastPlayable.current;
   const effectivePreviewUrl = acceptedPreviewUrl ?? playable.previewUrl;
   if (!playable.previewReady || effectivePreviewUrl === undefined) return <div className="oh-game-preview-empty">
-    <span aria-hidden>◫</span>
+    <span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span>
     <strong>还没有可试玩版本</strong>
-    <p>故事已经有了轮廓。可以继续完善创作设定，也可以先做一小段能玩的体验。</p>
+    <p>先基于现有故事做一小段能玩的体验。</p>
     <button type="button" onClick={onDiscuss}>和 AI 做一段试玩</button>
-    <div className="oh-game-prompt-example"><span>描述示例</span><q>把《{project.title}》改编成网页互动游戏，目标玩家是……，核心玩法是……，希望整体风格……</q></div>
   </div>;
   const previewBase = typeof globalThis.document === "object"
     && typeof globalThis.document.baseURI === "string"
@@ -709,7 +741,7 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
     });
   };
   return <div ref={shellRef} className="oh-game-preview-shell" data-state={status.tone} data-device={device} data-update={pending && !building ? "pending" : undefined} data-runtime-error={latestRuntimeError !== null || undefined}>
-    {fullscreenNotice !== undefined && <div className="oh-story-production-notice" role="status"><span>{fullscreenNotice}</span><button type="button" aria-label="关闭提示" onClick={() => { setFullscreenNotice(undefined); }}>×</button></div>}
+    {fullscreenNotice !== undefined && <div className="oh-story-production-notice" role="status"><span>{fullscreenNotice}</span><button type="button" aria-label="关闭提示" onClick={() => { setFullscreenNotice(undefined); }}><CloseIcon size={14} /></button></div>}
     {pending && !building && latestRuntimeError === null && <div className="oh-game-new-version" role="status"><div><strong>新的试玩版本已准备好</strong><span>可以先玩完这里，再选择载入更新。</span></div><button type="button" onClick={reload}>载入新版本</button></div>}
     {latestRuntimeError !== null && <div className="oh-game-runtime-error" role="alert">
       <div className="oh-game-runtime-error-copy">
@@ -729,7 +761,7 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
         <button type="button" onClick={() => { onFixRuntimeError(formatRuntimeErrorsPrompt(project.title, runtimeErrors)); }}>
           {runtimeErrors.length > 1 ? "全部带去 Chat 修复" : "带报错去 Chat 修复"}
         </button>
-        <button type="button" aria-label="忽略运行期错误" onClick={() => { setRuntimeErrors([]); setErrorsExpanded(false); }}>×</button>
+        <button type="button" aria-label="忽略运行期错误" onClick={() => { setRuntimeErrors([]); setErrorsExpanded(false); }}><CloseIcon size={14} /></button>
       </div>
     </div>}
     <div className="oh-game-preview-status">
@@ -739,7 +771,7 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
       <div>
         <button type="button" className="oh-game-device" title="桌面端预览" aria-label="桌面预览" aria-pressed={device === "desktop"} onClick={() => { setDevice("desktop"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="2" y="3" width="16" height="11" rx="1" /><path d="M10 14v3M6 17h8" /></svg></button>
         <button type="button" className="oh-game-device" title="手机端预览 (9:19.5)" aria-label="手机预览" aria-pressed={device === "phone"} onClick={() => { setDevice("phone"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="6" y="2" width="8" height="16" rx="1" /><path d="M9 15h2" /></svg></button>
-        <button className="oh-game-reload" type="button" disabled={pending || building || !project.previewReady} title={pending ? "请通过载入新版本更新试玩" : "重新载入当前游戏版本"} onClick={refresh} aria-label="重新载入游戏"><span aria-hidden>↻</span><b>刷新</b></button>
+        <button className="oh-game-reload" type="button" disabled={pending || building || !project.previewReady} title={pending ? "请通过载入新版本更新试玩" : "重新载入当前游戏版本"} onClick={refresh} aria-label="重新载入游戏"><RefreshIcon size={14} /><b>刷新</b></button>
         <button type="button" className="oh-game-discuss" title="把试玩体验带去 Chat 讨论调整方向" onClick={() => { onFixRuntimeError(`我刚试玩了《${project.title}》，想一起聊聊当前手感、节奏和接下来想调整的地方。`); }}>讨论试玩</button>
         <button ref={fullscreenButtonRef} type="button" aria-pressed={isFullscreen} onClick={fullscreen}>{isFullscreen ? "退出全屏" : "全屏试玩"}</button>
       </div>
@@ -773,7 +805,7 @@ function GamePreview({ project, building, onDiscuss, onFixRuntimeError }: {
   </div>;
 }
 
-function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectId, hidden, onGameTab, onGameProject, paneId, onWorkbench, workbenchModes, onWorkbenchSettings, onCollapse, onRefresh, fileReadError, onRetryRead, resolveImageSrc, justSaved, editor, canvasByProject, onCanvasChange, chatOpen, onChatOpen, onContinueInChat }: {
+function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectId, hidden, onGameTab, onGameProject, paneId, onWorkbench, workbenchModes, onWorkbenchSettings, onCollapse, onRefresh, fileReadError, onRetryRead, resolveImageSrc, justSaved, editor, chatOpen, onChatOpen, onContinueInChat }: {
   readonly workspace: WorkspacePayload;
   readonly workspaceError?: string | undefined;
   readonly building: boolean;
@@ -793,8 +825,6 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
   readonly justSaved?: boolean | undefined;
   readonly editor: GameDocumentEditor;
-  readonly canvasByProject: Readonly<Record<string, GameCanvasState>>;
-  readonly onCanvasChange: (projectId: string, value: GameCanvasState) => void;
   readonly chatOpen: boolean;
   readonly onChatOpen: (open: boolean) => void;
   readonly onContinueInChat: (prompt: string) => void;
@@ -803,6 +833,7 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
   const knownGameIds = useRef<ReadonlySet<string>>(new Set(workspace.games.map((item) => item.id)));
   const studioRef = useRef<HTMLElement>(null);
   const tabsId = useId();
+  const effectiveTab: "preview" | "design" = gameTab === "design" ? "design" : "preview";
   useLayoutEffect(() => {
     const studio = studioRef.current;
     if (studio === null) return;
@@ -823,38 +854,34 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
   }, [gameProjectId, onGameProject, workspace.games]);
   useEffect(() => { if (project !== undefined && project.id !== gameProjectId) onGameProject(project.id); }, [gameProjectId, onGameProject, project]);
   useEffect(() => {
-    if (hidden || project === undefined || gameTab !== "design" || editor.selected?.startsWith(`${project.root}/`) === true) return;
+    if (hidden || project === undefined || effectiveTab !== "design" || editor.selected?.startsWith(`${project.root}/`) === true) return;
     const first = gameCreativeDocuments(project, workspace.files)[0]?.path;
     if (first !== undefined) editor.onSelect(first);
-  }, [editor.selected, gameTab, hidden, project?.id, workspace.files]);
-  const selectTab = (tab: GameWorkspaceTab) => {
+  }, [editor.selected, effectiveTab, hidden, project?.id, workspace.files]);
+  const selectTab = (tab: "preview" | "design") => {
     onGameTab(tab);
-    if (tab === "canvas") onChatOpen(false);
     if (tab === "design" && project !== undefined && editor.selected?.startsWith(`${project.root}/`) !== true) {
       const first = gameCreativeDocuments(project, workspace.files)[0]?.path;
       if (first !== undefined) editor.onSelect(first);
     }
   };
-  const documents = Object.fromEntries(Object.entries(editor.buffers).filter(([, value]) => value.missing !== true).map(([path, value]) => [path, value.content]));
-  const canvasDocumentsReady = project === undefined || gameCreativeDocuments(project, workspace.files).every(({ path }) => editor.buffers[path] !== undefined || editor.errors[path] !== undefined);
-  const tabLabels = { preview: "试玩", canvas: "创作画布", design: "文稿" } as const;
-  const tabs = ["preview", "canvas", "design"] as const;
+  const tabLabels = { preview: "试玩", design: "文稿" } as const;
+  const tabs = ["preview", "design"] as const;
   return <main ref={studioRef} id={paneId} className="oh-game-studio" hidden={hidden}>
     <header className="oh-game-toolbar">
       <div className="oh-workbench-cluster"><WorkbenchModeTabs className="oh-game-mode-tabs" current="game" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onWorkbenchSettings} /></div>
-      <label className="oh-game-project" title="切换项目将重新载入试玩"><span>游戏项目</span><select aria-label="游戏项目；切换将重新载入试玩" value={project?.id ?? ""} onChange={(event) => { onGameProject(event.target.value); }}><option value="">新建游戏想法</option>{workspace.games.length > 0 && <optgroup label="我的项目">{workspace.games.map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</optgroup>}</select></label>
-      {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label="游戏工作台">{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={gameTab === tab ? 0 : -1} aria-selected={gameTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, gameTab, selectTab); }} onClick={() => { selectTab(tab); }}>{tabLabels[tab]}</button>)}</div>}
-      <div className="oh-game-toolbar-actions"><button type="button" className="oh-game-chat-toggle" aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}>Chat</button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新游戏项目" title="刷新游戏项目" onClick={onRefresh}>↻</button><button className="oh-workbench-collapse oh-workbench-icon-btn" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={onCollapse}>×</button></div>
+      {workspace.games.length > 0 && <div className="oh-game-project" title="切换项目将重新载入试玩"><span>游戏项目</span><WorkbenchSelect ariaLabel="游戏项目；切换将重新载入试玩" title="切换项目将重新载入试玩" value={project?.id ?? ""} placeholder="新建游戏想法" options={[{ value: "", label: "新建游戏想法" }]} groups={[{ label: "我的项目", options: workspace.games.map((item) => ({ value: item.id, label: item.title })) }]} onChange={onGameProject} /></div>}
+      {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label="游戏工作台">{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={effectiveTab === tab ? 0 : -1} aria-selected={effectiveTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, selectTab); }} onClick={() => { selectTab(tab); }}>{tabLabels[tab]}</button>)}</div>}
+      <div className="oh-game-toolbar-actions"><button type="button" className="oh-game-chat-toggle" aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={chatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新游戏项目" title="刷新游戏项目" onClick={onRefresh}><RefreshIcon /></button><button className="oh-workbench-collapse oh-workbench-icon-btn" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></div>
     </header>
     {workspaceError !== undefined && workspaceError !== "" && <div className="oh-story-error oh-game-workspace-error" role="alert"><span>{workspaceError}</span><button type="button" onClick={onRefresh}>重试</button></div>}
     {workspace.truncated === true && <div className="oh-story-warning oh-story-truncated-banner" role="status">工作区文件数已达上限，部分文件未列出；请清理临时目录或刷新。</div>}
-    {project === undefined ? <div className="oh-game-create-empty"><span aria-hidden>◫</span><small>一个故事，可以有很多种玩法</small><h2>把你的故事，变成能玩的世界。</h2><p>带来一部小说、一个人物，或者一个刚冒出来的念头。<br />先聊聊你希望玩家经历什么。</p><div><button type="button" onClick={() => { onContinueInChat("我想做一段可以选择结局的故事，先聊聊玩家会经历什么。"); }}>一段可以选择的故事</button><button type="button" onClick={() => { onContinueInChat("我想围绕小说里的人物做一款轻策略游戏，先和我讨论核心玩法。"); }}>围绕人物的轻策略</button><button type="button" onClick={() => { onContinueInChat("我想把小说里的地点做成可以探索的世界，先讨论可玩的体验。"); }}>可以探索的世界</button></div><button type="button" className="oh-game-primary" onClick={() => { onContinueInChat("我有一个游戏想法，想先聊聊故事和玩家的体验。"); }}>和 AI 讨论游戏想法</button></div>
+    {project === undefined ? <div className="oh-game-create-empty"><span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span><h2>把故事做成可玩的世界</h2><p>聊聊题材或想法，直接开始做试玩。</p><button type="button" className="oh-game-primary" onClick={() => { onContinueInChat("我有一个游戏想法，想先聊聊故事和玩家的体验。"); }}>和 AI 讨论游戏想法</button></div>
       : <div className="oh-game-panels">
-        <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={gameTab !== "preview"}>
+        <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
           <GamePreview key={project.id} project={project} building={building} onDiscuss={() => { onContinueInChat(`先把「${project.title}」做成一小段可以玩的体验，请先和我核对故事、玩法和范围。`); }} onFixRuntimeError={onContinueInChat} />
         </div>
-        <div className="oh-game-panel" role="tabpanel" id={`${tabsId}-canvas-panel`} aria-labelledby={`${tabsId}-canvas-tab`} hidden={gameTab !== "canvas"}>{canvasDocumentsReady ? <GameCanvas key={project.id} project={project} files={workspace.files} documents={documents} state={canvasByProject[project.id] ?? EMPTY_GAME_CANVAS} onChange={(value) => { onCanvasChange(project.id, value); }} onOpenDocument={(path) => { editor.onSelect(path); onGameTab("design"); editor.onMode("preview"); }} onContinueInChat={(title, path) => { onContinueInChat(`我想继续讨论「${title}」。${path === undefined ? "" : `文稿：${path}`} 请先和我讨论玩家体验，不直接开始制作。`); }} onPlay={() => { onGameTab("preview"); }} /> : <div className="oh-game-design-empty oh-loading-state" role="status">正在整理创作画布…</div>}</div>
-        <div className="oh-game-panel" role="tabpanel" id={`${tabsId}-design-panel`} aria-labelledby={`${tabsId}-design-tab`} hidden={gameTab !== "design"}>{!hidden && gameTab === "design" && <GameDocuments project={project} files={workspace.files} editor={editor} onChat={onContinueInChat} fileReadError={fileReadError} onRetryRead={onRetryRead} resolveImageSrc={resolveImageSrc} justSaved={justSaved} />}</div>
+        <div className="oh-game-panel" role="tabpanel" id={`${tabsId}-design-panel`} aria-labelledby={`${tabsId}-design-tab`} hidden={effectiveTab !== "design"}>{!hidden && effectiveTab === "design" && <GameDocuments project={project} files={workspace.files} editor={editor} onChat={onContinueInChat} fileReadError={fileReadError} onRetryRead={onRetryRead} resolveImageSrc={resolveImageSrc} justSaved={justSaved} />}</div>
       </div>}
   </main>;
 }
@@ -926,7 +953,6 @@ function CreativeWorkbench({
   const setWorkbench = actions.setWorkbench;
   const gameTab = useStore((memory) => memory.gameTab);
   const gameChatOpen = useStore((memory) => memory.gameChatOpen);
-  const gameCanvasByProject = useStore((memory) => memory.gameCanvas);
   const setGameTab = actions.setGameTab;
   const gameProjectId = useStore((memory) => memory.gameProjectId);
   const setGameProjectId = actions.setGameProjectId;
@@ -945,6 +971,7 @@ function CreativeWorkbench({
   const dramaChatOpen = useStore((memory) => memory.dramaChatOpen);
   const dramaEpisode = useStore((memory) => memory.dramaEpisode);
   const storyPane = useStore((memory) => memory.storyPane);
+  const storyChatOpen = useStore((memory) => memory.storyChatOpen);
   const storyFilesOpen = useStore((memory) => memory.storyFilesOpen);
   const storySidebarCollapsed = useStore((memory) => memory.storySidebarCollapsed);
   const dramaCanvasActive = workbench === "drama" && dramaPane === "canvas";
@@ -1104,17 +1131,24 @@ function CreativeWorkbench({
     ? dramaEpisode !== undefined && dramaEpisodes.includes(dramaEpisode) ? dramaEpisode : selectedEpisode ?? dramaEpisodes[0]
     : selectedEpisode;
   const productionAvailable = episodeDirectory !== undefined && (workbench === "drama" || (selected !== undefined && isCreatorDocumentPath(selected)));
-  const editorModes = productionAvailable ? EDITOR_MODES : EDITOR_MODES.filter((mode) => mode !== "production");
+  const showInlineProductionTab = productionAvailable && workbench !== "drama";
+  const editorModes = showInlineProductionTab ? EDITOR_MODES : EDITOR_MODES.filter((mode) => mode !== "production");
   const episodeDocumentPaths = useMemo(
     () => episodeDirectory === undefined ? [] : creatorDocumentPaths(workspace?.files.filter((file) => file.kind === "text") ?? [], episodeDirectory),
     [episodeDirectory, workspace?.files]
   );
+  const episodeReadPaths = useMemo(() => {
+    if (episodeDirectory === undefined) return episodeDocumentPaths;
+    const cutListPath = `${episodeDirectory}/剪辑单.md`;
+    const hasCutList = workspace?.files.some((file) => file.kind === "text" && file.path === cutListPath) === true;
+    return hasCutList ? [...episodeDocumentPaths, cutListPath] : episodeDocumentPaths;
+  }, [episodeDirectory, episodeDocumentPaths, workspace?.files]);
   const [episodeLoadAttempt, setEpisodeLoadAttempt] = useState(0);
   const [episodeLoadFailure, setEpisodeLoadFailure] = useState<{ readonly episode: string; readonly message: string }>();
-  const episodeDocuments = useMemo(() => Object.fromEntries(episodeDocumentPaths.flatMap((path) => {
+  const episodeDocuments = useMemo(() => Object.fromEntries(episodeReadPaths.flatMap((path) => {
     const current = buffers[path];
     return current === undefined || current.missing === true ? [] : [[path, current.content] as const];
-  })), [buffers, episodeDocumentPaths]);
+  })), [buffers, episodeReadPaths]);
   const episodeProduction = useMemo(
     () => episodeDirectory === undefined ? undefined : parseEpisodeProduction(episodeDocuments, episodeDirectory),
     [episodeDirectory, episodeDocuments]
@@ -1190,7 +1224,6 @@ function CreativeWorkbench({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editorPositions = useRef(new Map<string, { readonly scrollTop: number; readonly selectionStart: number; readonly selectionEnd: number }>());
   const editorReady = buffer !== undefined && buffer.missing !== true;
-  const workspaceKind = workbench === "game" || workbench === "video" ? undefined : workbench;
   // A Session starts on 小说; once per workspace, move to the workbench that actually holds work.
   // A blank workspace does not use up that once: the first work the Agent creates there (a
   // drama started from the 编短剧 card, say) still picks its workbench when it appears. Work in a
@@ -1501,7 +1534,7 @@ function CreativeWorkbench({
 
   useEffect(() => {
     if (!productionAvailable) return;
-    const toLoad = episodeDocumentPaths.filter((path) => {
+    const toLoad = episodeReadPaths.filter((path) => {
       if (activityPaths.has(path)) return false;
       const current = buffersRef.current[path];
       const file = workspace?.files.find((item) => item.path === path);
@@ -1539,7 +1572,7 @@ function CreativeWorkbench({
         }
       });
     return () => { controller.abort(); };
-  }, [activityPaths, episodeDirectory, episodeDocumentPaths, episodeLoadAttempt, productionAvailable, sessionId, setBuffers, workspace?.files]);
+  }, [activityPaths, episodeDirectory, episodeLoadAttempt, episodeReadPaths, productionAvailable, sessionId, setBuffers, workspace?.files]);
 
   useEffect(() => {
     if (normalizedActivities.length === 0) return;
@@ -1845,7 +1878,7 @@ function CreativeWorkbench({
   const selectDramaPane = (pane: WorkbenchMemory["dramaPane"]): void => {
     if (pane === "canvas") {
       rememberEditorPosition();
-      if (dramaPane === "canvas") setProductionSection("canvas");
+      if (dramaPane === "canvas") setProductionSection("overview");
       actions.setDramaPane("canvas");
       actions.setDramaFilesOpen(false);
     } else {
@@ -1882,6 +1915,7 @@ function CreativeWorkbench({
     }, 0);
   };
   const continueStoryInChat = (prompt: string): void => {
+    actions.setStoryChatOpen(true);
     actions.setStoryPane("chat");
     focusContextInChat(prompt);
   };
@@ -1955,12 +1989,12 @@ function CreativeWorkbench({
     actions.setDramaChatOpen(true);
     await sendProductionPrompt(prompt);
   };
-  const episodeDocumentsPending = episodeDocumentPaths.some((path) => buffers[path] === undefined && !activityPaths.has(path));
+  const episodeDocumentsPending = episodeReadPaths.some((path) => buffers[path] === undefined && !activityPaths.has(path));
   const dramaProductionView = episodeProduction === undefined ? undefined : <WorkbenchErrorBoundary key={episodeDirectory ?? "drama"} label="短剧生产视图">
     {episodeDocumentsPending
       ? episodeLoadFailure !== undefined && episodeLoadFailure.episode === episodeDirectory
         ? <div className="oh-story-empty" role="alert">暂时无法读取本集文稿：{episodeLoadFailure.message}<button type="button" onClick={() => { setEpisodeLoadAttempt((current) => current + 1); }}>重新读取</button></div>
-        : <div className="oh-story-empty oh-loading-state" role="status">正在整理本集画布…</div>
+        : <div className="oh-story-empty oh-loading-state" role="status">正在整理本集概况…</div>
       : <DramaProductionView
         sessionId={sessionId}
         production={episodeProduction}
@@ -2028,14 +2062,21 @@ function CreativeWorkbench({
   const selectCompactPane = (pane: "studio" | "chat"): void => {
     if (workbench === "game") { setGamePane(pane); if (pane === "chat") actions.setGameChatOpen(true); }
     else if (workbench === "video") { setVideoPane(pane); if (pane === "chat") actions.setVideoChatOpen(true); }
-    else { actions.setStoryPane(pane); if (pane === "chat") actions.setStoryFilesOpen(false); }
+    else { actions.setStoryPane(pane); if (pane === "chat") { actions.setStoryChatOpen(true); actions.setStoryFilesOpen(false); } }
+  };
+  const storyHasFiles = workbench === "story" ? groups.length > 0 : true;
+  const storyEmpty = workbench === "story" && !storyHasFiles;
+  const storyDirectoryOpen = compactLayout ? storyFilesOpen : !storySidebarCollapsed;
+  const toggleStoryDirectory = (): void => {
+    if (compactLayout) actions.setStoryFilesOpen(!storyFilesOpen);
+    else actions.setStorySidebarCollapsed(!storySidebarCollapsed);
   };
 
-  return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-workbench={workbench} data-drama-pane={dramaPane} data-drama-files={dramaFilesOpen ? "open" : "closed"} data-drama-chat={dramaChatOpen ? "open" : "closed"} data-story-files={storyFilesOpen ? "open" : "closed"}>
+  return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-workbench={workbench} data-empty-story={storyEmpty ? "true" : undefined} data-drama-pane={dramaPane} data-drama-files={dramaFilesOpen ? "open" : "closed"} data-drama-chat={dramaChatOpen ? "open" : "closed"} data-story-chat={storyChatOpen ? "open" : "closed"} data-story-files={storyFilesOpen ? "open" : "closed"} data-story-sidebar={storySidebarCollapsed ? "collapsed" : "open"}>
     <SkillShadowBanner key={sessionId} report={skillShadows} />
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
     {manualChatContext !== undefined && <aside className="oh-story-context-fallback" aria-live="polite" aria-label="带到 Chat 的讨论内容">
-      <header><strong>讨论内容已保留</strong><button type="button" aria-label="关闭讨论内容" onClick={() => { setManualChatContext(undefined); }}>×</button></header>
+      <header><strong>讨论内容已保留</strong><button type="button" aria-label="关闭讨论内容" onClick={() => { setManualChatContext(undefined); }}><CloseIcon size={14} /></button></header>
       <p>讨论内容未自动填入 Chat，已有输入保持原样。你可以在这里查看或复制选中内容。</p>
       <button type="button" onClick={() => { void navigator.clipboard.writeText(manualChatContext).then(() => { setContextCopyStatus("已复制，可贴入 Chat 继续讨论。"); }).catch(() => { setContextCopyStatus("复制暂不可用，可展开选中内容手动复制。"); }); }}>复制讨论内容</button>
       {contextCopyStatus !== undefined && <p role="status">{contextCopyStatus}</p>}
@@ -2060,7 +2101,7 @@ function CreativeWorkbench({
           gameTab={gameTab}
           gameProjectId={gameProjectId}
           hidden={workbench !== "game"}
-          onGameTab={setGameTab}
+          onGameTab={(tab) => { setGameTab(tab); setGamePane("studio"); }}
           onGameProject={setGameProjectId}
           paneId={compactStudioId}
           onWorkbench={selectWorkbench}
@@ -2073,8 +2114,6 @@ function CreativeWorkbench({
           resolveImageSrc={resolveImageSrc}
           justSaved={justSavedSelected}
           editor={gameEditor}
-          canvasByProject={gameCanvasByProject}
-          onCanvasChange={(projectId, value) => { actions.setGameCanvas((current) => ({ ...current, [projectId]: value })); }}
           chatOpen={gameChatOpen}
           onChatOpen={setGameChatVisible}
           onContinueInChat={continueGameInChat}
@@ -2113,19 +2152,21 @@ function CreativeWorkbench({
     {workbench !== "game" && workbench !== "video" && <>
     {workbench === "drama" && <header className="oh-drama-workspace-toolbar">
       <div className="oh-drama-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current={workbench} modes={workbenchModes} onSelect={selectWorkbench} /><WorkbenchSettingsButton onClick={() => { setSettingsOpen(true); }} /></div>
-      <label className="oh-drama-episode-picker"><span>剧集</span><select aria-label="选择短剧剧集" value={episodeDirectory ?? ""} onChange={(event) => { actions.setDramaEpisode(event.target.value); actions.setDramaPane("canvas"); setProductionSection("canvas"); }}>{dramaEpisodes.length === 0 ? <option value="">还没有剧集</option> : dramaEpisodes.map((directory) => <option value={directory} key={directory}>{directory.split("/").at(-1)}</option>)}</select></label>
+      <div className="oh-drama-episode-picker"><span>剧集</span><WorkbenchSelect ariaLabel="选择短剧剧集" value={episodeDirectory ?? ""} placeholder="还没有剧集" disabled={dramaEpisodes.length === 0} options={dramaEpisodes.map((directory) => ({ value: directory, label: directory.split("/").at(-1) ?? directory }))} onChange={(nextEpisode) => { actions.setDramaEpisode(nextEpisode); actions.setDramaPane("canvas"); setProductionSection("overview"); }} /></div>
       <div className="oh-drama-workspace-views" role="tablist" aria-label="短剧工作区">{(["canvas", "documents"] as const).map((pane) => <button type="button" role="tab" key={pane} aria-selected={dramaPane === pane} tabIndex={dramaPane === pane ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, ["canvas", "documents"] as const, dramaPane, selectDramaPane); }} onClick={() => { selectDramaPane(pane); }}>{pane === "canvas" ? "制作" : "文稿"}</button>)}</div>
-      <div className="oh-drama-workspace-actions"><button type="button" aria-label={dramaFilesOpen ? "收起项目文稿" : "展开项目文稿"} aria-expanded={dramaFilesOpen} onClick={() => { actions.setDramaFilesOpen(!dramaFilesOpen); }}>文稿目录</button><button type="button" aria-label={dramaChatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={dramaChatOpen} onClick={() => { actions.setDramaChatOpen(!dramaChatOpen); }}>Chat</button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新项目文件" onClick={refreshCreative}>↻</button><button type="button" className="oh-workbench-icon-btn" aria-label="收起创作工作台" onClick={() => { applyWorkbenchPreference("closed"); }}>×</button></div>
+      <div className="oh-drama-workspace-actions"><button type="button" className="oh-drama-files-toggle" aria-label={dramaFilesOpen ? "收起项目文稿" : "展开项目文稿"} title={dramaFilesOpen ? "收起目录" : "展开目录"} aria-expanded={dramaFilesOpen} onClick={() => { actions.setDramaFilesOpen(!dramaFilesOpen); }}><SidebarIcon size={15} /><span>目录</span></button><button type="button" className="oh-drama-chat-toggle" aria-label={dramaChatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={dramaChatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={dramaChatOpen} onClick={() => { actions.setDramaChatOpen(!dramaChatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新项目文件" onClick={refreshCreative}><RefreshIcon /></button><button type="button" className="oh-workbench-icon-btn" aria-label="收起创作工作台" title="收起创作工作台" onClick={() => { applyWorkbenchPreference("closed"); }}><CloseIcon /></button></div>
     </header>}
-    <aside className="oh-story-tree" aria-hidden={(workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (compactLayout ? !storyFilesOpen : storySidebarCollapsed)) || undefined}>
-      <div className="oh-story-brand" hidden={workbench === "drama"}>
-        <span className="oh-story-brand-cluster"><strong><ZenStoryMark size={16} /><span>Oh Story</span></strong>{workspaceKind !== undefined && <span className="oh-story-kind">{workspaceKind === "story" ? "小说" : "短剧"}</span>}</span>
-        <span className="oh-story-brand-actions">
-          <button type="button" onClick={refreshCreative} title="刷新" aria-label="刷新项目文件">↻</button>
-          <button type="button" onClick={() => { applyWorkbenchPreference("closed"); }} title="收起创作工作台" aria-label="收起创作工作台">×</button>
-        </span>
+    {workbench === "story" && <header className="oh-story-workspace-toolbar">
+      <div className="oh-story-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current={workbench} modes={workbenchModes} onSelect={selectWorkbench} /><WorkbenchSettingsButton onClick={() => { setSettingsOpen(true); }} /></div>
+      <div className="oh-story-workspace-meta">{selected !== undefined && <><span className="oh-story-workspace-file" title={selected}>{selectedBasename}</span>{storyWordCount !== undefined && <span className="oh-story-workspace-words">{storyWordCount.toLocaleString("zh-Hans-CN")} 字</span>}</>}</div>
+      <div className="oh-story-workspace-actions">
+        {storyHasFiles && <button type="button" className="oh-story-files-toggle" aria-label={storyDirectoryOpen ? "收起项目目录" : "展开项目目录"} title={storyDirectoryOpen ? "收起目录" : "展开目录"} aria-expanded={storyDirectoryOpen} onClick={toggleStoryDirectory}><SidebarIcon size={15} /><span>目录</span></button>}
+        <button type="button" className="oh-story-chat-toggle" aria-label={storyChatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={storyChatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={storyChatOpen} onClick={() => { const next = !storyChatOpen; actions.setStoryChatOpen(next); if (!next) actions.setStoryPane("studio"); }}><PanelRightIcon size={15} /><span>对话</span></button>
+        <button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新" onClick={refreshCreative}><RefreshIcon /></button>
+        <button type="button" className="oh-workbench-icon-btn oh-workbench-collapse" aria-label="收起创作工作台" title="收起创作工作台" onClick={() => { applyWorkbenchPreference("closed"); }}><CloseIcon /></button>
       </div>
-      {workspace !== undefined && workbench !== "drama" && <div className="oh-story-workbench-nav"><WorkbenchModeTabs className="oh-story-mode-tabs" current={workbench} modes={workbenchModes} onSelect={selectWorkbench} /><WorkbenchSettingsButton onClick={() => { setSettingsOpen(true); }} /></div>}
+    </header>}
+    <aside className="oh-story-tree" hidden={storyEmpty} aria-hidden={(workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (storyEmpty || !storyDirectoryOpen)) || undefined}>
       {error !== undefined && <div className="oh-story-error" role="alert"><span>{error}</span><button type="button" onClick={refreshCreative}>重试</button></div>}
       {workspace?.metadataErrors.map((message) => <div className="oh-story-warning" key={message}>{message}</div>)}
       <nav ref={navRef} aria-label={workbench === "story" ? "小说项目文件" : "短剧项目文件"}>
@@ -2153,26 +2194,7 @@ function CreativeWorkbench({
       className="oh-story-editor"
       data-drama-canvas={dramaCanvasActive || undefined}
     >
-      {workbench === "story" && <div className="oh-story-compact-bar">
-        <WorkbenchModeTabs className="oh-story-mode-tabs" current={workbench} modes={workbenchModes} onSelect={selectWorkbench} />
-        <WorkbenchSettingsButton onClick={() => { setSettingsOpen(true); }} />
-        <button type="button" className="oh-story-files-toggle" aria-label={storyFilesOpen ? "收起小说目录" : "展开小说目录"} aria-expanded={storyFilesOpen} onClick={() => { actions.setStoryFilesOpen(!storyFilesOpen); }}>目录</button>
-      </div>}
-      <header hidden={dramaCanvasActive}>
-        {workbench === "story" && <button
-          type="button"
-          className="oh-story-sidebar-toggle"
-          title={storySidebarCollapsed ? "展开文件目录" : "收起文件目录"}
-          aria-label={storySidebarCollapsed ? "展开文件目录" : "收起文件目录"}
-          aria-expanded={!storySidebarCollapsed}
-          onClick={() => { actions.setStorySidebarCollapsed(!storySidebarCollapsed); }}
-        >{storySidebarCollapsed ? "☰" : "◧"}</button>}
-        {workbench === "story" && storySidebarCollapsed && !compactLayout && <div className="oh-story-collapsed-nav">
-          <WorkbenchModeTabs className="oh-story-mode-tabs" current={workbench} modes={workbenchModes} onSelect={selectWorkbench} />
-          <WorkbenchSettingsButton onClick={() => { setSettingsOpen(true); }} />
-          <button type="button" onClick={refreshCreative} title="刷新" aria-label="刷新项目文件">↻</button>
-          <button type="button" onClick={() => { applyWorkbenchPreference("closed"); }} title="收起创作工作台" aria-label="收起创作工作台">×</button>
-        </div>}
+      <header hidden={dramaCanvasActive || selected === undefined}>
         <span className="oh-story-editor-path" title={selected}>
           <span>{selectedDirname !== undefined && <em className="oh-story-editor-breadcrumb">{selectedDirname}</em>}<b className="oh-story-editor-filename">{selectedBasename}</b></span>
           <strong>{selectedBasename}</strong>
@@ -2184,7 +2206,7 @@ function CreativeWorkbench({
           </div>}
           {storyWordCount !== undefined && <span className="oh-story-word-count" aria-label={`正文 ${String(storyWordCount)} 字`}>{storyWordCount.toLocaleString("zh-Hans-CN")} 字</span>}
           {justSavedSelected && <span className="oh-story-saved-pill" role="status">✓ 已保存</span>}
-          {(previewable || productionAvailable) && !selectedMedia && buffer?.missing !== true && <div className="oh-story-editor-tabs" role="tablist" aria-label={productionAvailable ? "短剧文档查看方式" : markdown ? "Markdown 查看方式" : "JSONL 查看方式"}>
+          {(previewable || showInlineProductionTab) && !selectedMedia && buffer?.missing !== true && <div className="oh-story-editor-tabs" role="tablist" aria-label={showInlineProductionTab ? "短剧文档查看方式" : markdown ? "Markdown 查看方式" : "JSONL 查看方式"}>
             {editorModes.map((mode) => <button
               type="button"
               role="tab"
@@ -2200,8 +2222,8 @@ function CreativeWorkbench({
           </button>}
         </div>
       </header>
-      {((workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (compactLayout ? !storyFilesOpen : storySidebarCollapsed))) && error !== undefined && <div className="oh-story-error" role="alert"><span>{error}</span><button type="button" onClick={refreshCreative}>重试</button></div>}
-      {((workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (compactLayout ? !storyFilesOpen : storySidebarCollapsed))) && workspace?.metadataErrors.map((message) => <div className="oh-story-warning" key={message} role="status">{message}</div>)}
+      {((workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (storyEmpty || (compactLayout ? !storyFilesOpen : storySidebarCollapsed)))) && error !== undefined && <div className="oh-story-error" role="alert"><span>{error}</span><button type="button" onClick={refreshCreative}>重试</button></div>}
+      {((workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (storyEmpty || (compactLayout ? !storyFilesOpen : storySidebarCollapsed)))) && workspace?.metadataErrors.map((message) => <div className="oh-story-warning" key={message} role="status">{message}</div>)}
       {workspace?.truncated === true && <div className="oh-story-warning oh-story-truncated-banner" role="status">工作区文件数已达上限，部分文件未列出；请清理临时目录或刷新。</div>}
       {activity !== undefined && activityPath !== undefined && activityPath === selected && <div className="oh-story-stream" data-stage={activity.stage} role="status" aria-live="polite">● {activity.stage === "running" ? `Agent 正在更新${fileActivityLabel(activityPath) ?? "文件"}` : `Agent 正在生成${fileActivityLabel(activityPath) ?? "文件"}`}</div>}
       {conflict !== undefined && <div className="oh-story-conflict" role="alert">
@@ -2217,23 +2239,21 @@ function CreativeWorkbench({
         <button type="button" onClick={() => { setUnlockedTracking((current) => ({ ...current, [selected]: !current[selected] })); }}>{trackingLocked ? "仍然解锁编辑" : "恢复只读"}</button>
       </div>}
       {dramaCanvasActive
-        ? dramaProductionView ?? <div className="oh-drama-empty-workspace"><strong>从第一集开始，让故事慢慢生长</strong><p>说说你想讲的故事，或把已有剧本交给 AI。人物、场景和镜头会在这里展开。</p><button type="button" onClick={() => { continueDramaInChat(); }}>和 AI 讨论第一集</button></div>
+        ? dramaProductionView ?? <div className="oh-drama-empty-workspace"><strong>从第一集开始创作</strong><p>聊聊想拍的故事，人物、分镜和成片会在这里展开。</p><button type="button" onClick={() => { continueDramaInChat(); }}>和 AI 讨论第一集</button></div>
         : selected === undefined
-        ? <div className="oh-story-empty">{workbench === "story"
-            ? <>
-                <p>当前工作区还没有小说文件。可在 Chat 中运行 <code>/story</code>，或直接选一个起点开始。</p>
-                <div className="oh-story-empty-actions">
-                  <button type="button" onClick={() => { continueStoryInChat("我想开一本长篇网文，请先和我讨论题材、核心卖点和开书方向。"); }}>写长篇</button>
-                  <button type="button" onClick={() => { continueStoryInChat("我想写一篇短篇故事，请先和我讨论核心反转和情绪线。"); }}>写短篇</button>
-                  <button type="button" onClick={() => { continueStoryInChat("我想拆解一本小说，请告诉我怎么提供原文并开始拆书。"); }}>拆书</button>
-                </div>
-              </>
-            : <>
-                <p>当前工作区还没有短剧项目。可以直接和 AI 从第一集的故事和角色聊起。</p>
-                <div className="oh-story-empty-actions">
-                  <button type="button" onClick={() => { continueDramaInChat(); }}>和 AI 讨论第一集</button>
-                </div>
-              </>}</div>
+        ? workbench === "story"
+          ? <div className="oh-story-create-empty">
+              <span className="oh-story-create-icon" aria-hidden="true"><BookSparkIcon size={22} /></span>
+              <h2>开始一部新作品</h2>
+              <p>聊聊想写的故事，大纲与正文会在这里展开。</p>
+              <button type="button" className="oh-story-create-primary" onClick={() => { continueStoryInChat("我想开始写一个新故事，先聊聊题材、主角和想写的感觉。"); }}>和 AI 聊聊新故事</button>
+            </div>
+          : <div className="oh-story-empty">
+              <p>当前工作区还没有短剧项目。可以直接和 AI 从第一集的故事和角色聊起。</p>
+              <div className="oh-story-empty-actions">
+                <button type="button" onClick={() => { continueDramaInChat(); }}>和 AI 讨论第一集</button>
+              </div>
+            </div>
         : selectedMedia && selectedFile !== undefined
           ? <div className="oh-story-media-document">{selectedFile.mimeType?.startsWith("image/") === true
               ? <img src={endpoint("media", sessionId, selectedFile.path, selectedFile.version)} alt={selectedFile.path} />
@@ -2363,7 +2383,7 @@ function WorkbenchMemoryMirror({ sessionId, useStore }: Pick<WorkbenchSlotProps,
 /** Attributes the bridge writes on DSH's scrollport while the workbench is open; all removed on close. */
 const SCROLLER_LAYOUT_DATASET = [
   "ohStoryLayout", "ohStoryWorkbench", "ohStudioPane", "ohGameChat", "ohVideoChat",
-  "ohDramaChat", "ohDramaFiles", "ohStoryFiles", "ohStorySidebar"
+  "ohDramaChat", "ohDramaFiles", "ohStoryChat", "ohStoryFiles", "ohStorySidebar", "emptyStory"
 ] as const;
 
 /** Mount beside the official conversation without replacing Chat or Composer. */
@@ -2392,8 +2412,12 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const dramaChatOpen = useStore((memory) => memory.dramaChatOpen);
   const dramaFilesOpen = useStore((memory) => memory.dramaFilesOpen);
   const storyPane = useStore((memory) => memory.storyPane);
+  const storyChatOpen = useStore((memory) => memory.storyChatOpen);
   const storyFilesOpen = useStore((memory) => memory.storyFilesOpen);
   const storySidebarCollapsed = useStore((memory) => memory.storySidebarCollapsed);
+  const hasMissingStoryBuffer = useStore((memory) => Object.entries(memory.buffers).some(
+    ([path, entry]) => entry.missing === true && workbenchModeForPath(path) === "story"
+  ));
   const sessionRunning = useSession((snapshot) => snapshot.running);
   // A Turn outside the loaded window reports `unknown`; its calls count only while the Session runs.
   const activities = sessionRunning ? mutations.live : mutations.bare;
@@ -2409,6 +2433,15 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const getModes = useCallback(() => modesStore.get(workspace?.cwd), [modesStore, workspace?.cwd]);
   const workbenchModes = useSyncExternalStore(subscribeModes, getModes);
   const workbench = resolveVisibleWorkbench(selectedWorkbench, workbenchModes);
+  const storyEmpty = useMemo(() => {
+    if (workbench !== "story") return false;
+    if (workspace?.files.some((file) => workbenchModeForPath(file.path) === "story") === true) return false;
+    if (activities.some((activity) => {
+      const path = creativeRelativePath(activity.path, workspace?.cwd);
+      return path !== undefined && workbenchModeForPath(path) === "story";
+    })) return false;
+    return !hasMissingStoryBuffer;
+  }, [activities, hasMissingStoryBuffer, workbench, workspace?.cwd, workspace?.files]);
   useLayoutEffect(() => {
     if (selectedWorkbench !== workbench) actions.setWorkbench(workbench);
   }, [actions, selectedWorkbench, workbench]);
@@ -2563,11 +2596,11 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       } else {
         scroller.style.removeProperty("--oh-drama-toolbar-height");
       }
-      const storyCompactBarHeight = scroller.querySelector(".oh-story-compact-bar")?.getBoundingClientRect().height;
-      if (storyCompactBarHeight !== undefined && storyCompactBarHeight > 0) {
-        scroller.style.setProperty("--oh-story-compact-bar-height", `${String(Math.ceil(storyCompactBarHeight))}px`);
+      const storyToolbarHeight = scroller.querySelector(".oh-story-workspace-toolbar")?.getBoundingClientRect().height;
+      if (storyToolbarHeight !== undefined && storyToolbarHeight > 0) {
+        scroller.style.setProperty("--oh-story-toolbar-height", `${String(Math.ceil(storyToolbarHeight))}px`);
       } else {
-        scroller.style.removeProperty("--oh-story-compact-bar-height");
+        scroller.style.removeProperty("--oh-story-toolbar-height");
       }
       // Publish the seat's measured height beside DSH's own composer-height variable
       // rather than over it, so writing a variable DSH also owns can never turn into a
@@ -2586,8 +2619,11 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       scroller.dataset.ohVideoChat = videoChatOpen ? "open" : "closed";
       scroller.dataset.ohDramaChat = dramaChatOpen ? "open" : "closed";
       scroller.dataset.ohDramaFiles = dramaFilesOpen ? "open" : "closed";
+      scroller.dataset.ohStoryChat = storyChatOpen ? "open" : "closed";
       scroller.dataset.ohStoryFiles = storyFilesOpen ? "open" : "closed";
       scroller.dataset.ohStorySidebar = storySidebarCollapsed ? "collapsed" : "open";
+      if (storyEmpty) scroller.dataset.emptyStory = "true";
+      else delete scroller.dataset.emptyStory;
       const studioPane = workbench === "video" ? videoPane : workbench === "story" ? storyPane : gamePane;
       scroller.dataset.ohStudioPane = studioPane;
       const compactAt = workbench === "game" || workbench === "video" ? 720 : 620;
@@ -2610,8 +2646,8 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       const seat = composerSeatOf(scroller);
       tag(seat, OWNED.composer);
       const dramaToolbar = scroller.querySelector(".oh-drama-workspace-toolbar");
-      const storyCompactBar = scroller.querySelector(".oh-story-compact-bar");
-      for (const pane of [seat, flow, dramaToolbar, storyCompactBar]) {
+      const storyToolbar = scroller.querySelector(".oh-story-workspace-toolbar");
+      for (const pane of [seat, flow, dramaToolbar, storyToolbar]) {
         if (pane === null || observed.has(pane)) continue;
         observed.add(pane);
         observer.observe(pane);
@@ -2648,11 +2684,11 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       }
       scroller.style.removeProperty("--oh-story-scroll-height");
       scroller.style.removeProperty("--oh-drama-toolbar-height");
-      scroller.style.removeProperty("--oh-story-compact-bar-height");
+      scroller.style.removeProperty("--oh-story-toolbar-height");
       scroller.style.removeProperty("--oh-story-composer-height");
       for (const key of SCROLLER_LAYOUT_DATASET) delete scroller.dataset[key];
     };
-  }, [dramaChatOpen, dramaFilesOpen, gameChatOpen, gamePane, open, storyFilesOpen, storyPane, storySidebarCollapsed, target, videoChatOpen, videoPane, workbench]);
+  }, [dramaChatOpen, dramaFilesOpen, gameChatOpen, gamePane, open, storyChatOpen, storyEmpty, storyFilesOpen, storyPane, storySidebarCollapsed, target, videoChatOpen, videoPane, workbench]);
   return <>
     <span ref={marker} className="oh-story-bridge-marker" aria-hidden />
     {target === undefined ? null : createPortal(<CreativeWorkbench
@@ -2742,9 +2778,13 @@ export function apply(context: ClientContext): void {
   // instance or a test gets its own welcome form, mode choices, Session memory and file targets.
   const runtime = createClientRuntime();
   const memory = new SessionMemoryCache<WorkbenchMemory>(MAX_SESSION_MEMORY);
+  const reconnect = new WorkspaceReconnectSignal();
+  context.on("connection/reset", () => { reconnect.emit(); });
   const controller = runtime.welcome;
   const withRuntime = (node: ReactNode): ReactNode => <ClientRuntimeContext.Provider value={runtime}>
-    <WorkbenchMemoryContext.Provider value={memory}>{node}</WorkbenchMemoryContext.Provider>
+    <ReconnectSignalContext.Provider value={reconnect}>
+      <WorkbenchMemoryContext.Provider value={memory}>{node}</WorkbenchMemoryContext.Provider>
+    </ReconnectSignalContext.Provider>
   </ClientRuntimeContext.Provider>;
   void context.inject(["configForms"], (child) => {
     const configForms = child.get("configForms") as ConfigFormsService | undefined;

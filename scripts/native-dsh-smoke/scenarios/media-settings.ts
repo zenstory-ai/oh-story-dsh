@@ -10,8 +10,7 @@ export const mediaSettingsScenario = browserScenario<SmokeWorld>("media-settings
   await selectWorkbenchMode(page, "视频");
   await page.locator(".oh-video-studio").getByRole("button", { name: "制作详情", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "视频制作详情" });
-  await panel.locator("summary").filter({ hasText: "运行环境" }).click();
-  await panel.getByText("配置语音合成与转写", { exact: true }).click({ timeout: 10_000 });
+  await panel.locator("summary").filter({ hasText: "语音与转写设置" }).click({ timeout: 10_000 });
   const row = panel.locator('[data-media-setting="OPENAI_API_KEY"]');
   const status = row.locator("output");
   const original = await status.innerText();

@@ -1,6 +1,7 @@
 /** Game Studio: playable previews, documents, canvas, compact layout and explicit new-build loading. */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Locator } from "@playwright/test";
 
 import { dshFetch } from "../../native-dsh-helpers.js";
 import { COMPOSER_SEAT, SESSION_SLOT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
@@ -33,6 +34,15 @@ import {
 import { browserScenario } from "../harness.js";
 import type { SmokeWorld } from "../world.js";
 
+async function selectPopoverOption(trigger: Locator, value: string): Promise<void> {
+  if (await trigger.getAttribute("data-value") === value) return;
+  await trigger.click();
+  const label = await trigger.getAttribute("aria-label");
+  const listbox = label === null ? trigger.page().getByRole("listbox") : trigger.page().getByRole("listbox", { name: label, exact: true });
+  await listbox.waitFor({ state: "visible", timeout: 10_000 });
+  await listbox.locator(`[role="option"][data-value=${JSON.stringify(value)}]`).click();
+}
+
 export const gameScenario = browserScenario<SmokeWorld>("game", async (world, scope) => {
   const { origin } = world;
   const s = await world.sessions();
@@ -50,12 +60,13 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   await gameStudio.waitFor({ state: "visible", timeout: 20_000 });
   const gameTabs = gameStudio.getByRole("tablist", { name: "游戏工作台", exact: true });
   await gameTabs.getByRole("tab", { name: "试玩", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  if (JSON.stringify(await gameTabs.getByRole("tab").allTextContents()) !== JSON.stringify(["试玩", "创作画布", "文稿"])
+  if (JSON.stringify(await gameTabs.getByRole("tab").allTextContents()) !== JSON.stringify(["试玩", "文稿"])
+    || await gameTabs.getByRole("tab", { name: "创作画布", exact: true }).count() !== 0
     || await gameTabs.getByRole("tab", { name: "QA", exact: true }).count() !== 0 || await page.locator(".oh-game-qa").count() !== 0) {
-    throw new Error("Game Studio still exposed the removed QA surface.");
+    throw new Error("Game Studio did not expose only 试玩 and 文稿 tabs.");
   }
   const projectSelect = page.getByRole("combobox", { name: "游戏项目" });
-  await projectSelect.selectOption(generatedGameId);
+  await selectPopoverOption(projectSelect, generatedGameId);
   const generatedFrame = page.frameLocator('iframe[title="《DSH Game Studio Smoke》可试玩预览"]');
   const generatedPlay = generatedFrame.getByRole("button", { name: "试玩成功", exact: true });
   try { await generatedPlay.waitFor({ state: "visible", timeout: 20_000 }); }
@@ -63,8 +74,8 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
     const iframe = page.locator('iframe[title="《DSH Game Studio Smoke》可试玩预览"]');
     const iframeCount = await iframe.count();
     const diagnostics = {
-      project: await projectSelect.inputValue(),
-      options: await projectSelect.locator("option").allTextContents(),
+      project: await projectSelect.getAttribute("data-value"),
+      label: (await projectSelect.textContent())?.trim(),
       studio: (await gameStudio.innerText()).slice(0, 2_000),
       iframeCount,
       iframeSrc: iframeCount === 0 ? undefined : await iframe.getAttribute("src"),
@@ -110,7 +121,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
           }))
         };
       }, button),
-      project: await projectSelect.inputValue(),
+      project: await projectSelect.getAttribute("data-value"),
       tabs: await gameTabs.getByRole("tab", { selected: true }).allTextContents(),
       anchors: await page.locator(SESSION_SLOT).evaluateAll((elements) => elements.map((element) => element.getAttribute("data-e2e-anchor"))),
       surfaces: await page.locator(".oh-story-split-surface").evaluateAll((elements) => elements.map((element) => element.getAttribute("data-e2e-surface"))),
@@ -167,24 +178,6 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   if (!await retainedGameContext.getByRole("button", { name: "复制讨论内容", exact: true }).isVisible()) throw new Error("The selected context was lost while preserving an existing Chat draft.");
   await retainedGameContext.getByRole("button", { name: "关闭讨论内容", exact: true }).click();
   await gameComposer.fill("");
-
-  await gameTabs.getByRole("tab", { name: "创作画布", exact: true }).click();
-  const gameCanvas = gameStudio.getByRole("application", { name: "游戏创作无限画布视野" });
-  await gameCanvas.waitFor({ state: "visible", timeout: 10_000 });
-  const gameCanvasNodes = gameCanvas.locator("article.oh-game-canvas-node");
-  const gameBriefPath = `game-adaptations/${generatedGameId}/PRODUCT_BRIEF.md`;
-  const gameBriefNode = gameCanvas.locator(`article.oh-game-canvas-node:has(button[data-document-path=${JSON.stringify(gameBriefPath)}])`);
-  await gameBriefNode.waitFor({ state: "visible", timeout: 10_000 });
-  if (await gameCanvasNodes.count() !== 7 || await gameCanvas.locator("article").filter({ hasText: /QA|verification\.json/u }).count() !== 0) {
-    throw new Error("Game canvas did not project only the six real creator documents and current playable build.");
-  }
-  if (!/创作方向：DSH Game Studio Smoke/u.test(await gameBriefNode.getAttribute("aria-label") ?? "")) {
-    throw new Error("Game canvas exposed the template filename instead of its creator-facing title.");
-  }
-  const briefLeft = await gameBriefNode.evaluate((element) => (element as HTMLElement).style.left);
-  await gameBriefNode.press("Shift+ArrowRight");
-  const movedBriefLeft = await gameBriefNode.evaluate((element) => (element as HTMLElement).style.left);
-  if (briefLeft === movedBriefLeft) throw new Error("Keyboard canvas editing did not move the selected game document.");
 
   await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   const gameDocuments = gameStudio.getByRole("navigation", { name: "游戏创作文稿" });
@@ -254,23 +247,16 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
     } catch { return true; }
   }, s.gameSession);
   if (!previewEscapeBlocked) throw new Error("Generated game CSP allowed access to the workspace API outside its preview asset prefix.");
-  await projectSelect.selectOption(altGameId);
-  if (!await projectSelect.inputValue().then((value) => value === altGameId)) {
+  await selectPopoverOption(projectSelect, altGameId);
+  if (await projectSelect.getAttribute("data-value") !== altGameId) {
     throw new Error("Game Studio did not select the second workspace game.");
   }
-  await gameTabs.getByRole("tab", { name: "创作画布", exact: true }).click();
+  await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   const altBriefPath = `game-adaptations/${altGameId}/PRODUCT_BRIEF.md`;
-  await gameCanvas.locator(`article.oh-game-canvas-node:has(button[data-document-path=${JSON.stringify(altBriefPath)}])`).waitFor({ state: "visible", timeout: 10_000 });
-  if (await gameBriefNode.count() !== 0 || await gameCanvas.getByText("DSH Game Studio Smoke", { exact: false }).count() !== 0) {
-    throw new Error("Switching game projects leaked generated-project documents or canvas state into the second game.");
+  await gameDocuments.getByRole("button", { name: altBriefPath, exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  if (await gameDocuments.getByRole("button", { name: gameDesignPath, exact: true }).count() !== 0) {
+    throw new Error("Switching game projects leaked generated-project documents into the second game.");
   }
-  await projectSelect.selectOption(generatedGameId);
-  await gameTabs.getByRole("tab", { name: "创作画布", exact: true }).click();
-  await gameBriefNode.waitFor({ state: "visible", timeout: 10_000 });
-  if (await gameBriefNode.evaluate((element) => (element as HTMLElement).style.left) !== movedBriefLeft) {
-    throw new Error("Returning to a workspace game lost its project-isolated canvas layout.");
-  }
-  await projectSelect.selectOption(altGameId);
   await gameTabs.getByRole("tab", { name: "试玩", exact: true }).click();
   const gameFrame = page.frameLocator(`iframe[title="《${altGameTitle}》可试玩预览"]`);
   const startGame = gameFrame.locator("#start:enabled");
@@ -290,6 +276,10 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   await prepareDemoSurface(page);
   await captureGameEvidence(page, "game-studio-title");
   await captureDemoFrame(page, "game", 1);
+  // Let the cross-origin preview iframe commit a painted frame after returning from hidden before clicking inside it.
+  await startGame.evaluate(() => new Promise<void>((resolve) => {
+    requestAnimationFrame(() => { requestAnimationFrame(() => { resolve(); }); });
+  }));
   await startGame.click();
   // A real game's quick-save goes through the sandboxed preview's localStorage.
   const gameOpening = gameFrame.locator("#text");
@@ -382,7 +372,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   }
   await gameOpening.waitFor({ state: "visible", timeout: 10_000 });
   if (!world.useRealDeepSeek) {
-    await projectSelect.selectOption(generatedGameId);
+    await selectPopoverOption(projectSelect, generatedGameId);
     await generatedFrame.getByRole("button", { name: "试玩成功", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     await generatedFrame.locator("#play:enabled").waitFor({ state: "visible", timeout: 10_000 });
     await Promise.all([

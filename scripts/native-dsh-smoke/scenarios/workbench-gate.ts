@@ -73,8 +73,7 @@ export const workbenchGateScenario = browserScenario<SmokeWorld>("workbench-gate
   await selectWorkbenchMode(page, "游戏");
   const emptyGameStudio = page.locator(".oh-game-studio");
   await emptyGameStudio.waitFor({ state: "visible", timeout: 10_000 });
-  if (await emptyGameStudio.getByRole("combobox", { name: "游戏项目" }).inputValue() !== ""
-    || await emptyGameStudio.getByRole("option", { name: "新建游戏想法", exact: true }).count() !== 1
+  if (await emptyGameStudio.getByRole("combobox", { name: "游戏项目" }).count() !== 0
     || await emptyGameStudio.getByRole("button", { name: /内置示例/u }).count() !== 0
     || await emptyGameStudio.getByRole("button", { name: "和 AI 讨论游戏想法", exact: true }).count() !== 1) {
     throw new Error("A creative workspace without a game did not open the new-game state.");

@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,11 +15,15 @@ import {
   isMainConversation,
   moduleStylesheet
 } from "../src/client/dsh-dom-contract.js";
+import { DramaProductionView, SequenceBoard } from "../src/client/drama-production-view.js";
+import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
 import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
+import { BookSparkIcon, CheckIcon, ChevronDownIcon, CloseIcon, PanelRightIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
+import { WorkbenchSelect } from "../src/client/workbench-select.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
 
 beforeAll(() => {
@@ -98,6 +105,111 @@ describe("DSH DOM ledger helpers", () => {
   it("focuses workbench tabs through a plugin-owned marker, not their label text", () => {
     const html = renderToStaticMarkup(<WorkbenchModeTabs className="x" current="story" onSelect={() => undefined} />);
     expect(html).toContain("data-oh-story-mode-tabs");
+  });
+
+  it("renders crisp 1.5px stroke currentColor SVG chrome icons without raw Unicode glyphs", () => {
+    for (const icon of [
+      <RefreshIcon key="refresh" />,
+      <CloseIcon key="close" />,
+      <SettingsIcon key="settings" />,
+      <SidebarIcon key="sidebar" />,
+      <PanelRightIcon key="panel-right" />,
+      <BookSparkIcon key="book-spark" />,
+      <ChevronDownIcon key="chevron" />,
+      <CheckIcon key="check" />
+    ]) {
+      const html = renderToStaticMarkup(icon);
+      expect(html).toContain("<svg");
+      expect(html).toContain('stroke="currentColor"');
+      expect(html).toContain('stroke-width="1.5"');
+      expect(html).toContain('stroke-linecap="round"');
+      expect(html).toContain('stroke-linejoin="round"');
+      expect(html).toContain('fill="none"');
+      expect(html).toContain('aria-hidden="true"');
+    }
+    const panelRightHtml = renderToStaticMarkup(<PanelRightIcon />);
+    expect(panelRightHtml).toContain('d="M9.75 2.75v10.5"');
+    const bookSparkHtml = renderToStaticMarkup(<BookSparkIcon />);
+    expect(bookSparkHtml).toContain('width="24"');
+    expect(bookSparkHtml).toContain('height="24"');
+  });
+
+  it("enforces symmetrical 目录/对话 panel toggles and minimal single-CTA Novel & Game empty states", () => {
+    const indexSource = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/client/index.tsx"), "utf8");
+    expect(indexSource).toContain('<PanelRightIcon size={15} /><span>对话</span>');
+    expect(indexSource).toContain('<SidebarIcon size={15} /><span>目录</span>');
+    expect(indexSource).not.toContain(">Chat</button>");
+    expect(indexSource).not.toContain(">文稿目录</button>");
+    expect(indexSource).not.toContain("当前工作区还没有小说文件");
+    expect(indexSource).toContain('className="oh-story-create-empty"');
+    expect(indexSource).toContain('className="oh-story-create-icon"');
+    expect(indexSource).toContain('className="oh-story-create-primary"');
+    expect(indexSource).not.toContain("oh-story-create-starters");
+    expect(indexSource).toContain('className="oh-game-create-icon"');
+    expect(indexSource).not.toContain(">◫<");
+    expect(indexSource).toContain('hidden={dramaCanvasActive || selected === undefined}');
+    expect(indexSource).toContain('data-empty-story={storyEmpty ? "true" : undefined}');
+  });
+
+  it("renders WorkbenchSelect as an accessible popover combobox with groups, trailing action, keyboard nav, and Escape dismissal", () => {
+    const onChange = vi.fn();
+    const onCreate = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    act(() => {
+      root.render(<WorkbenchSelect
+        ariaLabel="游戏项目"
+        value="g1"
+        options={[{ value: "", label: "新建游戏想法" }]}
+        groups={[{ label: "我的项目", options: [{ value: "g1", label: "雨夜书店" }, { value: "g2", label: "深海信号" }] }]}
+        trailingAction={{ value: "__create__", label: "+ 新建项目", onSelect: onCreate }}
+        onChange={onChange}
+      />);
+    });
+
+    const trigger = host.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    expect(trigger).not.toBeNull();
+    expect(trigger.getAttribute("aria-label")).toBe("游戏项目");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("listbox");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("data-value")).toBe("g1");
+    expect(trigger.querySelector(".oh-select-label")?.textContent).toBe("雨夜书店");
+
+    act(() => { trigger.click(); });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const listbox = host.querySelector<HTMLElement>('[role="listbox"]');
+    expect(listbox).not.toBeNull();
+    const options = [...listbox!.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    expect(options.map((item) => item.getAttribute("data-value"))).toEqual(["", "g1", "g2", "__create__"]);
+    expect(options[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(options[1]?.querySelector(".oh-select-check svg")).not.toBeNull();
+    expect(document.activeElement).toBe(options[1]);
+
+    act(() => {
+      options[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    expect(document.activeElement).toBe(options[2]);
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    act(() => { trigger.click(); });
+    act(() => { host.querySelector<HTMLButtonElement>('[role="option"][data-value="g2"]')!.click(); });
+    expect(onChange).toHaveBeenCalledWith("g2");
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
+
+    act(() => { trigger.click(); });
+    act(() => { host.querySelector<HTMLButtonElement>('[role="option"][data-action="true"]')!.click(); });
+    expect(onCreate).toHaveBeenCalledTimes(1);
+
+    const emptyMarkup = renderToStaticMarkup(<WorkbenchSelect ariaLabel="选择短剧剧集" value="" placeholder="还没有剧集" disabled options={[]} onChange={vi.fn()} />);
+    expect(emptyMarkup).toContain('disabled=""');
+    expect(emptyMarkup).toContain("还没有剧集");
   });
 });
 
@@ -268,5 +380,121 @@ describe("audit regression behaviors in DOM", () => {
     expect(reloadButton?.textContent).toBe("载入新版本");
     act(() => { reloadButton!.click(); });
     expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("3 段");
+  });
+
+  it("seeks <video> and highlights active cut and sequence row when clicking a timeline block in SequenceBoard", () => {
+    const episode = "剧集/EP001";
+    const docs = {
+      [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 开场\n- 时长：4s\n## SHOT-EP001-002 · 反转\n- 时长：6s",
+      [`${episode}/剪辑单.md`]: [
+        "# EP001 剪辑单",
+        "## CUT-EP001-001 · 开场",
+        "- 来源：SHOT-EP001-001",
+        "- 入点：0.00",
+        "- 出点：4.00",
+        "- 时长：4.00",
+        "## CUT-EP001-002 · 反转",
+        "- 来源：SHOT-EP001-002",
+        "- 入点：0.00",
+        "- 出点：6.00",
+        "- 时长：6.00"
+      ].join("\n")
+    };
+    const production = parseEpisodeProduction(docs, episode);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    act(() => {
+      root.render(<SequenceBoard
+        production={production}
+        documents={docs}
+        jobs={[]}
+        sequence={[
+          { shotId: "SHOT-EP001-001", versionId: "v1" },
+          { shotId: "SHOT-EP001-002", versionId: "v2" }
+        ]}
+        versions={[
+          { id: "v1", targetId: "SHOT-EP001-001", kind: "video", url: "/v1.mp4", path: `${episode}/制作成果/SHOT-EP001-001/v1.mp4` },
+          { id: "v2", targetId: "SHOT-EP001-002", kind: "video", url: "/v2.mp4", path: `${episode}/制作成果/SHOT-EP001-002/v2.mp4` }
+        ]}
+        libraryVersions={[
+          { id: "final", targetId: episode, kind: "video", url: "/final.mp4", path: `${episode}/制作成果/成片/成片.mp4` }
+        ]}
+        episodeDirectory={episode}
+        onSequenceChange={() => undefined}
+        onCompose={() => undefined}
+      />);
+    });
+
+    const video = host.querySelector<HTMLVideoElement>(".oh-story-sequence-cut-player")!;
+    expect(video).not.toBeNull();
+    const secondCutBtn = host.querySelector<HTMLButtonElement>('.oh-story-tl-cut[data-cut-id="CUT-EP001-002"]')!;
+    expect(secondCutBtn).not.toBeNull();
+    act(() => { secondCutBtn.click(); });
+    expect(video.currentTime).toBe(4);
+    expect(secondCutBtn.getAttribute("data-active")).toBe("true");
+    const secondRow = host.querySelector<HTMLLIElement>('.oh-story-sequence > ol > li[data-shot-id="SHOT-EP001-002"]');
+    expect(secondRow?.getAttribute("data-active")).toBe("true");
+  });
+
+  it("navigates cleanly from OverviewBoard stage rows and shot previews", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
+    const episode = "剧集/EP001";
+    const docs = {
+      [`${episode}/剧本.md`]: "# EP001 雨夜\n\n## EP001-SC001 内 · 门外 · 夜\n江辰：来了。",
+      [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 门外停步\n- 来源：EP001-SC001\n- 时长：4s"
+    };
+    const production = parseEpisodeProduction(docs, episode);
+    const onSectionChange = vi.fn();
+    const onSelect = vi.fn();
+    const onNavigate = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    await act(async () => {
+      root.render(<DramaProductionView
+        sessionId="s1"
+        production={production}
+        documents={docs}
+        sessionRunning={false}
+        queue={[]}
+        section="overview"
+        selectedId={undefined}
+        jobs={[]}
+        versions={[]}
+        libraryVersions={[]}
+        selections={{}}
+        manualReferences={{}}
+        sequence={[]}
+        canvas={{}}
+        viewport={undefined}
+        onSectionChange={onSectionChange}
+        onSelect={onSelect}
+        onNavigate={onNavigate}
+        onJobsChange={() => undefined}
+        onSelectionsChange={() => undefined}
+        onManualReferencesChange={() => undefined}
+        onOpenMedia={() => undefined}
+        onSequenceChange={() => undefined}
+        onCanvasChange={() => undefined}
+        onViewportChange={() => undefined}
+        onDispatchPrompt={async () => undefined}
+        onCancelTurn={async () => undefined}
+        onRemoveQueued={async () => undefined}
+        onRefresh={() => undefined}
+      />);
+      await Promise.resolve();
+    });
+
+    const scriptStage = host.querySelector<HTMLButtonElement>('.oh-drama-stage-row[data-stage="script"]')!;
+    act(() => { scriptStage.click(); });
+    expect(onNavigate).toHaveBeenCalledWith({ path: `${episode}/剧本.md`, offset: 0, id: `${episode}/剧本.md` });
+
+    const shotPreview = host.querySelector<HTMLButtonElement>(".oh-drama-overview-shot-card")!;
+    act(() => { shotPreview.click(); });
+    expect(onSelect).toHaveBeenCalledWith("SHOT-EP001-001");
+    expect(onSectionChange).toHaveBeenCalledWith("shots");
   });
 });

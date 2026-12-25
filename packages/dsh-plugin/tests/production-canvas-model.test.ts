@@ -110,4 +110,14 @@ describe("production canvas projection", () => {
     const edges = productionCanvasEdges(production, new Set(nodes.map((node) => node.id)));
     expect(edges).toContainEqual({ from: "IMG-XUTANG", to: "SHOT-EP001-001", kind: "reference", label: "画面参考" });
   });
+
+  it("deduplicates matching IMG-* role sheets and VISUAL-* characters on the canvas", () => {
+    const docsWithOverlap = {
+      [`${episode}/视觉设定.md`]: "## 人物 · 江辰\n- 外观特征：左眉尾旧疤。\n\n## 道具 · 玻璃杯\n- 外观特征：双层玻璃。",
+      [`${episode}/图片提示词.md`]: "## IMG-JIANGCHEN-SHEET · 江辰角色板\n- 用途：锁定人物。\n### 可复制提示词\n> 江晨三视图。"
+    };
+    const production = parseEpisodeProduction(docsWithOverlap, episode);
+    const assetNodes = productionCanvasNodes(production, docsWithOverlap).filter((node) => node.kind === "asset");
+    expect(assetNodes.map((node) => node.title)).toEqual(["江辰角色板", "玻璃杯"]);
+  });
 });

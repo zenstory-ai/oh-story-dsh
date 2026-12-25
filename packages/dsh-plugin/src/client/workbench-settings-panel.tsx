@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
+import { CloseIcon, SettingsIcon } from "./workbench-icons.js";
 import { visibleWorkbenchModes, WORKBENCH_MODES } from "./workbench-settings.js";
 
 export function WorkbenchSettingsButton({ onClick }: { readonly onClick: () => void }) {
-  return <button className="oh-workbench-settings-toggle" type="button" aria-label="工作台设置" aria-haspopup="dialog" title="工作台设置" onClick={onClick}>⚙</button>;
+  return <button className="oh-workbench-settings-toggle" type="button" aria-label="工作台设置" aria-haspopup="dialog" title="工作台设置" onClick={onClick}><SettingsIcon /></button>;
 }
 
 interface SettingsProps {
@@ -99,7 +100,7 @@ export function WorkbenchSettingsPanel({ modes, onChange, onClose }: SettingsPro
     }}
   >
     <div className="oh-workbench-settings-body">
-      <header><h2 id={titleId}>工作台设置</h2><button type="button" aria-label="关闭工作台设置" onClick={() => { dialog.current?.close(); }}>×</button></header>
+      <header><h2 id={titleId}>工作台设置</h2><button type="button" aria-label="关闭工作台设置" onClick={() => { dialog.current?.close(); }}><CloseIcon /></button></header>
       <WorkbenchSettingsForm modes={modes} onChange={onChange} />
     </div>
   </dialog>;

@@ -1,4 +1,4 @@
-/** Video Studio: preview versions, narration editing, canvas, pending builds and compact layout. */
+/** Video Studio: preview versions, timeline rail, narration editing, pending builds and compact layout. */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -39,23 +39,37 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   const videoStudio = page.locator(".oh-video-studio");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   const videoProject = videoStudio.getByRole("combobox", { name: "视频项目", exact: true });
-  const videoProjectValues = await videoProject.locator("option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
-  if (await videoProject.inputValue() !== "smoke-recap" || !videoProjectValues.includes("smoke-recap") || !videoProjectValues.includes("smoke-recap-alt")) {
+  if (await videoProject.getAttribute("data-value") !== "smoke-recap") {
+    throw new Error(`Video Studio did not default to smoke-recap: ${String(await videoProject.getAttribute("data-value"))}`);
+  }
+  await videoProject.click();
+  const videoProjectListbox = videoStudio.getByRole("listbox", { name: "视频项目", exact: true });
+  await videoProjectListbox.waitFor({ state: "visible", timeout: 10_000 });
+  const videoProjectValues = await videoProjectListbox.locator('[role="option"]').evaluateAll((options) => options.map((option) => option.getAttribute("data-value") ?? ""));
+  if (!videoProjectValues.includes("smoke-recap") || !videoProjectValues.includes("smoke-recap-alt")) {
     throw new Error(`Video Studio did not discover the manifest-driven smoke project: ${JSON.stringify(videoProjectValues)}`);
   }
+  await page.keyboard.press("Escape");
+  await videoProjectListbox.waitFor({ state: "hidden", timeout: 10_000 });
   const videoTabs = videoStudio.getByRole("tablist", { name: "视频工作台", exact: true });
-  for (const label of ["预览", "创作画布", "文稿"]) {
+  for (const label of ["预览", "文稿"]) {
     if (await videoTabs.getByRole("tab", { name: label, exact: true }).count() !== 1) throw new Error(`Video Studio missed ${label}.`);
   }
-  const videoChatToggle = videoStudio.getByRole("button", { name: "Chat", exact: true });
-  if (await videoChatToggle.getAttribute("aria-expanded") !== "false") throw new Error("Video Studio did not start with Chat collapsed.");
+  if (await videoTabs.getByRole("tab", { name: "创作画布", exact: true }).count() !== 0) {
+    throw new Error("Video Studio still rendered the removed 创作画布 tab.");
+  }
+  const videoChatToggle = videoStudio.getByRole("button", { name: /^(?:展开|收起)原生 Chat$/u });
+  if (await videoChatToggle.getAttribute("aria-expanded") !== "false" || (await videoChatToggle.innerText()).trim() !== "对话") {
+    throw new Error("Video Studio did not start with symmetrical 对话 toggle collapsed.");
+  }
   const recapPlayer = videoStudio.locator(".oh-video-player-stage > video");
   await recapPlayer.waitFor({ state: "visible", timeout: 10_000 });
   await page.waitForFunction(() => (document.querySelector(".oh-video-studio video") as HTMLVideoElement | null)?.readyState !== 0);
   if (await page.locator(WORKBENCH_SCROLLER).getAttribute("data-oh-story-workbench") !== "video") throw new Error("Video Studio did not claim the native conversation layout.");
   await prepareDemoSurface(page);
   await captureDemoFrame(page, "video", 1);
-  if (await videoStudio.getByText(/视频解说|段落概览|在画布里看故事|讨论这一段|边看画面|文稿用于定位|完整文稿|已载入/u).count() !== 0 || await videoStudio.locator(".oh-video-player-caption").count() !== 0) {
+  const previewText = await videoStudio.innerText();
+  if (/视频解说|段落概览|在画布里看故事|讨论这一段|边看画面|文稿用于定位|完整文稿|已载入/u.test(previewText) || await videoStudio.locator(".oh-video-player-caption").count() !== 0) {
     throw new Error("Video preview kept a removed heading, information bar or explanatory line.");
   }
   for (const label of ["解说稿", "讨论当前画面", "全屏预览", "制作详情"]) {
@@ -100,52 +114,39 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
     throw new Error("Output-time navigation did not return to the final preview.");
   }
 
-  await recapPlayer.evaluate((element) => {
-    element.setAttribute("data-video-native-smoke", "tabs-preserved");
-    const video = element as HTMLVideoElement; video.currentTime = 0.75; video.pause();
-  });
-  await page.waitForFunction(() => {
-    const element = document.querySelector(".oh-video-player-stage > video") as HTMLVideoElement | null;
-    return element !== null && element.readyState >= 2 && !element.seeking && Math.abs(element.currentTime - 0.75) < 0.2;
-  });
-  await videoTabs.getByRole("tab", { name: "创作画布", exact: true }).click();
-  const videoCanvas = videoStudio.getByRole("application", { name: "视频创作无限画布视野" });
-  await videoCanvas.waitFor({ state: "visible", timeout: 10_000 });
-  const canvasPlayerState = {
-    marker: await recapPlayer.getAttribute("data-video-native-smoke"),
-    time: await recapPlayer.evaluate((element) => (element as HTMLVideoElement).currentTime),
-    source: await recapPlayer.getAttribute("src")
-  };
-  if (canvasPlayerState.marker !== "tabs-preserved" || Math.abs(canvasPlayerState.time - 0.75) > 0.2) {
-    throw new Error(`Preview/Canvas switching remounted or reset the video element: ${JSON.stringify(canvasPlayerState)}`);
+  const timelineRail = videoStudio.locator(".oh-video-timeline-rail");
+  await timelineRail.waitFor({ state: "visible", timeout: 10_000 });
+  const timelineBlocks = timelineRail.locator(".oh-video-timeline-block");
+  if (await timelineBlocks.count() < 1 || await timelineRail.locator(".oh-video-timeline-playhead").count() !== 1) {
+    throw new Error("Video Studio did not render the timeline rail segments and playhead.");
   }
-  const videoCanvasNodes = videoCanvas.locator("article.oh-game-canvas-node");
-  if (await videoCanvasNodes.count() !== 4) throw new Error(`Video canvas did not project its four evidence-backed nodes: ${String(await videoCanvasNodes.count())}.`);
-  const narrationNode = videoCanvasNodes.filter({ hasText: "解说第 1 段" });
-  await narrationNode.waitFor({ state: "visible", timeout: 10_000 });
-  const narrationNodeBox = await narrationNode.boundingBox();
-  if (narrationNodeBox === null) throw new Error("Video narration node could not be dragged.");
-  const narrationLeftBefore = await narrationNode.evaluate((element) => (element as HTMLElement).style.left);
-  await page.mouse.move(narrationNodeBox.x + 24, narrationNodeBox.y + 24);
-  await page.mouse.down();
-  await page.mouse.move(narrationNodeBox.x + 104, narrationNodeBox.y + 64, { steps: 4 });
-  await page.mouse.up();
-  const narrationLeftAfter = await narrationNode.evaluate((element) => (element as HTMLElement).style.left);
-  if (narrationLeftAfter === narrationLeftBefore) throw new Error("Pointer dragging did not move the video canvas node.");
+  const desktopVideoOverflow = await page.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - document.documentElement.clientWidth);
+  if (desktopVideoOverflow > 1) {
+    throw new Error(`Desktop Video Studio overflowed horizontally: ${String(desktopVideoOverflow)}px.`);
+  }
+  await timelineBlocks.first().click();
+  await page.waitForFunction(() => {
+    const element = document.querySelector(".oh-video-studio video") as HTMLVideoElement | null;
+    const block = document.querySelector(".oh-video-timeline-block") as HTMLButtonElement | null;
+    return element !== null && element.readyState >= 2 && !element.seeking && element.currentTime < 0.2 && block?.getAttribute("data-active") === "true";
+  });
+  if (await videoSegment.getAttribute("data-selected") !== "true") {
+    throw new Error("Clicking a timeline rail block did not sync the selected script segment.");
+  }
   await captureDemoFrame(page, "video", 2);
 
-  await videoProject.selectOption("smoke-recap-alt");
-  await page.waitForFunction(() => (document.querySelector('.oh-video-studio select[aria-label="视频项目"]') as HTMLSelectElement | null)?.value === "smoke-recap-alt");
-  const alternateNarrationNode = videoCanvas.locator("article.oh-game-canvas-node").filter({ hasText: "解说第 1 段" });
-  await alternateNarrationNode.waitFor({ state: "visible", timeout: 10_000 });
-  if (await alternateNarrationNode.evaluate((element) => (element as HTMLElement).style.left) === narrationLeftAfter) {
-    throw new Error("Video canvas positions leaked into another project.");
-  }
-  await videoProject.selectOption("smoke-recap");
-  await narrationNode.waitFor({ state: "visible", timeout: 10_000 });
-  if (await narrationNode.evaluate((element) => (element as HTMLElement).style.left) !== narrationLeftAfter) {
-    throw new Error("Video canvas did not restore the project's own node positions.");
-  }
+  const selectVideoProject = async (projectId: string): Promise<void> => {
+    await videoProject.click();
+    const listbox = videoStudio.getByRole("listbox", { name: "视频项目", exact: true });
+    await listbox.waitFor({ state: "visible", timeout: 10_000 });
+    await listbox.locator(`[role="option"][data-value="${projectId}"]`).click();
+  };
+  await selectVideoProject("smoke-recap-alt");
+  await page.waitForFunction(() => document.querySelector('.oh-video-studio [role="combobox"][aria-label="视频项目"]')?.getAttribute("data-value") === "smoke-recap-alt");
+  await videoStudio.locator("article.oh-video-script-segment").filter({ hasText: "另一个项目的解说。" }).waitFor({ state: "visible", timeout: 10_000 });
+  await timelineRail.waitFor({ state: "visible", timeout: 10_000 });
+  await selectVideoProject("smoke-recap");
+  await videoSegment.waitFor({ state: "visible", timeout: 10_000 });
   // Changing projects deliberately remounts VideoWorkspace. Establish a new
   // baseline before checking that tabs within this project preserve its player.
   await recapPlayer.evaluate((element) => {
@@ -166,7 +167,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
     source: await recapPlayer.getAttribute("src")
   };
   if (documentPlayerState.marker !== "tabs-preserved" || Math.abs(documentPlayerState.time - 0.75) > 0.2) {
-    throw new Error(`Preview/Canvas/Documents switching remounted or reset the video element: ${JSON.stringify(documentPlayerState)}`);
+    throw new Error(`Preview/Documents switching remounted or reset the video element: ${JSON.stringify(documentPlayerState)}`);
   }
   await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*尚未保存)?$/u }).click();
   await videoStudio.getByRole("button", { name: "编辑解说", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
@@ -315,9 +316,13 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
     throw new Error(`500px Video Studio clipped controls or broke its tab contract: ${JSON.stringify({ compactVideoAria, compactVideoOverflow, compactVideoBoxes })}`);
   }
   if (await videoChatToggle.isVisible()) throw new Error("500px Video Studio repeated the 制作/对话 switch with a Chat button.");
-  const [, compactVideoToolbar, compactVideoProject, compactVideoViews] = compactVideoBoxes;
-  if (!compactVideoToolbar || !compactVideoProject || !compactVideoViews || compactVideoToolbar.height > 110 || Math.abs(compactVideoProject.y + compactVideoProject.height / 2 - compactVideoViews.y - compactVideoViews.height / 2) > 4) {
-    throw new Error(`500px Video Studio stacked its project and view controls: ${JSON.stringify(compactVideoBoxes)}`);
+  const [, compactVideoToolbar, compactVideoProject, compactVideoViews, compactVideoSwitch] = compactVideoBoxes;
+  if (!compactVideoToolbar || !compactVideoProject || !compactVideoViews || !compactVideoSwitch
+    || compactVideoToolbar.height > 160
+    || compactVideoProject.width < 120
+    || compactVideoProject.y < compactVideoSwitch.y + compactVideoSwitch.height - 1
+    || compactVideoViews.y < compactVideoProject.y + compactVideoProject.height - 1) {
+    throw new Error(`500px Video Studio did not keep its clean 3-row compact toolbar layout: ${JSON.stringify(compactVideoBoxes)}`);
   }
   await compactVideoChatTab.focus();
   await compactVideoChatTab.press("Enter");
@@ -362,8 +367,9 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   await videoStudio.getByRole("button", { name: "制作详情", exact: true }).click();
   const videoDetails = page.getByRole("dialog", { name: "视频制作详情" });
   await videoDetails.waitFor({ state: "visible", timeout: 10_000 });
-  await videoDetails.locator("summary").filter({ hasText: "运行环境" }).click();
+  await videoDetails.locator("summary").filter({ hasText: "环境诊断（高级）" }).click();
   await videoDetails.getByLabel("视频运行环境").getByText(/^Python /u).waitFor({ state: "visible", timeout: 10_000 });
+  await videoDetails.locator("summary").filter({ hasText: "高级制作记录（JSON）" }).click();
   await videoDetails.getByRole("combobox", { name: "制作记录", exact: true }).selectOption("video-recaps/smoke-recap/work/recap_run_manifest.json");
   await videoDetails.getByText('"edit_mode": "cut"', { exact: false }).waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "video", 4);

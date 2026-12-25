@@ -155,8 +155,8 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`500px document mode made the project tree or editor unreadable: ${JSON.stringify({ compactFileTextWidth, compactHeaderWidth })}`);
   }
   await page.getByRole("button", { name: "收起项目文稿", exact: true }).click();
-  await page.getByRole("tab", { name: "生产", exact: true }).click();
-  await page.getByRole("button", { name: "镜头清单", exact: true }).click();
+  await dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true }).click();
+  await page.getByRole("tab", { name: "分镜", exact: true }).click();
   await page.locator(".oh-story-shot-card").first().waitFor({ state: "visible", timeout: 10_000 });
   const compactShotHeadingWidth = await page.getByRole("heading", { name: "攥紧的茶杯", exact: true }).first().evaluate((element) => element.getBoundingClientRect().width);
   const compactProductionOverflow = await page.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - document.documentElement.clientWidth);

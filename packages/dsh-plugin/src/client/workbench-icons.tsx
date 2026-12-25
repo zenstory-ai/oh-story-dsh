@@ -1,0 +1,118 @@
+import type { ReactNode } from "react";
+
+export interface WorkbenchIconProps {
+  readonly size?: number | undefined;
+  readonly className?: string | undefined;
+}
+
+function IconBase({ size = 15, className, children }: WorkbenchIconProps & { readonly children: ReactNode }) {
+  return <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    className={className}
+  >
+    {children}
+  </svg>;
+}
+
+/** Circular reload arrow matching DSH's 1.5px linear toolbar iconography. */
+export function RefreshIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M13.25 8a5.25 5.25 0 1 1-0.75-2.72" />
+    <path d="M12.5 2.5v2.78H9.72" />
+  </IconBase>;
+}
+
+/** Clean cross for dismissing panels, notices, and collapsing the workbench. */
+export function CloseIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5" />
+  </IconBase>;
+}
+
+/** Six-lobe settings cog aligned to DSH's 16x16 1.5px icon grid. */
+export function SettingsIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M8.15 1.33h-.3a1.33 1.33 0 0 0-1.33 1.33v.12a1.33 1.33 0 0 1-.67 1.15l-.29.17a1.33 1.33 0 0 1-1.33 0l-.1-.05a1.33 1.33 0 0 0-1.82.49l-.15.25a1.33 1.33 0 0 0 .49 1.82l.1.07a1.33 1.33 0 0 1 .67 1.15v.34a1.33 1.33 0 0 1-.67 1.16l-.1.06a1.33 1.33 0 0 0-.49 1.82l.15.25a1.33 1.33 0 0 0 1.82.49l.1-.05a1.33 1.33 0 0 1 1.33 0l.29.17a1.33 1.33 0 0 1 .67 1.15v.12a1.33 1.33 0 0 0 1.33 1.33h.3a1.33 1.33 0 0 0 1.33-1.33v-.12a1.33 1.33 0 0 1 .67-1.15l.29-.17a1.33 1.33 0 0 1 1.33 0l.1.05a1.33 1.33 0 0 0 1.82-.49l.15-.26a1.33 1.33 0 0 0-.49-1.82l-.1-.05a1.33 1.33 0 0 1-.67-1.16v-.33a1.33 1.33 0 0 1 .67-1.16l.1-.06a1.33 1.33 0 0 0 .49-1.82l-.15-.25a1.33 1.33 0 0 0-1.82-.49l-.1.05a1.33 1.33 0 0 1-1.33 0l-.29-.17a1.33 1.33 0 0 1-.67-1.15v-.12a1.33 1.33 0 0 0-1.33-1.33Z" />
+    <circle cx="8" cy="8" r="2" />
+  </IconBase>;
+}
+
+/** Left-sidebar toggle icon (PanelLeft) matching DSH's navigation chrome. */
+export function SidebarIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <rect x="2.25" y="2.75" width="11.5" height="10.5" rx="2" />
+    <path d="M6.25 2.75v10.5" />
+  </IconBase>;
+}
+
+/** Right-sidebar toggle icon (PanelRight), symmetrical mirror of SidebarIcon. */
+export function PanelRightIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <rect x="2.25" y="2.75" width="11.5" height="10.5" rx="2" />
+    <path d="M9.75 2.75v10.5" />
+  </IconBase>;
+}
+
+/** Minimal 24px 1.5px linear open-book & spark emblem for the Novel empty hero. */
+export function BookSparkIcon({ size = 24, className }: WorkbenchIconProps) {
+  return <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M2.75 7.5a1 1 0 0 1 1-1H8a3 3 0 0 1 3 3v10.25a2.25 2.25 0 0 0-2.25-2.25h-5a1 1 0 0 1-1-1V7.5Z" />
+    <path d="M11 9.5a3 3 0 0 1 3-3h.75" />
+    <path d="M19.25 11.5v5a1 1 0 0 1-1 1h-5A2.25 2.25 0 0 0 11 19.75" />
+    <path d="M18.75 2.75l.65 2.35 2.35.65-2.35.65-.65 2.35-.65-2.35-2.35-.65 2.35-.65.65-2.35Z" />
+  </svg>;
+}
+
+/** Minimal 24px 1.5px linear controller emblem for the Game empty state. */
+export function GameSparkIcon({ size = 24, className }: WorkbenchIconProps) {
+  return <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    className={className}
+  >
+    <rect x="3" y="6.5" width="18" height="11" rx="4.5" />
+    <path d="M8.5 10v4M6.5 12h4" />
+    <circle cx="15.25" cy="11" r=".9" fill="currentColor" stroke="none" />
+    <circle cx="17.5" cy="13" r=".9" fill="currentColor" stroke="none" />
+  </svg>;
+}
+
+/** Subtle downward chevron for dropdown triggers. */
+export function ChevronDownIcon({ size = 14, className }: WorkbenchIconProps) {
+  return <IconBase size={size} className={className}>
+    <path d="M4.25 6.25L8 10l3.75-3.75" />
+  </IconBase>;
+}
+
+/** Clean checkmark for active menu and listbox options. */
+export function CheckIcon({ size = 14, className }: WorkbenchIconProps) {
+  return <IconBase size={size} className={className}>
+    <path d="M3.5 8.5l3 3 6-6.5" />
+  </IconBase>;
+}

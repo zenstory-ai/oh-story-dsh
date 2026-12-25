@@ -3,122 +3,133 @@
 ## Source of truth
 
 Status: Active
-Date: 2026-11-17
-Surface: DSH 插件的短剧、游戏、视频工作台与共用工作台设置。
+Date: 2026-12-25
+Surface: DSH 插件的四合一创作工作台（小说、短剧、游戏、视频）与共用工作台设置。
 
-已采纳 DSH 浅色无限画布方案：流程顺手、主界面不堆技术参数、沿用原生 DSH 视觉风格；固定步骤向导与独立深色外壳均不采用。视觉参考来自 `drama-studio-demo/evidence/08-dsh-plugin-canvas.png`，现状基线为原生 DSH 上的 22 张场景截图。设计边界遵循 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 与[无限画布决策](.agents/notes/implemented/feature/2026-10-08-infinite-drama-canvas.md)。外部画布交互参考了公开文档（[即梦生成画布](https://jimeng.jianying.com/ai-tool/home?createTab=canvas)、[FLORA Canvas](https://docs.flora.ai/editor/canvas)、[Krea Nodes](https://www.krea.ai/blog/multiplayer-nodes)，仅看官方公开页面，未登录实测）。
+Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿用 DSH 宿主视觉语言（`--dsw-*` 设计系统）、原生会话流与主题切换；不另做独立品牌外壳、强制线性向导或第二套对话界面。设计边界遵循 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 与[无限画布决策](.agents/notes/implemented/feature/2026-10-08-infinite-drama-canvas.md)。
 
 ## Brand
 
-Oh Story 以 DSH 内置工作台的形式出现，直接复用 DSH 的主题、字体、按钮与会话导航。作品画面是视觉重心，操作栏保持熟悉、克制，不另做独立品牌外壳、强制阶段向导或第二套对话界面。
+作品画面与正文是视觉重心，操作栏保持熟悉、克制。折叠态仅在对话列右上角留一枚轻量启动芯片（`创作工作台`），不干预 DSH 原生会话布局；展开态完全跟随宿主浅色 / 深色主题、圆角尺度、字体与幽灵按钮风格。
 
 ## Product goals
 
-让创作者在同一空间里串看故事、角色、场景、镜头和已生成的媒体，随时对比版本并回到对话继续打磨：默认进入就能看清全局画布，切去文稿或原生 Chat 顺手，准备预览与实际跑完的媒体区分清楚。
+让创作者在同一 DSH 会话空间里完成小说写作、短剧制片、视频解说审看与互动游戏试玩：工作区里的本地文稿和媒体就是作品本身，右侧可按需展开原生 Chat 随时讨论改法与确认投产。
 
-不新增后台数据库、第二套 Agent Runtime、独立凭据库或重型剪辑器。短剧改版不影响小说、游戏、视频的既有流程。
+不新增后台数据库、第二套 Agent Runtime、独立凭据库或重型非线性剪辑器。
 
-## Personas and jobs
+## Native DSH Design System Alignment
 
-短剧与漫剧创作者：理清本集脉络、盯住跨镜人物与场景一致性、对比不同镜头版本、在原生 Chat 里讨论改法，并在核对预览后明确确认投产。
+> 以下为 Oh Story DSH 插件的视觉与交互单一事实源，后续所有工作台迭代必须遵守。
 
-## Information architecture
+### 1. Radius scale（与 DSH `0.3.0-rc.4` 宿主对齐）
 
-短剧采用按集隔离的工作区：工作台页卡、剧集切换、「制作 / 文稿」视图、可收起的文稿目录与原生 Chat。默认打开「制作」区的无限画布，直接读取并展示本集已有的五份 Markdown 文档与本地媒体；同区的「画布 / 素材 / 生成记录 / 成片」与辅助「镜头清单」从不同角度查看同一份项目文件，随时可跳回原文。
+- **小控件、按钮、下拉框与 `28×28` 图标按钮**：`var(--dsw-radius-sm, 8px)`（统一 `8px`，避免混用 `5px`/`6px`）。
+- **卡片、弹层、面板、媒体容器**：`var(--dsw-radius-md, 12px)`（统一 `12px`，避免混用 `8px`/`10px`）。
+- **分段切换容器（segmented tray）**：外框 `10px` 无描边浅底，内部选中胶囊 `7px`（配 `var(--dsw-shadow-lv1, 0 1px 2px rgb(0 0 0 / 8%))`）。
+- **全圆角 `999px`**：仅用于紧凑状态徽章（高度 `22px`，如阶段状态 pill、就绪/进行中标签）。
 
-四个工作台页卡旁统一提供「工作台设置」，通过复选框显示或隐藏小说、短剧、游戏、视频页卡（至少保留一项，支持一键「显示全部」）。修改即时生效，按当前浏览器的工作区保存；隐藏页卡不会删文件、停用 Skills、丢草稿或打断已挂载媒体。隐藏当前页卡时自动切到剩余第一项，启动识别与 Agent 文件跟随也不会重新翻出已隐藏页卡。收起整个工作台仍用顶栏 `×` 与角落浮动按钮，与页卡显隐互不干扰。
+### 2. Borderless-first chrome（去重边框化）
 
-设置面板同时说清模型与 API 的归属：对话模型与 Key 在 DSH 设置里管理；图片、视频、配音与配乐由各媒体供应商生成。短剧与视频「制作详情」按需展开单项编辑，密钥用密码框，模型名和地址用文本框。DSH 凭据服务保存的同名 Key 在各项目和模型间共享，且优先于启动环境变量。界面只展示状态和来源，编辑时不回填旧值。未加载凭据服务时提示在启动前设置环境变量（见 [#112](https://github.com/zenstory-ai/oh-story-dsh/issues/112)、`workbench-mode-tabs.tsx` 与 `workbench-presence.ts`）。
+- 顶栏与次级工具栏操作（`目录`、`对话`、`生成记录`、`制作详情`、`打开文件`、图标按钮）统一采用**无边框幽灵按钮**：默认 `border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); height: 28px;`，悬停呈现 `var(--dsw-alias-interactive-bg-hover)` 与主文字色，展开/激活态（`aria-expanded="true"` / `aria-pressed="true"`）呈现 `var(--dsw-alias-button-ghost-active-fill)`，绝不在顶栏堆叠方框套方框。
+- 左右面板开关统一对称设计：左侧文件目录开关使用 `[SidebarIcon] 目录`，右侧原生对话开关统一使用 `[PanelRightIcon] 对话`（保留无障碍 `aria-label` 与中文 `title`），替代中英混排的 `Chat` 与过长的 `文稿目录`。
+- 图标按钮（`.oh-workbench-icon-btn`、`.oh-workbench-settings-toggle`）统一为 `28px × 28px`、`border: 0`、`background: transparent`、`border-radius: var(--dsw-radius-sm, 8px)`。
+- 分段切换（`.oh-drama-workspace-views`、`.oh-video-tabs`、`.oh-game-tabs`、`.oh-story-editor-tabs`）使用无边框软底托盘（`background: var(--dsw-alias-bg-layer-1)`）+ 抬升激活态胶囊。
+- 卡片内部次要操作优先使用柔和底色（`--dsw-alias-bg-layer-1` / `var(--dsw-radius-sm, 8px)`）而非厚重边框矩形。
+
+### 3. Unified linear SVG iconography
+
+- 所有界面控件图标统一从 [`packages/dsh-plugin/src/client/workbench-icons.tsx`](packages/dsh-plugin/src/client/workbench-icons.tsx) 导出（或采用同规格内联 SVG）：`15–16px`（下拉箭头 `14px`）、`viewBox="0 0 16 16"`、`stroke="currentColor"`、`strokeWidth={1.5}`、`strokeLinecap="round"`、`strokeLinejoin="round"`、`fill="none"`、`aria-hidden="true"`。
+- 禁止使用原始 Unicode 字符充当界面 chrome 图标（禁用 `↻`、`×`、`⚙`、`⛶`、`◧`、`☰`、`↑`、`↓` 等），每个纯图标按钮必须保留清晰中文 `aria-label` 与 `title`。
+
+### 4. Theme-adaptive surfaces, selects & WCAG AA contrast
+
+- **字号层级**：主工具栏、分段页卡与主操作按钮统一 `13px`（对齐 DSH 宿主 `13–14px` chrome），次级元数据与状态信息 `12px`，避免拥挤的 `10–11px` 可点击控件。
+- **浅色模式自适应表面底色（防止白底套白底）**：在官方 DSH 浅色主题下，`--dsw-alias-bg-base` 与 `--dsw-alias-bg-layer-1/2/3` 实测均为 `#ffffff`。因此分段托盘（`.oh-drama-workspace-views`、`.oh-video-tabs`、`.oh-game-tabs`、`.oh-story-editor-tabs`）、静默次级按钮底色、轨道槽底色与骨架屏不可依赖 `bg-layer-1` 与 `bg-base` 的色差，必须使用基于前景文字色的透明混色令牌：
+  - `--os-surface-subtle` / `--video-surface-subtle`: `color-mix(in srgb, var(--dsw-alias-label-primary) 5.5%, transparent)`
+  - `--os-surface-hover`: `color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent)`
+  确保在浅色与深色两种主题下都能自动呈现柔和、清晰的层次感。
+- **语义状态文字对比度（全主题 WCAG AA `>= 4.6:1`）**：
+  - 浅色模式下的成功/警告/错误状态文字（如 `● 已生成`、`● 待写提示词`、阶段胶囊、保留原声标签）不可直接使用亮绿/亮黄原色导致白底发灰，统一经 `color-mix` 与 `--dsw-alias-label-primary` 调和（成功 60%、警告 55%、错误 88%），保证浅/深主题均达到 `>= 4.6:1`。
+  - 深色模式下亮蓝强调色（如 `#7AAAFF`）不可直接承载纯白文字；白字实心主按钮、激活时间轴块与未保存强调态必须使用深调安全色变量（`--os-accent-solid`、`--video-accent-fill`、`--video-success-fill`），保证对比度 `>= 4.5:1`。
+- **`WorkbenchSelect` 原生风格弹层选择器**：顶栏剧集/视频项目/游戏项目切换统一采用 [`packages/dsh-plugin/src/client/workbench-select.tsx`](packages/dsh-plugin/src/client/workbench-select.tsx) 替代浏览器原生 `<select>`：`30px` 高度 / `8px` 圆角 `role="combobox"` 触发器（含 `ChevronDownIcon`）、`12px` 圆角浮动 `role="listbox"` 菜单（`var(--dsw-shadow-lv2)` + 轻边框）、选中态 `CheckIcon` 对勾、支持分组与尾部动作项（如 `+ 新建视频项目`）、完整键盘导航（`ArrowUp/Down/Home/End/Escape`）与点外关闭；外层统一用 `<div>` 包裹（避免 `<label>` 转发点击导致弹层二次触发）。
+- **骨架加载与桌面端窗口避让**：加载态（`.oh-loading-state`）基于 `--os-surface-subtle` 提供柔和骨架闪烁反馈，并遵循 `prefers-reduced-motion: reduce`；macOS 桌面端（`html[data-platform="darwin"]`）感知 `--dsh-frame-leading-clearance` / `--dsh-frame-top-clearance`，防止折叠态顶栏元素与红绿灯控制按钮碰撞。
+
+### 5. Unified 4-workbench `46px` horizontal toolbar contract
+
+四个工作台共享同一套 `46px` 吸顶横向顶栏骨架，从左到右按固定语义排布：
+
+```text
+[Mode Switcher ▾ + Settings]  [Context / Object]  [Primary Tabs]  ...  [目录 / 制作详情]  [对话]  [Refresh]  [Collapse]
+```
+
+| 工作台 | Context / Object | Primary Tabs | Auxiliary | 对话栏默认态 |
+| --- | --- | --- | --- | --- |
+| **小说 (`story`)** | 当前文件名 + 字数（静默元信息） | （编辑器次级栏 `预览 \| 源码`） | `目录`（`SidebarIcon`，无小说文件时自动隐藏） | 默认展开（`PanelRightIcon` + `对话`，可一键收起） |
+| **短剧 (`drama`)** | 剧集下拉选择器 | `制作 \| 文稿` | `目录`（`SidebarIcon`） | 默认收起（`PanelRightIcon` + `对话`，按需展开） |
+| **视频 (`video`)** | 视频项目下拉 + 阶段胶囊 | `预览 \| 文稿` | `制作详情` | 默认收起（`PanelRightIcon` + `对话`，按需展开） |
+| **游戏 (`game`)** | 游戏项目下拉（空态隐藏） | `试玩 \| 文稿` | — | 默认展开（`PanelRightIcon` + `对话`，可一键收起） |
+
+- **极简空状态与零开发者黑话**：四个工作台空态统一采用极简四元素构图（48px 无边框线性图标 + 一句标题 + 一行短副标题 + 唯一主操作按钮），不堆砌多行说明或多排模板按钮；空目录栏、空编辑器顶栏与单选项下拉框自动隐藏，绝不向创作者暴露 `/story` 等斜杠命令；环境路径、Python/CLI 版本与原始 JSON 诊断统一默认折叠在「环境与开发诊断 / 高级制作记录」内，不干扰日常创作主流程。
+- **工作台显隐设置**：模式切换器旁的设置图标打开原生模态 `<dialog>`，通过复选框控制四个工作台页卡的显示与隐藏（至少保留一项，支持「显示全部」，按浏览器内工作区路径持久化）；隐藏页卡不删文件、不停用 Skills、不丢草稿。
 
 ## Design principles
 
-- 工作区里的本地文稿和媒体文件就是作品本身，画布直接读取并展示。
-- 画布卡片坐标与缩放视野只作为按集隔离的会话界面状态保存。
-- 卡片就地提供准备入口，选中后浮出关联操作；优先展示角色/镜头名、媒体画面与下一步动作，内部 ID 收进详情。
-- 付费媒体一律先在对话里生成参数预览，经创作者明确确认后才真正调用外部接口，画布点击本身不算确认。
-- 原生 Chat 与输入框始终保持挂载，收起只改布局宽度，带上下文进对话时绝不覆盖已有输入草稿与附件。
+- **文件即真相**：工作区里的本地 Markdown、JSON 与媒体文件就是作品本身，界面只是实时投影；所有编辑走共享缓冲区与 CAS 版本号原子保存。
+- **按需展开原生 Chat**：DSH 原生 Chat 与 Composer 始终保持挂载，收起只改布局列宽（`data-oh-*-chat="open|closed"`）；带上下文去 Chat 时绝不覆盖已有草稿与附件。
+- **审慎投产与版本保留**：付费媒体生成先在对话里确认参数，不因误点直接扣费；视频与游戏新版本构建完成后由创作者主动点击「载入新版本」，避免打断当前试玩或审片进度。
 
-## Visual language
+## Novel workspace (`story`)
 
-直接沿用 DSH 的 `--dsw-*` 主题变量，浅色与深色模式随 DSH 同步切换：细点阵画布、DSH 底色卡片、品牌蓝选中框、轻边框、6–10px 圆角与系统默认字体。卡片只展示项目真实媒体，不打包原型演示剧情或占位图；技术 ID 与源文件路径收在按需展开的详情里。
+Status: Active。围绕小说项目目录与正文 / 大纲 / 设定 / 追踪文稿提供专注写作与 AI 协同体验（Plan A 统一顶栏架构）。
 
-## Components
+- **统一 `46px` 顶栏（`.oh-story-workspace-toolbar`）**：横跨文件树与编辑器上方（`grid-column: 1 / 3; grid-row: 1;`），内置 `[小说 ▾ + 设置]`、当前文件名与字数静默提示、以及右侧 `[目录] [对话] [刷新] [收起]`。取消旧版侧栏顶部的重复品牌头、折叠态二次导航与独立窄屏栏。
+- **极简空状态引导**：当工作区尚无小说文件时（`data-empty-story="true"`），自动折叠空侧栏并隐藏顶栏 `目录` 开关与空编辑器顶栏，居中呈现 `.oh-story-create-empty`（`BookSparkIcon` + 一句标题 + 一行简介 + 唯一主按钮 `和 AI 聊聊新故事`），不出现 `/story` 命令提示或多余按钮。
+- **可收起原生对话与目录**：有小说文件时默认三栏（目录 + 正文 + 原生对话）保持开箱协同；点击 `对话` 可一键收起右侧对话列，让正文与大纲获得完整横向阅读与写作宽度；点击 `目录` 在宽屏切换侧栏折叠、在窄屏（`< 620px`）开关抽屉覆盖层。
+- **纯净文件树与编辑栏**：`.oh-story-tree` 仅保留错误/元数据提示与 `<nav aria-label="小说项目文件">`；`.oh-story-editor > header` 仅保留路径面包屑、章节上一章/下一章切换、字数、`预览 | 源码` 分段页卡与脏态 `保存` 按钮。
+- **实时跟随与草稿保护**：Agent 流式写文件时编辑器实时预览增量；若创作者正聚焦本地未保存草稿，自动跟随仅在文件树打标而不抢走焦点；磁盘外部改动触发冲突提醒与二次确认覆盖。
 
-短剧顶栏、剧集下拉、文稿目录开关、原生 Chat 开关、故事/素材/镜头节点卡、真实图片与视频预览及版本切换条、语义连线、底部选中操作条、缩放与适应控件、生成记录、制作详情及成片顺序面板。
+## Drama workspace (`drama`)
+
+Status: Active。围绕 `剧集/<EP>/` 与 `交付/` 提供按集隔离的短剧制片工作台。
+
+- **顶栏与二级制片栏**：顶栏提供 `[短剧 ▾ + 设置]`、剧集选择、`制作 | 文稿` 切换与 `[目录] [对话] [刷新] [收起]`；`制作` 视图内嵌 `36px` 二级栏，提供 **`概况 / 设定 / 分镜 / 成片 / 画布`** 五个核心视图，右侧常驻 `生成记录` 计数徽章与内联 `制作详情` 弹层（底层环境诊断默认折叠）。
+- **概况（Overview）**：展示最新成片/首图舞台（徽章固定左上角，不遮挡原生 `<video>` 进度条）、剧集主信息、四阶段进度跳转列表、分镜缩略网格、场次脉络与视觉设定卡片，并通过容器查询（`@container`）在 Chat 展开时自适应重排。
+- **设定（Assets）与分镜（Shots）**：人物/状态三视图采用 `object-fit: contain` 居中展示，确保全身与右侧特写完整不裁切；清理原始 Markdown 语法噪声；分镜卡使用 16:9 画面并与 `VersionStrip` 选中态实时同步；已有素材的次要动作采用柔和 `重新生成` 样式。
+- **成片（Sequence）**：居中 16:9 成片播放器 + 多轨时间轴（镜头 / 字幕 / 音频，`26px` 轨道高度、`20px` 标尺与下方起始的 `2px` 播放头），点击时间轴块可联动定位 `<video>` 与下方镜头序列，排序按钮使用 `1.5px` SVG 箭头图标。
+- **无限画布（Canvas）**：浅色点阵画布展示故事、视觉设定与分镜节点连线，节点坐标与缩放视野按集保存在会话状态中；支持键盘选中、回车跳原文与按需滤镜。
+- **文稿模式**：点击顶栏 `文稿` 进入纯 Markdown / JSONL 阅读与源码编辑，编辑器内不再重复显示多余的 `生产` 页卡。
+
+## Video workspace (`video`)
+
+Status: Active。正式 `VideoStudio` 围绕 `video-recaps/<project>/` 提供 **`预览 / 文稿`** 两视图与原生 Chat 联动。
+
+- **统一 `46px` 顶栏**：左侧 `[视频 ▾ + 设置]` + 项目下拉与紧贴其旁的阶段胶囊（如 `成片已就绪`），右侧 `预览 | 文稿` 分段页卡、`制作详情`、`Chat`、刷新与收起按钮（全部对齐 `28–30px` 无边框幽灵控件与 `1.5px` SVG 图标）。
+- **预览舞台与互动时间轴**：支持 `成片 / 剪后画面 / 原片` 切换；舞台栏提供 `解说稿`、`讨论当前画面`、`导出视频` 与 SVG 全屏切换；底部内置互动时间轴（`VideoTimelineRail`，`26px` 轨道、独立无裁切播放头轨道层、自动隐藏零计数图例、深色模式 WCAG AA 高对比度激活块），与右侧分段解说稿卡片联动跳转。
+- **原片时间轴换算与原地同步**：剪辑模式下依据已校验映射（如 `clip_plan_validated.json`）换算原片时间点，缺失或跨多段时如实禁用跳转；`narration.json` 更新时原地同步解说侧栏而不重挂载 `<video>`，仅当视频文件本身更新时提示手动「载入新版本」。
+- **文稿区与响应式**：文稿区支持逐段改写解说词与结构化阅读计划网格；窄屏（`<= 580px`）自动切为三行紧凑顶栏与 `制作 / 对话` 切换，保持零横向溢出。
+
+## Game workspace (`game`)
+
+Status: Active。正式 `GameStudio` 围绕 `game-adaptations/<project>/` 提供 **`试玩 / 文稿`** 两视图与原生 Chat 联动。
+
+- **统一 `46px` 顶栏**：有项目时展示 `[游戏 ▾ + 设置]`、项目下拉、`试玩 | 文稿` 与 `[Chat] [刷新] [收起]`；无项目空状态自动隐藏无意义下拉框，直接引导用自然语言聊玩法想法。
+- **沙箱试玩（`GamePreview`）**：双回环隔离沙箱 iframe 试玩，支持桌面 / 手机（9:19.5）视口切换、手动刷新（SVG 图标）、运行期错误捕获与一键带去 Chat 修复、全屏切换；后台构建新版本期间不打断当前试玩，完成后提示手动「载入新版本」。
+- **文稿区（`GameDocuments`）**：按创作含义组织项目文稿的预览与源码编辑，共享缓冲区与 CAS 原子保存。
 
 ## Accessibility
 
-工具栏采用标准按钮、下拉框与 `tablist`，键盘焦点清晰可见；画布节点支持键盘选中、回车打开原文、方向键微调位置，画布支持键盘平移与按钮缩放/适应，视频使用浏览器原生播放控件，拖拽热区不遮挡内部按钮与播放器控件。
+- 工具栏统一使用标准 `<button>`、`<select>`、`role="tablist"` 与 `role="menu"`（`menuitemradio`），键盘焦点清晰可见。
+- 模式切换下拉支持 `ArrowDown` / `ArrowUp` / `Home` / `End` / `Escape`；分段页卡支持方向键与 `Home` / `End`；「工作台设置」使用原生 `<dialog>` 并防止框内拖选文本滑到遮罩时误关。
+- 窄屏 `文稿 / 对话` 与 `制作 / 对话` 使用 `role="group"` + `aria-pressed`，保持 DSH 原生 Chat 根节点语义不被插件改写。
+- 所有纯图标按钮（刷新、收起、设置、关闭、排序）具备完整中文 `aria-label`，SVG 图标标 `aria-hidden="true"`。
 
-「工作台设置」使用原生模态 `<dialog>`、带标签复选框与关闭按钮：`Escape` 关闭并将焦点退回当前可见的设置按钮；页卡栏方向键与 `Home` / `End` 只在可见页卡间移动；仅剩最后一个可见页卡时禁用取消勾选。窄屏下弹窗在视口内纵向滚动。
+## Implementation constraints & architectural boundaries
 
-## Responsive behavior
-
-桌面端以画布为主，文稿目录和原生 Chat 按需展开；窄屏下画布与 Chat 作为同一会话内可切换的两块面板，保证输入框和投产确认随时可点。其他工作台的响应式断点保持不变。
-
-## Interaction states
-
-覆盖加载中、仅有剧本尚无分镜、尚无媒体、已有图片/视频、多版本切换、未配供应商 Key、文档断链提醒、等待确认、生成中、已取消、状态待核对、本地草稿冲突与跨集切换。只有工作区实际保存到文件并关联上的媒体才显示为生成完成。
-
-## Content voice
-
-主界面统一使用「故事、角色、场景、镜头、画面、视频、版本、生成记录、制作详情」等日常创作词汇，不在主按钮上堆供应商参数、Python 路径或任务 UUID。由于当前 DSH 仅开放 `conversation.send(text)`，发往对话的完整预检指令原样保留在原生 Chat 中，工作台卡片只展示简明状态。
-
-## Implementation constraints
-
-基于 React 18 与 DSH 官方 Browser 插槽实现，复用 Session Store、`ConversationController` 与既有媒体路由，不加第三方依赖，不改固定上游知识资产。通过定向单测、`pnpm verify` 与隔离官方 DSH Web 的打包 Chrome 集成测试验证。
-
-## Game workspace
-
-Status: Active。正式插件围绕 `game-adaptations/<project>/` 提供「试玩 / 创作画布 / 文稿」，不打包原型演示剧情与图片。
-
-### Evidence and jobs
-
-`GamePreview` 提供独立沙箱 iframe 试玩、手动载入新版本、全屏切换与进度保留；项目文件结构遵循上游 NovelToGame 契约（简报、原著拆解、概念、玩法设计、美术方向、构建产物与独立 QA 记录），不另建数据库。界面布局参考了 [GDevelop](https://wiki.gdevelop.io/gdevelop5/interface/)、[Twine](https://www.twinery.org/cookbook/introduction/twine2_passages_view.html) 与 [Inky](https://github.com/inkle/inky) 的公开文档（多视角观察、节点连线与边改边玩，未登录实测）。
-
-### Navigation and canvas
-
-- 顶栏提供「试玩 / 创作画布 / 文稿」三项切换。已有可玩构建时默认展开大面积试玩；切到创作画布时自动收起右侧 Chat，给原著依据、世界观、角色、玩法、美术和试玩入口留足视野。
-- 画布自由表达内容关联，不做成强制线性关卡向导。节点直接对应已有 Markdown 文稿（及其中明确小节）与真实 `build/app/` 构建，节点坐标和缩放视野保存在当前会话状态里。
-- 首次打开画布自动居中取景，之后保留用户调整过的位置；文稿导航显示直观中文标题，底层相对路径收在折叠详情里。
-- 桌面端左侧试玩、右侧原生 Chat 并排且可收起 Chat；窄屏下由顶栏「制作 / 对话」单选切换，试玩 iframe 与 Chat 均保持挂载不重载。
-
-### Iteration and feedback
-
-围绕「试玩 → 聊改法 → 再试玩」循环运转：试玩反馈直接发进原生 Chat，不再单设笔记接口；工程里已有的 `PLAYTEST_NOTES.md` 作为普通文件放在「更多项目文件」中查看编辑。带选中内容去 Chat 时保留输入框原有草稿。项目名称统一由顶栏下拉框展示，试玩区不再重复标题。
-
-Agent 重新构建期间，左侧继续运行旧版可玩画面；新版就绪后仅提示「新的试玩版本已准备好」，由创作者主动点击「载入新版本」，避免自动刷新冲掉试玩进度。
-
-自动化 QA 继续由后台 `/game-qa` 与 `qa/verification.json` 承担，主界面不设 QA 页卡、通过率徽章或评分卡。尚无游戏工程时直接用日常语言聊想法，不把命令行或目录结构摆上空状态首页。
-
-### Prototype and implementation boundaries
-
-早期静态原型（`game-studio-demo/dist/`，《青石巷来信》）仅用于确认版式与交互关系，其本地模拟对话和跳场消息不进入正式包。正式插件完全接入 DSH 原生 Chat、文件读写、CAS 版本校验与双回环地址隔离沙箱；在没有通用运行时通信协议前，不假定任意网页游戏都能上报当前场景或外部跳关。
-
-## Video workspace
-
-Status: Active。正式 `VideoStudio` 围绕 `video-recaps/<project>/` 提供「预览 / 创作画布 / 文稿」并与原生 Chat 联动。
-
-### Evidence and jobs
-
-创作者的核心工作是边看成片边顺解说词、核对保留的原片台词、跳回原片确认画面，再把修改意见带回当前 DSH 会话。交互设计参考了 [Descript](https://www.descript.com/transcription)、[Premiere 文本剪辑](https://helpx.adobe.com/premiere/desktop/edit-projects/edit-video-using-text-based-editing/overview-of-text-based-editing.html)、[CapCut 文稿剪辑](https://www.capcut.com/tools/video-transcript-editing) 与 [Frame.io](https://helpx.adobe.com/premiere/desktop/collaborate-with-others/share-for-review-using-frame-io/add-comments-on-shared-projects.html) 的公开说明（未登录实测）。
-
-### Navigation and canvas
-
-- 主视图切换为「预览 / 创作画布 / 文稿」。默认突出播放器与分段解说稿；桌面端展开原生 Chat 时自动收起解说侧栏，窄屏下统一由「制作 / 对话」切换面板。
-- 预览区支持切换「成片 / 剪后画面 / 原片」，版本栏直接放置「解说稿」「讨论当前画面」「导出视频」与全屏按钮，不叠多余标题栏，仅在后台制作中或核对片段区间时显示简短状态提示。分段列表区分旁白与保留原声，不扩成多轨时间线，也不伪造音频波形或逐字时间轴。
-- 创作画布把核心悬念、原片依据、开场钩子、转折、情绪落点、保留原声和成片预览连成关系图，共用游戏画布交互引擎，双击即可定位播放或打开对应文稿。
-- 文稿区按创作含义整理「解说稿 / 故事与表达 / 当前成片字幕」等文档，底层运行清单与环境自检收进「制作详情」弹窗；空项目首页引导讨论素材和讲法，不拿环境安装步骤当首页。
-
-### Timing and iteration
-
-输出成片与原片分属两套时间轴：剪辑模式下 `narration.json` 记录的是成片时间，跳回原片必须依据 `clip_plan_validated.json` 等已校验映射按区间重叠换算；遇到时间基准未知、一段跨多处原片或映射缺失时禁用原片跳转并如实提示，绝不硬凑假时间点。
-
-点击任意解说段或「讨论当前画面」可把当前版本、时间区间和文本带去原生 Chat（保留输入框已有草稿）。在文稿区逐段改写解说词只更新 `narration.json` 对应字段的文字，保留原有起止时间与其他元数据，走共享缓冲区与 CAS 原子保存；改完文字标为草稿，不会自动重跑配音或替换正在播放的视频，新成片生成后同样由创作者手动点击「载入新版本」。外挂字幕下载与硬字幕烧录分开表述，不把界面文字预览暗示成已烧进视频画面。
-
-### Prototype and implementation boundaries
-
-早期本地原型（`video-studio-demo/`）仅作交互审阅，不随包分发。正式插件复用 DSH 原生会话、受限文件与字节流媒体路由、权限审批及并发写保护；播放器在切去画布或文稿时自动暂停但保持挂载，切回继续查看。
+- **宿主插槽边界（`shell.overlay` vs `rightbar.session`）**：Oh Story 以 `shell.overlay` 挂载会话级多栏主工作台（文件树 / 创作舞台 / 编辑器与原生 Chat 并排），以获得完整视口宽度与零重挂载 Chat 布局控制；DSH 官方 `rightbar.session` 插槽定位于窄幅辅助侧边栏（如子 Agent 轨迹、辅助检查器），不适合承载多轨时间轴、无限画布与 16:9 视频/游戏主舞台。未来若新增轻量会话级附属工具再评估接入 `rightbar.session`。
+- **断线重连静默同步（`connection/reset`）**：客户端 `apply()` 扩展 `@deepseek-ai/cordis` 的 `connection/reset` 事件并在当前插件实例内广播，触发已挂载工作台静默刷新工作区文件与媒体状态（不闪烁加载态、不覆盖未保存本地草稿）。
+- **样式预算与未来 CSS Modules 拆分路径**：当前遵循 React 18 与 DSH 单注册表样式注入契约（总样式表严格控制在 `200 KB` 发布预算内，使用 `oh-*` 前缀隔离）。后续随工作台进一步演进，计划按工作台域逐步拆分为独立 CSS Modules（`story.module.css`、`drama.module.css`、`video.module.css`、`game.module.css` + 共享 `tokens.css`）以消除全局选择器的跨工作台耦合。
+- **零外部 UI 依赖与验证闭环**：复用 Session Store、`ConversationController` 与既有文件/媒体路由，不加第三方图标库或 UI 框架依赖，不改固定上游知识资产；通过定向 Vitest 单测、`pnpm verify`（含 `eslint --max-warnings=0`、`tsc`、CSS 契约与多宿主检查）及打包 Chrome 的原生 DSH 集成测试验证。
 
 ## Open questions
 

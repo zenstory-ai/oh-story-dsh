@@ -1,6 +1,7 @@
 /** The short-drama workbench: canvas, documents, the Chat tail across resizes, and production tasks against running Turns. */
 import { cp, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { Locator } from "@playwright/test";
 
 import { dshFetch, rpc } from "../../native-dsh-helpers.js";
 import {
@@ -42,6 +43,15 @@ import {
 import { browserScenario } from "../harness.js";
 import { fixtureModel, type SmokeWorld } from "../world.js";
 
+async function selectPopoverOption(trigger: Locator, value: string): Promise<void> {
+  if (await trigger.getAttribute("data-value") === value) return;
+  await trigger.click();
+  const label = await trigger.getAttribute("aria-label");
+  const listbox = label === null ? trigger.page().getByRole("listbox") : trigger.page().getByRole("listbox", { name: label, exact: true });
+  await listbox.waitFor({ state: "visible", timeout: 10_000 });
+  await listbox.locator(`[role="option"][data-value=${JSON.stringify(value)}]`).click();
+}
+
 export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, scope) => {
   const { origin } = world;
   const s = await world.sessions();
@@ -68,8 +78,8 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await dramaScroller.waitFor({ state: "attached", timeout: 10_000 });
   await nativeDramaChat.waitFor({ state: "attached", timeout: 10_000 });
   await nativeDramaChat.evaluate((element) => { element.dataset.nativeSmokeMount = "persistent"; });
-  if (!world.useRealDeepSeek && await page.getByRole("button", { name: "镜头清单", exact: true }).getAttribute("aria-pressed") !== "true") {
-    throw new Error("The explicit Agent focus_target intent did not open its requested shot-list auxiliary view.");
+  if (!world.useRealDeepSeek && await productionTabs.getByRole("tab", { name: "分镜", exact: true }).getAttribute("aria-selected") !== "true") {
+    throw new Error("The explicit Agent focus_target intent did not open its requested shots tab.");
   }
   if (!world.useRealDeepSeek && await page.locator(".oh-story-shot-card").filter({ hasText: productionIntentArgs.targetId }).first().getAttribute("data-selected") === null) {
     throw new Error("Agent production intent did not focus the requested semantic shot target.");
@@ -77,25 +87,33 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true }).click();
   const closedCanvasBox = await page.locator(".oh-story-production").boundingBox();
   if (await dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true }).getAttribute("aria-selected") !== "true"
-    || await episodeSelector.inputValue() !== "剧集/EP001"
+    || await episodeSelector.getAttribute("data-value") !== "剧集/EP001"
     || await dramaTreeShell.getAttribute("aria-hidden") !== "true"
     || await page.getByRole("button", { name: "展开项目文稿", exact: true }).getAttribute("aria-expanded") !== "false"
     || await page.getByRole("button", { name: "展开原生 Chat", exact: true }).getAttribute("aria-expanded") !== "false"
-    || await productionTabs.getByRole("tab").allTextContents().then((labels) => JSON.stringify(labels) !== JSON.stringify(["画布", "素材", "生成记录", "成片"]))
-    || await productionTabs.getByRole("tab", { name: "画布", exact: true }).getAttribute("aria-selected") !== "true"
-    || await page.locator(".oh-story-canvas article").count() < 12
-    || await page.locator(".oh-story-canvas img.oh-story-media-preview").count() < 1
-    || await page.locator(".oh-story-canvas video.oh-story-media-preview").count() < 1
+    || await productionTabs.getByRole("tab").allTextContents().then((labels) => JSON.stringify(labels) !== JSON.stringify(["概况", "设定", "分镜", "成片", "画布"]))
+    || await productionTabs.getByRole("tab", { name: "概况", exact: true }).getAttribute("aria-selected") !== "true"
+    || await page.locator(".oh-drama-overview").count() !== 1
+    || await page.locator(".oh-drama-stage-row").count() !== 5
     || closedCanvasBox === null) {
-    throw new Error("Drama did not open on the real episode canvas with files and native Chat collapsed.");
+    throw new Error("Drama did not open on the redesigned episode Overview with files and native Chat collapsed.");
   }
-  await captureDramaEvidence(page, "01-default-canvas");
-  await episodeSelector.selectOption("剧集/EP002");
+  await captureDramaEvidence(page, "01-default-overview");
+  await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
+  if (await page.locator(".oh-story-canvas article").count() < 12
+    || await page.locator(".oh-story-canvas img.oh-story-media-preview").count() < 1
+    || await page.locator(".oh-story-canvas video.oh-story-media-preview").count() < 1) {
+    throw new Error("Drama canvas tab did not project real episode cards and workspace media.");
+  }
+  await selectPopoverOption(episodeSelector, "剧集/EP002");
+  await page.locator(".oh-drama-overview").waitFor({ state: "visible", timeout: 10_000 });
+  await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
   await page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP002-001"]').waitFor({ state: "visible", timeout: 10_000 });
   if (await page.locator(".oh-story-canvas .oh-story-media-preview").count() !== 0) {
     throw new Error("The episode selector leaked EP001 media into the EP002 canvas.");
   }
-  await episodeSelector.selectOption("剧集/EP001");
+  await selectPopoverOption(episodeSelector, "剧集/EP001");
+  await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
   await page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP001-001"]').waitFor({ state: "visible", timeout: 10_000 });
 
   await page.getByRole("button", { name: "展开原生 Chat", exact: true }).click();
@@ -130,12 +148,12 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   if (await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).getAttribute("aria-selected") !== "true") {
     throw new Error("Opening a drama file did not switch from canvas to the document workspace.");
   }
-  await episodeSelector.selectOption("剧集/EP002");
-  await page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP002-001"]').waitFor({ state: "visible", timeout: 10_000 });
+  await selectPopoverOption(episodeSelector, "剧集/EP002");
+  await page.locator(".oh-drama-overview").waitFor({ state: "visible", timeout: 10_000 });
   if (await page.locator(".oh-story-editor-path").getAttribute("title") !== "剧集/EP001/剧本.md") {
     throw new Error("Selecting an episode replaced the independently selected document.");
   }
-  await episodeSelector.selectOption("剧集/EP001");
+  await selectPopoverOption(episodeSelector, "剧集/EP001");
   await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   await page.getByRole("tab", { name: "预览", exact: true }).click();
   await page.getByRole("article", { name: "剧集/EP001/剧本.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
@@ -268,14 +286,14 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await selectFile(page, "剧集/EP001/分镜.md");
   await page.getByRole("article", { name: "剧集/EP001/分镜.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "drama", 3);
-  const productionTab = page.getByRole("tab", { name: "生产", exact: true });
+  const productionTab = dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true });
   await productionTab.click();
   await productionTabs.waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("button", { name: "镜头清单", exact: true }).click();
+  await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
   if (await page.locator(".oh-story-shot-card").count() !== 22
     || await page.locator(".oh-story-shot-card img.oh-story-media-preview").count() < 1
     || await page.locator(".oh-story-shot-card video.oh-story-media-preview").count() < 1
-    || await productionTabs.getByRole("tab").allTextContents().then((labels) => JSON.stringify(labels) !== JSON.stringify(["画布", "素材", "生成记录", "成片"]))) {
+    || await productionTabs.getByRole("tab").allTextContents().then((labels) => JSON.stringify(labels) !== JSON.stringify(["概况", "设定", "分镜", "成片", "画布"]))) {
     throw new Error("Production shot board did not project the creator-first documents and DSH workspace media.");
   }
   // Bring the lazy first keyframe into view and await decode before measuring, so this asserts
@@ -308,8 +326,11 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await firstShotVersions.first().click();
   if (await firstShotVersions.first().getAttribute("data-selected") === null) throw new Error("Production version selection did not update the Session projection.");
   await page.locator(".oh-story-shot-card").first().locator("h3").click();
-  await productionTabs.getByRole("tab", { name: "素材", exact: true }).click();
+  await productionTabs.getByRole("tab", { name: "设定", exact: true }).click();
   if (await page.locator(".oh-story-asset-card").count() < 6) throw new Error("Production asset board omitted creator-facing assets.");
+  if (await page.locator('.oh-story-asset-card[aria-label="素材 江晨"]').count() !== 0) {
+    throw new Error("Production asset board duplicated 江晨 alongside 江晨角色板.");
+  }
   if (await page.locator(".oh-story-media-library-grid > article").count() !== 3) {
     throw new Error("Project media library did not expose the three realistic workspace results.");
   }
@@ -390,7 +411,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     return rect.left >= box.x - 1 && rect.right <= box.x + box.width + 1;
   }), canvasBox);
   if (!framedNodes) throw new Error("Canvas fit did not frame every node after panning and zooming.");
-  await page.getByRole("button", { name: "镜头清单", exact: true }).click();
+  await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
   await page.locator(".oh-story-shot-card").first().getByRole("button", { name: "周薄森角色板", exact: true }).click();
   await page.getByRole("textbox", { name: "剧集/EP001/图片提示词.md" }).waitFor({ state: "visible", timeout: 10_000 });
   await selectFile(page, "剧集/EP001/分镜.md");
@@ -403,7 +424,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
     await page.getByRole("button", { name: "适应", exact: true }).click();
     const firstShotCanvasNode = page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP001-001"]');
-    await firstShotCanvasNode.getByRole("button", { name: "准备关键帧", exact: true }).click();
+    await firstShotCanvasNode.getByRole("button", { name: "重新生成关键帧", exact: true }).click();
     await firstShotCanvasNode.locator(".oh-story-canvas-node-meta").getByText("等待确认", { exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
     await page.getByRole("button", { name: "收起原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
@@ -424,7 +445,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
       || await nativeDramaChat.getAttribute("data-native-smoke-mount") !== "persistent") {
       throw new Error("Preparing production left the canvas or remounted native Chat.");
     }
-    await productionTabs.getByRole("tab", { name: "生成记录", exact: true }).click();
+    await page.locator(".oh-story-tasks-trigger").click();
     await page.locator(".oh-story-task-board article").first().waitFor({ state: "visible", timeout: 10_000 });
     await page.locator(SESSION_SLOT).getByText("/short-drama-produce", { exact: false }).last()
       .waitFor({ state: "visible", timeout: 20_000 });
@@ -439,13 +460,13 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     // so 「停止当前生成」 and the queue are asserted against a Turn that is really running.
     const beforeShotTwo = await latestSeq(origin, s.dramaSession);
     mock.hold("production");
-    await page.getByRole("button", { name: "镜头清单", exact: true }).click();
-    await shotCards.nth(1).getByRole("button", { name: "准备关键帧", exact: true }).click();
+    await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
+    await shotCards.nth(1).getByRole("button", { name: "生成关键帧", exact: true }).click();
     const runningQueueRemovalTask = taskFor("SHOT-EP001-002");
     await runningQueueRemovalTask.getByRole("button", { name: "停止当前生成", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
-    await page.getByRole("button", { name: "镜头清单", exact: true }).click();
-    await shotCards.nth(2).getByRole("button", { name: "准备关键帧", exact: true }).click();
+    await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
+    await shotCards.nth(2).getByRole("button", { name: "生成关键帧", exact: true }).click();
     const removedQueuedTask = taskFor("SHOT-EP001-003");
     const removeQueuedButton = removedQueuedTask.getByRole("button", { name: "从生成队列移除", exact: true });
     await removeQueuedButton.waitFor({ state: "visible", timeout: 10_000 });
@@ -460,8 +481,8 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     const productionRequests = (): number => mock.requests.filter((request) => request === "production").length;
     const productionRequestsBeforeCancel = productionRequests();
     mock.hold("production");
-    await page.getByRole("button", { name: "镜头清单", exact: true }).click();
-    await shotCards.nth(3).getByRole("button", { name: "准备关键帧", exact: true }).click();
+    await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
+    await shotCards.nth(3).getByRole("button", { name: "生成关键帧", exact: true }).click();
     const canceledRunningTask = taskFor("SHOT-EP001-004");
     await canceledRunningTask.getByRole("button", { name: "停止当前生成", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
@@ -469,8 +490,8 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     // request is parked in the fixture, so the count below measures the queue, not the race.
     await mock.waitForRequests("production", productionRequestsBeforeCancel + 1);
     await mock.waitForHeld("production");
-    await page.getByRole("button", { name: "镜头清单", exact: true }).click();
-    await shotCards.nth(4).getByRole("button", { name: "准备关键帧", exact: true }).click();
+    await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
+    await shotCards.nth(4).getByRole("button", { name: "生成关键帧", exact: true }).click();
     const preservedQueuedTask = taskFor("SHOT-EP001-005");
     await preservedQueuedTask.getByRole("button", { name: "从生成队列移除", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
@@ -490,8 +511,8 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     }
 
     const beforeBatch = await latestSeq(origin, s.dramaSession);
-    await page.getByRole("button", { name: "镜头清单", exact: true }).click();
-    await page.getByRole("button", { name: "准备批量视频", exact: true }).click();
+    await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
+    await page.getByRole("button", { name: "批量生成视频", exact: true }).click();
     const batchTask = taskFor("BATCH-VIDEOS");
     await batchTask.getByRole("button", { name: "停止当前生成", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
@@ -581,7 +602,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     // would be completed by this one's cut.
     await productionTabs.getByRole("tab", { name: "成片", exact: true }).click();
     if (await composeButton.isEnabled()) throw new Error("合成成片 stayed available while the first assembly was still in flight.");
-    await productionTabs.getByRole("tab", { name: "生成记录", exact: true }).click();
+    await page.locator(".oh-story-tasks-trigger").click();
     // short-drama-edit renders to this fixed path; the job correlates on the deliverable.
     const compositionOutput = "剧集/EP001/制作成果/成片/成片.mp4";
     await mkdir(dirname(join(world.dramaRoot, compositionOutput)), { recursive: true });
@@ -591,6 +612,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     mock.release("production");
     await waitForCompletedTurn(origin, s.dramaSession, beforeComposition, world.turnTimeout);
   }
+  await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   await selectFile(page, "剧集/EP001/视频提示词.md");
   await page.getByRole("article", { name: "剧集/EP001/视频提示词.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "drama", 4);
@@ -598,16 +620,15 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await selectFile(page, "剧集/EP002/分镜.md");
   await page.getByRole("article", { name: "剧集/EP002/分镜.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
   await productionTab.click();
-  await page.getByRole("button", { name: "镜头清单", exact: true }).click();
+  await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
   await page.locator(".oh-story-shot-card").first().waitFor({ state: "visible", timeout: 10_000 });
   if (await page.locator(".oh-story-shot-card").count() !== 22
     || await page.locator(".oh-story-shot-card").first().getByText("SHOT-EP002-001", { exact: true }).count() !== 1
-    || await page.locator(".oh-story-shot-card .oh-story-media-preview").count() !== 0
-    || await page.locator(".oh-story-production-summary").textContent() !== "22 个镜头 · 11 项素材") {
+    || await page.locator(".oh-story-shot-card .oh-story-media-preview").count() !== 0) {
     throw new Error("EP002 production projection leaked EP001 media or task state.");
   }
   await page.locator(".oh-story-shot-card").first().locator("h3").click();
-  await productionTabs.getByRole("tab", { name: "素材", exact: true }).click();
+  await productionTabs.getByRole("tab", { name: "设定", exact: true }).click();
   const crossEpisodeMedia = page.locator(".oh-story-media-library-grid > article").filter({ hasText: "剧集/EP001/" });
   if (await crossEpisodeMedia.count() < 3) throw new Error("EP002 could not discover reusable EP001 project media.");
   const ep2Reference = crossEpisodeMedia.filter({ hasText: productionMediaPath })
@@ -617,20 +638,22 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
   const secondEpisodeCanvasLeft = Number.parseFloat(await page.locator(".oh-story-canvas article").first().evaluate((element) => getComputedStyle(element).left));
   if (secondEpisodeCanvasLeft !== 80) throw new Error("EP002 inherited EP001 canvas coordinates.");
+  await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   await openFolder(page, "EP001");
   await selectFile(page, "剧集/EP001/分镜.md");
   await productionTab.click();
-  await productionTabs.getByRole("tab", { name: "生成记录", exact: true }).click();
+  await page.locator(".oh-story-tasks-trigger").click();
   if (!world.useRealDeepSeek && await page.locator(".oh-story-task-board article").count() < 6) {
     throw new Error("EP001 task projection was not restored after switching episodes.");
   }
   await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
   const restoredFirstEpisodeCanvasLeft = Number.parseFloat(await page.locator(".oh-story-canvas article").first().evaluate((element) => getComputedStyle(element).left));
   if (restoredFirstEpisodeCanvasLeft !== leftAfterKeyboardMove) throw new Error("EP001 canvas coordinates were not restored after switching episodes.");
-  await page.getByRole("button", { name: "镜头清单", exact: true }).click();
+  await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
   if (await page.locator(".oh-story-shot-card").first().locator(".oh-story-version-strip").getByRole("button").first().getAttribute("data-selected") === null) {
     throw new Error("EP001 media-version selection was not restored after switching episodes.");
   }
+  await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   await selectFile(page, "剧集/EP001/视频提示词.md");
   await page.getByRole("article", { name: "剧集/EP001/视频提示词.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
   if (await page.getByRole("complementary", { name: "Agent 工作详情" }).count() !== 0) {

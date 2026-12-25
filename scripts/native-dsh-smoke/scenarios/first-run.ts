@@ -160,12 +160,17 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
   const firstRunProductionTabs = firstRunPage.getByRole("tablist", { name: "短剧生产视图" });
   await firstRunProductionTabs.waitFor({ state: "visible", timeout: 10_000 });
   if (await firstRunDramaViews.getByRole("tab", { name: "制作", exact: true }).getAttribute("aria-selected") !== "true"
-    || await firstRunProductionTabs.getByRole("tab", { name: "画布", exact: true }).getAttribute("aria-selected") !== "true"
+    || await firstRunProductionTabs.getByRole("tab", { name: "概况", exact: true }).getAttribute("aria-selected") !== "true"
     || await firstRunPage.getByRole("button", { name: "展开项目文稿", exact: true }).getAttribute("aria-expanded") !== "false"
     || await firstRunPage.getByRole("button", { name: "展开原生 Chat", exact: true }).getAttribute("aria-expanded") !== "false"
-    || await firstRunPage.locator(".oh-story-canvas article").count() < 12
+    || await firstRunPage.locator(".oh-drama-overview").count() !== 1
+    || await firstRunPage.locator(".oh-drama-stage-row").count() !== 5
     || await firstRunPage.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).count() !== 1) {
-    throw new Error("A drama Session without Agent UI intent did not default to canvas with files and native Chat collapsed.");
+    throw new Error("A drama Session without Agent UI intent did not default to overview with files and native Chat collapsed.");
+  }
+  await firstRunProductionTabs.getByRole("tab", { name: "画布", exact: true }).click();
+  if (await firstRunPage.locator(".oh-story-canvas article").count() < 12) {
+    throw new Error("Drama canvas tab did not project episode nodes on demand.");
   }
   try {
     await firstRunPage.waitForFunction(() => {

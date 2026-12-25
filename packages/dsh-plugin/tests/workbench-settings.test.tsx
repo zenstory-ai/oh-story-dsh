@@ -12,6 +12,7 @@ import {
 import {
   createDialogBackdropGuard,
   isDialogBackdropClick,
+  WorkbenchSettingsButton,
   WorkbenchSettingsForm,
   WorkbenchSettingsPanel
 } from "../src/client/workbench-settings-panel.js";
@@ -109,8 +110,18 @@ describe("workbench settings form", () => {
   });
 
   it("wraps dialog children in .oh-workbench-settings-body and ignores clicks inside the dialog rect", () => {
+    const triggerMarkup = renderToStaticMarkup(<WorkbenchSettingsButton onClick={vi.fn()} />);
+    expect(triggerMarkup).toContain('aria-label="工作台设置"');
+    expect(triggerMarkup).toContain('title="工作台设置"');
+    expect(triggerMarkup).toContain("<svg");
+    expect(triggerMarkup).toContain('stroke-width="1.5"');
+    expect(triggerMarkup).not.toContain("⚙");
+
     const markup = renderToStaticMarkup(<WorkbenchSettingsPanel modes={["story", "drama"]} onChange={vi.fn()} onClose={vi.fn()} />);
     expect(markup).toContain('<div class="oh-workbench-settings-body">');
+    expect(markup).toContain('aria-label="关闭工作台设置"');
+    expect(markup).toContain("<svg");
+    expect(markup).not.toContain(">×</button>");
 
     const dialog = {
       getBoundingClientRect: () => ({ left: 100, top: 80, right: 500, bottom: 420, width: 400, height: 340 } as DOMRect)

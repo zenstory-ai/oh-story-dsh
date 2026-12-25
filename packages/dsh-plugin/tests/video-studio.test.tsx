@@ -19,9 +19,12 @@ import {
   previewAssetVersionKey,
   qcMarkerPositions,
   resolveReviewHintSeek,
+  resolveVideoTab,
   VideoQcMarkerRail,
   VideoQualityCheckPanel,
   VideoStudio,
+  VideoTimelineRail,
+  videoTimelineRailModel,
   type VideoPreviewAsset,
   type VideoProject,
   type VideoQualityCheckSummary
@@ -360,7 +363,8 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
     expect(html).toContain("需复核 · 2");
     expect(html).toContain("物理体检通过，2 条待复核");
     expect(html).toContain('aria-label="刷新视频项目"');
-    expect(html).toContain("+ 新建视频项目");
+    expect(html).toMatch(/role="combobox"[^>]*aria-label="视频项目"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"[^>]*data-value="recap-v08"/u);
+    expect(html).toContain('class="oh-select-label">雪夜来信</span>');
     expect(html).toContain('aria-expanded="false"');
   });
 
@@ -418,9 +422,8 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
     />);
     expect(html).toContain("把这段故事，讲给更多人听");
     expect(html).toContain("新建视频项目");
-    expect(html).toContain("雪夜来信");
-    expect(html).toContain("+ 新建视频项目");
-    expect(html).not.toContain('aria-label="视频项目" disabled=""');
+    expect(html).toMatch(/role="combobox"[^>]*aria-label="视频项目"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"[^>]*data-value=""/u);
+    expect(html).not.toMatch(/role="combobox"[^>]*aria-label="视频项目"[^>]*disabled=""/u);
   });
 
   it("renders workspaceError alert with retry button and truncated warning banner", () => {
@@ -686,12 +689,246 @@ describe("VideoDetails dialog guard, self-healing selection & qualityCheck break
     expect(actionsStart).toBeGreaterThan(-1);
     const actionsSlice = html.slice(actionsStart);
     const detailsPos = actionsSlice.indexOf("制作详情");
-    const chatPos = actionsSlice.indexOf(">Chat<");
+    const chatPos = actionsSlice.indexOf('class="oh-video-chat-toggle"');
     const refreshPos = actionsSlice.indexOf('aria-label="刷新视频项目"');
     const collapsePos = actionsSlice.indexOf('aria-label="收起创作工作台"');
     expect(detailsPos).toBeGreaterThan(-1);
     expect(chatPos).toBeGreaterThan(detailsPos);
     expect(refreshPos).toBeGreaterThan(chatPos);
     expect(collapsePos).toBeGreaterThan(refreshPos);
+    expect(actionsSlice).toMatch(/class="oh-video-chat-toggle"[^>]*aria-label="展开原生 Chat"[^>]*title="展开对话栏"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1\.5"[^>]*>.*<\/svg><span>对话<\/span>/u);
+  });
+});
+
+describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => {
+  const timelineNarrative = projectVideoNarrative({
+    timeline: {
+      schema_version: 3,
+      sources: { s1: "sources/raw.mp4" },
+      video: [
+        { id: "v1", source: "s1", in: 10, out: 30, keep_windows: [[16, 20]] }
+      ],
+      audio: {
+        narration: [
+          { id: "n1", at: 0, duration: 5, text: "开场直接抛出核心悬念，把观众拉进雨夜现场。" },
+          { id: "n2", at: 10, duration: 1.5, text: "极短转场" },
+          { id: "n3", at: 12, duration: 8, text: "结尾收束人物命运并留出余味。" }
+        ]
+      }
+    },
+    resolveSourcePath: (raw) => `video-recaps/timeline/${raw}`
+  });
+
+  const timelineProject: VideoProject = {
+    id: "timeline",
+    root: "video-recaps/timeline",
+    title: "时间线测试",
+    state: "ready",
+    stage: "complete",
+    stageLabel: "成片已就绪",
+    previews: [
+      asset("source", "video-recaps/timeline/sources/raw.mp4"),
+      asset("edited", "video-recaps/timeline/work/out/preview.mp4", { editedKind: "preview" }),
+      asset("final", "video-recaps/timeline/work/out/final.mp4")
+    ],
+    artifacts: [
+      { path: "video-recaps/timeline/work/timeline.json", version: "v1", label: "成片时间线", kind: "plan" }
+    ],
+    timelinePath: "video-recaps/timeline/work/timeline.json",
+    timelineVersion: "v1",
+    narrative: timelineNarrative,
+    qualityCheck: sampleQualityCheck
+  };
+
+  it("simplifies top tabs to 预览 | 文稿 and gracefully renders persisted tab='canvas' as preview", () => {
+    expect(resolveVideoTab("preview")).toBe("preview");
+    expect(resolveVideoTab("canvas")).toBe("preview");
+    expect(resolveVideoTab("docs")).toBe("docs");
+
+    const html = renderToStaticMarkup(<VideoStudio
+      sessionId="s1"
+      projects={[timelineProject]}
+      files={[]}
+      running={false}
+      projectId={timelineProject.id}
+      tab="canvas"
+      hidden={false}
+      paneId="pane"
+      onProject={vi.fn()}
+      onTab={vi.fn()}
+      onWorkbench={vi.fn()}
+      onCollapse={vi.fn()}
+      chatOpen={false}
+      onChatOpen={vi.fn()}
+      onContinueInChat={vi.fn()}
+      editor={editor}
+    />);
+    expect(html).toContain(">预览</button>");
+    expect(html).toContain(">文稿</button>");
+    expect(html).not.toContain("创作画布");
+    expect(html).not.toContain("视频创作无限画布");
+    expect(html).toMatch(/id="[^"]*-preview-tab"[^>]*aria-selected="true"/u);
+    expect(html).not.toMatch(/id="[^"]*-preview-panel"[^>]*hidden=""/u);
+    expect(html).toContain('class="oh-video-timeline-rail"');
+  });
+
+  it("computes proportional narration/original blocks, falls back to max segment end when duration=0, marks tight blocks, and tracks playhead", () => {
+    const modelBeforeMetadata = videoTimelineRailModel({
+      segments: timelineNarrative.segments,
+      role: "final",
+      duration: 0,
+      currentTime: 7,
+      selectedId: undefined
+    });
+    expect(modelBeforeMetadata.totalDuration).toBe(20);
+    expect(modelBeforeMetadata.narrationCount).toBe(3);
+    expect(modelBeforeMetadata.originalCount).toBe(1);
+    expect(modelBeforeMetadata.playheadPercent).toBe(35);
+    expect(modelBeforeMetadata.blocks).toHaveLength(4);
+
+    const [b1, bOrig, bTight, b3] = modelBeforeMetadata.blocks;
+    expect(b1).toMatchObject({ kind: "narration", leftPercent: 0, widthPercent: 25, tight: false, active: false });
+    expect(b1?.tooltip).toContain("解说 01 · 00:00–00:05 · 开场直接抛出核心悬念");
+    expect(bOrig).toMatchObject({ kind: "original", leftPercent: 30, widthPercent: 20, tight: false, active: true });
+    expect(bOrig?.tooltip).toBe("保留原声 · 00:06–00:10");
+    // 1.5s / 20s = 7.5% < 9% -> marked tight so clipped text is hidden gracefully while full tooltip remains.
+    expect(bTight).toMatchObject({ kind: "narration", leftPercent: 50, widthPercent: 7.5, tight: true, active: false });
+    expect(bTight?.tooltip).toBe("解说 02 · 00:10–00:11 · 极短转场");
+    expect(b3).toMatchObject({ kind: "narration", leftPercent: 60, widthPercent: 40, tight: false, active: false });
+
+    const html = renderToStaticMarkup(<VideoTimelineRail
+      segments={timelineNarrative.segments}
+      role="final"
+      duration={20}
+      currentTime={7}
+      selectedId="n3"
+      onSelectSegment={vi.fn()}
+    />);
+    expect(html).toContain('role="group" aria-label="解说与原声时间线"');
+    expect(html).toContain("解说 3");
+    expect(html).toContain("原声 1");
+    expect(html).toContain("00:07 / 00:20");
+    expect(html).toContain('class="oh-video-timeline-block tight" data-kind="narration" data-segment-id="n2"');
+    expect(html).toContain('data-tight="true"');
+    expect(html).toContain('data-segment-id="n3" data-active="true"');
+    expect(html).toContain('class="oh-video-timeline-playhead" aria-hidden="true" style="left:35%"');
+  });
+
+  it("maps source spans when source preview is loaded and omits the rail when no mapped spans exist", () => {
+    const sourceModel = videoTimelineRailModel({
+      segments: timelineNarrative.segments,
+      role: "source",
+      duration: 40,
+      currentTime: 18,
+      resolveSourceSpan: (segment) => segment.sourceRanges[0]
+    });
+    expect(sourceModel.totalDuration).toBe(40);
+    expect(sourceModel.blocks).toHaveLength(4);
+    expect(sourceModel.blocks[0]).toMatchObject({ leftPercent: 25, widthPercent: 12.5 });
+    expect(sourceModel.blocks[1]).toMatchObject({ kind: "original", leftPercent: 40, widthPercent: 10, active: true });
+
+    const unmappedHtml = renderToStaticMarkup(<VideoTimelineRail
+      segments={timelineNarrative.segments}
+      role="source"
+      duration={40}
+      currentTime={0}
+      resolveSourceSpan={() => undefined}
+      onSelectSegment={vi.fn()}
+    />);
+    expect(unmappedHtml).toBe("");
+  });
+
+  it("omits zero-count timeline legend items and renders playhead outside the clipped track", () => {
+    const narrationOnly = timelineNarrative.segments.filter((segment) => segment.kind === "narration");
+    const narrationHtml = renderToStaticMarkup(<VideoTimelineRail
+      segments={narrationOnly}
+      role="final"
+      duration={20}
+      currentTime={0}
+      onSelectSegment={vi.fn()}
+    />);
+    expect(narrationHtml).toContain("<span>解说 3</span>");
+    expect(narrationHtml).not.toContain('class="oh-video-timeline-swatch" data-kind="original"');
+    expect(narrationHtml).not.toContain("<span>原声");
+    expect(narrationHtml).toContain('class="oh-video-timeline-track-wrap"');
+    expect(narrationHtml).toMatch(/<\/div><span class="oh-video-timeline-playhead" aria-hidden="true" style="left:0%"><\/span><\/div>/u);
+
+    const originalOnly = timelineNarrative.segments.filter((segment) => segment.kind === "original");
+    const originalHtml = renderToStaticMarkup(<VideoTimelineRail
+      segments={originalOnly}
+      role="final"
+      duration={20}
+      currentTime={8}
+      onSelectSegment={vi.fn()}
+    />);
+    expect(originalHtml).toContain("<span>原声 1</span>");
+    expect(originalHtml).not.toContain('class="oh-video-timeline-swatch" data-kind="narration"');
+    expect(originalHtml).not.toContain("<span>解说");
+  });
+
+  it("renders crisp 1.5px stroke inline SVG chrome icons instead of raw Unicode glyphs while preserving accessibility labels", () => {
+    const html = renderToStaticMarkup(<VideoStudio
+      sessionId="s1"
+      projects={[timelineProject]}
+      files={[]}
+      running={false}
+      projectId={timelineProject.id}
+      tab="preview"
+      hidden={false}
+      paneId="pane"
+      onProject={vi.fn()}
+      onTab={vi.fn()}
+      onWorkbench={vi.fn()}
+      onCollapse={vi.fn()}
+      chatOpen={false}
+      onChatOpen={vi.fn()}
+      onContinueInChat={vi.fn()}
+      editor={editor}
+      onRefresh={vi.fn()}
+    />);
+    // Raw Unicode chrome icons must be replaced by inline SVGs
+    for (const glyph of ["↻", "×", "⛶", "✕", "▴", "▾", "▷"]) {
+      expect(html).not.toContain(glyph);
+    }
+    expect(html).toMatch(/class="oh-video-refresh"[^>]*aria-label="刷新视频项目"[^>]*title="刷新视频项目"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-workbench-collapse"[^>]*title="收起创作工作台"[^>]*aria-label="收起创作工作台"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-video-fullscreen-toggle"[^>]*aria-label="全屏预览"[^>]*aria-pressed="false"[^>]*title="全屏预览"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/aria-label="收起解说稿"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
+  });
+
+  it("renders calm human-first VideoDetails with sticky header sibling, project summary, and collapsed advanced sections when previews exist", () => {
+    const html = renderToStaticMarkup(<VideoDetails
+      sessionId="s1"
+      project={timelineProject}
+      onClose={vi.fn()}
+    />);
+    // Sticky header is a direct sibling before scrollable body
+    const headerPos = html.indexOf('<header class="oh-video-details-header">');
+    const bodyPos = html.indexOf('<div class="oh-video-details-body">');
+    expect(headerPos).toBeGreaterThan(-1);
+    expect(bodyPos).toBeGreaterThan(headerPos);
+    // Project summary shows stage, previews, and narration segment counts
+    expect(html).toContain('aria-label="项目概览"');
+    expect(html).toContain("原片");
+    expect(html).toContain("粗剪预览");
+    expect(html).toContain("成片");
+    expect(html).toContain("3 段解说 · 1 段原声");
+    // Voice/ASR settings and advanced sections are collapsed by default with calm diagnostics
+    expect(html).toContain("语音与转写设置");
+    expect(html).toContain("环境诊断（高级）");
+    expect(html).toContain("高级制作记录（JSON）");
+    expect(html).toContain('data-calm="true"');
+    expect(html).not.toMatch(/oh-video-details-diagnostics"[^>]*open/u);
+    expect(html).not.toMatch(/oh-video-details-records"[^>]*open/u);
+
+    // Empty project keeps 环境诊断（高级） open for workbench-gate smoke contract
+    const emptyHtml = renderToStaticMarkup(<VideoDetails
+      sessionId="s1"
+      project={undefined}
+      onClose={vi.fn()}
+    />);
+    expect(emptyHtml).toMatch(/oh-video-details-diagnostics"[^>]*open=""/u);
+    expect(emptyHtml).toContain('aria-label="视频运行环境"');
+    expect(emptyHtml).not.toContain('data-calm="true"');
   });
 });

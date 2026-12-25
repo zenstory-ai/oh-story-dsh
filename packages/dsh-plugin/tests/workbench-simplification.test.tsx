@@ -69,9 +69,10 @@ describe("video workbench default surface", () => {
     expect(markup).toContain("<video");
     expect(markup).toContain('aria-label="视频项目"');
     expect(markup).toContain("雨夜来信");
-    for (const kept of ["预览", "创作画布", "文稿", "Chat", "制作详情", "原片", "成片", "讨论当前画面", "导出视频", "全屏预览", "改稿", "第一段解说"]) {
+    for (const kept of ["预览", "文稿", "Chat", "制作详情", "原片", "成片", "讨论当前画面", "导出视频", "全屏预览", "改稿", "第一段解说"]) {
       expect(markup).toContain(kept);
     }
+    expect(markup).not.toContain("创作画布");
     expect(markup).toMatch(/<button class="oh-video-context-action" type="button" aria-expanded="[^"]*">解说稿<\/button>/u);
   });
 

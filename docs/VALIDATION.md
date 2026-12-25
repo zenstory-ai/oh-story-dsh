@@ -1,6 +1,16 @@
 # Validation
 
-The current release candidate is `@oh-story/dsh` 0.1.36 on DeepSeek Harness `0.3.0-rc.4` (default / `latest`), `0.3.0-rc.5` (`next`), and `0.4.0-alpha.1` (`alpha`).
+The current release candidate is `@oh-story/dsh` 0.2.0 on DeepSeek Harness `0.3.0-rc.4` (default / `latest`), `0.3.0-rc.5` (`next`), and `0.4.0-alpha.1` (`alpha`).
+
+## 0.2.0 release evidence
+
+Local release checks passed on 2026-12-25 with Node.js 24.19.0 and pnpm 11.7.0 (Python 3.12 on `PATH`).
+
+- `pnpm verify` passed lint (`--max-warnings=0`), type checks, `typecheck:hosts` (`0.3.0-rc.5` and `0.4.0-alpha.1`), all four asset parity checks, the DSH boundary and host checks, the release/upstream-updates/hosts script suites, 503 unit tests across 51 files, and the build (CSS bundle under the 200 KB budget).
+- The packaged real-Chrome DSH Web E2E run passed all **45/45** scenarios (`ok: true`, local model fixture) across all three declared host lines: `pnpm test:dsh` (`0.3.0-rc.4`, 15/15), `pnpm test:dsh:next` (`0.3.0-rc.5`, 15/15), and `pnpm test:dsh:alpha` (`0.4.0-alpha.1`, 15/15).
+- Paid real-provider verification (`pnpm test:dsh:real`) passed on `0.3.0-rc.4` with `deepseek-official/deepseek-flash` via the MiniMax Anthropic-compatible endpoint (`{"ok":true,"dshVersion":"0.3.0-rc.4","provider":"deepseek-official","model":"deepseek-flash","skills":["story-review","short-drama-review"],"roleCalls":2,"successfulRoles":2,"durableSessionEvents":{"story":94,"drama":64},"projectUnchanged":true}`); credentials were injected in-memory only and never written to disk or logged.
+- Pinned upstream assets: Oh Story `0.14.0` + `main` snapshot (`7806f35843c1`), Drama Skills `0.14.3` + `main` snapshot (`fd7aaa78515c`), NovelToGame `0.10.0` + `main` snapshot (`6f0898a07418`), and video-recap-skills `1.1.0` + `main` snapshot (`61439888f88b`).
+- `node scripts/release.mjs check --tag v0.2.0` passed.
 
 ## 0.1.36 release evidence
 
