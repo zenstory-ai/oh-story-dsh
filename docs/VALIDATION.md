@@ -470,7 +470,7 @@ The deterministic packaged Role path is part of every release gate. Paid real-pr
 - two isolated short-drama episodes (`EP001` ↔ `EP002`), infinite-canvas pan/zoom/fit and node dragging, cross-episode media-library reference picking, prepare-only `/short-drama-produce` dispatch, Queue removal and active-Turn cancellation, late partial-batch backfill, `oh_story_production` focus replay, and mixed still/video `/short-drama-edit` assembly;
 - desktop and 500 px three-column geometry, fixed Composer positioning during long-reply scrolling, and bottom-anchor clearance.
 
-Setting `OH_STORY_GAME_E2E_DIR` or `OH_STORY_DRAMA_E2E_DIR` writes fresh browser screenshots during the run. `pnpm demo` (with `pnpm demo:{story,drama,game,video}` filters) records the four README showcase animations from official DSH Web using `DEEPSEEK_API_KEY` and `ffmpeg`, or from local fixtures when `OH_STORY_DEMO_MOCK=1` is set; credentials stay process-only and are redacted from logs.
+Setting `OH_STORY_GAME_E2E_DIR` or `OH_STORY_DRAMA_E2E_DIR` writes fresh browser screenshots during the run. `pnpm demo` (with `pnpm demo:{story,drama,game,video}` filters) records four workbench animations from official DSH Web using `DEEPSEEK_API_KEY` and `ffmpeg`, or from local fixtures when `OH_STORY_DEMO_MOCK=1` is set; credentials stay process-only and are redacted from logs. `pnpm demo:screenshots [name…]` renders the six README stills in the same packaged DSH Web from the sample projects in `scripts/demo-fixtures/showcase` and novel-to-game artwork; chat replies are scripted, so the images show the interface and are not model evidence.
 
 ## Real DeepSeek observation
 
@@ -499,5 +499,6 @@ pnpm test:dsh
 pnpm verify:release
 DEEPSEEK_API_KEY_FILE=/path/to/key pnpm test:dsh:real
 DEEPSEEK_API_KEY=... pnpm demo
+pnpm demo:screenshots
 pnpm pack:release
 ```
