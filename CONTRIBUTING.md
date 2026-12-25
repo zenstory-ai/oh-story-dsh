@@ -89,7 +89,7 @@ pnpm assets:check
 1. 更新版本号、安装示例与 `CHANGELOG.md`。
 2. 运行 `pnpm verify:release`。
 3. 需要验证官方 DeepSeek 接口兼容性时，运行 `pnpm test:dsh:real`，确认实测通过（因缺凭据跳过的不能算通过）、示例项目摘要未变且日志中未泄露凭据；这项观察不替代第 2 步的发布门禁。
-4. 需要重录 README 演示图时，运行 `DEEPSEEK_API_KEY=... pnpm demo`（需安装 `ffmpeg`），通过真实 DeepSeek 会话重新生成并核对四张动图。设置 `OH_STORY_DEMO_MOCK=1` 可用本地固定样例出图调试，但不能当作真实模型运行记录。
+4. 界面有变化时，运行 `pnpm demo:screenshots` 重新生成 README 的六张截图并逐张查看（需要 Chrome、`ffmpeg` 和相邻的 `../novel-to-game` checkout；不调用真实模型，对话是固定脚本）。需要重录动图时，运行 `DEEPSEEK_API_KEY=... pnpm demo`（需安装 `ffmpeg`），通过真实 DeepSeek 会话重新生成并核对四张动图。设置 `OH_STORY_DEMO_MOCK=1` 可用本地固定样例出图调试，但不能当作真实模型运行记录。
 5. 运行 `pnpm pack:release` 并检查生成的 tarball。
 6. 按 [`docs/RELEASING.md`](docs/RELEASING.md) 在已通过 CI 的提交上打与包版本一致的 Tag，由发布工作流完成正式发布。
 
