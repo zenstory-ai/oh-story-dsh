@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { VideoArtifactSummary } from "../video-project.js";
 import { ConfirmButton } from "./confirm-button.js";
 import type { GameDocumentEditor } from "./game-documents.js";
@@ -67,6 +67,7 @@ export function readableJson(content: string): readonly ReadablePlanItem[] {
 export function VideoDocuments({
   project,
   editor,
+  editRow,
   onChat,
   fileReadError,
   onRetryRead,
@@ -75,6 +76,8 @@ export function VideoDocuments({
 }: {
   readonly project: VideoProject;
   readonly editor: GameDocumentEditor;
+  /** Narration row 改稿 was pressed on; focused once its text box is on screen, then cleared. */
+  readonly editRow?: MutableRefObject<number | undefined> | undefined;
   readonly onChat: (prompt: string) => void;
   readonly fileReadError?: string | null | undefined;
   readonly onRetryRead?: (() => void) | undefined;
@@ -118,6 +121,14 @@ export function VideoDocuments({
   useEffect(() => { setMissingCopyStatus(undefined); }, [path]);
   const narration = path?.endsWith("/narration.json") === true;
   const rows = buffer === undefined || !narration ? [] : narrationRows(buffer.content);
+  const rowList = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (editRow?.current === undefined || !source || rows.length === 0) return;
+    const box = rowList.current?.querySelector<HTMLTextAreaElement>(`[data-row="${String(editRow.current)}"]`);
+    editRow.current = undefined;
+    box?.scrollIntoView({ block: "center" });
+    box?.focus({ preventScroll: true });
+  }, [editRow, rows.length, source]);
   const title = selected === undefined ? "创作文稿" : videoDocumentTitle(selected);
   const structured = buffer === undefined || narration ? [] : readableJson(buffer.content);
   const isCodeArtifact = path !== undefined && (path.endsWith(".srt") || path.endsWith(".ass") || path.endsWith(".json"));
@@ -156,7 +167,7 @@ export function VideoDocuments({
             <button type="button" onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : narration && rows.length > 0 ? "编辑解说" : "编辑原文"}</button>
             {(source || dirty || buffer.saving === true) && <button className="oh-story-save" data-dirty={dirty ? "true" : undefined} title={dirty ? "保存（⌘S / Ctrl+S）" : "当前没有未保存的修改"} type="button" disabled={!dirty || buffer.saving === true} onClick={() => { if (path !== undefined && dirty) void editor.onSave(path); }}>{buffer.saving === true ? "正在保存…" : dirty ? "保存文稿" : "已保存"}</button>}
           </>}
-          <button type="button" onClick={() => { onChat(`我想继续讨论《${project.title}》的「${title}」。${path === undefined ? "" : `文稿：${path}。`}请先讨论表达与修改思路。`); }}>Chat</button>
+          <button type="button" onClick={() => { onChat(`我想继续讨论《${project.title}》的「${title}」。${path === undefined ? "" : `文稿：${path}。`}请先讨论表达与修改思路。`); }}>讨论</button>
         </div>
       </header>
       {path === undefined ? <div className="oh-game-design-empty"><strong>先想清楚，怎么讲</strong><p>一起讨论观众最想知道什么、哪些画面和原声值得留下。已有文稿会出现在这里。</p><button type="button" onClick={() => { onChat(`我想讨论《${project.title}》的解说方向，先明确故事主线和想保留的原声。`); }}>聊聊解说方向</button></div>
@@ -171,12 +182,12 @@ export function VideoDocuments({
               </>}
             </div>}
             {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${path} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
-              : narration && rows.length > 0 ? <div className="oh-video-script-document">{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "输出时间" : project.narrative?.authoredClock === "source" ? "原片时间" : "未确认时间"} {videoRange(row)}</span></header>{source ? <textarea aria-label={`第 ${String(row.index + 1)} 段解说`} value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration}</p>}</section>)}</div>
+              : narration && rows.length > 0 ? <div ref={rowList} className="oh-video-script-document">{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{videoRange(row)}</span></header>{source ? <textarea aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
                 : source ? <textarea ref={editor.textareaRef} aria-label={path} value={buffer.content} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
                   : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={path} resolveImageSrc={resolveImageSrc} />
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
                       : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={`${path} 源码`}>{buffer.content}</pre>
-                        : <div className="oh-game-design-empty"><p>这份文稿尚没有可整理的创作段落，可以查看原文或带到 Chat 讨论。</p><button type="button" onClick={() => { editor.onMode("source"); }}>查看原文</button></div>}
+                        : <div className="oh-game-design-empty"><p>这份文稿尚没有可整理的创作段落，可以查看原文，或在对话里讨论。</p><button type="button" onClick={() => { editor.onMode("source"); }}>查看原文</button></div>}
           </>}
     </section>
   </div>;

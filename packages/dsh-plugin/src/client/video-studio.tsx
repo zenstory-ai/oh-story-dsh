@@ -14,9 +14,11 @@ import { endpoint, handleTabKey } from "./workbench-ui.js";
 import { routeErrorBody } from "./request-error.js";
 import {
   videoCreativeDocuments,
+  videoDiscussPrompt,
   videoDraftText,
   videoPreviewLabel,
   videoRange,
+  videoSegmentAt,
   videoSourceRange,
   videoSubtitleArtifact,
   videoTime,
@@ -37,7 +39,6 @@ export function resolveVideoTab(tab: VideoWorkspaceTab): EffectiveVideoWorkspace
 
 const CREATE_PROJECT_VALUE = "__oh_video_create__";
 const TIMELINE_TIGHT_THRESHOLD = 9;
-const TIMELINE_COMPACT_THRESHOLD = 16;
 
 const ROLE_RANK: Readonly<Record<VideoPreviewAsset["role"], number>> = {
   source: 0,
@@ -313,7 +314,6 @@ export interface VideoTimelineBlock {
   readonly segment: VideoNarrativeSegment;
   readonly kind: VideoNarrativeSegment["kind"];
   readonly label: string;
-  readonly compactLabel: string;
   readonly tooltip: string;
   readonly start: number;
   readonly end: number;
@@ -400,8 +400,8 @@ export function videoTimelineRailModel(input: {
     const leftPercent = Number(((clampedStart / totalDuration) * 100).toFixed(2));
     const widthPercent = Number((((clampedEnd - clampedStart) / totalDuration) * 100).toFixed(2));
     const num = String((item.segment.index ?? item.index) + 1).padStart(2, "0");
-    const label = item.segment.kind === "original" ? "原声" : `解说 ${num}`;
-    const compactLabel = item.segment.kind === "original" ? "原声" : num;
+    // The legend already says which colour is 解说, so every block carries just its number.
+    const label = item.segment.kind === "original" ? "原声" : num;
     const tooltipTitle = item.segment.kind === "original" ? "保留原声" : `解说 ${num}`;
     const excerpt = truncateTimelineExcerpt(videoDraftText(item.segment, input.draftContent));
     const timing = videoRange(item.span);
@@ -415,7 +415,6 @@ export function videoTimelineRailModel(input: {
       segment: item.segment,
       kind: item.segment.kind,
       label,
-      compactLabel,
       tooltip,
       start: item.span.start,
       end: item.span.end,
@@ -511,11 +510,7 @@ export function VideoTimelineRail({
             onClick={() => { onSelectSegment(block.segment); }}
           >
             <span className="oh-video-timeline-block-bar">
-              {!block.tight && (
-                <span className="oh-video-timeline-block-label">
-                  {block.widthPercent < TIMELINE_COMPACT_THRESHOLD ? block.compactLabel : block.label}
-                </span>
-              )}
+              {!block.tight && <span className="oh-video-timeline-block-label">{block.label}</span>}
             </span>
           </button>
         ))}
@@ -650,7 +645,7 @@ export function VideoQualityCheckPanel({
             {hint.timestamp !== undefined && <button type="button" onClick={() => { onSeekHint(hint); }}>
               跳到 {hint.endTimestamp !== undefined ? videoRange({ start: hint.timestamp, end: hint.endTimestamp }) : videoTime(hint.timestamp)}
             </button>}
-            <button type="button" onClick={() => { onDiscussHint(hint); }}>带到 Chat 讨论</button>
+            <button type="button" onClick={() => { onDiscussHint(hint); }}>讨论</button>
           </div>
         </li>)}
       </ul>}
@@ -784,12 +779,11 @@ export function VideoStudio(props: VideoStudioProps) {
         {props.onWorkbenchSettings !== undefined && <WorkbenchSettingsButton onClick={props.onWorkbenchSettings} />}
       </div>
       <div className="oh-video-project-wrap">
-        <WorkbenchSelect
+        {props.projects.length > 0 && <WorkbenchSelect
           className="oh-video-project"
           ariaLabel="视频项目"
           value={project?.id ?? ""}
           placeholder={creating ? "新建视频项目" : "选择视频项目"}
-          disabled={project === undefined && props.projects.length === 0 && props.onCreateProject === undefined}
           options={props.projects.map((item) => ({ value: item.id, label: item.title }))}
           trailingAction={props.onCreateProject === undefined ? undefined : {
             value: CREATE_PROJECT_VALUE,
@@ -797,7 +791,7 @@ export function VideoStudio(props: VideoStudioProps) {
             onSelect: props.onCreateProject
           }}
           onChange={props.onProject}
-        />
+        />}
         {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state} title={`当前制作阶段：${project.stageLabel}`}>{project.stageLabel}</span>}
       </div>
       {project !== undefined && <div className="oh-video-tabs" role="tablist" aria-label="视频工作台">{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={effectiveTab === item} tabIndex={effectiveTab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, props.onTab); }} onClick={() => { props.onTab(item); }}>{labels[item]}</button>)}</div>}
@@ -912,6 +906,7 @@ function VideoWorkspace(props: VideoStudioProps & {
   const scriptScrolledAt = useRef(0);
   const playerShell = useRef<HTMLDivElement>(null);
   const pendingSeek = useRef<VideoSeekRequest>();
+  const editRow = useRef<number>();
   const currentAsset = project.previews.find((asset) => asset.role === loaded?.asset.role);
   const pending = loaded !== undefined && currentAsset !== undefined && !sameAsset(loaded.asset, currentAsset);
   const scriptPending = hasNarrativeVersionChanged(loaded, project);
@@ -939,6 +934,7 @@ function VideoWorkspace(props: VideoStudioProps & {
     scrollSegmentIntoView(selectedId);
   }, [active, selectedId]);
   useEffect(() => { if (!active) { video.current?.pause(); setShowScript(false); } }, [active]);
+  useEffect(() => { setNotice(undefined); }, [effectiveTab]);
   useEffect(() => { if (props.chatOpen) setShowScript(false); }, [props.chatOpen]);
   useEffect(() => { if (!narrow && !props.chatOpen) setShowScript(false); }, [narrow, props.chatOpen]);
   useEffect(() => { if (!showScript) return; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setShowScript(false); }; globalThis.addEventListener("keydown", escape); return () => { globalThis.removeEventListener("keydown", escape); }; }, [showScript]);
@@ -997,6 +993,9 @@ function VideoWorkspace(props: VideoStudioProps & {
 
   const canSource = (segment: VideoNarrativeSegment): boolean => narrative?.authoredClock !== "unknown" && videoSourceRange({ ...project, narrative }, segment, props.files) !== undefined;
 
+  const loadedSpans = (segment: VideoNarrativeSegment): readonly VideoTimeRange[] =>
+    loaded?.asset.role !== "source" ? [segment.output] : canSource(segment) ? segment.sourceRanges : [];
+
   const switchPreview = (asset: VideoPreviewAsset): void => {
     if (asset.role === loaded?.asset.role) return;
     const time = video.current?.currentTime ?? 0;
@@ -1012,8 +1011,8 @@ function VideoWorkspace(props: VideoStudioProps & {
     const mismatchNotice = mapped
       ? undefined
       : target > 0
-        ? "当前片段没有可靠对应，已回到这份视频上次的位置。"
-        : "当前片段没有可靠对应，可以从这份视频开头核对。";
+        ? "这段没有对应画面，已回到上次看到的位置。"
+        : "这段没有对应画面，已回到开头。";
     load(asset, { role: asset.role, time: target, preserveNotice: !mapped }, mismatchNotice);
   };
 
@@ -1052,19 +1051,26 @@ function VideoWorkspace(props: VideoStudioProps & {
     props.onContinueInChat(`我想处理《${project.title}》成片体检里的「${hint.label}」${timing}：${hint.message}。${checkPath}\n请结合时间线与素材分析原因，并给出修改方案。`);
   };
 
-  const openDocument = (path?: string): void => {
-    const next = path ?? activeDraftPath ?? videoCreativeDocuments(project)[0]?.path;
-    if (next !== undefined) props.editor.onSelect(next);
-    props.editor.onMode("preview");
+  const editSegment = (segment: VideoNarrativeSegment): void => {
+    const path = loadedDraftPath ?? activeDraftPath ?? videoCreativeDocuments(project)[0]?.path;
+    if (path !== undefined) props.editor.onSelect(path);
+    editRow.current = segment.index;
+    props.editor.onMode("source");
     props.onTab("docs");
   };
 
-  const discuss = (segment?: VideoNarrativeSegment): void => {
+  const discuss = (picked?: VideoNarrativeSegment): void => {
     video.current?.pause();
-    const context = segment === undefined
-      ? `当前${loaded === undefined ? "预览" : videoPreviewLabel(loaded.asset)} ${videoTime(currentTime)}`
-      : `${segment.kind === "original" ? "原声" : "解说段落"}，输出 ${videoRange(segment.output)}${segment.sourceRanges.length === 0 ? "" : `；原片 ${segment.sourceRanges.map(videoRange).join("、")}`}\n文稿：${videoDraftText(segment, loadedDraft) ?? "保留原片声音"}`;
-    props.onContinueInChat(`我想调整《${project.title}》的${context}。\n${loaded === undefined ? "" : `正在预览：${loaded.asset.path}，版本 ${loaded.asset.version}。\n`}请先讨论画面、解说与声音的修改思路。`);
+    const playing = videoSegmentAt(loadedSegments, loadedSpans, currentTime, selectedId);
+    const segment = picked ?? loadedSegments.find((item) => item.id === playing);
+    props.onContinueInChat(videoDiscussPrompt({
+      title: project.title,
+      preview: loaded === undefined ? undefined : videoPreviewLabel(loaded.asset),
+      time: currentTime,
+      segment,
+      picked: picked !== undefined,
+      text: segment === undefined ? undefined : videoDraftText(segment, loadedDraft)
+    }));
   };
 
   const subtitleArtifact = videoSubtitleArtifact(project);
@@ -1094,7 +1100,7 @@ function VideoWorkspace(props: VideoStudioProps & {
     const firstSource = segment.sourceRanges[0];
     return <article className="oh-video-script-segment" key={segment.id} data-segment-id={segment.id} data-selected={selectedId === segment.id} data-kind={segment.kind}>
       <button className="oh-video-segment-jump" type="button" disabled={!canOutput(segment)} onClick={() => { locate(segment); }}><span>{segment.kind === "original" ? "保留原声" : `解说 ${String((segment.index ?? index) + 1).padStart(2, "0")}`}<small>{narrative?.authoredClock === "unknown" ? "文稿时间" : "输出"} {videoRange(segment.output)}</small></span><p>{videoDraftText(segment, loadedDraft) ?? "听一听原片里值得留下的声音。"}{videoDraftText(segment, loadedDraft) !== segment.text && <small className="oh-video-draft-wording">改稿文案 · 配音未更新</small>}</p></button>
-      <footer>{canSource(segment) && firstSource !== undefined ? <button type="button" onClick={() => { locate(segment, true); }}>原片 {videoRange(firstSource)}</button> : <span>{segment.sourceRanges.length > 1 ? "对应多段原片" : "原片对应待核对"}</span>}<div>{segment.kind === "narration" && <button type="button" onClick={() => { openDocument(loadedDraftPath ?? activeDraftPath); props.editor.onMode("source"); }}>改稿</button>}<button type="button" aria-label={`讨论第 ${String(index + 1)} 段`} onClick={() => { discuss(segment); }}>Chat</button></div></footer>
+      <footer>{canSource(segment) && firstSource !== undefined ? <button type="button" onClick={() => { locate(segment, true); }}>原片 {videoRange(firstSource)}</button> : <span>{segment.sourceRanges.length > 1 && "对应多段原片"}</span>}<div>{segment.kind === "narration" && <button type="button" onClick={() => { editSegment(segment); }}>改稿</button>}<button type="button" aria-label={`讨论第 ${String(index + 1)} 段`} onClick={() => { discuss(segment); }}>讨论</button></div></footer>
     </article>;
   };
 
@@ -1138,7 +1144,7 @@ function VideoWorkspace(props: VideoStudioProps & {
               <div className="oh-video-preview-actions">
                 <button className="oh-video-context-action" type="button" aria-expanded={scriptExpanded} onClick={() => { if (props.chatOpen || narrow) setShowScript((value) => !value); else setScriptCollapsed((value) => !value); }}>解说稿</button>
                 <button className="oh-video-context-action" type="button" onClick={() => { discuss(); }}>讨论当前画面</button>
-                <a href={mediaUrl(sessionId, loaded.asset, revision)} download={`${project.title}-${videoPreviewLabel(loaded.asset)}.${loaded.asset.path.split(".").at(-1) ?? "mp4"}`}>导出视频</a>
+                {loaded.asset.role !== "source" && <a href={mediaUrl(sessionId, loaded.asset, revision)} download={`${project.title}-${videoPreviewLabel(loaded.asset)}.${loaded.asset.path.split(".").at(-1) ?? "mp4"}`}>导出视频</a>}
                 <button className="oh-video-fullscreen-toggle" type="button" aria-label={isFullscreen ? "退出全屏" : "全屏预览"} aria-pressed={isFullscreen} title={isFullscreen ? "退出全屏" : "全屏预览"} onClick={toggleFullscreen}>{isFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}</button>
               </div>
             </div>
@@ -1165,13 +1171,7 @@ function VideoWorkspace(props: VideoStudioProps & {
                   if (element === null) return;
                   setCurrentTime(element.currentTime);
                   if (range !== undefined && element.currentTime >= range.end) { element.pause(); setRange(undefined); }
-                  if (loaded.asset.role !== "source") {
-                    const paragraph = loadedSegments.find((item) => element.currentTime >= item.output.start && element.currentTime < item.output.end);
-                    if (paragraph !== undefined) setSelectedId(paragraph.id);
-                  } else {
-                    const matches = loadedSegments.filter((item) => canSource(item) && item.sourceRanges.some((span) => element.currentTime >= span.start && element.currentTime < span.end));
-                    if (matches.length === 1) setSelectedId(matches[0]?.id);
-                  }
+                  setSelectedId((current) => videoSegmentAt(loadedSegments, loadedSpans, element.currentTime, current));
                 }}
               />
               {error && <div className="oh-video-media-error" role="alert"><strong>暂时无法播放这段视频</strong><button type="button" onClick={() => { load(loaded.asset); }}>重新读取视频</button><a href={mediaUrl(sessionId, loaded.asset, revision)} target="_blank" rel="noreferrer">在新窗口打开</a></div>}
@@ -1205,7 +1205,7 @@ function VideoWorkspace(props: VideoStudioProps & {
         {loaded !== undefined && <aside className="oh-video-script-panel" aria-label="分段解说稿"><header><h3>解说稿 <small>{loadedSegments.length > 0 ? `${String(loadedSegments.length)} 段` : ""}</small></h3><button type="button" aria-label="收起解说稿" onClick={() => { setShowScript(false); setScriptCollapsed(true); }}><CloseIcon /></button></header><div ref={scriptList} className="oh-video-segment-list" onWheel={() => { scriptScrolledAt.current = performance.now(); }} onTouchMove={() => { scriptScrolledAt.current = performance.now(); }}>{loadedSegments.length > 0 ? loadedSegments.map(renderSegment) : <div className="oh-video-script-empty"><button type="button" onClick={() => { props.onContinueInChat(`我想讨论《${project.title}》的解说方向，请先梳理主线和原声。`); }}>聊聊解说方向</button></div>}</div></aside>}
       </div>
     </section>
-    <section role="tabpanel" id={`${props.tabsId}-docs-panel`} aria-labelledby={`${props.tabsId}-docs-tab`} hidden={effectiveTab !== "docs"}>{!props.hidden && effectiveTab === "docs" && <VideoDocuments project={project} editor={props.editor} onChat={props.onContinueInChat} fileReadError={props.fileReadError} onRetryRead={props.onRetryRead} resolveImageSrc={props.resolveImageSrc} justSaved={props.justSaved} />}<div className="oh-video-document-export">{subtitleArtifact !== undefined && <button type="button" disabled={exporting} onClick={() => { void downloadSubtitles(); }}>{exporting ? "正在导出…" : "导出项目字幕"}</button>}</div></section>
+    <section role="tabpanel" id={`${props.tabsId}-docs-panel`} aria-labelledby={`${props.tabsId}-docs-tab`} hidden={effectiveTab !== "docs"}>{!props.hidden && effectiveTab === "docs" && <VideoDocuments project={project} editRow={editRow} editor={props.editor} onChat={props.onContinueInChat} fileReadError={props.fileReadError} onRetryRead={props.onRetryRead} resolveImageSrc={props.resolveImageSrc} justSaved={props.justSaved} />}<div className="oh-video-document-export">{subtitleArtifact !== undefined && <button type="button" disabled={exporting} onClick={() => { void downloadSubtitles(); }}>{exporting ? "正在导出…" : "导出项目字幕"}</button>}</div></section>
     {props.detailsOpen && <VideoDetails key={project.id} sessionId={sessionId} project={project} fileReadError={detailsFileReadError} fileReadErrorPath={props.editor.selected} onRetryRead={props.onRetryRead} onSeekHint={seekReviewHint} onDiscussHint={discussReviewHint} onClose={props.onCloseDetails} />}
   </div>;
 }

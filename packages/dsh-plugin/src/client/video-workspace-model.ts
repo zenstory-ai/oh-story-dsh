@@ -184,6 +184,42 @@ export function videoDraftText(segment: VideoNarrativeSegment, content: string |
   return segment.text;
 }
 
+/** The message a creator sends from 讨论: the work, the moment and the wording, never file paths or versions. */
+export function videoDiscussPrompt(input: {
+  readonly title: string;
+  readonly preview: string | undefined;
+  readonly time: number;
+  readonly segment?: VideoNarrativeSegment | undefined;
+  /** Whether the creator picked this segment rather than the frame on screen. */
+  readonly picked?: boolean | undefined;
+  readonly text?: string | undefined;
+}): string {
+  const { segment } = input;
+  const target = segment === undefined || input.picked !== true
+    ? input.preview === undefined ? "的画面" : `${input.preview} ${videoTime(input.time)} 的画面`
+    : `的${segment.kind === "original" ? "原声" : "解说"}段落（成片 ${videoRange(segment.output)}${segment.sourceRanges.length === 0 ? "" : `，原片 ${segment.sourceRanges.map(videoRange).join("、")}`}）`;
+  const wording = segment === undefined ? "" : `${segment.kind === "original" ? "这一段原声" : "这一段解说"}：${input.text ?? "保留原片声音"}\n`;
+  return `我想调整《${input.title}》${target}。\n${wording}请先讨论画面、解说与声音的修改思路。`;
+}
+
+/** `timeupdate` fires up to 250 ms late, so a segment that was just played or checked keeps its highlight this long. */
+const SEGMENT_LEAVE_TOLERANCE = 0.3;
+
+/** The segment playing at `time`; `undefined` once playback has left every segment. */
+export function videoSegmentAt(
+  segments: readonly VideoNarrativeSegment[],
+  spans: (segment: VideoNarrativeSegment) => readonly VideoTimeRange[],
+  time: number,
+  selectedId: string | undefined
+): string | undefined {
+  const covers = (segment: VideoNarrativeSegment, tolerance = 0): boolean =>
+    spans(segment).some((span) => time >= span.start - tolerance && time < span.end + tolerance);
+  const playing = segments.filter((segment) => covers(segment));
+  const selected = segments.find((segment) => segment.id === selectedId);
+  if (playing.length > 0) return selected !== undefined && playing.includes(selected) ? selectedId : playing[0]?.id;
+  return selected !== undefined && covers(selected, SEGMENT_LEAVE_TOLERANCE) ? selectedId : undefined;
+}
+
 export function videoSourceRange(
   project: Pick<VideoProject, "root" | "previews" | "narrative">,
   segment: VideoNarrativeSegment,

@@ -101,6 +101,9 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (await versionTabs.getByRole("tab", { name: "原片", exact: true }).getAttribute("aria-selected") !== "true") {
     throw new Error("Source-time navigation did not load the source preview.");
   }
+  if (await videoStudio.getByRole("link", { name: "导出视频", exact: true }).count() !== 0) {
+    throw new Error("Video preview offered to export the original footage.");
+  }
   await videoStudio.locator(".oh-video-player-caption").getByText("核对 00:02–00:04", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   if (await videoStudio.getByRole("button", { name: "讨论这一段", exact: true }).count() !== 0 || await videoStudio.getByText("正在核对这段解说").count() !== 0) {
     throw new Error("Locating a segment brought back the removed current-segment bar.");
@@ -158,7 +161,10 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
     return element !== null && element.readyState >= 2 && !element.seeking && Math.abs(element.currentTime - 0.75) < 0.2;
   });
 
-  await videoTabs.getByRole("tab", { name: "文稿", exact: true }).click();
+  // 改稿 opens the narration at the segment it was pressed on; reading mode follows for the editing checks below.
+  await videoSegment.getByRole("button", { name: "改稿", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "第 1 段解说");
+  await videoStudio.getByRole("button", { name: "阅读文稿", exact: true }).click();
   const videoDocuments = videoStudio.getByRole("navigation", { name: "视频创作文稿" });
   await videoDocuments.waitFor({ state: "visible", timeout: 10_000 });
   const documentPlayerState = {
