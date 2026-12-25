@@ -14,8 +14,9 @@ test("canary picks undeclared dist-tags newer than the line they would follow", 
   const next = declared.next ?? declared.default!;
   assert.deepEqual(canaryVersions(hosts, { latest: declared.default!, next, alpha: "0.3.0-alpha.1" }), []);
   const [major, minor] = next.split(".");
+  const newestMinor = Math.max(...hosts.lines.map((line) => Number(line.version.split(".")[1])));
   const newerSameMinor = `${major!}.${minor!}.0-rc.99`;
-  const newerMinor = `${major!}.${String(Number(minor) + 1)}.0-alpha.1`;
+  const newerMinor = `${major!}.${String(newestMinor + 1)}.0-alpha.1`;
   assert.deepEqual(canaryVersions(hosts, { next: newerSameMinor, alpha: newerMinor, latest: declared.default!, beta: "not-a-version" }), [newerSameMinor, newerMinor]);
   assert.deepEqual(canaryVersions(hosts, { old: "0.1.0" }), []);
 });

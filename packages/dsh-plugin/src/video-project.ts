@@ -201,9 +201,20 @@ const REVIEW_HINT_LABELS: Readonly<Record<string, string>> = {
   edge_speech_truncation: "切点人声截断",
   narration_bed_audio_leak: "旁白底噪残留",
   flash_sliver: "极短闪帧",
+  rendered_flash: "成片切点闪帧",
+  rendered_cut_offset: "成片切点偏移",
+  residual_cut_bleed: "切点残帧串入",
+  dark_head_frames: "片头偏暗帧",
+  dark_tail_frames: "片尾偏暗帧",
+  unfocused_portrait_cover: "竖屏裁切未设焦点",
+  same_source_framing_jump: "同源镜头景别跳变",
+  promo_quote_mismatch: "宣发金句未对齐",
+  promo_timestamp_out_of_range: "宣发时间戳越界",
   subtitle_overlap: "字幕重叠",
+  subtitle_exceeds_two_lines: "字幕超过两行",
   narration_overlap: "旁白重叠",
-  subtitle_past_video_end: "字幕超出片尾"
+  subtitle_past_video_end: "字幕超出片尾",
+  audio_qa_ready: "听审音频已就绪"
 };
 
 export function videoProjectRoot(path: string): string | undefined {

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/zenstory-ai/novel-to-game.git",
-    "commit": "214d8baa97a5a0ae16a054d56ada3d7834a5cb93",
+    "commit": "6f0898a074182f6153abbb62fd0b2911f9fa7276",
     "releaseVersion": "0.10.0"
   },
-  "generatedAt": "2026-12-20T14:44:45.789Z",
+  "generatedAt": "2026-12-25T03:57:50.505Z",
   "skills": [
     "game-build",
     "game-design",
@@ -21,13 +21,13 @@
     },
     {
       "path": "README.md",
-      "sha256": "a82c780d71b1cf7847eda3d7c37f75f7f0482e804f75bca9f215b4429ba5ea04",
-      "bytes": 20128
+      "sha256": "661d3f5bdc7a91402f6cfb6c28db116f7d361d742dac25f4c1f6517beadff19a",
+      "bytes": 22880
     },
     {
       "path": "README_EN.md",
-      "sha256": "e31727914d0b49019d946b3292c455a38e18ac1447d73c80e39c6cefb070c07d",
-      "bytes": 22215
+      "sha256": "24b75ec9795b06bebbb835b6db65e7111c25289e846e94b3b98b3051fb1265c7",
+      "bytes": 25826
     },
     {
       "path": "VERSION",
@@ -106,8 +106,8 @@
     },
     {
       "path": "skills/game-qa/SKILL.md",
-      "sha256": "72bb219e4cf95abd5db3847f5e1090b459ca696001cdc230bd1c2a46855d49d0",
-      "bytes": 2937
+      "sha256": "a0cb19a10e2c09993883fc5a9fdf42ea2c7999a7c2680f8db2f728377eec3530",
+      "bytes": 3173
     },
     {
       "path": "skills/game-qa/agents/openai.yaml",

@@ -10,6 +10,22 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **横转竖 `pan` 缓移与裁后接缝 4 连帧自审（`render.py`、`check.py`、`_vision.py`）**：`video[]` 新增可选 `pan: {"from", "to", "start_s", "end_s"}`（`end_s - start_s >= 0.35s`），`_clip_vfilter` 用 FFmpeg `crop` smoothstep 表达式缓入缓出；`check.py --inspect-dir` 自动将所有 `pan` 段（起/33%/67%/止）与同源相邻换 `focus`（`>= 0.06`）接缝（切前 0.24s / 末帧 / 切后首帧 / 0.40s）裁出 4 连帧 `transitions_preview.jpg`（最多 10 行，纯静态跳过）。
+- **确定性物理结构检查与 16kHz 听审音频（`check.py`、`_common.py`、`_subtitles.py`）**：新增冷开场钩子正文原位挖空检测（`cold_open_body_hollow`）、`< 0.24s` 短残镜告警、对白/解说区 `> 12s` 字幕长空窗（`subtitle_long_gap`）与 `< 40ms` 无句末标点截尾（`subtitle_tail_truncated`）；`check.py --inspect-dir` 顺手导出 16kHz 单声道 `audio_qa_16k.wav` 并写入 `review_hints` 供多模态音频听查。
+- **外挂 `.srt` 波形对齐与上游 YuNet 人脸参考（`transcribe.py --align`、`probe.py --faces`）**：`transcribe.py` 支持用本地 Whisper 词级时间戳修正外挂手工字幕偏移；`probe.py --faces` 输出每段 `eye_cx` 与双人 `face_pair` 到 `probe.json` 供 Agent 参考（不进入 `render.py`）。
+- **参考拆片与解说生产产物契约闭环（`analyze_reference.py`、`_baseline.py`、`probe.py`、`check.py`）**：`video-reference` 新增前 3 秒 6 格细抽帧（`hook_3s.jpg`）、画幅与黑边版式检测（`layout`）、下游软起点建议（`recap_hints`）以及多条参考片批量拆解/`--aggregate` 中位数风格基线；`video-recap` 的 `SKILL.md`、`probe.py --reference` 与 `check.py --reference` 正式消费 `REFERENCE_NOTES.md` 和 `reference_metrics.json`，并在 `out/qa/report.html` 展示非阻断的「成片 vs 参考基线对照」表与参考拼图。
+- `check.py` 逐帧扫描实际成片，在切点复核页标出短暂插镜、提前或延后切换，提供时间码、逐帧拼图和返修建议。四种片型共用同一套复看流程，提示不改变技术验收结果。
+
+### Fixed
+
+- 修复剪映草稿非对称裁切偏移、配乐越界黑尾、非零入点循环缺口、双行花字反序和直通 Alpha MOV 渐变过亮。新增原生 MP4 帧数核验及 AAC 起始补偿检查，可无损另存修正副本。
+
+### Changed
+
+- 剪映按主画面终点截短各轨并提示。显式指定响度或真峰时默认播放标准混音，静音保留分轨，可用 `--audio-mode editable` 直接混剪。macOS 的 `--no-bundle-media` 优先克隆本地素材，不能克隆时复制。
+
 ## [1.1.0] - 2026-12-20
 
 **真实视觉/音频能力闭环、单文件看片对比页与实战剪辑工艺深化版本**：补齐 v1.0 全部工程断链（真 `onnxruntime` YOLOX-s 人物检测、带 `crop` 坐标系、剪映横转竖导出、长片分块响度拉齐、`beats.py` 频谱卡点与副歌切段、动态花字接入 Remotion、双色字幕与安全去雾），新增零依赖单文件 `out/qa/report.html` 看片与 A/B 盲评页，并将大量实战剪辑 Know-How 沉淀进工具与四大 Playbook / Craft。

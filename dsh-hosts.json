@@ -9,6 +9,24 @@
       "npmTag": "latest",
       "script": "test:dsh",
       "ciLabel": "current"
+    },
+    {
+      "id": "next",
+      "version": "0.3.0-rc.5",
+      "range": ">=0.3.0-rc.5 <0.3.1-0",
+      "node": "^24.22.3 || >=26.13.1",
+      "npmTag": "next",
+      "script": "test:dsh:next",
+      "ciLabel": "0.3.0-rc.5"
+    },
+    {
+      "id": "alpha",
+      "version": "0.4.0-alpha.1",
+      "range": ">=0.4.0-alpha.1 <0.4.1-0",
+      "node": "^24.22.3 || >=26.13.1",
+      "npmTag": "alpha",
+      "script": "test:dsh:alpha",
+      "ciLabel": "0.4.0-alpha.1"
     }
   ],
   "legacyPlugin": "0.1.34",
@@ -29,7 +47,7 @@
       "@deepseek-ai/dsh-tools"
     ],
     "pinned": {
-      "@deepseek-ai/schemastery": "^3.20.1"
+      "@deepseek-ai/schemastery": "^3.20.1 || ^3.20.2-alpha.3"
     }
   }
 }

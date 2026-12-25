@@ -39,9 +39,9 @@ test("the repository's generated sites match dsh-hosts.json", async () => {
   assert.deepEqual(await syncHosts(root, false), []);
 });
 
-test("declared host lines cover the smoke-tested 0.3.0-rc.4 line", async () => {
+test("declared host lines cover the smoke-tested 0.3.0-rc.4, 0.3.0-rc.5, and 0.4.0-alpha.1 lines", async () => {
   const hosts = await loadHosts(root);
-  assert.equal(engineRange(hosts), ">=0.3.0-rc.4 <0.3.1-0");
+  assert.equal(engineRange(hosts), ">=0.3.0-rc.4 <0.3.1-0 || >=0.3.0-rc.5 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.1-0");
   assert.equal(hosts.legacyPlugin, "0.1.34");
   const manifest = JSON.parse(await readFile(join(root, "packages/dsh-plugin/package.json"), "utf8")) as { engines: { dsh: string } };
   assert.equal(manifest.engines.dsh, engineRange(hosts));

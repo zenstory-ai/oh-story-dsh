@@ -42,8 +42,10 @@
     "hosts:write": "tsx scripts/dsh-hosts.ts --write",
     "verify": "pnpm lint && pnpm typecheck && pnpm assets:check && pnpm dsh:boundary && pnpm hosts:check && pnpm typecheck:hosts && pnpm test:release && pnpm test:upstream-updates && pnpm test:hosts && pnpm test:unit && pnpm build",
     "verify:portable": "pnpm assets:check && pnpm test:release && pnpm test:unit && pnpm build",
-    "verify:release": "pnpm verify && pnpm test:dsh",
-    "pack:release": "pnpm --filter @oh-story/dsh pack --pack-destination release"
+    "verify:release": "pnpm verify && pnpm test:dsh && pnpm test:dsh:next && pnpm test:dsh:alpha",
+    "pack:release": "pnpm --filter @oh-story/dsh pack --pack-destination release",
+    "test:dsh:next": "tsx scripts/native-dsh-smoke.ts 0.3.0-rc.5",
+    "test:dsh:alpha": "tsx scripts/native-dsh-smoke.ts 0.4.0-alpha.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

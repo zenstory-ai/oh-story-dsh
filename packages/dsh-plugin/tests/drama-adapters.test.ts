@@ -40,9 +40,11 @@ function providerSection(document: string, heading: string): string {
 }
 
 describe("bundled Drama media adapters", () => {
-  it("names exactly the adapters the pinned upstream provider script accepts", async () => {
+  it("names every bundled DSH adapter the pinned upstream provider script accepts", async () => {
     const script = await readFile(join(dramaRoot, "short-drama-produce/scripts/provider_adapters.py"), "utf8");
-    const choices = /choices=\(([^)]*)\)/u.exec(script)?.[1]?.match(/"([^"]+)"/gu)?.map((entry) => entry.replaceAll('"', ""));
+    // Upstream Drama Skills 0.14.3 adds the sponsor gateway `hiapi`, which DSH intentionally does not register in the workbench.
+    const upstreamOnly = new Set(["hiapi"]);
+    const choices = /choices=\(([^)]*)\)/u.exec(script)?.[1]?.match(/"([^"]+)"/gu)?.map((entry) => entry.replaceAll('"', "")).filter((name) => !upstreamOnly.has(name));
     const expected = [...DRAMA_ADAPTERS.map((adapter) => adapter.name), ...Object.keys(DRAMA_ADAPTER_ALIASES)].sort();
     expect(choices?.sort()).toEqual(expected);
   });

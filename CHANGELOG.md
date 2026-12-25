@@ -11,9 +11,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增 DeepSeek Harness `0.3.0-rc.5`（npm `next`）与 `0.4.0-alpha.1`（npm `alpha`）宿主兼容线与类型/契约验证工程（`compat/hosts/{next,alpha}`），兼容范围扩展为 `>=0.3.0-rc.4 <0.3.1-0 || >=0.3.0-rc.5 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.1-0`，`@deepseek-ai/schemastery` peer 范围扩展至 `^3.20.1 || ^3.20.2-alpha.3`。
+
 ### Changed
 
-- 小说工作台同步 [Oh Story 0.14.0](https://github.com/zenstory-ai/oh-story/releases/tag/v0.14.0)（`07f0475470d1`）。上游仓库已改名为 `zenstory-ai/oh-story`，原有书稿和技能用法不变。更新 14 份题材包的情节示例，移除 62 份题材包的“常见毒点 / 劝退点”小节。
+- 小说工作台同步 [Oh Story 0.14.0](https://github.com/zenstory-ai/oh-story/releases/tag/v0.14.0) 后的 `main` 快照（`7806f35843c1`，14 Skills、7 Roles，`agents_version` 51）。上游仓库已改名为 `zenstory-ai/oh-story`，完成 22 个短篇赛道 v2.1 原型与高频连环组合升级，移除 62 份题材包的“常见毒点 / 劝退点”小节。
+- 短剧工作台同步 [Drama Skills 0.14.3](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.3)（`745075395ed1`，12 Skills）：新增 Seedance 2.6 模型卡（`seedance-2.6.md`）、16:9 字幕与节奏改进及更可靠的付费任务取回；`short-drama-edit` 改用恒定增益加峰值限制器（`volume` + `alimiter`）统一成片响度以保住停顿安静，外部混音指引与提示词同步更新。
+- 视频解说工作台同步 [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) 后的 `main` 快照（`61439888f88b`，2 Skills）：合入成片切点闪帧与偏移检测（`rendered_flash` / `rendered_cut_offset` / `residual_cut_bleed`）、`transitions_preview.jpg` 与 `audio_qa_16k.wav` 听审导出、剪映导出修复、`probe.py --faces` 与 `reference_metrics v2` 桥接，移除废弃 `narration_gain`；视频标签补齐新增 `check.json` 复核提示中文标签。
+- 游戏工作台同步 [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) 后的 `main` 快照（`6f0898a07418`，5 Skills）：同步最新 `README.md` / `README_EN.md` 与 `game-qa` 验收指引。
 
 ## [0.1.35] - 2026-12-20
 
