@@ -60,6 +60,14 @@ describe("workbench stylesheet contracts", () => {
     for (const declaration of ["position:absolute", "inset:0", "width:100%", "height:100%", "object-fit:contain"]) expect(video).toContain(declaration);
   });
 
+  it("puts game documents in one column when the studio is phone-sized, under a header that stays put", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, ".oh-game-studio[data-oh-game-compact] .oh-game-documents > nav")).toContain("display: none");
+    expect(declarations(sheet, ".oh-game-studio[data-oh-game-compact] .oh-game-doc-picker")).toContain("display: flex");
+    expect(declarations(sheet, ".oh-game-document-body > header")).toContain("position: sticky");
+    expect(source("index.tsx")).toMatch(/"data-oh-game-compact", studio\.clientWidth <= 580/u);
+  });
+
   it("keeps the document article at full height above its source footer", () => {
     const article = declarations(css("plugin.css"), ".oh-game-document-body > .oh-story-markdown");
     expect(article).toContain("flex: none");
