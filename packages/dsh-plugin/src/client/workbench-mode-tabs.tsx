@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
+import { ChevronDownIcon } from "./workbench-icons.js";
 import { WORKBENCH_MODES } from "./workbench-settings.js";
 
 /**
@@ -87,7 +88,7 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
       }}
     >
       <span>{label}</span>
-      {canSwitch && <i className="oh-workbench-switcher-caret" aria-hidden="true" />}
+      {canSwitch && <ChevronDownIcon className="oh-workbench-switcher-caret" size={14} />}
     </button>
     {effectiveOpen && <div ref={menuRef} id={menuId} className="oh-workbench-switcher-menu" role="menu" aria-label="创作工作台">
       {modes.map((mode, index) => {

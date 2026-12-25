@@ -52,13 +52,12 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     const body = (await page.locator("body").innerText()).slice(0, 4_000);
     throw new Error(`Three-column story surface was not visible; tabs=${JSON.stringify(tabs)}; pageErrors=${JSON.stringify(scope.tripwire.pageErrors)}; body=${JSON.stringify(body)}`, { cause: error });
   }
-  const storyKind = page.locator(".oh-story-kind");
-  await storyKind.waitFor({ state: "visible", timeout: 10_000 });
+  const storyToolbar = page.locator(".oh-story-workspace-toolbar");
+  await storyToolbar.waitFor({ state: "visible", timeout: 10_000 });
   const storySwitcher = workbenchSwitcher(page);
   await storySwitcher.waitFor({ state: "visible", timeout: 10_000 });
   const storyModes = await visibleWorkbenchModesInMenu(page);
-  if (await storyKind.textContent() !== "小说"
-    || (await storySwitcher.textContent())?.trim() !== "小说"
+  if ((await storySwitcher.textContent())?.trim() !== "小说"
     || JSON.stringify(storyModes) !== JSON.stringify(["小说", "短剧", "游戏", "视频"])) {
     throw new Error(`Story workspace did not expose all four persistent creation workbenches: ${JSON.stringify(storyModes)}`);
   }
@@ -181,10 +180,10 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     await rm(mixedMarker);
     await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
     await selectWorkbenchMode(page, "短剧");
-    await page.getByText("从第一集开始，让故事慢慢生长", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByText("从第一集开始创作", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     await page.getByRole("button", { name: "和 AI 讨论第一集", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     await selectWorkbenchMode(page, "小说");
-    await page.locator(".oh-story-kind").filter({ hasText: "小说" }).waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByRole("navigation", { name: "小说项目文件" }).waitFor({ state: "visible", timeout: 10_000 });
   }
   await prepareDemoSurface(page);
   const previewTab = page.getByRole("tab", { name: "预览" });
@@ -310,4 +309,24 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await selectFile(page, "追踪/_tracking-state.json");
   await page.getByRole("textbox", { name: "追踪/_tracking-state.json" }).waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "story", 4);
+
+  // Unified Novel toolbar: directory toggle and collapsible native Chat toggle.
+  const hideDir = page.getByRole("button", { name: "收起项目目录", exact: true });
+  await hideDir.waitFor({ state: "visible", timeout: 10_000 });
+  await hideDir.click();
+  await storyTree.waitFor({ state: "hidden", timeout: 10_000 });
+  const showDir = page.getByRole("button", { name: "展开项目目录", exact: true });
+  await showDir.click();
+  await storyTree.waitFor({ state: "visible", timeout: 10_000 });
+
+  const hideChat = page.getByRole("button", { name: "收起原生 Chat", exact: true });
+  await hideChat.waitFor({ state: "visible", timeout: 10_000 });
+  if ((await hideDir.textContent())?.trim() !== "目录" || (await hideChat.textContent())?.trim() !== "对话") {
+    throw new Error("Unified Novel toolbar did not render symmetrical 目录 / 对话 labels.");
+  }
+  await hideChat.click();
+  await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-chat") === "closed");
+  const showChat = page.getByRole("button", { name: "展开原生 Chat", exact: true });
+  await showChat.click();
+  await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-chat") === "open");
 });

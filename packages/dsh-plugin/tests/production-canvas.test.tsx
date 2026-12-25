@@ -63,6 +63,8 @@ describe("ProductionCanvas", () => {
     />);
     expect(markup).toContain(">去写图片提示词</button>");
     expect(markup).not.toContain(">准备素材</button>");
+    expect(markup).not.toContain(">生成素材</button>");
+    expect(markup).toContain(">重新生成视频</button>");
     expect(markup).toContain('src="/media/group.mp4"');
     expect(markup).toContain("1 个版本");
     expect(markup).not.toContain("2 个版本");
@@ -122,5 +124,38 @@ describe("ProductionCanvas", () => {
     // All 3 articles stay mounted; only non-matching story + pending shot are dimmed.
     expect(htmlReady.match(/<article class="oh-story-canvas-node"/gu)).toHaveLength(3);
     expect(htmlReady.match(/<article[^>]*data-dimmed="true"/gu)).toHaveLength(2);
+  });
+
+  it("uses 生成/重新生成 action labels on canvas nodes based on existing media of each kind", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const episode = "剧集/EP001";
+    const production = parseEpisodeProduction({
+      [`${episode}/图片提示词.md`]: "## IMG-DOOR · 旧门\n### 可复制提示词\n> door",
+      [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 抬头\n- 时长：3s\n\n### 首帧提示词\n> kf1\n\n## SHOT-EP001-002 · 转身\n- 时长：3s\n\n### 首帧提示词\n> kf2",
+      [`${episode}/视频提示词.md`]: "## MOTION-EP001-001 · 抬头\n- 分镜：SHOT-EP001-001\n### 可复制提示词\n> vid1\n## MOTION-EP001-002 · 转身\n- 分镜：SHOT-EP001-002\n### 可复制提示词\n> vid2"
+    }, episode);
+    const markup = renderToStaticMarkup(<ProductionCanvas
+      production={production}
+      selectedId={undefined}
+      canvas={{}}
+      viewport={undefined}
+      versions={[
+        { id: "shot1-kf", targetId: "SHOT-EP001-001", kind: "image", url: "/media/s1.png" },
+        { id: "shot1-vid", targetId: "SHOT-EP001-001", kind: "video", url: "/media/s1.mp4" }
+      ]}
+      onSelect={() => undefined}
+      onNavigate={() => undefined}
+      onCanvasChange={() => undefined}
+      onViewportChange={() => undefined}
+      onPrepare={() => undefined}
+    />);
+    expect(markup).toContain(">生成素材</button>");
+    expect(markup).toContain(">重新生成关键帧</button>");
+    expect(markup).toContain(">重新生成视频</button>");
+    expect(markup).toContain(">生成关键帧</button>");
+    expect(markup).toContain(">生成视频</button>");
+    expect(markup).not.toContain(">准备关键帧</button>");
+    expect(markup).not.toContain(">准备视频</button>");
+    expect(markup).not.toContain(">准备素材</button>");
   });
 });

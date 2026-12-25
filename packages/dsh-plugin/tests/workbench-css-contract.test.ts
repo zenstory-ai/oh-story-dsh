@@ -97,9 +97,12 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, '.oh-story-welcome[data-compact="true"]')).toContain("max-height: none");
   });
 
-  it("keeps wide story mode tabs and settings gear on one row and avoids clipping drama production details at 420px", () => {
+  it("keeps the Novel unified toolbar on one row and avoids clipping drama production details at 420px", () => {
     const sheet = css("plugin.css");
-    expect(declarations(sheet, ".oh-story-workbench-nav")).toContain("flex-wrap: nowrap");
+    const storyToolbar = declarations(sheet, ".oh-story-workspace-toolbar");
+    expect(storyToolbar).toContain("flex-wrap: nowrap");
+    expect(storyToolbar).toContain("min-height: 46px");
+    expect(storyToolbar).toContain("grid-column: 1 / 3");
     const details = declarations(sheet, ".oh-story-production:has(> .oh-story-canvas-shell) .oh-story-production-details");
     expect(details).not.toContain("420px");
   });
@@ -126,5 +129,156 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(pluginSheet, ".oh-story-markdown th")).not.toContain("border-right");
     expect(declarations(pluginSheet, ".oh-story-markdown td")).not.toContain("border-right");
     expect(declarations(pluginSheet, ".oh-zs-logo-mark")).toContain("--zs-brand-cyan: #22D3EE");
+  });
+
+  it("enforces Drama UI/UX polish contracts: badge clearance, header scoping, container queries, contrast, portrait contain, and timeline alignment", () => {
+    const pluginSheet = css("plugin.css");
+
+    // #1: Badge stays top-left, never bottom over <video> native controls
+    const badge = declarations(pluginSheet, ".oh-drama-overview-media-badge");
+    expect(badge).toContain("top: 10px");
+    expect(badge).not.toContain("bottom: 10px");
+
+    // #2: Asset card header lays out horizontally so status pill wraps tightly
+    const assetHead = declarations(pluginSheet, ".oh-story-asset-head");
+    expect(assetHead).toContain("flex-direction: row");
+    expect(assetHead).toContain("justify-content: space-between");
+
+    // #5 & #18: Playhead sits below the 20px ruler and tracks share 26px/6px tokens
+    expect(declarations(pluginSheet, ".oh-story-tl-ruler")).toContain("height: 20px");
+    expect(declarations(pluginSheet, ".oh-story-tl-track")).toContain("height: 26px");
+    expect(declarations(pluginSheet, ".oh-story-tl-playhead")).toContain("top: 22px");
+    expect(declarations(pluginSheet, ".oh-story-sequence-cut-player")).toContain("aspect-ratio: 16 / 9");
+
+    // #6: Dark-mode WCAG AA safe accent fill for white text
+    expect(declarations(pluginSheet, ".oh-story-production .oh-story-sequence-summary button")).toContain("var(--os-accent-solid)");
+    expect(declarations(pluginSheet, '.oh-story-production button.oh-story-tl-cut[data-active="true"]')).toContain("var(--os-accent-solid)");
+
+    // #8: Direct child editor header selector so overview header stays left-aligned
+    expect(declarations(pluginSheet, ".oh-story-editor header")).toBe("");
+    expect(declarations(pluginSheet, ".oh-story-editor > header")).toContain("display: flex");
+    expect(declarations(pluginSheet, ".oh-drama-overview-head")).toContain("align-items: flex-start");
+
+    // #9: Container query responsiveness on .oh-story-production
+    expect(declarations(pluginSheet, ".oh-story-production")).toContain("container-type: inline-size");
+    expect(pluginSheet).toContain("@container (max-width: 920px)");
+
+    // #10: Turnaround character sheets use object-fit: contain to keep both full-body and closeup faces intact
+    expect(declarations(pluginSheet, '.oh-story-asset-media[data-kind="character"] > img.oh-story-media-preview')).toContain("object-fit: contain");
+    expect(declarations(pluginSheet, '.oh-drama-overview-asset-pic[data-kind="character"] img')).toContain("object-fit: contain");
+  });
+
+  it("aligns Drama, Game, and Novel toolbars, controls, and cards to the official DSH visual design language", () => {
+    const pluginSheet = css("plugin.css");
+
+    // Borderless-first ghost buttons with 8px radius and 13px typography across unified toolbars
+    for (const selector of [
+      ".oh-story-workspace-actions button",
+      ".oh-drama-workspace-actions button",
+      ".oh-game-toolbar-actions > button",
+      ".oh-story-production .oh-story-tasks-trigger",
+      ".oh-story-production .oh-story-status-pill"
+    ]) {
+      const decl = declarations(pluginSheet, selector);
+      expect(decl).toContain("border: 1px solid transparent");
+      expect(decl).toContain("background: transparent");
+      expect(decl).toContain("var(--dsw-radius-sm, 8px)");
+      expect(decl).toContain("height: 28px");
+    }
+
+    // 28x28 borderless icon buttons
+    const iconBtn = declarations(pluginSheet, ".oh-workbench-icon-btn");
+    expect(iconBtn).toContain("width: 28px");
+    expect(iconBtn).toContain("height: 28px");
+    expect(iconBtn).toContain("border: 0");
+    expect(iconBtn).toContain("var(--dsw-radius-sm, 8px)");
+
+    // Borderless soft segmented trays using light-mode-safe label-primary surface tint
+    const openScroller = declarations(pluginSheet, "[data-oh-story-scroller][data-oh-story-open]");
+    expect(openScroller).toContain("--os-surface-subtle:");
+    expect(openScroller).toContain("--os-surface-hover:");
+    expect(openScroller).toContain("--os-success-text:");
+    expect(openScroller).toContain("--os-warn-text:");
+    expect(openScroller).toContain("--os-danger-text:");
+    for (const selector of [".oh-drama-workspace-views", ".oh-game-tabs", ".oh-story-editor-tabs"]) {
+      const decl = declarations(pluginSheet, selector);
+      expect(decl).toContain("border: 0");
+      expect(decl).toContain("background: var(--os-surface-subtle)");
+      expect(decl).toContain("border-radius: 10px");
+    }
+
+    // DSH-native Popover Select (WorkbenchSelect) + skeleton shimmer
+    expect(declarations(pluginSheet, ".oh-select-trigger")).toContain("height: 30px");
+    expect(declarations(pluginSheet, ".oh-select-trigger")).toContain("var(--dsw-radius-sm, 8px)");
+    expect(declarations(pluginSheet, ".oh-select-menu")).toContain("var(--dsw-radius-md, 12px)");
+    expect(declarations(pluginSheet, ".oh-loading-state::after")).toContain("oh-skeleton-shimmer");
+
+    // 12px DSH card radius on Drama cards
+    for (const selector of [
+      ".oh-drama-overview-stages",
+      ".oh-drama-scene-list",
+      ".oh-story-production .oh-drama-overview-shot-card",
+      ".oh-story-production .oh-drama-overview-asset-card",
+      ".oh-story-shot-card",
+      ".oh-story-asset-card",
+      ".oh-story-sequence-cut",
+      ".oh-story-sequence > ol > li"
+    ]) {
+      expect(declarations(pluginSheet, selector)).toContain("var(--dsw-radius-md, 12px)");
+    }
+
+    // Novel Plan A collapsible Chat + row 2 placement for tree & editor
+    expect(declarations(pluginSheet, '[data-oh-story-scroller][data-oh-story-workbench="story"][data-oh-story-chat="closed"][data-oh-story-open]')).toContain("--oh-story-chat-width: 0px");
+    expect(declarations(pluginSheet, '[data-workbench="story"] > .oh-story-tree')).toContain("grid-row: 2");
+    expect(declarations(pluginSheet, '[data-workbench="story"] > .oh-story-editor')).toContain("grid-row: 2");
+  });
+
+  it("enforces novice UX polish contracts: single-chevron selects, calm dividers, Novel empty hero, symmetrical toggles, and mobile timeline scroll", () => {
+    const pluginSheet = css("plugin.css");
+
+    // Single-chevron native selects (zero double arrows)
+    for (const selector of [".oh-story-media-library select", ".oh-story-sequence-main select"]) {
+      const decl = declarations(pluginSheet, selector);
+      expect(decl).toContain("appearance: none");
+      expect(decl).toContain("-webkit-appearance: none");
+      expect(decl).toContain("var(--os-chevron)");
+    }
+
+    // De-cluttered tree/editor borders & hidden empty header
+    const tree = declarations(pluginSheet, ".oh-story-tree");
+    expect(tree).toContain("border-top: 0");
+    expect(tree).toContain("color-mix(in srgb, var(--dsw-alias-label-primary) 2%, var(--dsw-alias-bg-base))");
+    expect(tree).toContain("color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent)");
+    expect(declarations(pluginSheet, ".oh-story-editor")).toContain("border-left: 0");
+    expect(declarations(pluginSheet, ".oh-story-editor > header[hidden]")).toContain("display: none");
+    expect(declarations(pluginSheet, ".oh-story-production-bar")).toContain("color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent)");
+
+    // Empty Novel & Game single-CTA states + collapsed sidebar column
+    expect(declarations(pluginSheet, '[data-oh-story-scroller][data-oh-story-workbench="story"][data-empty-story="true"]:not([data-oh-story-layout="compact"])[data-oh-story-open]')).toContain("--oh-story-files-width: 0px");
+    expect(declarations(pluginSheet, ".oh-story-create-empty")).toContain("align-items: center");
+    expect(declarations(pluginSheet, ".oh-game-create-empty")).toContain("align-items: center");
+    expect(declarations(pluginSheet, ".oh-story-create-primary")).toContain("var(--os-accent-solid)");
+    expect(declarations(pluginSheet, ".oh-game-create-empty .oh-game-primary")).toContain("var(--os-accent-solid)");
+
+    // Symmetrical panel toggle styling across Story, Drama, and Game
+    for (const selector of [
+      ".oh-story-files-toggle",
+      ".oh-story-chat-toggle",
+      ".oh-drama-files-toggle",
+      ".oh-drama-chat-toggle",
+      ".oh-game-chat-toggle"
+    ]) {
+      const decl = declarations(pluginSheet, selector);
+      expect(decl).toContain("display: inline-flex");
+      expect(decl).toContain("align-items: center");
+      expect(decl).toContain("gap: 5px");
+      expect(declarations(pluginSheet, `${selector}[aria-expanded="true"]`)).toContain("var(--dsw-alias-button-ghost-active-fill)");
+    }
+
+    // Mobile 390px Drama Sequence Timeline horizontal scroll container
+    expect(declarations(pluginSheet, ".oh-story-tl-scroll")).toContain("overflow-x: auto");
+    expect(declarations(pluginSheet, ".oh-story-tl-scroll")).toContain("-webkit-overflow-scrolling: touch");
+    expect(pluginSheet).toContain("@container (max-width: 600px)");
+    expect(pluginSheet).toContain(".oh-story-tl-canvas { min-width: 560px; }");
   });
 });

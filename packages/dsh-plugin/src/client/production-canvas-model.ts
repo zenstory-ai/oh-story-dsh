@@ -1,4 +1,4 @@
-import type { DramaDocumentTarget, DramaEpisodeProduction } from "./drama-production.js";
+import { deduplicateEpisodeAssets, type DramaDocumentTarget, type DramaEpisodeProduction } from "./drama-production.js";
 import type { CanvasPoint } from "./production-runtime.js";
 
 export type ProductionCanvasNodeKind = "story" | "asset" | "shot";
@@ -70,27 +70,25 @@ export function productionCanvasNodes(production: DramaEpisodeProduction, docume
     };
   });
 
-  const declaredTitles = new Set(production.assets.map((asset) => asset.title));
-  const assetSources = [
-    ...production.assets.map((asset) => ({
-      id: asset.id,
-      title: asset.title,
-      kind: asset.kind,
-      description: asset.purpose ?? asset.reference,
-      prompt: asset.prompt,
+  const assetSources = deduplicateEpisodeAssets(production).map((entry) => entry.kind === "prompt"
+    ? {
+      id: entry.asset.id,
+      title: entry.asset.title,
+      kind: entry.asset.kind,
+      description: entry.asset.purpose ?? entry.asset.reference,
+      prompt: entry.asset.prompt,
       needsImagePrompt: false,
-      target: production.targets.get(asset.id)
-    })),
-    ...production.visualAssets.filter((asset) => !declaredTitles.has(asset.title)).map((asset) => ({
-      id: asset.id,
-      title: asset.title,
-      kind: asset.kind,
-      description: asset.description,
+      target: production.targets.get(entry.asset.id)
+    }
+    : {
+      id: entry.asset.id,
+      title: entry.asset.title,
+      kind: entry.asset.kind,
+      description: cleanVisualExcerpt(entry.asset.description),
       prompt: undefined,
       needsImagePrompt: true,
-      target: production.targets.get(asset.id)
-    }))
-  ];
+      target: production.targets.get(entry.asset.id)
+    });
   const assets = assetSources.map((asset) => ({
     ...asset,
     kind: "asset" as const,
@@ -169,6 +167,19 @@ function uniqueBy<T>(values: readonly T[], key: (value: T) => string): T[] {
     seen.add(id);
     return true;
   });
+}
+
+function cleanVisualExcerpt(raw: string): string {
+  const first = raw.split(/\r?\n/u)
+    .map((line) => line.trim())
+    .find((line) => line !== "" && !/^[-*•]\s*(?:\*\*|__)?(?:ID|资产\s*ID)(?:\*\*|__)?\s*[：:]/iu.test(line));
+  if (first === undefined) return raw.trim();
+  return first
+    .replace(/^\s*(?:[-*•]+|\d+\.)\s+/u, "")
+    .replace(/\*\*([^*]+)\*\*/gu, "$1")
+    .replace(/__([^_]+)__/gu, "$1")
+    .replace(/^(?:外观特征|外观|视觉特征|核心特征|特征|描述|说明|用途)[：:]\s*/u, "")
+    .trim();
 }
 
 function storyExcerpt(target: DramaDocumentTarget | undefined, documents: Readonly<Record<string, string>>): { readonly title: string; readonly body?: string | undefined } | undefined {

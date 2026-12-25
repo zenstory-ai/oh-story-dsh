@@ -11,7 +11,7 @@
     {
       "kind": "drama",
       "repository": "https://github.com/zenstory-ai/drama-skills",
-      "commit": "745075395ed19b2e9ba354851b62876a2eda9e0d",
+      "commit": "fd7aaa78515c11b13c53f8fffd3ad07f5dd19a25",
       "sourcePath": "examples/creator-first/EP001",
       "localPath": "drama/让你管账号/剧集/EP001",
       "files": [

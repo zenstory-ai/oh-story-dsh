@@ -1,4 +1,4 @@
-export type DramaProductionSection = "shots" | "assets" | "tasks" | "sequence" | "canvas";
+export type DramaProductionSection = "overview" | "shots" | "assets" | "tasks" | "sequence" | "canvas";
 
 export type DramaAssetKind = "character" | "scene" | "prop" | "state" | "unknown";
 export const PRODUCTION_PROTOCOL_VERSION = "short-drama/v1";
@@ -522,7 +522,7 @@ function splitReferences(value: string | undefined): string[] {
 
 function inferAssetKind(value: string): DramaAssetKind {
   if (/(人物|角色|外貌|造型(?!状态)|character|portrait|sheet)/iu.test(value)) return "character";
-  if (/(地点|场景|环境|空间布局|scene|location|corridor|room|plate)/iu.test(value)) return "scene";
+  if (/(地点|场景|环境|空间布局|空镜|外景|内景|礼堂|草坪|宴会|布局|走廊|房间|大厅|scene|location|corridor|room|plate)/iu.test(value)) return "scene";
   if (/(道具|物件|主体|prop|object)/iu.test(value)) return "prop";
   if (/(造型状态|状态|state|look)/iu.test(value)) return "state";
   return "unknown";
@@ -560,6 +560,316 @@ function sectionTarget(path: string, content: string, id: string): DramaDocument
 function creatorDocumentOrder(path: string): number {
   const name = path.split("/").at(-1);
   return ["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md"].indexOf(name ?? "");
+}
+
+export interface DramaScreenplayScene {
+  readonly id: string;
+  readonly shortId: string;
+  readonly heading: string;
+  readonly place: string;
+  readonly space?: string | undefined;
+  readonly time?: string | undefined;
+  readonly dialogueCount: number;
+  readonly path: string;
+  readonly offset: number;
+}
+
+export interface DramaCutSubtitle {
+  readonly startSeconds: number;
+  readonly endSeconds: number;
+  readonly text: string;
+}
+
+export interface DramaCutScreenText {
+  readonly startSeconds: number;
+  readonly endSeconds: number;
+  readonly text: string;
+}
+
+export interface DramaCutAudioCue {
+  readonly kind: "sfx" | "voice" | "bgm";
+  readonly startSeconds: number;
+  readonly endSeconds?: number | undefined;
+  readonly label: string;
+}
+
+export interface DramaCutItem {
+  readonly id: string;
+  readonly index: number;
+  readonly label: string;
+  readonly title: string;
+  readonly sourceId?: string | undefined;
+  readonly sourcePath?: string | undefined;
+  readonly inSeconds: number;
+  readonly outSeconds: number;
+  readonly startSeconds: number;
+  readonly durationSeconds: number;
+  readonly sound?: string | undefined;
+  readonly subtitles: readonly DramaCutSubtitle[];
+  readonly screenTexts: readonly DramaCutScreenText[];
+  readonly audioCues: readonly DramaCutAudioCue[];
+}
+
+export interface DramaCutList {
+  readonly path: string;
+  readonly targetSeconds?: number | undefined;
+  readonly aspectSpec?: string | undefined;
+  readonly loudness?: string | undefined;
+  readonly totalSeconds: number;
+  readonly cuts: readonly DramaCutItem[];
+}
+
+export type EpisodeAssetEntry =
+  | { readonly kind: "prompt"; readonly asset: DramaAsset; readonly visual?: DramaVisualAsset | undefined }
+  | { readonly kind: "visual"; readonly asset: DramaVisualAsset };
+
+const ASSET_TITLE_SUFFIX_RE = /(?:角色板|场景板|道具板|设定板|造型板|定妆板|参考板|三视图|设定图|道具图|参考图|角色图|场景图|定妆图|造型图|状态图|空镜|立绘|视角|\s*(?:sheet|plate|reference|ref))$/iu;
+
+export function normalizeAssetTitle(title: string): string {
+  let value = title.trim()
+    .replace(/（[^）]*）|\([^)]*\)|《[^》]*》/gu, "")
+    .replace(/[·｜|\-_\s]+/gu, "")
+    .toLocaleLowerCase();
+  for (;;) {
+    const stripped = value.replace(ASSET_TITLE_SUFFIX_RE, "");
+    if (stripped === value || stripped === "") break;
+    value = stripped;
+  }
+  return value;
+}
+
+function visualMatchesPromptAsset(visual: DramaVisualAsset, asset: DramaAsset): boolean {
+  if (asset.title === visual.title) return true;
+  if (visual.description.toLocaleUpperCase().includes(asset.id)) return true;
+  const assetStem = normalizeAssetTitle(asset.title);
+  const visualStem = normalizeAssetTitle(visual.title);
+  if (assetStem === "" || visualStem === "") return false;
+  if (assetStem === visualStem) return true;
+  if (visualStem.length >= 2 && assetStem.startsWith(visualStem)) {
+    return asset.kind === visual.kind
+      || (visual.kind === "character" && (asset.kind === "state" || asset.kind === "unknown"))
+      || (asset.kind === "character" && visual.kind === "state");
+  }
+  return false;
+}
+
+/**
+ * Merge IMG-* image prompt entries with VISUAL-* setting entries without duplicating
+ * the same character, location, or prop (e.g. `江晨角色板` + `江晨`).
+ */
+export function deduplicateEpisodeAssets(production: DramaEpisodeProduction): EpisodeAssetEntry[] {
+  const matchedVisualIds = new Set<string>();
+  const promptEntries: EpisodeAssetEntry[] = production.assets.map((asset) => {
+    let primaryVisual: DramaVisualAsset | undefined;
+    for (const visual of production.visualAssets) {
+      if (visualMatchesPromptAsset(visual, asset)) {
+        matchedVisualIds.add(visual.id);
+        if (primaryVisual === undefined) primaryVisual = visual;
+      }
+    }
+    return { kind: "prompt", asset, visual: primaryVisual };
+  });
+  const visualEntries: EpisodeAssetEntry[] = production.visualAssets
+    .filter((visual) => !matchedVisualIds.has(visual.id))
+    .map((visual) => ({ kind: "visual", asset: visual }));
+  return [...promptEntries, ...visualEntries];
+}
+
+export function parseEpisodeTitle(
+  documents: Readonly<Record<string, string>> | undefined,
+  episodeDirectory: string
+): string {
+  const episodeCode = episodeDirectory.split("/").at(-1) ?? episodeDirectory;
+  const screenplay = documents?.[`${episodeDirectory}/剧本.md`];
+  if (screenplay !== undefined) {
+    const h1 = /^#\s+(.+)$/mu.exec(screenplay)?.[1]?.trim();
+    if (h1 !== undefined && h1 !== "") {
+      const stripped = h1.replace(new RegExp(`^${episodeCode.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*[·｜|：:-]?\\s*`, "iu"), "").trim();
+      if (stripped !== "") return stripped;
+      return h1;
+    }
+  }
+  return episodeCode;
+}
+
+export function parseEpisodeAspect(
+  documents: Readonly<Record<string, string>> | undefined,
+  episodeDirectory: string
+): "wide" | "tall" {
+  const sources = [
+    documents?.[`${episodeDirectory}/剪辑单.md`],
+    documents?.[`${episodeDirectory}/视觉设定.md`],
+    documents?.[`${episodeDirectory}/图片提示词.md`]
+  ].filter((value): value is string => value !== undefined && value !== "").join("\n");
+  if (/(?:9\s*[:：]\s*16|竖屏)/iu.test(sources)) return "tall";
+  if (/(?:16\s*[:：]\s*9|横屏)/iu.test(sources)) return "wide";
+  return "wide";
+}
+
+export function parseScreenplayScenes(path: string, content: string): DramaScreenplayScene[] {
+  return levelTwoSections(content).flatMap((section) => {
+    const heading = section.heading.trim();
+    const idMatch = /^([A-Z][A-Z0-9-]{2,})(?:\s*[·｜|]?\s*(.*))?$/u.exec(heading);
+    if (idMatch?.[1] === undefined) return [];
+    const id = idMatch[1];
+    const shortId = id.replace(/^EP\d+-/iu, "");
+    const rest = (idMatch[2] ?? "").trim();
+    const parts = rest === "" ? [] : rest.split(/\s*[·｜|]\s*/u).map((part) => part.trim()).filter(Boolean);
+    let space: string | undefined;
+    let time: string | undefined;
+    const placeParts: string[] = [];
+    for (const part of parts) {
+      if (space === undefined && /^(?:内|外|内\/外|外\/内|室内|室外)$/u.test(part)) {
+        space = part;
+      } else if (time === undefined && /^(?:日|夜|清晨|早晨|上午|中午|午后|下午|黄昏|傍晚|夜晚|深夜|凌晨|白天|晚)$/u.test(part)) {
+        time = part;
+      } else {
+        placeParts.push(part);
+      }
+    }
+    const place = placeParts.join(" · ") || rest || id;
+    const dialogueCount = section.body.split(/\r?\n/u).filter((line) => {
+      const trimmed = line.trim();
+      if (trimmed === "" || /^[#>*\-[【(（]/u.test(trimmed)) return false;
+      return /^[^：:\s]{1,12}(?:（[^）]{1,24}）|\([^)]{1,24}\))?[：:]\s*\S/u.test(trimmed);
+    }).length;
+    return [{
+      id,
+      shortId,
+      heading: rest || id,
+      place,
+      space,
+      time,
+      dialogueCount,
+      path,
+      offset: section.offset
+    }];
+  });
+}
+
+function parseTimeRange(value: string): { readonly start: number; readonly end: number; readonly text: string } | undefined {
+  const match = /^([0-9]+(?:\.[0-9]+)?)\s*[-–—~]\s*([0-9]+(?:\.[0-9]+)?)\s+(.+)$/u.exec(value.trim());
+  if (match?.[1] === undefined || match[2] === undefined || match[3] === undefined) return undefined;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
+  return { start: Math.max(0, start), end: Math.max(start, end), text: match[3].trim() };
+}
+
+function parseNumericSeconds(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const match = /([0-9]+(?:\.[0-9]+)?)/u.exec(value);
+  if (match?.[1] === undefined) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+export function parseCutList(path: string, content: string): DramaCutList | undefined {
+  if (content.trim() === "") return undefined;
+  const firstHeading = content.search(/^##\s+/mu);
+  const headerBody = firstHeading < 0 ? content : content.slice(0, firstHeading);
+  const headerFields = bulletFields(headerBody);
+  const targetSeconds = parseNumericSeconds(firstField(headerFields, "成片目标时长", "目标时长"));
+  const aspectSpec = firstField(headerFields, "画幅与帧率", "画幅");
+  const loudness = firstField(headerFields, "交付响度", "响度");
+
+  let cursor = 0;
+  const cuts: DramaCutItem[] = [];
+  for (const section of levelTwoSections(content)) {
+    const match = /^(CUT-[A-Z0-9-]+)\s*(?:[·｜|]\s*)?(.*)$/iu.exec(section.heading.trim());
+    if (match?.[1] === undefined) continue;
+    const id = match[1].toLocaleUpperCase();
+    const title = match[2]?.trim() || id;
+    const fields = bulletFields(section.body);
+    const rawSource = firstField(fields, "来源");
+    const sourceId = rawSource?.match(/(?:GROUP|MOTION|SHOT|IMG)-[A-Z0-9-]+/iu)?.[0]?.toLocaleUpperCase();
+    const sourcePath = rawSource?.split(/[·｜|]/u).at(-1)?.trim();
+    const inSeconds = parseNumericSeconds(firstField(fields, "入点")) ?? 0;
+    const outSeconds = parseNumericSeconds(firstField(fields, "出点"));
+    const explicitDuration = parseNumericSeconds(firstField(fields, "时长"));
+    const durationSeconds = explicitDuration !== undefined && explicitDuration > 0
+      ? explicitDuration
+      : outSeconds !== undefined && outSeconds > inSeconds
+        ? outSeconds - inSeconds
+        : 4;
+    const resolvedOut = outSeconds ?? inSeconds + durationSeconds;
+    const sound = firstField(fields, "声音");
+
+    const subtitles: DramaCutSubtitle[] = [];
+    const screenTexts: DramaCutScreenText[] = [];
+    const audioCues: DramaCutAudioCue[] = [];
+
+    for (const lineMatch of section.body.matchAll(/^\s*[-*]\s+([^：:\n]+)[：:]\s*(.+?)\s*$/gmu)) {
+      const key = (lineMatch[1] ?? "").replace(/^(?:\*\*|__)+|(?:\*\*|__)+$/gu, "").trim();
+      const val = (lineMatch[2] ?? "").trim();
+      if (/^字幕(?:\s*\d+)?$/u.test(key)) {
+        const range = parseTimeRange(val);
+        if (range !== undefined) {
+          subtitles.push({
+            startSeconds: cursor + range.start,
+            endSeconds: cursor + Math.max(range.end, range.start + 0.1),
+            text: range.text
+          });
+        }
+      } else if (/^画面文字(?:\s*\d+)?$/u.test(key)) {
+        const range = parseTimeRange(val);
+        if (range !== undefined) {
+          screenTexts.push({
+            startSeconds: cursor + range.start,
+            endSeconds: cursor + Math.max(range.end, range.start + 0.1),
+            text: range.text
+          });
+        }
+      } else if (/^(?:音效|配音|配乐|环境声|BGM)(?:\s*\d+)?$/iu.test(key)) {
+        const kind: DramaCutAudioCue["kind"] = key.startsWith("配音")
+          ? "voice"
+          : /^(?:配乐|环境声|BGM)/iu.test(key) ? "bgm" : "sfx";
+        const range = parseTimeRange(val);
+        if (range !== undefined) {
+          audioCues.push({
+            kind,
+            startSeconds: cursor + range.start,
+            endSeconds: cursor + range.end,
+            label: range.text
+          });
+        } else {
+          const at = parseNumericSeconds(val) ?? 0;
+          audioCues.push({ kind, startSeconds: cursor + at, label: val });
+        }
+      }
+    }
+
+    const index = cuts.length + 1;
+    const numMatch = /(\d+)$/u.exec(id);
+    const label = numMatch?.[1] ? numMatch[1].slice(-2) : String(index).padStart(2, "0");
+    cuts.push({
+      id,
+      index,
+      label,
+      title,
+      sourceId,
+      sourcePath,
+      inSeconds,
+      outSeconds: resolvedOut,
+      startSeconds: cursor,
+      durationSeconds,
+      sound,
+      subtitles,
+      screenTexts,
+      audioCues
+    });
+    cursor += durationSeconds;
+  }
+
+  if (cuts.length === 0) return undefined;
+  return {
+    path,
+    targetSeconds,
+    aspectSpec,
+    loudness,
+    totalSeconds: cursor > 0 ? cursor : targetSeconds ?? 0,
+    cuts
+  };
 }
 
 export function targetDisplayName(

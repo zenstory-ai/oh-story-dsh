@@ -38,7 +38,9 @@ describe("WorkbenchModeTabs (compact dropdown switcher)", () => {
     expect(markup).toContain('aria-haspopup="menu"');
     expect(markup).toContain('aria-expanded="false"');
     expect(markup).toContain("<span>游戏</span>");
+    expect(markup).toContain("<svg");
     expect(markup).toContain('class="oh-workbench-switcher-caret"');
+    expect(markup).toContain('stroke-width="1.5"');
     expect(markup).not.toContain('role="menu"');
     expect(markup).not.toContain("<span>小说</span>");
     expect(markup).not.toContain("<span>短剧</span>");

@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/zenstory-ai/drama-skills.git",
-    "commit": "745075395ed19b2e9ba354851b62876a2eda9e0d"
+    "commit": "fd7aaa78515c11b13c53f8fffd3ad07f5dd19a25"
   },
-  "generatedAt": "2026-12-25T03:57:50.056Z",
+  "generatedAt": "2026-12-25T06:12:03.434Z",
   "skills": [
     "short-drama",
     "short-drama-assets",

@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   creatorDocumentPaths,
+  deduplicateEpisodeAssets,
   episodeDirectoryForPath,
+  normalizeAssetTitle,
+  parseCutList,
+  parseEpisodeAspect,
   parseEpisodeProduction,
+  parseEpisodeTitle,
   parseImagePrompts,
   parseMusicPrompts,
+  parseScreenplayScenes,
   parseStoryboard,
   parseVideoGroups,
   parseVideoPrompts,
@@ -423,5 +429,111 @@ describe("Drama Skills 0.13.0 bold keys, GROUP-* linkage, and MUSIC-* entries", 
 
     const malformed = parseEpisodeProduction({ [`${episode}/视频提示词.md`]: "## MUSIC 待补编号\n" }, episode);
     expect(malformed.diagnostics.map((item) => item.code)).toContain("malformed_heading");
+  });
+
+  it("deduplicates matching IMG-* and VISUAL-* assets and parses overview scenes and cut lists", () => {
+    expect(normalizeAssetTitle("江晨角色板")).toBe("江晨");
+    expect(normalizeAssetTitle("星澜酒店婚礼大礼堂空镜")).toBe("星澜酒店婚礼大礼堂");
+
+    const docs = {
+      [`${episode}/剧本.md`]: [
+        "# EP001 司仪台上的新娘",
+        "",
+        "## EP001-SC001 内 · 星澜酒店婚礼大礼堂 · 日",
+        "曲长歌（沉稳）：下面有请新娘！",
+        "宋知夏：我愿意！",
+        "",
+        "## EP001-SC002 内 · 酒店礼堂后台侧廊 · 日",
+        "曲长歌：台上怎么回事？"
+      ].join("\n"),
+      [`${episode}/视觉设定.md`]: [
+        "- 制作形态：16:9 横屏现代都市真人实拍",
+        "## 人物 · 江晨",
+        "- 外观特征：左眉尾旧疤。",
+        "## 造型 · 宋知夏洁白抹胸拖尾婚纱",
+        "- 连戏锁：LOCK-SONG（图片提示词项：IMG-SONG-GOWN）",
+        "## 人物 · 宋知夏",
+        "- 外观特征：鹅蛋脸。",
+        "## 地点 · 星澜酒店婚礼大礼堂",
+        "- 外观特征：暖金吊灯。",
+        "## 道具 · 满盛红酒的高脚杯",
+        "- 外观特征：水晶杯。"
+      ].join("\n"),
+      [`${episode}/图片提示词.md`]: [
+        "## IMG-JIANGCHEN-SHEET · 江晨角色板",
+        "- 用途：人物外貌。",
+        "### 可复制提示词",
+        "> 江晨三视图",
+        "## IMG-SONG-GOWN · 宋知夏白婚纱设定板",
+        "- 用途：人物造型。",
+        "### 可复制提示词",
+        "> 宋知夏白婚纱",
+        "## IMG-LOC-HALL · 星澜酒店婚礼大礼堂空镜",
+        "- 用途：场景布局。",
+        "### 可复制提示词",
+        "> 婚礼大礼堂"
+      ].join("\n"),
+      [`${episode}/剪辑单.md`]: [
+        "# EP001 剪辑单",
+        "- 成片目标时长：42.30 秒",
+        "- 画幅与帧率：16:9 · 1280×720 · 24fps",
+        "- 交付响度：-16 LUFS",
+        "",
+        "## CUT-EP001-001 · 礼堂报幕",
+        "- 来源：GROUP-EP001-01 · 制作成果/视频/GROUP-EP001-01.mp4",
+        "- 入点：0.50",
+        "- 出点：25.80",
+        "- 时长：25.30",
+        "- 声音：保留原声（婚礼掌声）",
+        "- 字幕 1：1.15-5.20 下面有请新娘！",
+        "- 画面文字 1：0.20-2.40 字卡 星澜酒店婚礼礼堂",
+        "",
+        "## CUT-EP001-002 · 后台质问",
+        "- 来源：GROUP-EP001-02 · 制作成果/视频/GROUP-EP001-02.mp4",
+        "- 入点：0.20",
+        "- 出点：17.20",
+        "- 时长：17.00",
+        "- 声音：保留原声",
+        "- 字幕 1：0.90-4.95 台上怎么回事？"
+      ].join("\n")
+    };
+    const production = parseEpisodeProduction(docs, episode);
+    const dedup = deduplicateEpisodeAssets(production);
+    expect(dedup.map((entry) => entry.asset.title)).toEqual([
+      "江晨角色板",
+      "宋知夏白婚纱设定板",
+      "星澜酒店婚礼大礼堂空镜",
+      "满盛红酒的高脚杯"
+    ]);
+    expect(parseEpisodeTitle(docs, episode)).toBe("司仪台上的新娘");
+    expect(parseEpisodeAspect(docs, episode)).toBe("wide");
+
+    const scenes = parseScreenplayScenes(`${episode}/剧本.md`, docs[`${episode}/剧本.md`]!);
+    expect(scenes).toHaveLength(2);
+    expect(scenes[0]).toMatchObject({ id: "EP001-SC001", shortId: "SC001", space: "内", place: "星澜酒店婚礼大礼堂", time: "日", dialogueCount: 2 });
+
+    const cutList = parseCutList(`${episode}/剪辑单.md`, docs[`${episode}/剪辑单.md`]!);
+    expect(cutList).toBeDefined();
+    expect(cutList?.totalSeconds).toBeCloseTo(42.3, 2);
+    expect(cutList?.cuts).toHaveLength(2);
+    expect(cutList?.cuts[1]).toMatchObject({ id: "CUT-EP001-002", label: "02", startSeconds: 25.3, durationSeconds: 17 });
+    expect(cutList?.cuts[1]?.subtitles[0]).toMatchObject({ startSeconds: 26.2, endSeconds: 30.25, text: "台上怎么回事？" });
+  });
+
+  it("classifies empty-shot, lawn, banquet, hall, and layout plates as scene assets", () => {
+    const parsed = parseImagePrompts(`${episode}/图片提示词.md`, [
+      "## IMG-LAWN · 酒店阳光草坪宴会区空镜",
+      "- 用途：固定 SC003 与 SC004 酒店户外阳光草坪仪式拱门与白桌布冷餐酒桌区布局。",
+      "### 可复制提示词",
+      "> Sunny hotel lawn banquet area.",
+      "## IMG-HALL · 酒店大厅走廊外景",
+      "- 用途：建立空间关系。",
+      "### 可复制提示词",
+      "> Hotel lobby corridor."
+    ].join("\n"));
+    expect(parsed.map((asset) => [asset.id, asset.kind])).toEqual([
+      ["IMG-LAWN", "scene"],
+      ["IMG-HALL", "scene"]
+    ]);
   });
 });

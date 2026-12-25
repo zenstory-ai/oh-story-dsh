@@ -135,21 +135,26 @@ export function VideoDocuments({
     <nav aria-label="视频创作文稿">
       {creative.map(navButton)}
       {records.length > 0 && <details open={records.some((file) => file.path === path)}>
-        <summary>更多制作记录</summary>
+        <summary>高级制作记录（JSON）</summary>
         {records.map(navButton)}
       </details>}
     </nav>
     <label className="oh-game-doc-picker">创作文稿<select aria-label="选择视频创作文稿" value={path ?? ""} onChange={(event) => { editor.onSelect(event.target.value); }}>
       {creative.map((file) => <option key={file.path} value={file.path}>{artifactLabel(file)}</option>)}
-      {records.length > 0 && <optgroup label="更多制作记录">{records.map((file) => <option key={file.path} value={file.path}>{artifactLabel(file)}</option>)}</optgroup>}
+      {records.length > 0 && <optgroup label="高级制作记录（JSON）">{records.map((file) => <option key={file.path} value={file.path}>{artifactLabel(file)}</option>)}</optgroup>}
     </select></label>
     <section className="oh-game-document-body">
       <header>
-        <div><h2 title={path}>{title}</h2>{dirty && <span className="oh-game-draft-label">改稿草稿 · 尚未保存</span>}{!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status">✓ 已保存</span>}</div>
-        <div>
+        <div className="oh-video-doc-title-group">
+          <h2 title={path}>{title}</h2>
+          {dirty && <span className="oh-game-draft-label oh-video-doc-dirty-pill" role="status">改稿草稿 · 尚未保存</span>}
+          {!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status">✓ 已保存</span>}
+          {!dirty && buffer?.saving !== true && justSaved !== true && source && buffer !== undefined && buffer.missing !== true && <span className="oh-video-doc-saved-hint" role="status">当前已保存</span>}
+        </div>
+        <div className="oh-video-doc-actions">
           {buffer !== undefined && buffer.missing !== true && <>
             <button type="button" onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : narration && rows.length > 0 ? "编辑解说" : "编辑原文"}</button>
-            {dirty && <button className="oh-story-save" data-dirty="true" title="保存（⌘S / Ctrl+S）" type="button" disabled={buffer.saving === true} onClick={() => { if (path !== undefined) void editor.onSave(path); }}>{buffer.saving === true ? "正在保存…" : "保存文稿"}</button>}
+            {(source || dirty || buffer.saving === true) && <button className="oh-story-save" data-dirty={dirty ? "true" : undefined} title={dirty ? "保存（⌘S / Ctrl+S）" : "当前没有未保存的修改"} type="button" disabled={!dirty || buffer.saving === true} onClick={() => { if (path !== undefined && dirty) void editor.onSave(path); }}>{buffer.saving === true ? "正在保存…" : dirty ? "保存文稿" : "已保存"}</button>}
           </>}
           <button type="button" onClick={() => { onChat(`我想继续讨论《${project.title}》的「${title}」。${path === undefined ? "" : `文稿：${path}。`}请先讨论表达与修改思路。`); }}>Chat</button>
         </div>

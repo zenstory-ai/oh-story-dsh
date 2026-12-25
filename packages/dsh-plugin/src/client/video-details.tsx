@@ -4,7 +4,7 @@ import { endpoint } from "./workbench-ui.js";
 import { createDialogBackdropGuard } from "./workbench-settings-panel.js";
 import { VideoEnvironment } from "./video-environment.js";
 import { routeErrorBody } from "./request-error.js";
-import { videoDocumentTitle, videoRange, videoTime, type VideoProject } from "./video-workspace-model.js";
+import { videoDocumentTitle, videoPreviewLabel, videoRange, videoTime, type VideoProject } from "./video-workspace-model.js";
 
 const CHECK_STATUS_LABEL: Readonly<Record<VideoCheckItemStatus, string>> = {
   pass: "通过",
@@ -143,6 +143,14 @@ export function VideoDetails({
     else onRetryRead?.();
   };
   const qualityCheck = project?.qualityCheck;
+  const previews = project?.previews ?? [];
+  const hasPreviews = previews.length > 0;
+  const segments = project?.narrative?.segments ?? [];
+  const narrationCount = segments.filter((segment) => segment.kind === "narration").length;
+  const originalCount = segments.filter((segment) => segment.kind === "original").length;
+  const segmentSummary = narrationCount > 0 || originalCount > 0
+    ? `${String(narrationCount)} 段解说${originalCount > 0 ? ` · ${String(originalCount)} 段原声` : ""}`
+    : "暂未生成解说分段";
 
   return <dialog
     ref={dialog}
@@ -156,56 +164,91 @@ export function VideoDetails({
       if (backdropGuard.current.shouldCloseOnClick(dialog.current, event)) closeDialog();
     }}
   >
-    <div className="oh-video-details-body">
-    <header>
+    <header className="oh-video-details-header">
       <div>
         <h2>制作详情</h2>
         {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state}>{project.stageLabel}</span>}
       </div>
       <button type="button" onClick={closeDialog}>关闭</button>
     </header>
-    <details open={artifacts.length === 0}><summary>运行环境</summary><VideoEnvironment sessionId={sessionId} /></details>
-    {qualityCheck !== undefined && <section className="oh-video-details-qc" aria-label="成片物理体检">
-      <header>
-        <span className="oh-video-qc-pill" data-status={qualityCheck.status}>
-          {qualityCheck.status === "pass" ? "通过" : qualityCheck.status === "warn" ? "需复核" : "失败"}
-        </span>
-        <strong>{qualityCheck.summary}</strong>
-      </header>
-      <ul className="oh-video-qc-checks">
-        {qualityCheck.checks.map((check) => <li key={check.key} data-status={check.status}>
-          <span className="oh-video-qc-check-status">{CHECK_STATUS_LABEL[check.status]}</span>
-          <strong>{check.label}</strong>
-          {check.detail !== "" && <small>{check.detail}</small>}
-        </li>)}
-      </ul>
-      {qualityCheck.reviewHints.length > 0 && <ul className="oh-video-qc-hints">
-        {qualityCheck.reviewHints.map((hint, index) => <li key={`${hint.check}-${hint.code}-${String(index)}`} className="oh-video-qc-hint" data-severity={hint.severity}>
-          <div className="oh-video-qc-hint-copy">
-            <span className="oh-video-qc-hint-badge" data-severity={hint.severity}>{hint.severity === "fail" ? "失败" : "待复核"}</span>
-            <strong>{hint.label}</strong>
-            <p>{hint.message}</p>
+    <div className="oh-video-details-body">
+      {project !== undefined
+        ? <section className="oh-video-details-summary" aria-label="项目概览">
+          <div className="oh-video-details-summary-head">
+            <strong>{project.title}</strong>
+            <span>项目概览</span>
           </div>
-          <div className="oh-video-qc-hint-actions">
-            {hint.timestamp !== undefined && onSeekHint !== undefined && <button type="button" onClick={() => { onSeekHint(hint); closeDialog(); }}>
-              跳到 {hint.endTimestamp !== undefined ? videoRange({ start: hint.timestamp, end: hint.endTimestamp }) : videoTime(hint.timestamp)}
-            </button>}
-            {onDiscussHint !== undefined && <button type="button" onClick={() => { onDiscussHint(hint); closeDialog(); }}>带到 Chat 讨论</button>}
-          </div>
-        </li>)}
-      </ul>}
-    </section>}
-    {project !== undefined && artifacts.length > 0 && <>
-      <label>制作记录<select aria-label="制作记录" value={artifact?.path ?? ""} onChange={(event) => { setSelected(event.target.value); }}>
-        {artifacts.map((item) => <option key={item.path} value={item.path}>{videoDocumentTitle(item)}</option>)}
-      </select></label>
-      {artifact !== undefined && <>
-        <small>{artifact.path}</small>
-        {displayError !== undefined
-          ? <div className="oh-video-details-error" role="alert"><p>{displayError}</p><button type="button" onClick={retryFetch}>重新读取</button></div>
-          : <pre className={content === undefined ? "oh-loading-state" : undefined}>{content ?? "正在读取制作记录…"}</pre>}
-      </>}
-    </>}
+          <dl className="oh-video-details-summary-grid">
+            <div>
+              <dt>当前阶段</dt>
+              <dd>{project.stageLabel !== "" ? project.stageLabel : "制作中"}</dd>
+            </div>
+            <div>
+              <dt>可用预览</dt>
+              <dd>{previews.length > 0
+                ? <span className="oh-video-details-preview-pills">{previews.map((asset) => <span key={asset.role} className="oh-video-details-preview-pill">{videoPreviewLabel(asset)}</span>)}</span>
+                : "暂无预览"}</dd>
+            </div>
+            <div>
+              <dt>解说分段</dt>
+              <dd>{segmentSummary}</dd>
+            </div>
+          </dl>
+        </section>
+        : <p className="oh-video-details-empty-note">当前还没有视频项目。开始创作后，这里会展示制作阶段、可用预览与解说分段。</p>}
+      {qualityCheck !== undefined && <section className="oh-video-details-qc" aria-label="成片物理体检">
+        <header>
+          <span className="oh-video-qc-pill" data-status={qualityCheck.status}>
+            {qualityCheck.status === "pass" ? "通过" : qualityCheck.status === "warn" ? "需复核" : "失败"}
+          </span>
+          <strong>{qualityCheck.summary}</strong>
+        </header>
+        <ul className="oh-video-qc-checks">
+          {qualityCheck.checks.map((check) => <li key={check.key} data-status={check.status}>
+            <span className="oh-video-qc-check-status">{CHECK_STATUS_LABEL[check.status]}</span>
+            <strong>{check.label}</strong>
+            {check.detail !== "" && <small>{check.detail}</small>}
+          </li>)}
+        </ul>
+        {qualityCheck.reviewHints.length > 0 && <ul className="oh-video-qc-hints">
+          {qualityCheck.reviewHints.map((hint, index) => <li key={`${hint.check}-${hint.code}-${String(index)}`} className="oh-video-qc-hint" data-severity={hint.severity}>
+            <div className="oh-video-qc-hint-copy">
+              <span className="oh-video-qc-hint-badge" data-severity={hint.severity}>{hint.severity === "fail" ? "失败" : "待复核"}</span>
+              <strong>{hint.label}</strong>
+              <p>{hint.message}</p>
+            </div>
+            <div className="oh-video-qc-hint-actions">
+              {hint.timestamp !== undefined && onSeekHint !== undefined && <button type="button" onClick={() => { onSeekHint(hint); closeDialog(); }}>
+                跳到 {hint.endTimestamp !== undefined ? videoRange({ start: hint.timestamp, end: hint.endTimestamp }) : videoTime(hint.timestamp)}
+              </button>}
+              {onDiscussHint !== undefined && <button type="button" onClick={() => { onDiscussHint(hint); closeDialog(); }}>带到 Chat 讨论</button>}
+            </div>
+          </li>)}
+        </ul>}
+      </section>}
+      <VideoEnvironment
+        sessionId={sessionId}
+        layout="details"
+        calmDiagnostics={hasPreviews}
+        diagnosticsDefaultOpen={project === undefined}
+      />
+      {project !== undefined && artifacts.length > 0 && <details className="oh-video-details-card oh-video-details-records">
+        <summary>
+          <span>高级制作记录（JSON）</span>
+          <small className="oh-video-details-meta">{String(artifacts.length)} 份文件</small>
+        </summary>
+        <div className="oh-video-details-card-body">
+          <label>制作记录<select aria-label="制作记录" value={artifact?.path ?? ""} onChange={(event) => { setSelected(event.target.value); }}>
+            {artifacts.map((item) => <option key={item.path} value={item.path}>{videoDocumentTitle(item)}</option>)}
+          </select></label>
+          {artifact !== undefined && <>
+            <small className="oh-video-details-record-path">{artifact.path}</small>
+            {displayError !== undefined
+              ? <div className="oh-video-details-error" role="alert"><p>{displayError}</p><button type="button" onClick={retryFetch}>重新读取</button></div>
+              : <pre className={content === undefined ? "oh-loading-state" : undefined}>{content ?? "正在读取制作记录…"}</pre>}
+          </>}
+        </div>
+      </details>}
     </div>
   </dialog>;
 }

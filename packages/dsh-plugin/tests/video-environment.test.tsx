@@ -214,4 +214,38 @@ describe("video runtime check (v0.8.0)", () => {
     expect(html).toContain("ffmpeg 缺字幕滤镜（subtitles / libass）");
     expect(html).not.toContain("data-ready");
   });
+
+  it("splits 语音与转写设置 and 环境诊断（高级） in details layout with calmDiagnostics flag", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const fetch = vi.fn(() => Promise.resolve(Response.json({
+      ...missing,
+      writable: true,
+      python: { ok: true, version: "3.12.14", minimum: "3.10" },
+      settings: {
+        ...missing.settings,
+        FISH_API_KEY: { configured: true, source: "stored", secret: true }
+      }
+    })));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    try {
+      await act(async () => {
+        root.render(<VideoEnvironment sessionId="details-calm" layout="details" calmDiagnostics diagnosticsDefaultOpen={false} />);
+      });
+      const settingsDetails = host.querySelector<HTMLDetailsElement>(".oh-video-details-settings");
+      const diagDetails = host.querySelector<HTMLDetailsElement>(".oh-video-details-diagnostics");
+      expect(settingsDetails?.open).toBe(false);
+      expect(diagDetails?.open).toBe(false);
+      expect(settingsDetails?.textContent).toContain("语音与转写设置");
+      expect(settingsDetails?.textContent).toContain("已配置 1 项");
+      expect(diagDetails?.textContent).toContain("环境诊断（高级）");
+      expect(diagDetails?.querySelector('[aria-label="视频运行环境"]')?.getAttribute("data-calm")).toBe("true");
+    } finally {
+      act(() => { root.unmount(); });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
 });

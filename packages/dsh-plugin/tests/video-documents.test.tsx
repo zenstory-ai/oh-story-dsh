@@ -43,7 +43,27 @@ function makeEditor(overrides: Partial<GameDocumentEditor> = {}): GameDocumentEd
 }
 
 describe("VideoDocuments", () => {
-  it("groups v0.8.0 production records under 更多制作记录 and keeps timeline.json inspectable", () => {
+  it("groups v0.8.0 production records under 高级制作记录（JSON）, keeps them collapsed by default, and keeps timeline.json inspectable", () => {
+    const editPlanPath = "video-recaps/ep1/work/EDIT_PLAN.md";
+    const defaultHtml = renderToStaticMarkup(<VideoDocuments
+      project={project}
+      editor={makeEditor({
+        selected: editPlanPath,
+        buffers: {
+          [editPlanPath]: {
+            content: "# 方案",
+            saved: "# 方案",
+            version: "1",
+            source: "disk"
+          }
+        }
+      })}
+      onChat={vi.fn()}
+    />);
+    expect(defaultHtml).toContain("<summary>高级制作记录（JSON）</summary>");
+    expect(defaultHtml).toContain('<optgroup label="高级制作记录（JSON）">');
+    expect(defaultHtml).not.toContain("<details open=\"\"><summary>高级制作记录（JSON）</summary>");
+
     const timelinePath = "video-recaps/ep1/work/timeline.json";
     const html = renderToStaticMarkup(<VideoDocuments
       project={project}
@@ -60,7 +80,7 @@ describe("VideoDocuments", () => {
       })}
       onChat={vi.fn()}
     />);
-    expect(html).toContain("<summary>更多制作记录</summary>");
+    expect(html).toContain("<summary>高级制作记录（JSON）</summary>");
     expect(html).toContain("成片时间线");
     expect(html).toContain("成片体检");
     expect(html).toContain("参考笔记");
@@ -68,6 +88,50 @@ describe("VideoDocuments", () => {
     expect(html).toContain("SRT 字幕（custom.srt）");
     expect(html).toContain('open=""');
     expect(html).toContain("schema_version");
+  });
+
+  it("keeps Save button and status clearly visible in editing mode before and after edits", () => {
+    const narrationPath = "video-recaps/ep1/work/narration.json";
+    const narrationJson = JSON.stringify([{ start: 0, end: 5, narration: "第一段解说" }]);
+    const narrationProject: VideoProject = {
+      ...project,
+      artifacts: [
+        { path: narrationPath, version: "1", label: "解说稿", kind: "script" },
+        ...project.artifacts
+      ]
+    };
+    const cleanEditingHtml = renderToStaticMarkup(<VideoDocuments
+      project={narrationProject}
+      editor={makeEditor({
+        selected: narrationPath,
+        mode: "source",
+        buffers: {
+          [narrationPath]: { content: narrationJson, saved: narrationJson, version: "1", source: "disk" }
+        }
+      })}
+      onChat={vi.fn()}
+    />);
+    expect(cleanEditingHtml).toContain("当前已保存");
+    expect(cleanEditingHtml).toMatch(/class="oh-story-save"[^>]*disabled=""[^>]*>已保存<\/button>/u);
+
+    const dirtyEditingHtml = renderToStaticMarkup(<VideoDocuments
+      project={narrationProject}
+      editor={makeEditor({
+        selected: narrationPath,
+        mode: "source",
+        buffers: {
+          [narrationPath]: {
+            content: JSON.stringify([{ start: 0, end: 5, narration: "修改后的解说" }]),
+            saved: narrationJson,
+            version: "1",
+            source: "human"
+          }
+        }
+      })}
+      onChat={vi.fn()}
+    />);
+    expect(dirtyEditingHtml).toContain("改稿草稿 · 尚未保存");
+    expect(dirtyEditingHtml).toMatch(/class="oh-story-save"[^>]*data-dirty="true"[^>]*>保存文稿<\/button>/u);
   });
 
   it("displays fileReadError with alert role and retry button instead of infinite loading", () => {

@@ -255,6 +255,8 @@ function CanvasNodeCard(props: {
   readonly onNavigate: (node: ProductionCanvasNode) => void;
 }) {
   const selectedVersion = selectCanvasVersion(props.node, props.versions, props.selections);
+  const hasImageVersion = props.versions.some((version) => !isAudioMediaVersion(version) && version.kind === "image");
+  const hasVideoVersion = props.versions.some((version) => !isAudioMediaVersion(version) && version.kind === "video");
   const canWriteImagePrompts = props.node.needsImagePrompt === true && (props.onWriteImagePrompts !== undefined || props.onContinueInChat !== undefined);
   return <article
     className="oh-story-canvas-node"
@@ -301,8 +303,8 @@ function CanvasNodeCard(props: {
             if (props.onWriteImagePrompts !== undefined) void props.onWriteImagePrompts(props.node);
             else props.onContinueInChat?.(props.node.id);
           }}>去写图片提示词</button>
-        : props.node.prompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.id, "image", props.node.prompt!); }}>{props.node.kind === "shot" ? "准备关键帧" : "准备素材"}</button>}
-      {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.videoTargetId ?? props.node.groupId ?? props.node.motionId ?? props.node.id, "video", props.node.videoPrompt!); }}>准备视频</button>}
+        : props.node.prompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.id, "image", props.node.prompt!); }}>{props.node.kind === "shot" ? (hasImageVersion ? "重新生成关键帧" : "生成关键帧") : (hasImageVersion ? "重新生成" : "生成素材")}</button>}
+      {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.videoTargetId ?? props.node.groupId ?? props.node.motionId ?? props.node.id, "video", props.node.videoPrompt!); }}>{hasVideoVersion ? "重新生成视频" : "生成视频"}</button>}
       {selectedVersion?.path !== undefined && props.onOpenMedia !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); props.onOpenMedia?.(selectedVersion.path!); }}>打开文件</button>}
     </footer>
   </article>;
