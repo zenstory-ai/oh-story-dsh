@@ -3,6 +3,7 @@ import type { VideoCheckItemStatus, VideoQualityReviewHint } from "../video-proj
 import { endpoint } from "./workbench-ui.js";
 import { createDialogBackdropGuard } from "./workbench-settings-panel.js";
 import { VideoEnvironment } from "./video-environment.js";
+import { CloseIcon } from "./workbench-icons.js";
 import { routeErrorBody } from "./request-error.js";
 import { videoDocumentTitle, videoPreviewLabel, videoRange, videoTime, type VideoProject } from "./video-workspace-model.js";
 
@@ -169,20 +170,13 @@ export function VideoDetails({
         <h2>制作详情</h2>
         {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state}>{project.stageLabel}</span>}
       </div>
-      <button type="button" onClick={closeDialog}>关闭</button>
+      <button type="button" aria-label="关闭" title="关闭" onClick={closeDialog}><CloseIcon /></button>
     </header>
     <div className="oh-video-details-body">
       {project !== undefined
         ? <section className="oh-video-details-summary" aria-label="项目概览">
-          <div className="oh-video-details-summary-head">
-            <strong>{project.title}</strong>
-            <span>项目概览</span>
-          </div>
+          <strong>{project.title}</strong>
           <dl className="oh-video-details-summary-grid">
-            <div>
-              <dt>当前阶段</dt>
-              <dd>{project.stageLabel !== "" ? project.stageLabel : "制作中"}</dd>
-            </div>
             <div>
               <dt>可用预览</dt>
               <dd>{previews.length > 0
@@ -221,7 +215,7 @@ export function VideoDetails({
               {hint.timestamp !== undefined && onSeekHint !== undefined && <button type="button" onClick={() => { onSeekHint(hint); closeDialog(); }}>
                 跳到 {hint.endTimestamp !== undefined ? videoRange({ start: hint.timestamp, end: hint.endTimestamp }) : videoTime(hint.timestamp)}
               </button>}
-              {onDiscussHint !== undefined && <button type="button" onClick={() => { onDiscussHint(hint); closeDialog(); }}>带到 Chat 讨论</button>}
+              {onDiscussHint !== undefined && <button type="button" onClick={() => { onDiscussHint(hint); closeDialog(); }}>讨论</button>}
             </div>
           </li>)}
         </ul>}

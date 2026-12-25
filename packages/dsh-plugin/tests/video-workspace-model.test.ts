@@ -4,11 +4,13 @@ import {
   editVideoNarration,
   videoCanvasModel,
   videoCreativeDocuments,
+  videoDiscussPrompt,
   videoDocumentTitle,
   videoDraftText,
   videoPreviewLabel,
   videoProductionRecords,
   videoRange,
+  videoSegmentAt,
   videoSourceRange,
   videoSubtitleArtifact,
   type VideoProject
@@ -211,5 +213,29 @@ describe("video workspace facts and edits", () => {
     expect(videoPreviewLabel({ role: "edited", label: "剪后画面", path: "video-recaps/a/work/edited_source.mp4" })).toBe("剪后画面");
     expect(videoPreviewLabel({ role: "final", label: "最终成片", path: "video-recaps/a/work/out/final.mp4" })).toBe("成片");
     expect(videoPreviewLabel({ role: "source", label: "原片", path: "video-recaps/a/sources/a.mp4" })).toBe("原片");
+  });
+
+  it("writes the discussion message in the creator's words, once per sentence mark", () => {
+    const [segment] = projectVideoNarrative({ editMode: "full", narration: [{ start: 2, end: 5, narration: "他终于开口。" }] }).segments;
+    const base = { title: "故事", preview: "成片", time: 3.2 };
+    expect(videoDiscussPrompt(base)).toBe("我想调整《故事》成片 00:03 的画面。\n请先讨论画面、解说与声音的修改思路。");
+    expect(videoDiscussPrompt({ ...base, segment, text: segment?.text }))
+      .toBe("我想调整《故事》成片 00:03 的画面。\n这一段解说：他终于开口。\n请先讨论画面、解说与声音的修改思路。");
+    expect(videoDiscussPrompt({ ...base, segment, picked: true, text: segment?.text }))
+      .toBe("我想调整《故事》的解说段落（成片 00:02–00:05，原片 00:02–00:05）。\n这一段解说：他终于开口。\n请先讨论画面、解说与声音的修改思路。");
+  });
+
+  it("follows the segment on screen and lets go once playback has left it", () => {
+    const { segments } = projectVideoNarrative({ editMode: "full", narration: [{ start: 0, end: 1.4, narration: "一" }, { start: 2.4, end: 4, narration: "二" }] });
+    const [first, second] = segments;
+    const at = (time: number, selected?: string) => videoSegmentAt(segments, (segment) => [segment.output], time, selected);
+    expect(at(0.5)).toBe(first?.id);
+    expect(at(1.5, first?.id)).toBe(first?.id);
+    expect(at(1.8, first?.id)).toBeUndefined();
+    expect(at(2.5, first?.id)).toBe(second?.id);
+    // Footage used by both segments keeps the one the creator picked.
+    const shared = () => [{ start: 0, end: 9 }];
+    expect(videoSegmentAt(segments, shared, 3, second?.id)).toBe(second?.id);
+    expect(videoSegmentAt(segments, shared, 3, undefined)).toBe(first?.id);
   });
 });
