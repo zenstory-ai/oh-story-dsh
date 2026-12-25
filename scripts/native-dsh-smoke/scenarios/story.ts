@@ -239,6 +239,12 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   if (followedSource <= 0 || Math.abs(followedSource - editorPosition.scrollTop) <= 1 || Math.abs(followedPreview - 900) > 2) {
     throw new Error(`Preview scrolling did not carry over to the source view: ${JSON.stringify({ editorPosition, followedSource, followedPreview })}`);
   }
+  // The surface is laid out again on the way back; the text must not creep with each trip.
+  for (const mode of ["游戏", "短剧"] as const) {
+    await selectWorkbenchMode(page, mode);
+    await selectWorkbenchMode(page, "小说");
+  }
+  await waitForValue(() => chapterPreview.evaluate((element) => element.scrollTop), (top) => Math.abs(top - 900) <= 2, "The preview lost its place after visiting other workbenches");
   await sourceTab.click();
   const draftChapter = `${chapter.content}\n<!-- session draft smoke -->\n`;
   await chapterEditor.fill(draftChapter);

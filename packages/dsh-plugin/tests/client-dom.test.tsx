@@ -431,6 +431,9 @@ describe("audit regression behaviors in DOM", () => {
     const range = timelineNarrationRange(content, 0);
     expect(content.slice(...range!)).toBe("\\u6700\\u540e");
     expect(timelineNarrationRange(content, 1)).toBeUndefined();
+    expect(timelineNarrationRange('{"audio":{"narration":[{"text":"\\ud83d\\ude00"}]}}', 0)).toBeDefined();
+    const spoken = '{"audio":{"narration":[{"text":"同","spoken_text":"同"},{"text":"同","spoken_text":"同"}]}}';
+    expect(timelineNarrationRange(spoken, 1)?.[0]).toBe(spoken.indexOf("同", spoken.indexOf("},{")));
     expect(timelineNarrationRange("{", 0)).toBeUndefined();
   });
 

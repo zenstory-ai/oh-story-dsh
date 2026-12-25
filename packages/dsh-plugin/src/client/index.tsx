@@ -1298,11 +1298,17 @@ function CreativeWorkbench({
     previewRef.current = preview;
     previewObserver.current?.disconnect();
     previewWidth.current = undefined;
-    if (preview === null || selected === undefined || typeof ResizeObserver === "undefined") return;
+    if (preview === null || selected === undefined) return;
+    const restore = (): void => { preview.scrollTop = scrollTopForRatio(preview, editorPositions.current.get(selected)?.ratio ?? 0); };
+    restore();
+    if (typeof ResizeObserver === "undefined") return;
     previewWidth.current = textWidth(preview);
     previewObserver.current = new ResizeObserver(() => {
-      previewWidth.current = textWidth(preview);
-      if (preview.clientWidth > 0) preview.scrollTop = scrollTopForRatio(preview, editorPositions.current.get(selected)?.ratio ?? 0);
+      const width = textWidth(preview);
+      // A height change (a notice coming or going) reflows nothing and must not move the reader.
+      if (width === previewWidth.current) return;
+      previewWidth.current = width;
+      if (preview.clientWidth > 0) restore();
     });
     previewObserver.current.observe(preview);
   }, [selected]);
@@ -1329,13 +1335,16 @@ function CreativeWorkbench({
       ready: editorReady,
       diskVersion: buffer?.source === "disk" ? buffer.version : prev.diskVersion
     };
-    if ((!isViewChange && !isDiskUpdate) || selected === undefined || !editorReady) return;
+    if (selected === undefined || !editorReady) return;
     const position = editorPositions.current.get(selected);
     const preview = previewRef.current;
     if (preview !== null) {
       if (isViewChange) preview.scrollTop = scrollTopForRatio(preview, position?.ratio ?? 0);
+      // The text grew or shrank under the reader, so the same place is now a different ratio.
+      else if (preview.clientWidth > 0) editorPositions.current.set(selected, { selectionStart: 0, selectionEnd: 0, ...position, ratio: scrollRatio(preview) });
       return;
     }
+    if (!isViewChange && !isDiskUpdate) return;
     const element = textareaRef.current;
     if (element === null) return;
     if (position !== undefined) {
@@ -1343,7 +1352,7 @@ function CreativeWorkbench({
       element.setSelectionRange(Math.min(position.selectionStart, end), end);
     }
     element.scrollTop = position?.scrollTop ?? scrollTopForRatio(element, position?.ratio ?? 0);
-  }, [buffer?.source, buffer?.version, editorMode, editorReady, selected]);
+  }, [buffer?.content, buffer?.source, buffer?.version, editorMode, editorReady, selected]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent): void => {

@@ -73,10 +73,11 @@ export function timelineNarrationRange(content: string, row: number): readonly [
     const text = texts[row];
     if (typeof text !== "string" || text === "") return undefined;
     const plain = JSON.stringify(text);
-    const escaped = plain.replace(/[\u0080-\uffff]/gu, (unit) => unit.split("").map((char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+    // JSON escapes UTF-16 units one by one, so an emoji becomes two escapes.
+    const escaped = Array.from({ length: plain.length }, (_, index) => plain.charCodeAt(index)).map((unit) => unit < 0x80 ? String.fromCharCode(unit) : `\\u${unit.toString(16).padStart(4, "0")}`).join("");
     const token = content.includes(plain) ? plain : escaped;
     let at = content.indexOf('"narration"');
-    for (let seen = texts.slice(0, row).filter((other) => other === text).length; seen >= 0 && at !== -1; seen -= 1) at = content.indexOf(token, at + 1);
+    for (let seen = items.slice(0, row).flatMap((item) => [item.text, item.spoken_text]).filter((other) => other === text).length; seen >= 0 && at !== -1; seen -= 1) at = content.indexOf(token, at + 1);
     return at === -1 ? undefined : [at + 1, at + token.length - 1];
   } catch { return undefined; }
 }
