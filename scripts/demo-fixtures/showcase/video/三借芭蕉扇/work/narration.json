@@ -1,0 +1,42 @@
+[
+  {
+    "start": 0,
+    "end": 6.5,
+    "narration": "八百里火焰山，连地皮都是红的。土地说，想过去，得借芭蕉扇。",
+    "pause_after_ms": 250,
+    "overlaps_speech": false,
+    "emotion": "沉稳"
+  },
+  {
+    "start": 12.0,
+    "end": 18.0,
+    "narration": "扇子到手，孙悟空连扇三下，火反而烧上了天——他被骗了。",
+    "pause_after_ms": 200,
+    "overlaps_speech": false,
+    "emotion": "急促"
+  },
+  {
+    "start": 18.0,
+    "end": 24.5,
+    "narration": "他索性变成牛魔王，走进芭蕉洞。罗刹女亲手把真扇递给了他。",
+    "pause_after_ms": 250,
+    "overlaps_speech": false,
+    "emotion": "克制"
+  },
+  {
+    "start": 24.5,
+    "end": 30.5,
+    "narration": "牛魔王追到积雷山，现出白牛真身。结拜的兄弟，还是动了手。",
+    "pause_after_ms": 200,
+    "overlaps_speech": false,
+    "emotion": "紧张"
+  },
+  {
+    "start": 30.5,
+    "end": 38.0,
+    "narration": "真扇一挥，火灭，风起，雨落。扇子还了回去，师徒接着往西走。",
+    "pause_after_ms": 500,
+    "overlaps_speech": false,
+    "emotion": "舒缓"
+  }
+]

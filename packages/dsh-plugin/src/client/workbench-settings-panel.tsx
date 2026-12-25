@@ -16,20 +16,18 @@ export function WorkbenchSettingsForm({ modes, onChange }: SettingsProps) {
   return <>
     <fieldset>
       <legend>显示的页卡</legend>
-      <p>只保留常用的工作台。隐藏不删除项目，也不影响 Skills 或制作任务。</p>
       <div className="oh-workbench-settings-options">{WORKBENCH_MODES.map((mode) => <label key={mode}>
         <input type="checkbox" checked={modes.includes(mode)} disabled={modes.length === 1 && modes.includes(mode)} onChange={(event) => {
           onChange(visibleWorkbenchModes(event.target.checked ? [...modes, mode] : modes.filter((item) => item !== mode)));
         }} />
         <span>{workbenchLabel(mode)}</span>
       </label>)}</div>
-      <p>至少保留一个页卡。选择在当前浏览器中按工作区记住。</p>
+      <p>只影响显示，不会删除项目。至少保留一个，按工作区记住。</p>
       <button type="button" disabled={modes.length === WORKBENCH_MODES.length} onClick={() => { onChange(WORKBENCH_MODES); }}>显示全部</button>
     </fieldset>
     <section aria-label="模型与 API 配置说明">
       <h3>模型与 API</h3>
-      <p>对话模型与 API 在 DSH 设置中管理。</p>
-      <p>图片、视频、配音与配乐使用各制作工具的供应商配置。可在短剧或视频工作台的「制作详情」里保存。本机 DSH 中保存的同名配置为各工作台共享，并优先于启动环境变量。</p>
+      <p>对话模型在 DSH 设置里管理；图片、视频、配音的服务在短剧或视频的「制作详情」里填写。</p>
     </section>
   </>;
 }

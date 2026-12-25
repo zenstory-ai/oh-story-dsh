@@ -105,15 +105,13 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     || await page.locator(".oh-story-canvas video.oh-story-media-preview").count() < 1) {
     throw new Error("Drama canvas tab did not project real episode cards and workspace media.");
   }
+  // Picking an episode keeps the section the creator is in.
   await selectPopoverOption(episodeSelector, "剧集/EP002");
-  await page.locator(".oh-drama-overview").waitFor({ state: "visible", timeout: 10_000 });
-  await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
   await page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP002-001"]').waitFor({ state: "visible", timeout: 10_000 });
   if (await page.locator(".oh-story-canvas .oh-story-media-preview").count() !== 0) {
     throw new Error("The episode selector leaked EP001 media into the EP002 canvas.");
   }
   await selectPopoverOption(episodeSelector, "剧集/EP001");
-  await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
   await page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP001-001"]').waitFor({ state: "visible", timeout: 10_000 });
 
   await page.getByRole("button", { name: "展开原生 Chat", exact: true }).click();
@@ -131,7 +129,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   // before selecting its first story card rather than trying to scroll it.
   await page.getByRole("button", { name: "适应", exact: true }).click();
   await page.locator(".oh-story-canvas article").first().click();
-  await page.getByRole("button", { name: "在 Chat 中继续", exact: true }).click();
+  await page.getByRole("button", { name: "在对话中继续", exact: true }).click();
   await page.getByRole("button", { name: "收起原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   const preservedChatDraft = await dramaComposer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value : element.textContent ?? "");
   if (await nativeDramaChat.getAttribute("data-native-smoke-mount") !== "persistent"
@@ -149,12 +147,14 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     throw new Error("Opening a drama file did not switch from canvas to the document workspace.");
   }
   await selectPopoverOption(episodeSelector, "剧集/EP002");
-  await page.locator(".oh-drama-overview").waitFor({ state: "visible", timeout: 10_000 });
-  if (await page.locator(".oh-story-editor-path").getAttribute("title") !== "剧集/EP001/剧本.md") {
-    throw new Error("Selecting an episode replaced the independently selected document.");
+  await page.locator('.oh-story-editor-path[title="剧集/EP002/剧本.md"]').waitFor({ state: "visible", timeout: 10_000 });
+  if (await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).getAttribute("aria-selected") !== "true") {
+    throw new Error("Selecting an episode left the document workspace.");
   }
+  await selectWorkbenchMode(page, "小说");
+  await selectWorkbenchMode(page, "短剧");
+  await page.locator('.oh-story-editor-path[title="剧集/EP002/剧本.md"]').waitFor({ state: "visible", timeout: 10_000 });
   await selectPopoverOption(episodeSelector, "剧集/EP001");
-  await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   await page.getByRole("tab", { name: "预览", exact: true }).click();
   await page.getByRole("article", { name: "剧集/EP001/剧本.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
   await page.getByText(dramaPrompt, { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
@@ -334,14 +334,14 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   if (await page.locator(".oh-story-media-library-grid > article").count() !== 3) {
     throw new Error("Project media library did not expose the three realistic workspace results.");
   }
-  const reusableReference = page.locator(".oh-story-media-library-grid > article").filter({ hasText: productionMediaPath })
+  const reusableReference = page.locator(".oh-story-media-library-grid > article").filter({ has: page.locator(`strong[title=${JSON.stringify(productionMediaPath)}]`) })
     .getByRole("button", { name: /^(?:设为|取消) 攥紧的茶杯 的参考$/u });
   await reusableReference.click();
   await waitForValue(() => reusableReference.getAttribute("aria-pressed"), (pressed) => pressed === "true", "Project media could not be attached as an explicit shot reference");
   await page.locator(".oh-story-media-library").scrollIntoViewIfNeeded();
   await productionTabs.getByRole("tab", { name: "成片", exact: true }).click();
   if (await page.locator(".oh-story-sequence > ol > li").count() !== 22
-    || await page.locator(".oh-story-sequence-summary").getByText("20 个阻塞项", { exact: true }).count() !== 1
+    || await page.locator(".oh-story-sequence-summary").getByText("还差 20 个镜头的画面", { exact: true }).count() !== 1
     || await page.locator(".oh-story-sequence-issues li").count() !== 4
     || await page.getByRole("button", { name: "合成成片", exact: true }).isEnabled()) {
     throw new Error("Production sequence did not expose shot order and missing-media blockers.");
@@ -629,9 +629,9 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   }
   await page.locator(".oh-story-shot-card").first().locator("h3").click();
   await productionTabs.getByRole("tab", { name: "设定", exact: true }).click();
-  const crossEpisodeMedia = page.locator(".oh-story-media-library-grid > article").filter({ hasText: "剧集/EP001/" });
+  const crossEpisodeMedia = page.locator(".oh-story-media-library-grid > article").filter({ has: page.locator('strong[title^="剧集/EP001/"]') });
   if (await crossEpisodeMedia.count() < 3) throw new Error("EP002 could not discover reusable EP001 project media.");
-  const ep2Reference = crossEpisodeMedia.filter({ hasText: productionMediaPath })
+  const ep2Reference = crossEpisodeMedia.filter({ has: page.locator(`strong[title=${JSON.stringify(productionMediaPath)}]`) })
     .getByRole("button", { name: /^(?:设为|取消) 攥紧的茶杯 的参考$/u });
   await ep2Reference.click();
   await waitForValue(() => ep2Reference.getAttribute("aria-pressed"), (pressed) => pressed === "true", "EP002 could not attach an EP001 image as an explicit cross-episode reference");

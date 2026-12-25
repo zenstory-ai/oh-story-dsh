@@ -634,6 +634,8 @@ async function commandNpmPublish(args) {
   process.stdout.write(`${JSON.stringify({ package: manifest.package, version: manifest.version, decision })}\n`);
 }
 
+export const npmPropagationRetry = { attempts: 120, delayMs: 10_000 };
+
 async function retry(label, operation, { attempts = 12, delayMs = 10_000 } = {}) {
   let lastError;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -664,12 +666,12 @@ async function commandVerifyPublic(args) {
     invariant(sha256Bytes(releaseBytes) === expectedSha256, `anonymous GitHub release bytes differ for ${name}`);
   }
 
-  // npm Trusted Publishing runs an asynchronous processing queue that can take
-  // 3-5 minutes before the newly published version becomes publicly queryable.
+  // npm Trusted Publishing queues the version after accepting it. v0.1.36 became public after about
+  // 6 minutes and v0.2.0 after 7, so wait up to 20; the job's timeout-minutes must stay above this.
   const metadata = await retry("npm registry propagation", async () => {
     const result = await registryMetadata(manifest.package, manifest.version);
     return requirePublishedNpmMetadata({ ...result, integrity: tarball.integrity });
-  }, { attempts: 36, delayMs: 10_000 });
+  }, npmPropagationRetry);
   invariant(metadata.dist.integrity === tarball.integrity, "npm integrity differs from the manifest");
 
   const temp = await mkdtemp(path.join(os.tmpdir(), "oh-story-dsh-public-"));

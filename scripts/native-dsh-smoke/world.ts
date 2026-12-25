@@ -35,7 +35,7 @@ import {
   writeProjectFixtures
 } from "./fixtures.js";
 import { capturingDemo } from "./browser.js";
-import { startMockDeepSeek, type MockDeepSeek } from "./mock-deepseek.js";
+import { startMockDeepSeek, type MockDeepSeek, type MockDeepSeekOptions } from "./mock-deepseek.js";
 
 export interface Workspace {
   readonly workspaceId: string;
@@ -95,7 +95,7 @@ async function packedArchive(packDirectory: string): Promise<string> {
   return join(packDirectory, tarball);
 }
 
-export async function createWorld(dshVersion: string): Promise<SmokeWorld> {
+export async function createWorld(dshVersion: string, mockOptions: MockDeepSeekOptions = {}): Promise<SmokeWorld> {
   const useRealDeepSeek = process.env.OH_STORY_DEMO_USE_REAL_DEEPSEEK === "1";
   const browserChannel = process.env.DSH_SMOKE_BROWSER_CHANNEL ?? (process.platform === "win32" ? "msedge" : "chrome");
   const temporaryRoot = await mkdtemp(join(tmpdir(), "oh-story-native-dsh-smoke-"));
@@ -123,7 +123,7 @@ export async function createWorld(dshVersion: string): Promise<SmokeWorld> {
     const dshBin = await installDsh(repositoryRoot, join(temporaryRoot, "dsh"), dshVersion);
     const realApiKey = useRealDeepSeek ? process.env.DEEPSEEK_API_KEY : undefined;
     if (useRealDeepSeek && realApiKey === undefined) throw new Error("Real demo capture requires DEEPSEEK_API_KEY.");
-    if (!useRealDeepSeek) mock = await startMockDeepSeek();
+    if (!useRealDeepSeek) mock = await startMockDeepSeek(mockOptions);
     const env = {
       ...process.env,
       COREPACK_ENABLE_PROJECT_SPEC: "0",

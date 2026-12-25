@@ -60,7 +60,8 @@ describe("WorkbenchModeTabs (compact dropdown switcher)", () => {
     const items = [...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
     expect(items.map((item) => item.querySelector("span")?.textContent)).toEqual(["小说", "短剧", "游戏", "视频"]);
     expect(items[0]?.getAttribute("aria-checked")).toBe("true");
-    expect(items[0]?.textContent).toContain("✓");
+    expect(items[0]?.querySelector("svg.oh-workbench-switcher-check")).not.toBeNull();
+    expect(items[0]?.textContent).toBe("小说");
     expect(document.activeElement).toBe(items[0]);
 
     act(() => { items[3]?.click(); });

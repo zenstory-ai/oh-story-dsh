@@ -99,9 +99,9 @@ describe("workbench settings form", () => {
     expect(markup.match(/type="checkbox"/gu)).toHaveLength(4);
     expect(markup.match(/checked=""/gu)).toHaveLength(1);
     expect(markup.match(/disabled=""/gu)).toHaveLength(1);
-    expect(markup).toContain("至少保留一个页卡");
+    expect(markup).toContain("至少保留一个");
     expect(markup).toContain("显示全部");
-    expect(markup).toContain("不删除项目");
+    expect(markup).toContain("不会删除项目");
     expect(markup).toContain("DSH");
     expect(markup).not.toContain('type="password"');
 

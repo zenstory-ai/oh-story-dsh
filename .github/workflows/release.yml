@@ -29,6 +29,10 @@ jobs:
       manifest-sha256: ${{ steps.digests.outputs.manifest-sha256 }}
       promotion-proof-sha256: ${{ steps.digests.outputs.promotion-proof-sha256 }}
       ci-proof-sha256: ${{ steps.digests.outputs.ci-proof-sha256 }}
+      # "Re-run failed jobs" keeps this job's outputs but raises github.run_attempt, so downstream
+      # jobs must compare the promotion proof with the attempt that built the artifact.
+      run-attempt: ${{ github.run_attempt }}
+      artifact-name: ${{ env.ARTIFACT_NAME }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -120,7 +124,7 @@ jobs:
           artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: release
       - name: Revalidate producer-bound promotion records
-        run: node scripts/release.mjs verify-manifest --manifest release/RELEASE-MANIFEST.json --promotion-proof release/PROMOTION-PROOF.json --ci-proof release/ci-proof.json --manifest-sha256 "${{ needs.verify.outputs.manifest-sha256 }}" --promotion-proof-sha256 "${{ needs.verify.outputs.promotion-proof-sha256 }}" --ci-proof-sha256 "${{ needs.verify.outputs.ci-proof-sha256 }}" --directory release --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --artifact-name "$ARTIFACT_NAME"
+        run: node scripts/release.mjs verify-manifest --manifest release/RELEASE-MANIFEST.json --promotion-proof release/PROMOTION-PROOF.json --ci-proof release/ci-proof.json --manifest-sha256 "${{ needs.verify.outputs.manifest-sha256 }}" --promotion-proof-sha256 "${{ needs.verify.outputs.promotion-proof-sha256 }}" --ci-proof-sha256 "${{ needs.verify.outputs.ci-proof-sha256 }}" --directory release --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "${{ needs.verify.outputs.run-attempt }}" --artifact-name "${{ needs.verify.outputs.artifact-name }}"
       - name: Publish append-only GitHub assets
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -150,7 +154,7 @@ jobs:
           artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: release
       - name: Revalidate the exact tarball
-        run: node scripts/release.mjs verify-manifest --manifest release/RELEASE-MANIFEST.json --promotion-proof release/PROMOTION-PROOF.json --ci-proof release/ci-proof.json --manifest-sha256 "${{ needs.verify.outputs.manifest-sha256 }}" --promotion-proof-sha256 "${{ needs.verify.outputs.promotion-proof-sha256 }}" --ci-proof-sha256 "${{ needs.verify.outputs.ci-proof-sha256 }}" --directory release --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --artifact-name "$ARTIFACT_NAME"
+        run: node scripts/release.mjs verify-manifest --manifest release/RELEASE-MANIFEST.json --promotion-proof release/PROMOTION-PROOF.json --ci-proof release/ci-proof.json --manifest-sha256 "${{ needs.verify.outputs.manifest-sha256 }}" --promotion-proof-sha256 "${{ needs.verify.outputs.promotion-proof-sha256 }}" --ci-proof-sha256 "${{ needs.verify.outputs.ci-proof-sha256 }}" --directory release --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "${{ needs.verify.outputs.run-attempt }}" --artifact-name "${{ needs.verify.outputs.artifact-name }}"
       - name: Publish with npm Trusted Publishing
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -161,7 +165,7 @@ jobs:
     needs: [verify, github-release, npm]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       actions: read
       contents: read
@@ -177,7 +181,7 @@ jobs:
           artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: release
       - name: Revalidate producer-bound promotion records
-        run: node scripts/release.mjs verify-manifest --manifest release/RELEASE-MANIFEST.json --promotion-proof release/PROMOTION-PROOF.json --ci-proof release/ci-proof.json --manifest-sha256 "${{ needs.verify.outputs.manifest-sha256 }}" --promotion-proof-sha256 "${{ needs.verify.outputs.promotion-proof-sha256 }}" --ci-proof-sha256 "${{ needs.verify.outputs.ci-proof-sha256 }}" --directory release --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --artifact-name "$ARTIFACT_NAME"
+        run: node scripts/release.mjs verify-manifest --manifest release/RELEASE-MANIFEST.json --promotion-proof release/PROMOTION-PROOF.json --ci-proof release/ci-proof.json --manifest-sha256 "${{ needs.verify.outputs.manifest-sha256 }}" --promotion-proof-sha256 "${{ needs.verify.outputs.promotion-proof-sha256 }}" --ci-proof-sha256 "${{ needs.verify.outputs.ci-proof-sha256 }}" --directory release --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "${{ needs.verify.outputs.run-attempt }}" --artifact-name "${{ needs.verify.outputs.artifact-name }}"
       - name: Verify anonymous bytes, npm integrity, and isolated install
         env:
           NODE_AUTH_TOKEN: ""

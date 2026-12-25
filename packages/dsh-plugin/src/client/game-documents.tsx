@@ -1,8 +1,10 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { ConfirmButton } from "./confirm-button.js";
 import { KNOWN_CREATIVE_DOCUMENTS } from "./game-canvas-model.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import type { GameDocumentBuffer, GameProject, GameWorkspaceFile } from "./game-workspace-types.js";
+import { CheckIcon } from "./workbench-icons.js";
+import { WorkbenchSelect } from "./workbench-select.js";
 
 export interface GameDocumentEditor {
   readonly selected: string | undefined;
@@ -18,6 +20,11 @@ export interface GameDocumentEditor {
   readonly onDiscard: (path: string) => void;
   readonly onRememberPosition: () => void;
   readonly onRetry: () => void;
+}
+
+/** Notes a creator would open. The build output, tool data and hidden folders are the game's own files. */
+export function isGameNote(relativePath: string): boolean {
+  return /\.(?:md|txt)$/iu.test(relativePath) && !/^build\/|(?:^|\/)\./u.test(relativePath);
 }
 
 export function GameDocuments({ project, files, editor, onChat, fileReadError, onRetryRead, resolveImageSrc, justSaved }: {
@@ -49,6 +56,12 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
     return file === undefined ? [] : [{ ...file, title }];
   });
   const other = available.filter((file) => !creative.some((item) => item.path === file.path));
+  const relativePath = (file: GameWorkspaceFile): string => file.path.slice(project.root.length + 1);
+  const notes = other.filter((file) => isGameNote(relativePath(file)));
+  const groups = [
+    { label: "更多项目文件", files: notes },
+    { label: "游戏工程文件", files: other.filter((file) => !notes.includes(file)) }
+  ].filter((group) => group.files.length > 0);
   const allFiles = [...available, ...missingDrafts];
   const missingLabel = (filePath: string): string => {
     const relative = filePath.slice(project.root.length + 1);
@@ -56,7 +69,7 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
     return `${known?.title ?? relative}（已删除草稿）`;
   };
   const selected = editor.selected?.startsWith(`${project.root}/`) === true && (allFiles.some((file) => file.path === editor.selected) || editor.buffers[editor.selected] !== undefined)
-    ? editor.selected : creative[0]?.path ?? allFiles[0]?.path;
+    ? editor.selected : creative[0]?.path ?? notes[0]?.path ?? allFiles[0]?.path;
   useEffect(() => {
     if (selected !== undefined && selected !== editor.selected) editor.onSelect(selected);
   }, [selected, editor.selected, editor.onSelect]);
@@ -68,13 +81,17 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
   const dirty = buffer !== undefined && buffer.content !== buffer.saved;
   const source = editor.mode === "source";
   const [missingCopyStatus, setMissingCopyStatus] = useState<string>();
-  useEffect(() => { setMissingCopyStatus(undefined); }, [selected]);
+  const bodyRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    setMissingCopyStatus(undefined);
+    if (bodyRef.current !== null) bodyRef.current.scrollTop = 0;
+  }, [selected]);
   const navButton = (file: GameWorkspaceFile, label: string) => <button type="button" key={file.path} aria-label={file.path} title={file.path} aria-current={file.path === selected ? "page" : undefined} onClick={() => { editor.onSelect(file.path); }}><span>{label}</span>{editor.buffers[file.path] !== undefined && editor.buffers[file.path]?.content !== editor.buffers[file.path]?.saved && <i title="尚未保存" />}</button>;
   return <div className="oh-game-documents">
-    <nav aria-label="游戏创作文稿">{creative.map((file) => navButton(file, file.title))}{missingDrafts.map((file) => navButton(file, missingLabel(file.path)))}{other.length > 0 && <details open={other.some((file) => file.path === selected)}><summary>更多项目文件</summary>{other.map((file) => navButton(file, file.path.slice(project.root.length + 1)))}</details>}</nav>
-    <label className="oh-game-doc-picker">创作文稿<select aria-label="选择游戏创作文稿" value={selected ?? ""} onChange={(event) => { editor.onSelect(event.target.value); }}>{available.map((file) => <option key={file.path} value={file.path}>{creative.find((item) => item.path === file.path)?.title ?? file.path.slice(project.root.length + 1)}</option>)}{missingDrafts.map((file) => <option key={file.path} value={file.path}>{missingLabel(file.path)}</option>)}</select></label>
-    <section className="oh-game-document-body">
-      <header><div><h2 title={selected}>{title}</h2>{dirty && <span className="oh-game-draft-label">本地草稿 · 尚未保存</span>}{!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status">✓ 已保存</span>}</div><div>{buffer !== undefined && buffer.missing !== true && <><button type="button" aria-pressed={source} onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : "编辑文稿"}</button>{dirty && <button className="oh-story-save" data-dirty="true" title="保存（⌘S / Ctrl+S）" type="button" disabled={buffer.saving === true} onClick={() => { if (selected !== undefined) void editor.onSave(selected); }}>{buffer.saving === true ? "正在保存…" : "保存文稿"}</button>}</>}<button type="button" aria-label="讨论这份文稿" onClick={() => { onChat(`我想讨论「${title}」这份创作设定。${selected === undefined ? "" : `文稿：${selected}`} 请先和我讨论思路。`); }}>Chat</button></div></header>
+    <nav aria-label="游戏创作文稿">{creative.map((file) => navButton(file, file.title))}{missingDrafts.map((file) => navButton(file, missingLabel(file.path)))}{groups.map((group) => <details key={group.label} open={group.files.some((file) => file.path === selected)}><summary>{group.label}</summary>{group.files.map((file) => navButton(file, relativePath(file)))}</details>)}</nav>
+    <div className="oh-game-doc-picker"><WorkbenchSelect ariaLabel="选择游戏创作文稿" value={selected ?? ""} placeholder="创作文稿" options={[...creative.map((file) => ({ value: file.path, label: file.title })), ...missingDrafts.map((file) => ({ value: file.path, label: missingLabel(file.path) }))]} groups={groups.map((group) => ({ label: group.label, options: group.files.map((file) => ({ value: file.path, label: relativePath(file) })) }))} onChange={editor.onSelect} /></div>
+    <section ref={bodyRef} className="oh-game-document-body">
+      <header><div><h2 title={selected}>{title}</h2>{dirty && <span className="oh-game-draft-label">本地草稿 · 尚未保存</span>}{!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}</div><div>{buffer !== undefined && buffer.missing !== true && <>{dirty && <button className="oh-story-save" data-dirty="true" title="保存（⌘S / Ctrl+S）" type="button" disabled={buffer.saving === true} onClick={() => { if (selected !== undefined) void editor.onSave(selected); }}>{buffer.saving === true ? "正在保存…" : "保存文稿"}</button>}<button type="button" aria-pressed={source} onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : "编辑文稿"}</button></>}<button type="button" aria-label="讨论这份文稿" onClick={() => { onChat(`我想讨论「${title}」这份创作设定。${selected === undefined ? "" : `文稿：${selected}`} 请先和我讨论思路。`); }}>讨论</button></div></header>
       {selected === undefined ? <div className="oh-game-design-empty"><strong>把想法留在文稿里</strong><p>先和 AI 讨论故事、玩法和美术方向，已有的创作内容会出现在这里。</p><button type="button" onClick={() => { onChat("我想先梳理这个游戏的故事、核心玩法和美术方向，请和我讨论思路。"); }}>和 AI 讨论创作设定</button></div>
         : buffer === undefined ? <div className={`oh-game-design-empty${readError === undefined ? " oh-loading-state" : ""}`} role={readError === undefined ? "status" : "alert"}><p>{readError ?? "正在读取创作文稿…"}</p>{readError !== undefined && <button type="button" onClick={retryRead}>重新读取</button>}</div>
           : <>

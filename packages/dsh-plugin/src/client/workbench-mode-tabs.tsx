@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
-import { ChevronDownIcon } from "./workbench-icons.js";
+import { CheckIcon, ChevronDownIcon } from "./workbench-icons.js";
 import { WORKBENCH_MODES } from "./workbench-settings.js";
 
 /**
@@ -125,7 +125,7 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
           }}
         >
           <span>{workbenchLabel(mode)}</span>
-          {active && <i className="oh-workbench-switcher-check" aria-hidden="true">✓</i>}
+          {active && <CheckIcon className="oh-workbench-switcher-check" />}
         </button>;
       })}
     </div>}

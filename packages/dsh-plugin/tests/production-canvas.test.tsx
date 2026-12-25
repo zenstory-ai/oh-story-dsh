@@ -30,10 +30,12 @@ describe("ProductionCanvas", () => {
     expect(shotMeta).not.toContain("SHOT-EP001-001");
     const video = /<video[^>]*src="\/media\/shot\.mp4"[^>]*>/u.exec(markup)?.[0];
     expect(video).toContain("controls=\"\"");
-    // Cards must use role="group" (never nested role="button") and min-height/auto height.
+    // Cards must use role="group" (never nested role="button") and take the height of their content.
     expect(markup).toContain('role="group"');
     expect(markup).not.toContain('class="oh-story-canvas-node" tabIndex="0" role="button"');
-    expect(markup).toContain("min-height:384px;height:auto");
+    expect(markup).not.toMatch(/<article class="oh-story-canvas-node"[^>]*height:/u);
+    // A landscape frame fits its box; the relation count is a tooltip, not card copy.
+    expect(markup).not.toContain("条关系</span>");
   });
 
   it("shows 去写图片提示词 instead of 准备素材 for unresolved VISUAL-* cards and deduplicates GROUP-* video versions", () => {

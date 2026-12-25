@@ -40,14 +40,14 @@
 | **Interactive game** | [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) · 5 Skills | `/novel-to-game quick`, `/game-build`, `/game-qa` |
 | **Video recap** | [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) · 2 Skills | `/video-recap`, `/video-reference` |
 
-> Latest release: **v0.2.0**, paired by default with DeepSeek Harness `0.3.0-rc.4` (npm `latest`), also supporting `0.3.0-rc.5` (`next`) and `0.4.0-alpha.1` (`alpha`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
+> Latest release: **v0.2.1**, paired by default with DeepSeek Harness `0.3.0-rc.4` (npm `latest`), also supporting `0.3.0-rc.5` (`next`) and `0.4.0-alpha.1` (`alpha`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
 
 ## Installation
 
 Paired by default with DSH `0.3.0-rc.4` on **Node.js 24.22.3+ or 26.13.1+** (the command brings a temporary `pnpm`, so nothing else needs to be installed globally):
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.2.0 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.2.1 &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
@@ -61,7 +61,7 @@ Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0-rc.4 <0.3
 <summary>Install the prebuilt tarball from GitHub Releases</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.0/oh-story-dsh-0.2.0.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.1/oh-story-dsh-0.2.1.tgz &&
 npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
 ```
 
@@ -107,7 +107,7 @@ Video Recap 1.1.0 is local-first; the basic workflow only requires **Python 3.10
 Bundled Skills load in any session preset that enables the skill tool (`Standard` or `PTC`; `Minimal` skips skills). To leave your default `web` profile untouched, install into a separate `story` profile:
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.2.0
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.2.1
 ```
 
 Then edit `~/.dsh/profiles/story/package.json` so DSH's Web UI loads before the plugin:
@@ -135,31 +135,31 @@ All four workbenches run inside official DSH Web, keeping native DSH chat, model
 
 ### Novel workbench
 
-![Novel workbench](docs/images/story-workbench-demo.gif)
+![Novel workbench: files, manuscript, and chat side by side](docs/images/story-workbench.webp)
 
 File tree, Markdown editor, and native Chat work side by side: the editor follows live as the agent writes character sheets, outlines, or chapters, clicking any file path in Chat opens it, and unsaved manual edits are protected from concurrent writes. Covers topic planning, chart scanning, book deconstruction, serialized long- and short-form drafting, review, de-AI-flavor polish, platform listing copy, and cover prompts.
 
 ### Short-drama workbench
 
-![Short-drama workbench](docs/images/drama-canvas-workbench.png)
+![Short-drama overview: latest cut, progress, and shot previews](docs/images/drama-workbench.webp)
 
-Each episode maintains up to five Markdown files as needed: `剧本.md` (screenplay), `视觉设定.md` (visual settings), `分镜.md` (storyboard), `图片提示词.md` (image prompts), and `视频提示词.md` (video prompts). An infinite canvas links scenes, character and location plates, keyframes, and video takes so you can zoom, switch active versions, or send any shot into Chat to iterate. **Production details** flags duplicate IDs and broken cross-file references by line number; paid image, video, speech, and music runs wait for your confirmation in Chat, and `/short-drama-edit` renders the final cut from `剪辑单.md` into `剧集/<EP>/制作成果/成片/`.
+![Short-drama storyboard: keyframes and video, shot by shot](docs/images/drama-shots.webp)
+
+![Short-drama canvas: how scenes, plates, and shots connect](docs/images/drama-canvas.webp)
+
+Each episode maintains up to five Markdown files as needed: `剧本.md` (screenplay), `视觉设定.md` (visual settings), `分镜.md` (storyboard), `图片提示词.md` (image prompts), and `视频提示词.md` (video prompts). **Overview** shows how far the episode has come, **Storyboard** generates keyframes and video shot by shot, and **Cut** lines up picture, dialogue, and audio on three tracks. The **Canvas** links scenes, character and location plates, and shots in one view, so you can send any shot into Chat to iterate. **Production details** flags duplicate IDs and broken cross-file references by line number; paid image, video, speech, and music runs wait for your confirmation in Chat, and `/short-drama-edit` renders the final cut from `剪辑单.md` into `剧集/<EP>/制作成果/成片/`.
 
 ### Interactive-game workbench
 
-![Game workbench](docs/images/game-creative-workbench.png)
+![Game workbench: play on the left, chat on the right](docs/images/game-workbench.webp)
 
-![Game creative canvas](docs/images/game-creative-canvas.png)
-
-Built around `game-adaptations/<project>/` with **Playtest / Creative canvas / Documents** views. Play `build/app/index.html` inside an isolated iframe sandbox on the left while tracing source material, core gameplay, characters, world rules, and builds on the canvas; switching views or collapsing Chat keeps your playtest state intact, and new builds wait for you to load them.
+Built around `game-adaptations/<project>/` with **Playtest / Documents** views. Play `build/app/index.html` inside an isolated iframe sandbox on the left and tell Chat what to change as you go; **Documents** holds the source evidence, gameplay, and character notes. Switching views or collapsing Chat keeps your playtest state intact, and new builds wait for you to load them.
 
 ### Video-recap workbench
 
-![Video workbench](docs/images/video-narrative-workbench.png)
+![Video workbench: preview, narration timeline, and script](docs/images/video-workbench.webp)
 
-![Video narrative canvas](docs/images/video-narrative-canvas.png)
-
-Built around `video-recaps/<project>/` with **Preview / Creative canvas / Documents** views. Watch the cut alongside segmented narration and preserved original dialogue, jump back to matching source intervals, and edit narration segment by segment without shifting timing or regenerating existing voiceover. Source videos live in `sources/`, working files in `work/`, and finished cuts in `outputs/`.
+Built around `video-recaps/<project>/` with **Preview / Documents** views. The timeline under the player marks every narration segment and preserved original line; click one to jump there, or go back to the matching source interval. Edit narration segment by segment without shifting timing or regenerating existing voiceover. Source videos live in `sources/`, working files in `work/`, and finished cuts in `outputs/`.
 
 ### Shared principles
 

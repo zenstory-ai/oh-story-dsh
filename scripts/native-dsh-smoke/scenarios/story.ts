@@ -156,7 +156,12 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     }
 
     await rm(join(world.storyRoot, agentMutationPath));
-    await page.getByTitle("刷新").click();
+    const refreshAnimation = await page.getByTitle("刷新").evaluate(async (button: HTMLElement) => {
+      button.click();
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      return getComputedStyle(button.querySelector("svg")!).animationName;
+    });
+    if (refreshAnimation !== "oh-spin") throw new Error(`Refreshing the project files gave no visible feedback: ${refreshAnimation}`);
     await agentTreeFile.waitFor({ state: "detached", timeout: 10_000 });
 
     const mixedMarker = join(world.storyRoot, "short-drama.json");
@@ -220,6 +225,27 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     || restoredPosition.selectionEnd !== editorPosition.selectionEnd) {
     throw new Error(`Editor preview/source toggle lost its position: ${JSON.stringify({ editorPosition, restoredPosition })}`);
   }
+  // Reading on in 预览 moves 源码 along, and coming back lands on the same paragraph.
+  await previewTab.click();
+  const chapterPreview = page.getByRole("article", { name: `${chapterPath} 渲染预览` });
+  await chapterPreview.evaluate(async (element) => {
+    element.scrollTop = 900;
+    await new Promise((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); });
+  });
+  await sourceTab.click();
+  const followedSource = await chapterEditor.evaluate((element) => element.scrollTop);
+  await previewTab.click();
+  const followedPreview = await chapterPreview.evaluate((element) => element.scrollTop);
+  if (followedSource <= 0 || Math.abs(followedSource - editorPosition.scrollTop) <= 1 || Math.abs(followedPreview - 900) > 2) {
+    throw new Error(`Preview scrolling did not carry over to the source view: ${JSON.stringify({ editorPosition, followedSource, followedPreview })}`);
+  }
+  // The surface is laid out again on the way back; the text must not creep with each trip.
+  for (const mode of ["游戏", "短剧"] as const) {
+    await selectWorkbenchMode(page, mode);
+    await selectWorkbenchMode(page, "小说");
+  }
+  await waitForValue(() => chapterPreview.evaluate((element) => element.scrollTop), (top) => Math.abs(top - 900) <= 2, "The preview lost its place after visiting other workbenches");
+  await sourceTab.click();
   const draftChapter = `${chapter.content}\n<!-- session draft smoke -->\n`;
   await chapterEditor.fill(draftChapter);
   await selectSession(page, s.dramaWorkspace.title, dramaSessionTitle);

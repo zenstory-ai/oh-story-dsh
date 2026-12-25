@@ -176,6 +176,12 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   const retainedGameContext = page.getByRole("complementary", { name: "带到 Chat 的讨论内容", exact: true });
   await retainedGameContext.waitFor({ state: "visible", timeout: 10_000 });
   if (!await retainedGameContext.getByRole("button", { name: "复制讨论内容", exact: true }).isVisible()) throw new Error("The selected context was lost while preserving an existing Chat draft.");
+  // The card belongs to the Chat column: right above the Composer, never over the game workbench.
+  const [retainedBox, gamePaneBox, composerSeatBox] = await Promise.all([retainedGameContext, gameStudio, page.locator(COMPOSER_SEAT).first()].map((locator) => locator.boundingBox()));
+  if (retainedBox == null || gamePaneBox == null || composerSeatBox == null
+    || retainedBox.x < gamePaneBox.x + gamePaneBox.width || retainedBox.y + retainedBox.height > composerSeatBox.y) {
+    throw new Error(`The retained discussion covers the workbench or the Composer: ${JSON.stringify({ retainedBox, gamePaneBox, composerSeatBox })}`);
+  }
   await retainedGameContext.getByRole("button", { name: "关闭讨论内容", exact: true }).click();
   await gameComposer.fill("");
 
@@ -292,6 +298,8 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   await gameOpening.filter({ hasText: "第一幕" }).waitFor({ state: "visible", timeout: 10_000 });
   const gameIframe = page.locator(`iframe[title="《${altGameTitle}》可试玩预览"]`);
   await gameIframe.evaluate((element) => { element.setAttribute("data-e2e-instance", "alt-game-preserved"); });
+  const focusHint = gameStudio.getByText("点一下画面即可操作", { exact: true });
+  await focusHint.waitFor({ state: "detached", timeout: 10_000 });
   await captureGameEvidence(page, "game-studio-playable");
   await captureDemoFrame(page, "game", 2);
   await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
@@ -309,6 +317,18 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   await page.evaluate(async () => { await document.exitFullscreen(); });
   await page.waitForFunction(() => document.fullscreenElement === null);
   await assertElementFocused(fullscreenButton, "Exiting fullscreen did not restore focus to the fullscreen control.");
+  await focusHint.waitFor({ state: "visible", timeout: 10_000 });
+  // 对话 is behind a fullscreen game: discussing it leaves fullscreen and hands the focus to the Composer.
+  await fullscreenButton.click();
+  await page.waitForFunction(() => document.fullscreenElement !== null);
+  await gameStudio.getByRole("button", { name: "讨论试玩", exact: true }).click();
+  await page.waitForFunction(() => document.fullscreenElement === null);
+  await page.waitForFunction((seat) => {
+    const composer = document.querySelector(`${seat} textarea, ${seat} [contenteditable="true"]`);
+    const text = composer instanceof HTMLTextAreaElement ? composer.value : composer?.textContent;
+    return composer !== null && composer === document.activeElement && text?.includes("我刚试玩了") === true;
+  }, COMPOSER_SEAT, { timeout: 10_000 });
+  await gameComposer.fill("");
 
   await resizeTo(page, { width: 500, height: 900 });
   await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === "compact");
@@ -316,6 +336,8 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   await compactGameTabs.waitFor({ state: "visible", timeout: 10_000 });
   const compactStudioTab = compactGameTabs.getByRole("button", { name: "制作", exact: true });
   const compactChatTab = compactGameTabs.getByRole("button", { name: "对话", exact: true });
+  // Discussing the game above left 对话 as the narrow pane.
+  await compactStudioTab.click();
   const compactAria = await compactSwitchContract(page, compactStudioTab, compactChatTab);
   const compactGameOverflow = await page.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - document.documentElement.clientWidth);
   const compactGameBoxes = await Promise.all([
@@ -338,6 +360,12 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   const compactSwitcher = await compactGameTabs.boundingBox();
   const compactModes = await compactGameModeTabs.boundingBox();
   if (compactSwitcher === null || compactModes === null || compactModes.x + compactModes.width > compactSwitcher.x) throw new Error("500px workbench tabs ran under the 制作/对话 switch.");
+  await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
+  const documentPicker = gameStudio.getByRole("combobox", { name: "选择游戏创作文稿", exact: true });
+  await selectPopoverOption(documentPicker, altBriefPath);
+  await gameStudio.getByRole("heading", { name: "我们想做的游戏", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  if (await gameDocuments.isVisible()) throw new Error("500px Game documents kept the file list beside the text.");
+  await gameTabs.getByRole("tab", { name: "试玩", exact: true }).click();
   await compactChatTab.click();
   const composer = page.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
   await composer.waitFor({ state: "visible", timeout: 10_000 });

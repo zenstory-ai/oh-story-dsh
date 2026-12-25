@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CloseIcon } from "./workbench-icons.js";
 import { ohStoryEndpointUrl } from "./workbench-ui.js";
 import { ZenStoryMark } from "./zenstory-mark.js";
 import {
@@ -184,7 +185,7 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
         flash(card.id, "已填入输入框");
         return;
       }
-      flash(card.id, `输入框已有内容，可输入 ${card.prompt}`);
+      flash(card.id, "输入框已有内容，清空后再点一次");
       return;
     }
     const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
@@ -204,12 +205,11 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
         type="button"
         className="oh-story-welcome-starter"
         data-mode={card.id}
-        title={onStartPrompt === undefined ? `复制 ${card.prompt} 到剪贴板` : `在输入框填入 ${card.prompt}`}
+        title={onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框"}
         onClick={() => { handleSelect(card); }}
       >
         <strong>{card.title}</strong>
-        <span>{card.subtitle}</span>
-        <code>{feedback?.id === card.id ? feedback.text : card.prompt}</code>
+        {feedback?.id === card.id ? <span data-feedback role="status">{feedback.text}</span> : <span>{card.subtitle}</span>}
       </button>
     ))}
   </div>;
@@ -238,7 +238,7 @@ export function WelcomeGuide({
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
           <h2><ZenStoryMark size={18} /><span>Oh Story 创作工作台</span></h2>
-          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入 <code>{compactPrompt}</code>，按回车或补充想法即可开始</span>}
+          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入输入框，按回车或补充想法即可开始</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
           {onToggleCompact !== undefined && <button
@@ -249,9 +249,11 @@ export function WelcomeGuide({
           {onDismiss !== undefined && <button
             type="button"
             className="oh-story-welcome-dismiss"
+            aria-label="关闭欢迎引导"
+            title={dismissing ? "关闭中…" : "关闭欢迎引导"}
             disabled={dismissing}
             onClick={onDismiss}
-          >{dismissing ? "关闭中…" : "关闭欢迎引导"}</button>}
+          ><CloseIcon /></button>}
         </div>
       </div>
       {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
@@ -263,12 +265,14 @@ export function WelcomeGuide({
       {onDismiss !== undefined && <button
         type="button"
         className="oh-story-welcome-dismiss"
+        aria-label="关闭欢迎引导"
+        title={dismissing ? "关闭中…" : "关闭欢迎引导"}
         disabled={dismissing}
         onClick={onDismiss}
-      >{dismissing ? "关闭中…" : "关闭欢迎引导"}</button>}
+      ><CloseIcon /></button>}
     </div>
     {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
-    <p>打开已有作品目录时，小说、短剧、游戏、视频工作台会自动展开。从空白会话开始创作，点下面任一方向，或直接说说想写什么。</p>
+    <p>选一个方向开始，或直接说说想写什么。打开已有作品时，工作台会自动展开。</p>
     <WelcomeStarterGrid onStartPrompt={onStartPrompt} />
     <details className="oh-story-welcome-details">
       <summary>使用说明与会话模式</summary>
@@ -276,9 +280,10 @@ export function WelcomeGuide({
         <li>直接开写：不选文件夹也能开始，作品会自动保存在 DSH 默认工作区（Default workspace）。</li>
         <li>打开已有作品：点左侧「工作区（Workspaces）」旁的「添加工作区」，选中你的作品目录即可自动展开对应工作台。</li>
         <li>配置模型：输入框右下角显示模型名即可开始对话；只浏览和编辑已有稿件无需 API Key。</li>
+        <li>重新打开引导：关闭后可在「插件（Plugins）→ Oh Story 创作工作台（Oh Story creative workbenches）」或配置项 <code>welcomeGuide</code> 里再打开。</li>
       </ol>
     </details>
-    <p className="oh-story-welcome-note">提示：新建作品请使用支持技能的会话模式（默认 <code>Standard</code> 或 <code>PTC</code>；<code>Minimal</code> 模式不加载插件技能）。不需要引导时可点击右上角「关闭欢迎引导」，日后可在「插件（Plugins）→ Oh Story 创作工作台（Oh Story creative workbenches）」或配置项 <code>welcomeGuide</code> 中重新开启。</p>
+    <p className="oh-story-welcome-note">请用默认的 Standard 模式；Minimal 模式不加载插件技能。</p>
   </section>;
 }
 

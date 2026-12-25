@@ -110,6 +110,61 @@ export function ChevronDownIcon({ size = 14, className }: WorkbenchIconProps) {
   </IconBase>;
 }
 
+/** Rightward chevron for drill-in rows and collapsed disclosures. */
+export function ChevronRightIcon({ size = 14, className }: WorkbenchIconProps) {
+  return <IconBase size={size} className={className}>
+    <path d="M6.25 4.25L10 8l-3.75 3.75" />
+  </IconBase>;
+}
+
+/** Previous step: chapter, segment, version. */
+export function ArrowLeftIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M13 8H3M7 4L3 8l4 4" />
+  </IconBase>;
+}
+
+/** Next step: chapter, segment, version. */
+export function ArrowRightIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M3 8h10M9 4l4 4-4 4" />
+  </IconBase>;
+}
+
+/** Add an item or zoom in. */
+export function PlusIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M8 3.5v9M3.5 8h9" />
+  </IconBase>;
+}
+
+/** Zoom out. */
+export function MinusIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M3.5 8h9" />
+  </IconBase>;
+}
+
+/** Minimal 24px 1.5px linear clapperboard emblem for the Drama empty states. */
+export function ClapperIcon({ size = 24, className }: WorkbenchIconProps) {
+  return <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M3.75 10.5h16.5v7.25a2 2 0 0 1-2 2H5.75a2 2 0 0 1-2-2V10.5Z" />
+    <path d="M3.75 10.5l-.7-2.7a1.5 1.5 0 0 1 1.07-1.84l12.6-3.37a1.5 1.5 0 0 1 1.84 1.06l.52 1.93L3.75 10.5Z" />
+    <path d="M7.5 5.05l2.6 3.75M12.35 3.75l2.6 3.75" />
+  </svg>;
+}
+
 /** Clean checkmark for active menu and listbox options. */
 export function CheckIcon({ size = 14, className }: WorkbenchIconProps) {
   return <IconBase size={size} className={className}>

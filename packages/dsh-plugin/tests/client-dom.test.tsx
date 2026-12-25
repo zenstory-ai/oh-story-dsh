@@ -20,8 +20,9 @@ import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
+import { timelineNarrationRange, VideoDocuments } from "../src/client/video-documents.js";
 import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
-import { BookSparkIcon, CheckIcon, ChevronDownIcon, CloseIcon, PanelRightIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
+import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ClapperIcon, CloseIcon, MinusIcon, PanelRightIcon, PlusIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
 import { WorkbenchSelect } from "../src/client/workbench-select.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
@@ -115,7 +116,13 @@ describe("DSH DOM ledger helpers", () => {
       <SidebarIcon key="sidebar" />,
       <PanelRightIcon key="panel-right" />,
       <BookSparkIcon key="book-spark" />,
+      <ClapperIcon key="clapper" />,
       <ChevronDownIcon key="chevron" />,
+      <ChevronRightIcon key="chevron-right" />,
+      <ArrowLeftIcon key="arrow-left" />,
+      <ArrowRightIcon key="arrow-right" />,
+      <PlusIcon key="plus" />,
+      <MinusIcon key="minus" />,
       <CheckIcon key="check" />
     ]) {
       const html = renderToStaticMarkup(icon);
@@ -279,7 +286,7 @@ describe("audit regression behaviors in DOM", () => {
     expect(focusChat).toHaveBeenCalledWith("/story");
     const compactWelcome = content.querySelector<HTMLElement>(".oh-story-welcome");
     expect(compactWelcome?.getAttribute("data-compact")).toBe("true");
-    expect(compactWelcome?.textContent).toContain("已填入 /story");
+    expect(compactWelcome?.textContent).toContain("已填入输入框");
     const expandButton = content.querySelector<HTMLButtonElement>(".oh-story-welcome-expand");
     expect(expandButton).not.toBeNull();
     act(() => { expandButton!.click(); });
@@ -380,6 +387,54 @@ describe("audit regression behaviors in DOM", () => {
     expect(reloadButton?.textContent).toBe("载入新版本");
     act(() => { reloadButton!.click(); });
     expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("3 段");
+  });
+
+  it("puts the cursor in the narration row 改稿 was pressed on, once", () => {
+    const path = "video-recaps/recap/work/narration.json";
+    const content = JSON.stringify([{ start: 0, end: 2, narration: "第一段" }, { start: 2, end: 4, narration: "" }]);
+    const editor: GameDocumentEditor = {
+      selected: path, buffers: { [path]: { content, saved: content, version: "1", source: "disk" } }, mode: "source", textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
+      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
+    };
+    const project: VideoProject = {
+      id: "recap", root: "video-recaps/recap", title: "雨夜来信", state: "working", stage: "narration", stageLabel: "解说", previews: [],
+      artifacts: [{ path, version: "1", label: "解说稿", kind: "script" }]
+    };
+    const scrollIntoView = vi.fn();
+    (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView = scrollIntoView;
+    const editRow = { current: 1 as number | undefined };
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    act(() => { root.render(<VideoDocuments project={project} editor={editor} editRow={editRow} onChat={vi.fn()} />); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("第 2 段解说");
+    expect(document.activeElement?.getAttribute("placeholder")).toBe("这一段没有解说");
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(editRow.current).toBeUndefined();
+
+    // Projects with only timeline.json edit the raw file: the chosen sentence is selected there.
+    const timelinePath = "video-recaps/recap/work/timeline.json";
+    const timeline = JSON.stringify({ audio: { narration: [{ at: 0, text: "同一句" }, { at: 2, text: "同一句" }, { at: 4, text: "最后一句" }] } }, null, 2);
+    editRow.current = 1;
+    const timelineEditor = { ...editor, selected: timelinePath, buffers: { [timelinePath]: { content: timeline, saved: timeline, version: "1", source: "disk" as const } } };
+    act(() => { root.render(<VideoDocuments project={{ ...project, artifacts: [{ path: timelinePath, version: "1", label: "时间线", kind: "plan" }] }} editor={timelineEditor} editRow={editRow} onChat={vi.fn()} />); });
+    const source = document.activeElement as HTMLTextAreaElement;
+    expect(source.getAttribute("aria-label")).toBe(timelinePath);
+    expect(source.value.slice(source.selectionStart, source.selectionEnd)).toBe("同一句");
+    expect(source.selectionStart).toBe(timeline.lastIndexOf("同一句"));
+    expect(editRow.current).toBeUndefined();
+  });
+
+  it("finds a narration sentence in timeline.json written with \\u escapes", () => {
+    const content = '{"audio":{"narration":[{"text":"\\u6700\\u540e"},{"text":""}]}}';
+    const range = timelineNarrationRange(content, 0);
+    expect(content.slice(...range!)).toBe("\\u6700\\u540e");
+    expect(timelineNarrationRange(content, 1)).toBeUndefined();
+    expect(timelineNarrationRange('{"audio":{"narration":[{"text":"\\ud83d\\ude00"}]}}', 0)).toBeDefined();
+    const spoken = '{"audio":{"narration":[{"text":"同","spoken_text":"同"},{"text":"同","spoken_text":"同"}]}}';
+    expect(timelineNarrationRange(spoken, 1)?.[0]).toBe(spoken.indexOf("同", spoken.indexOf("},{")));
+    expect(timelineNarrationRange("{", 0)).toBeUndefined();
   });
 
   it("seeks <video> and highlights active cut and sequence row when clicking a timeline block in SequenceBoard", () => {

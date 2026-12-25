@@ -3,6 +3,19 @@ import { describe, expect, it, vi } from "vitest";
 import { isSafeImageSrc, MarkdownPreview, parseMarkdownBlocks } from "../src/client/markdown-preview.js";
 
 describe("MarkdownPreview", () => {
+  it("hides YAML front matter, and only front matter", () => {
+    const frontMatter = "---\nname: 江晨\n别名:\n  - 小江\n\n# 备注\ntags: [主角]\n---\n\n# 江晨\n";
+    expect(parseMarkdownBlocks(frontMatter)).toEqual([{ kind: "heading", level: 1, text: "江晨" }]);
+    expect(parseMarkdownBlocks(frontMatter.replaceAll("\n", "\r\n"))).toHaveLength(1);
+    expect(renderToStaticMarkup(<MarkdownPreview content={"---\nname: 江晨\n---\n"} label="人物" />)).toContain("内容可在源码里查看");
+    expect(renderToStaticMarkup(<MarkdownPreview content="" label="人物" />)).toContain("还是空的");
+    // Still streaming, or never closed: nothing may disappear.
+    expect(parseMarkdownBlocks("---\nname: 江晨\n\n正文").map(({ kind }) => kind)).toEqual(["rule", "paragraph", "paragraph"]);
+    // Prose between two rules is not front matter, and neither is a block further down.
+    expect(parseMarkdownBlocks("---\n三天后。\n\n---\n").map(({ kind }) => kind)).toEqual(["rule", "paragraph", "rule"]);
+    expect(parseMarkdownBlocks("# 标题\n\n---\nname: 江晨\n\n---\n").map(({ kind }) => kind)).toEqual(["heading", "rule", "paragraph", "rule"]);
+  });
+
   it("renders tables, task lists, fenced code, and inline formatting", () => {
     const content = [
       "# 场景计划",
@@ -122,7 +135,7 @@ describe("MarkdownPreview", () => {
       expect(blocks[0].rows).toEqual([["`auto|ffmpeg|off`", "模式选项"]]);
     }
     const html = renderToStaticMarkup(<MarkdownPreview content={content} label="表格.md" />);
-    expect(html).toContain("<td><code>auto|ffmpeg|off</code></td><td>模式选项</td>");
+    expect(html).toContain('<td data-long="true"><code>auto|ffmpeg|off</code></td><td>模式选项</td>');
   });
 
   it("keeps raw HTML inert and only activates safe web links", () => {

@@ -395,7 +395,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
     expect(html).toContain("12.5s–14s 检测到黑屏（1.5s）");
     expect(html).toContain("跳到 00:12–00:14");
     expect(html).toContain("跳到 00:28");
-    expect(html).toContain("带到 Chat 讨论");
+    expect(html).toContain(">讨论</button>");
   });
 
   it("enters creation empty state when projectId is empty string while keeping existing projects selectable", () => {
@@ -424,6 +424,32 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
     expect(html).toContain("新建视频项目");
     expect(html).toMatch(/role="combobox"[^>]*aria-label="视频项目"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"[^>]*data-value=""/u);
     expect(html).not.toMatch(/role="combobox"[^>]*aria-label="视频项目"[^>]*disabled=""/u);
+  });
+
+  it("offers 导出视频 for finished previews but not for the original footage", () => {
+    const render = (role: "source" | "final") => renderToStaticMarkup(<VideoStudio
+      sessionId="s1"
+      projects={[{ ...v08Project, previews: v08Project.previews.map((asset) => ({ ...asset, role })).slice(0, 1) }]}
+      files={[]}
+      running={false}
+      projectId={v08Project.id}
+      tab="preview"
+      hidden={false}
+      paneId="pane"
+      onProject={vi.fn()}
+      onTab={vi.fn()}
+      onWorkbench={vi.fn()}
+      onCollapse={vi.fn()}
+      chatOpen={false}
+      onChatOpen={vi.fn()}
+      onContinueInChat={vi.fn()}
+      editor={editor}
+      canvasByProject={{}}
+      onCanvasChange={vi.fn()}
+    />);
+    expect(render("final")).toContain("导出视频");
+    expect(render("source")).toContain("讨论当前画面");
+    expect(render("source")).not.toContain("导出视频");
   });
 
   it("renders workspaceError alert with retry button and truncated warning banner", () => {
@@ -528,7 +554,7 @@ describe("VideoDetails dialog guard, self-healing selection & qualityCheck break
     expect(html).toContain("音频响度与边缘");
     expect(html).toContain("画面黑屏与定格");
     expect(html).toContain("跳到 00:12–00:14");
-    expect(html).toContain("带到 Chat 讨论");
+    expect(html).toContain(">讨论</button>");
     expect(html).toContain("无法读取 check.json");
     expect(html).toContain("重新读取");
   });
@@ -793,6 +819,7 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
     expect(bOrig?.tooltip).toBe("保留原声 · 00:06–00:10");
     // 1.5s / 20s = 7.5% < 9% -> marked tight so clipped text is hidden gracefully while full tooltip remains.
     expect(bTight).toMatchObject({ kind: "narration", leftPercent: 50, widthPercent: 7.5, tight: true, active: false });
+    expect(modelBeforeMetadata.blocks.map((block) => block.label)).toEqual(["01", "原声", "02", "03"]);
     expect(bTight?.tooltip).toBe("解说 02 · 00:10–00:11 · 极短转场");
     expect(b3).toMatchObject({ kind: "narration", leftPercent: 60, widthPercent: 40, tight: false, active: false });
 

@@ -1,6 +1,16 @@
 # Validation
 
-The current release candidate is `@oh-story/dsh` 0.2.0 on DeepSeek Harness `0.3.0-rc.4` (default / `latest`), `0.3.0-rc.5` (`next`), and `0.4.0-alpha.1` (`alpha`).
+The current release candidate is `@oh-story/dsh` 0.2.1 on DeepSeek Harness `0.3.0-rc.4` (default / `latest`), `0.3.0-rc.5` (`next`), and `0.4.0-alpha.1` (`alpha`).
+
+## 0.2.1 release evidence
+
+Local release checks passed on 2026-12-25 with Node.js 25.9.0 and pnpm 11.7.0; CI repeats them on the supported Node.js line.
+
+- `pnpm verify` passed lint, type checks, `typecheck:hosts`, all four asset parity checks, the DSH boundary and host checks, the script suites, 522 unit tests across 52 files, and the build (stylesheet under the 200 KB budget and smaller than 0.2.0).
+- The packaged real-Chrome DSH Web run passed all **45/45** scenarios with the local model fixture: `pnpm test:dsh` (`0.3.0-rc.4`), `pnpm test:dsh:next` (`0.3.0-rc.5`), and `pnpm test:dsh:alpha` (`0.4.0-alpha.1`), 15/15 each. New assertions cover the discussion card's place, reading position across views and workbenches, the drama episode across workbenches, fullscreen discussion, and narration editing.
+- The four workbenches were reviewed in a live DSH session in light and dark at 1440, 1100, and 390 px wide.
+- The paid provider check (`pnpm test:dsh:real`) was not run for this release; Roles and pinned Skills are unchanged from 0.2.0, and only the wording of workbench discussion prompts differs.
+- `node scripts/release.mjs check --tag v0.2.1` passed.
 
 ## 0.2.0 release evidence
 
@@ -470,7 +480,7 @@ The deterministic packaged Role path is part of every release gate. Paid real-pr
 - two isolated short-drama episodes (`EP001` ↔ `EP002`), infinite-canvas pan/zoom/fit and node dragging, cross-episode media-library reference picking, prepare-only `/short-drama-produce` dispatch, Queue removal and active-Turn cancellation, late partial-batch backfill, `oh_story_production` focus replay, and mixed still/video `/short-drama-edit` assembly;
 - desktop and 500 px three-column geometry, fixed Composer positioning during long-reply scrolling, and bottom-anchor clearance.
 
-Setting `OH_STORY_GAME_E2E_DIR` or `OH_STORY_DRAMA_E2E_DIR` writes fresh browser screenshots during the run. `pnpm demo` (with `pnpm demo:{story,drama,game,video}` filters) records the four README showcase animations from official DSH Web using `DEEPSEEK_API_KEY` and `ffmpeg`, or from local fixtures when `OH_STORY_DEMO_MOCK=1` is set; credentials stay process-only and are redacted from logs.
+Setting `OH_STORY_GAME_E2E_DIR` or `OH_STORY_DRAMA_E2E_DIR` writes fresh browser screenshots during the run. `pnpm demo` (with `pnpm demo:{story,drama,game,video}` filters) records four workbench animations from official DSH Web using `DEEPSEEK_API_KEY` and `ffmpeg`, or from local fixtures when `OH_STORY_DEMO_MOCK=1` is set; credentials stay process-only and are redacted from logs. `pnpm demo:screenshots [name…]` renders the six README stills in the same packaged DSH Web from the sample projects in `scripts/demo-fixtures/showcase` and novel-to-game artwork; chat replies are scripted, so the images show the interface and are not model evidence.
 
 ## Real DeepSeek observation
 
@@ -499,5 +509,6 @@ pnpm test:dsh
 pnpm verify:release
 DEEPSEEK_API_KEY_FILE=/path/to/key pnpm test:dsh:real
 DEEPSEEK_API_KEY=... pnpm demo
+pnpm demo:screenshots
 pnpm pack:release
 ```

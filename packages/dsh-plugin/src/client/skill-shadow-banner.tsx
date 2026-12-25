@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SkillShadow, SkillShadowReport } from "../skill-shadowing.js";
+import { CloseIcon } from "./workbench-icons.js";
 import { endpoint } from "./workbench-ui.js";
 
 function isShadow(value: unknown): value is SkillShadow {
@@ -49,9 +50,9 @@ export function SkillShadowBanner({ report }: { readonly report: SkillShadowRepo
   return <aside className="oh-story-skill-shadows" role="status" aria-label="Skill 被本地副本覆盖">
     <header>
       <strong>Skill 被本地副本覆盖</strong>
-      <button type="button" aria-label="关闭 Skill 覆盖提示" onClick={() => {
+      <button type="button" className="oh-workbench-icon-btn" aria-label="关闭 Skill 覆盖提示" onClick={() => {
         setDismissed((current) => new Set([...current, ...visible.map(shadowKey)]));
-      }}>×</button>
+      }}><CloseIcon size={14} /></button>
     </header>
     <ul>
       {visible.map((shadow) => <li key={shadowKey(shadow)}>

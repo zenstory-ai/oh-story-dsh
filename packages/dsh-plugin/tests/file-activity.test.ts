@@ -403,6 +403,11 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
       { path: "video-recaps/ep1/work/check.json" },
       { path: "video-recaps/ep1/work/timeline.json" }
     ], "video")).toBe("video-recaps/ep1/work/timeline.json");
+    // Without a plan, open what the document list shows first.
+    expect(preferredWorkbenchFile([
+      { path: "video-recaps/ep1/work/recap_story_plan.json" },
+      { path: "video-recaps/ep1/work/narration.json" }
+    ], "video")).toBe("video-recaps/ep1/work/narration.json");
   });
 
   it("recognizes Oh Story v0.11.0 directories, publish files and multi-book paths", () => {

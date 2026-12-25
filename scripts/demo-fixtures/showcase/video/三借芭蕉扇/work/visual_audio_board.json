@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "beat_id": "beat-02",
+      "audio_owner": "original_dialogue",
+      "original_audio_anchor": "罗刹女：“泼猴，吃我一扇！”",
+      "output_start": 6.5,
+      "output_end": 12.0
+    }
+  ]
+}

@@ -569,8 +569,8 @@ export function preferredWorkbenchFile(
         /^video-recaps\/[^/]+\/work\/check\.json$/u,
         /^video-recaps\/[^/]+\/work\/REFERENCE_NOTES\.md$/u,
         /^video-recaps\/[^/]+\/work\/reference_metrics\.json$/u,
-        /^video-recaps\/[^/]+\/work\/recap_story_plan\.json$/u,
         /^video-recaps\/[^/]+\/work\/narration\.json$/u,
+        /^video-recaps\/[^/]+\/work\/recap_story_plan\.json$/u,
         /^video-recaps\/[^/]+\/work\/assembly_manifest\.json$/u,
         /^video-recaps\/[^/]+\/.*\.srt$/iu
       ];

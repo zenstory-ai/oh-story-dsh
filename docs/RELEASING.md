@@ -93,9 +93,11 @@ matching root and plugin versions, a dated `CHANGELOG.md` heading, ancestry on
 four required jobs.
 
 If one channel succeeds and the other fails transiently, do not delete or
-overwrite the published channel. Fix the transient issue or credential and
-re-run the failed workflow: the completed channel verifies byte identity and
-skips while the remaining channel finishes. Any moved tag, altered tarball,
+overwrite the published channel. Fix the transient issue or credential and use
+**Re-run failed jobs**: finished jobs keep their outputs, and the remaining jobs
+check the artifact against the attempt that built it. `Verify public channels`
+waits up to 20 minutes for npm; if it still times out, the version is usually
+only delayed, so re-run that job once `npm view` returns it. Any moved tag, altered tarball,
 changed npm integrity, missing CI job, or superseded CI attempt is a hard stop
 that requires investigation rather than overwriting published artifacts.
 
@@ -104,7 +106,7 @@ that requires investigation rather than overwriting published artifacts.
 Wait until npm serves the new version before announcing the release:
 
 ```bash
-VERSION=0.2.0
+VERSION=0.2.1
 npm view "@oh-story/dsh@$VERSION" version dist.integrity
 npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
 ```

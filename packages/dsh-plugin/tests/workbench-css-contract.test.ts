@@ -26,9 +26,14 @@ describe("workbench stylesheet contracts", () => {
   it("shows the pressed narrow toggle by aria-pressed and keeps real tabs on aria-selected", () => {
     const sheet = css("plugin.css");
     const pressed = declarations(sheet, '.oh-game-mobile-switcher button[aria-pressed="true"]');
-    expect(pressed).toMatch(/background: var\(--dsw-alias-button-ghost-active-fill\)/u);
+    expect(pressed).toMatch(/background: var\(--os-segment-active\)/u);
     expect(pressed).toMatch(/font-weight: 600/u);
-    expect(declarations(sheet, '.oh-game-tabs button[aria-selected="true"]')).toBe(pressed);
+    // Every segmented control lifts its selected capsule the same way, in both stylesheets.
+    for (const tabs of [".oh-game-tabs", ".oh-story-editor-tabs", ".oh-drama-workspace-views", ".oh-video-tabs", ".oh-video-version-tabs"]) {
+      expect(declarations(sheet, `${tabs} button[aria-selected="true"]`)).toMatch(/background: var\(--os-segment-active\);[^}]*font-weight: 600/u);
+      expect(css("video-studio.css")).not.toContain(`${tabs} button[aria-selected`);
+    }
+    expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3");
     // The switcher renders aria-pressed (index.tsx), so no rule may key it on aria-selected again.
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher button\[aria-selected/u);
     expect(source("index.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
@@ -55,24 +60,66 @@ describe("workbench stylesheet contracts", () => {
     for (const declaration of ["position:absolute", "inset:0", "width:100%", "height:100%", "object-fit:contain"]) expect(video).toContain(declaration);
   });
 
+  it("puts game documents in one column when the studio is phone-sized, under a header that stays put", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, ".oh-game-studio[data-oh-game-compact] .oh-game-documents > nav")).toContain("display: none");
+    expect(declarations(sheet, ".oh-game-studio[data-oh-game-compact] .oh-game-doc-picker")).toContain("display: flex");
+    expect(declarations(sheet, ".oh-game-document-body > header")).toContain("position: sticky");
+    expect(source("index.tsx")).toMatch(/"data-oh-game-compact", studio\.clientWidth <= 580/u);
+  });
+
   it("keeps the document article at full height above its source footer", () => {
     const article = declarations(css("plugin.css"), ".oh-game-document-body > .oh-story-markdown");
     expect(article).toContain("flex: none");
     expect(article).toContain("min-height: auto");
   });
 
-  it("keeps the narrow video toggle on screen and the first transcript line below it", () => {
+  it("keeps the narrow toggle opaque and on screen, and the first transcript line below it", () => {
     const sheet = css("plugin.css");
-    const video = declarations(sheet, '[data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"] .oh-game-mobile-switcher');
-    expect(video).toContain("position: sticky");
-    expect(video).not.toContain("position: absolute");
-    for (const workbench of ["story", "video"]) {
+    const switcher = declarations(sheet, ".oh-game-mobile-switcher");
+    expect(switcher).toContain("position: sticky");
+    expect(switcher).toMatch(/background: linear-gradient\(var\(--os-surface-subtle\), var\(--os-surface-subtle\)\), var\(--os-bg\)/u);
+    expect(sheet).not.toMatch(/\.oh-game-mobile-switcher \{[^}]*position: absolute/u);
+    expect(declarations(sheet, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
+    for (const workbench of ["story", "video", "game"]) {
       expect(declarations(sheet, `[data-oh-story-scroller][data-oh-story-workbench="${workbench}"][data-oh-story-layout="compact"][data-oh-studio-pane="chat"] [data-oh-story-chat-flow]`)).toMatch(/padding-top: \d+px/u);
     }
   });
 
+  it("leaves the Chat transcript scrollable in every game and video layout", () => {
+    // The scrollport is also the transcript's: clipping it takes the message history away.
+    for (const workbench of ["game", "video"]) {
+      expect(css("plugin.css")).not.toMatch(new RegExp(`\\[data-oh-story-workbench="${workbench}"\\][^{ ]*\\[data-oh-story-open\\] \\{[^}]*overflow: hidden`, "u"));
+    }
+  });
+
+  it("keeps the retained discussion inside the Chat column, above the Composer", () => {
+    const anchor = declarations(css("plugin.css"), ".oh-story-context-anchor");
+    expect(anchor).toContain("position: sticky");
+    expect(anchor).toContain("grid-column: -2 / -1");
+    expect(anchor).toMatch(/top: calc\([^;]*var\(--oh-story-composer-height, 152px\) - 10px\)/u);
+    expect(declarations(css("plugin.css"), ".oh-story-context-fallback")).toContain("position: absolute");
+  });
+
+  it("draws one disclosure chevron instead of the browser's triangle", () => {
+    const sheet = css("plugin.css");
+    const scope = ".oh-media-settings:not(.oh-video-details-card)";
+    expect(declarations(sheet, `${scope} > summary`)).toContain("list-style: none");
+    expect(declarations(sheet, `${scope}[open] > summary::before`)).toContain("rotate(45deg)");
+    expect(sheet).toContain(":is(.oh-story-production, .oh-game-documents, .oh-story-welcome, .oh-story-tree, .oh-story-jsonl) details > summary::before");
+    expect(sheet).not.toContain('content: "›"');
+  });
+
   it("keeps a readable file name beside the editor's save state", () => {
     expect(declarations(css("plugin.css"), ".oh-story-editor-path")).toMatch(/min-width: min\(\d+em, 100%\)/u);
+  });
+
+  it("sets 预览 and 源码 in the same text column", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, '.oh-story-editor textarea[data-format="prose"]')).toContain("max(clamp(24px, 6%, 48px), calc((100% - 42rem) / 2))");
+    expect(declarations(sheet, ".oh-story-editor > .oh-story-markdown")).toContain("clamp(24px, 6%, 48px) 64px");
+    expect(declarations(sheet, ".oh-story-markdown > :not(.oh-story-markdown-table)")).toContain("max-width: 42rem");
+    for (const selector of [".oh-story-editor textarea", ".oh-story-markdown"]) expect(declarations(sheet, selector)).toContain("font: 16px/1.85");
   });
 
   it("grants preview fullscreen through allow alone", () => {
@@ -163,8 +210,9 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(pluginSheet, ".oh-story-production")).toContain("container-type: inline-size");
     expect(pluginSheet).toContain("@container (max-width: 920px)");
 
-    // #10: Turnaround character sheets use object-fit: contain to keep both full-body and closeup faces intact
-    expect(declarations(pluginSheet, '.oh-story-asset-media[data-kind="character"] > img.oh-story-media-preview')).toContain("object-fit: contain");
+    // #10: Every still in 设定 shows whole, whatever its kind or orientation
+    expect(declarations(pluginSheet, ".oh-story-media-preview")).toContain("object-fit: contain");
+    expect(pluginSheet).not.toMatch(/\.oh-story-asset-media[^{}]*\{[^}]*object-fit: cover/u);
     expect(declarations(pluginSheet, '.oh-drama-overview-asset-pic[data-kind="character"] img')).toContain("object-fit: contain");
   });
 

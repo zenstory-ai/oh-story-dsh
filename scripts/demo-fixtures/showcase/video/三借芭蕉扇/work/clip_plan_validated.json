@@ -1,0 +1,58 @@
+{
+  "clips": [
+    {
+      "clip_id": "clip-001",
+      "source_start": 1.0,
+      "source_end": 7.5,
+      "output_start": 0,
+      "output_end": 6.5,
+      "duration": 6.5,
+      "frame_count": 156
+    },
+    {
+      "clip_id": "clip-002",
+      "source_start": 19.0,
+      "source_end": 24.5,
+      "output_start": 6.5,
+      "output_end": 12.0,
+      "duration": 5.5,
+      "frame_count": 132
+    },
+    {
+      "clip_id": "clip-003",
+      "source_start": 31.0,
+      "source_end": 37.0,
+      "output_start": 12.0,
+      "output_end": 18.0,
+      "duration": 6.0,
+      "frame_count": 144
+    },
+    {
+      "clip_id": "clip-004",
+      "source_start": 46.0,
+      "source_end": 52.5,
+      "output_start": 18.0,
+      "output_end": 24.5,
+      "duration": 6.5,
+      "frame_count": 156
+    },
+    {
+      "clip_id": "clip-005",
+      "source_start": 54.0,
+      "source_end": 60.0,
+      "output_start": 24.5,
+      "output_end": 30.5,
+      "duration": 6.0,
+      "frame_count": 144
+    },
+    {
+      "clip_id": "clip-006",
+      "source_start": 62.5,
+      "source_end": 70.0,
+      "output_start": 30.5,
+      "output_end": 38.0,
+      "duration": 7.5,
+      "frame_count": 180
+    }
+  ]
+}

@@ -47,6 +47,11 @@ function freezeDirectory(value: MutableDirectory): FileTreeDirectory {
   };
 }
 
+/** The name a creator reads: no `.md`, and `第012章_标题` or `细纲_第012章` without the underscore. */
+export function displayFileName(name: string): string {
+  return name.replace(/(?<=.)\.md$/iu, "").replace(/_(?=第[^_]+[章卷回集])|(?<=^第[^_]+[章卷回集])_/gu, " ");
+}
+
 export function buildFileTree(files: readonly FileTreeInput[], group: string): readonly FileTreeNode[] {
   const root = directory(group, group);
   for (const file of files) {

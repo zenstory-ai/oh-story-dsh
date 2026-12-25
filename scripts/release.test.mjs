@@ -9,6 +9,7 @@ import {
   classifyHttpStatus,
   createCiProof,
   createReleaseManifest,
+  npmPropagationRetry,
   npmPublicationDecision,
   npmPublishArguments,
   requirePublishedNpmMetadata,
@@ -435,4 +436,20 @@ test("all local actions are immutable and the release workflow has isolated publ
   assert.match(release, /npm-publish[^\n]+--repository "\$GITHUB_REPOSITORY" --tag "\$GITHUB_REF_NAME"/);
   assert.match(release, /persist-credentials: false/);
   assert.match(release, /EVENT_NAME.*workflow_dispatch[\s\S]*refs\/heads\/main/);
+});
+
+test("re-running failed release jobs keeps the building attempt and outlasts npm propagation", async () => {
+  const release = await readFile(path.join(".github", "workflows", "release.yml"), "utf8");
+  const [producer, consumers] = release.split(/^ {2}github-release:$/m);
+  assert.match(producer, /run-attempt: \$\{\{ github\.run_attempt \}\}/);
+  assert.match(producer, /artifact-name: \$\{\{ env\.ARTIFACT_NAME \}\}/);
+  // GITHUB_RUN_ATTEMPT is already 2 in a re-run job, while the proof still names attempt 1.
+  assert.doesNotMatch(consumers, /GITHUB_RUN_ATTEMPT|\$ARTIFACT_NAME/);
+  const bound = consumers.match(/--run-attempt "\$\{\{ needs\.verify\.outputs\.run-attempt \}\}" --artifact-name "\$\{\{ needs\.verify\.outputs\.artifact-name \}\}"/g);
+  assert.equal(bound?.length, 3);
+
+  const waitMinutes = npmPropagationRetry.attempts * npmPropagationRetry.delayMs / 60_000;
+  const jobMinutes = Number(/^ {2}verify-public:[\s\S]*?timeout-minutes: (\d+)/m.exec(release)?.[1]);
+  assert.ok(waitMinutes >= 15, `npm wait is only ${waitMinutes} minutes`);
+  assert.ok(jobMinutes >= waitMinutes + 5, `job timeout ${jobMinutes} leaves no room after a ${waitMinutes}-minute wait`);
 });

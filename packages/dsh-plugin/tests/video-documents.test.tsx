@@ -252,7 +252,7 @@ describe("VideoDocuments", () => {
       justSaved
       onChat={vi.fn()}
     />);
-    expect(savedHtml).toContain("✓ 已保存");
+    expect(savedHtml).toMatch(/<svg[^>]*>.*<\/svg>已保存<\/span>/u);
   });
 
   it("merges emotional_start/end into 情绪弧线, separates compact vs full-span cards, and drops redundant footnotes/source folds", () => {

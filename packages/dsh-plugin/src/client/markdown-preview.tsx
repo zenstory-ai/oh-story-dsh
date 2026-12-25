@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref, UIEventHandler } from "react";
 
 const MAX_INLINE_DEPTH = 8;
 
@@ -500,10 +500,17 @@ function withoutHtmlComments(lines: readonly string[]): string[] {
   return output;
 }
 
+/** The first line after the YAML front matter an Agent reads, or 0 when the document has none. */
+function frontMatterEnd(lines: readonly string[]): number {
+  if (!/^---\s*$/u.test(lines[0] ?? "") || !/^[\p{L}\w-]+:(?:\s|$)/u.test(lines[1] ?? "")) return 0;
+  const close = lines.findIndex((line, index) => index > 0 && !/^(?:\s*|#.*|\s+.*|-\s.*|[\p{L}\w-]+:(?:\s.*)?)$/u.test(line));
+  return close > 0 && /^---\s*$/u.test(lines[close] ?? "") ? close + 1 : 0;
+}
+
 export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   const lines = withoutHtmlComments(markdown.replaceAll("\r\n", "\n").split("\n"));
   const result: MarkdownBlock[] = [];
-  for (let index = 0; index < lines.length;) {
+  for (let index = frontMatterEnd(lines); index < lines.length;) {
     const line = lines[index] ?? "";
     if (line.trim() === "") { index += 1; continue; }
 
@@ -599,14 +606,19 @@ function renderList(block: MarkdownListBlock, key: string, resolveImageSrc?: Ima
   return block.kind === "ul" ? <ul key={key}>{items}</ul> : <ol key={key} start={block.start}>{items}</ol>;
 }
 
-export function MarkdownPreview({ content, label, resolveImageSrc }: {
+/** A cell worth wrapping; anything shorter stays on one line so its column is only as wide as it needs. */
+const LONG_CELL = 12;
+
+export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, onScroll }: {
   readonly content: string;
   readonly label: string;
   readonly resolveImageSrc?: ImageSrcResolver | undefined;
+  readonly scrollRef?: Ref<HTMLElement> | undefined;
+  readonly onScroll?: UIEventHandler<HTMLElement> | undefined;
 }) {
   const parsed = parseMarkdownBlocks(content);
-  if (parsed.length === 0) return <div className="oh-story-markdown-empty">这个 Markdown 文件还是空的。</div>;
-  return <article className="oh-story-markdown" aria-label={`${label} 渲染预览`}>
+  if (parsed.length === 0) return <div className="oh-story-markdown-empty">{content.trim() === "" ? "这个 Markdown 文件还是空的。" : "这个文件没有可预览的正文，内容可在源码里查看。"}</div>;
+  return <article ref={scrollRef} onScroll={onScroll} className="oh-story-markdown" aria-label={`${label} 渲染预览`}>
     {parsed.map((block, index) => {
       const key = `block-${String(index)}`;
       if (block.kind === "code") return <pre key={key}><code data-language={block.language}>{block.lines.join("\n")}</code></pre>;
@@ -615,8 +627,8 @@ export function MarkdownPreview({ content, label, resolveImageSrc }: {
       if (block.kind === "ul" || block.kind === "ol") return renderList(block, key, resolveImageSrc, label);
       if (block.kind === "table") return <div className="oh-story-markdown-table" key={key}>
         <table>
-          <thead><tr>{block.headers.map((cell, cellIndex) => <th key={`${key}-h-${String(cellIndex)}`} style={{ textAlign: block.alignments[cellIndex] }}>{inline(cell, `${key}-h-${String(cellIndex)}`, 0, resolveImageSrc, label)}</th>)}</tr></thead>
-          <tbody>{block.rows.map((row, rowIndex) => <tr key={`${key}-r-${String(rowIndex)}`}>{block.headers.map((_, cellIndex) => <td key={`${key}-r-${String(rowIndex)}-${String(cellIndex)}`} style={{ textAlign: block.alignments[cellIndex] }}>{inline(row[cellIndex] ?? "", `${key}-r-${String(rowIndex)}-${String(cellIndex)}`, 0, resolveImageSrc, label)}</td>)}</tr>)}</tbody>
+          <thead><tr>{block.headers.map((cell, cellIndex) => <th key={`${key}-h-${String(cellIndex)}`} data-long={cell.length > LONG_CELL || undefined} style={{ textAlign: block.alignments[cellIndex] }}>{inline(cell, `${key}-h-${String(cellIndex)}`, 0, resolveImageSrc, label)}</th>)}</tr></thead>
+          <tbody>{block.rows.map((row, rowIndex) => <tr key={`${key}-r-${String(rowIndex)}`}>{block.headers.map((_, cellIndex) => <td key={`${key}-r-${String(rowIndex)}-${String(cellIndex)}`} data-long={(row[cellIndex] ?? "").length > LONG_CELL || undefined} style={{ textAlign: block.alignments[cellIndex] }}>{inline(row[cellIndex] ?? "", `${key}-r-${String(rowIndex)}-${String(cellIndex)}`, 0, resolveImageSrc, label)}</td>)}</tr>)}</tbody>
         </table>
       </div>;
       if (block.kind === "heading") return <Heading key={key} block={block} blockKey={key} resolveImageSrc={resolveImageSrc} basePath={label} />;
