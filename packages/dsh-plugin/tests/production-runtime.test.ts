@@ -282,7 +282,7 @@ describe("production runtime", () => {
     // Composition is local ffmpeg: nothing was billed, so the paid-dispatch warning would mislead.
     const ended = reconcileProductionJobs([running], [], false, [stale])[0]!;
     expect(ended).toMatchObject({ status: "dispatched_unknown", completedOutputs: 0 });
-    expect(ended.error).toBe("成片未生成：请在 Chat 查看 edit_tool check 的阻断项（未采用镜头理由、画幅/帧率不一致等），修正后再合成。");
+    expect(ended.error).toBe("成片还没有生成：请在对话里查看原因（未写采用镜头的理由、画幅或帧率不一致等），修正后再合成。");
     expect(ended.error).not.toContain("计费");
     // Re-composing after the fix stays available, and a cut that lands later still completes the job.
     expect(compositionInFlight([ended])).toBe(false);

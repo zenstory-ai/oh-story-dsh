@@ -42,6 +42,7 @@ import { ZenStoryMark } from "./zenstory-mark.js";
 import {
   creatorDocumentPaths,
   episodeDirectoryForPath,
+  episodeDocumentToReveal,
   isCreatorDocumentPath,
   parseEpisodeProduction,
   productionKnownTargets,
@@ -83,7 +84,7 @@ import { videoCreativeDocuments } from "./video-workspace-model.js";
 import { appendRuntimeError, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, previewUrls } from "./game-preview-state.js";
 import { focusChatContext } from "./chat-context.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
-import { BookSparkIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
+import { BookSparkIcon, ClapperIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
@@ -975,6 +976,8 @@ function CreativeWorkbench({
   const storyFilesOpen = useStore((memory) => memory.storyFilesOpen);
   const storySidebarCollapsed = useStore((memory) => memory.storySidebarCollapsed);
   const dramaCanvasActive = workbench === "drama" && dramaPane === "canvas";
+  /** At phone width the open conversation covers the whole drama studio, its tabs' panels and drawer included. */
+  const dramaChatCovers = compactLayout && dramaChatOpen;
   const selected = useStore((memory) => memory.selected);
   const setSelected = actions.setSelected;
   const buffers = useStore((memory) => memory.buffers);
@@ -1673,13 +1676,13 @@ function CreativeWorkbench({
         event.preventDefault();
         event.stopPropagation();
         revealPath(path);
-        if (workbenchModeForPath(path) === "drama") { actions.setDramaPane("documents"); actions.setDramaFilesOpen(true); actions.setDramaEpisode(episodeDirectoryForPath(path)); }
+        if (workbenchModeForPath(path) === "drama") { actions.setDramaPane("documents"); if (compactLayout) actions.setDramaChatOpen(false); else actions.setDramaFilesOpen(true); actions.setDramaEpisode(episodeDirectoryForPath(path)); }
         break;
       }
     };
     sessionSurface.addEventListener("click", followOfficialFileLink, true);
     return () => { sessionSurface.removeEventListener("click", followOfficialFileLink, true); };
-  }, [actions, normalizedActivities.length, open, revealPath, workspace]);
+  }, [actions, compactLayout, normalizedActivities.length, open, revealPath, workspace]);
 
   const savePath = useCallback(async (path: string) => {
     if (saveLocks.current.has(path)) return;
@@ -1819,19 +1822,22 @@ function CreativeWorkbench({
   const groupTrees = useMemo(() => new Map(groups.map(([directory, files]) => [directory, buildFileTree(files, directory)])), [groups]);
 
   useEffect(() => {
-    if (!compactLayout || workbench !== "story" || !storyFilesOpen) return;
+    const drama = workbench === "drama";
+    if (!compactLayout || !(drama ? dramaFilesOpen && !dramaChatOpen : workbench === "story" && storyFilesOpen)) return;
+    const close = drama ? actions.setDramaFilesOpen : actions.setStoryFilesOpen;
+    const toggle = drama ? ".oh-drama-files-toggle" : ".oh-story-files-toggle";
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
-      actions.setStoryFilesOpen(false);
+      close(false);
       globalThis.requestAnimationFrame(() => {
-        surfaceRef.current?.querySelector<HTMLButtonElement>(".oh-story-files-toggle")?.focus();
+        surfaceRef.current?.querySelector<HTMLButtonElement>(toggle)?.focus();
       });
     };
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (target.closest(".oh-story-tree") !== null || target.closest(".oh-story-files-toggle") !== null) return;
-      actions.setStoryFilesOpen(false);
+      if (target.closest(".oh-story-tree") !== null || target.closest(toggle) !== null) return;
+      close(false);
     };
     globalThis.addEventListener("keydown", onKeyDown);
     globalThis.addEventListener("pointerdown", onPointerDown, true);
@@ -1839,7 +1845,7 @@ function CreativeWorkbench({
       globalThis.removeEventListener("keydown", onKeyDown);
       globalThis.removeEventListener("pointerdown", onPointerDown, true);
     };
-  }, [actions, compactLayout, storyFilesOpen, workbench]);
+  }, [actions, compactLayout, dramaChatOpen, dramaFilesOpen, storyFilesOpen, workbench]);
 
   const selectWorkbench = (next: WorkbenchMode): void => {
     if (!workbenchModes.includes(next)) return;
@@ -1878,21 +1884,36 @@ function CreativeWorkbench({
     if (workbench === "drama") actions.setDramaPane(next === "production" ? "canvas" : "documents");
     setEditorMode(next);
   };
+  /** 文稿 follows the episode picker. Unsaved edits stay in their own file's buffer. */
+  const revealEpisodeDocument = (directory: string | undefined): void => {
+    const path = episodeDocumentToReveal(workspace?.files ?? [], directory, selected);
+    if (path !== undefined) revealPath(path);
+  };
+  const selectDramaEpisode = (directory: string): void => {
+    actions.setDramaEpisode(directory);
+    if (dramaPane === "documents") revealEpisodeDocument(directory);
+  };
+  const toggleDramaFiles = (): void => {
+    actions.setDramaFilesOpen(dramaChatCovers || !dramaFilesOpen);
+    if (compactLayout) actions.setDramaChatOpen(false);
+  };
   const selectDramaPane = (pane: WorkbenchMemory["dramaPane"]): void => {
+    if (compactLayout) actions.setDramaChatOpen(false);
     if (pane === "canvas") {
       rememberEditorPosition();
-      if (dramaPane === "canvas") setProductionSection("overview");
+      if (dramaPane === "canvas" && !dramaChatCovers) setProductionSection("overview");
       actions.setDramaPane("canvas");
       actions.setDramaFilesOpen(false);
     } else {
+      if (dramaPane !== "documents") revealEpisodeDocument(episodeDirectory);
       actions.setDramaPane("documents");
-      actions.setDramaFilesOpen(true);
+      actions.setDramaFilesOpen(!compactLayout);
       if (editorMode === "production") setEditorMode("preview");
     }
   };
   const navigateProductionTarget = (target: DramaDocumentTarget): void => {
     actions.setDramaPane("documents");
-    actions.setDramaFilesOpen(true);
+    actions.setDramaFilesOpen(!compactLayout);
     const content = buffersRef.current[target.path]?.content ?? "";
     const before = content.slice(0, target.offset);
     const approximateScrollTop = Math.max(0, before.split(/\r?\n/u).length * 28 - 96);
@@ -1904,6 +1925,7 @@ function CreativeWorkbench({
   const openDramaDocument = (path: string): void => {
     if (workbenchModeForPath(path) === "drama") {
       actions.setDramaPane("documents");
+      if (compactLayout) actions.setDramaFilesOpen(false);
       actions.setDramaEpisode(episodeDirectoryForPath(path) ?? episodeDirectory);
       if (editorMode === "production") setEditorMode("preview");
     } else if (workbench === "story") {
@@ -2073,8 +2095,15 @@ function CreativeWorkbench({
   };
   const chatOpen = { story: storyChatOpen, drama: dramaChatOpen, game: gameChatOpen, video: videoChatOpen }[workbench];
   const chatVisible = chatOpen && (!compactLayout || workbench === "drama" || compactPane === "chat");
-  const storyHasFiles = workbench === "story" ? groups.length > 0 : true;
-  const storyEmpty = workbench === "story" && !storyHasFiles;
+  const hasFiles = groups.length > 0;
+  const storyEmpty = workbench === "story" && !hasFiles;
+  const dramaDirectoryOpen = dramaFilesOpen && !dramaChatCovers;
+  const dramaEmpty = <div className="oh-story-create-empty">
+    <span className="oh-story-create-icon" aria-hidden="true"><ClapperIcon size={22} /></span>
+    <h2>从第一集开始创作</h2>
+    <p>聊聊想拍的故事，人物、分镜和成片会在这里展开。</p>
+    <button type="button" className="oh-story-create-primary" onClick={() => { continueDramaInChat(); }}>和 AI 讨论第一集</button>
+  </div>;
   const storyDirectoryOpen = compactLayout ? storyFilesOpen : !storySidebarCollapsed;
   const toggleStoryDirectory = (): void => {
     if (compactLayout) actions.setStoryFilesOpen(!storyFilesOpen);
@@ -2160,21 +2189,21 @@ function CreativeWorkbench({
     {workbench !== "game" && workbench !== "video" && <>
     {workbench === "drama" && <header className="oh-drama-workspace-toolbar">
       <div className="oh-drama-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current={workbench} modes={workbenchModes} onSelect={selectWorkbench} /><WorkbenchSettingsButton onClick={() => { setSettingsOpen(true); }} /></div>
-      <div className="oh-drama-episode-picker"><span>剧集</span><WorkbenchSelect ariaLabel="选择短剧剧集" value={episodeDirectory ?? ""} placeholder="还没有剧集" disabled={dramaEpisodes.length === 0} options={dramaEpisodes.map((directory) => ({ value: directory, label: directory.split("/").at(-1) ?? directory }))} onChange={(nextEpisode) => { actions.setDramaEpisode(nextEpisode); actions.setDramaPane("canvas"); setProductionSection("overview"); }} /></div>
-      <div className="oh-drama-workspace-views" role="tablist" aria-label="短剧工作区">{(["canvas", "documents"] as const).map((pane) => <button type="button" role="tab" key={pane} aria-selected={dramaPane === pane} tabIndex={dramaPane === pane ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, ["canvas", "documents"] as const, dramaPane, selectDramaPane); }} onClick={() => { selectDramaPane(pane); }}>{pane === "canvas" ? "制作" : "文稿"}</button>)}</div>
-      <div className="oh-drama-workspace-actions"><button type="button" className="oh-drama-files-toggle" aria-label={dramaFilesOpen ? "收起项目文稿" : "展开项目文稿"} title={dramaFilesOpen ? "收起目录" : "展开目录"} aria-expanded={dramaFilesOpen} onClick={() => { actions.setDramaFilesOpen(!dramaFilesOpen); }}><SidebarIcon size={15} /><span>目录</span></button><button type="button" className="oh-drama-chat-toggle" aria-label={dramaChatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={dramaChatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={dramaChatOpen} onClick={() => { actions.setDramaChatOpen(!dramaChatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新项目文件" onClick={refreshCreative}><RefreshIcon /></button><button type="button" className="oh-workbench-icon-btn" aria-label="收起创作工作台" title="收起创作工作台" onClick={() => { applyWorkbenchPreference("closed"); }}><CloseIcon /></button></div>
+      {dramaEpisodes.length > 0 && <div className="oh-drama-episode-picker"><WorkbenchSelect ariaLabel="选择短剧剧集" value={episodeDirectory ?? ""} options={dramaEpisodes.map((directory) => ({ value: directory, label: directory.split("/").at(-1) ?? directory }))} onChange={selectDramaEpisode} /></div>}
+      {hasFiles && <div className="oh-drama-workspace-views" role="tablist" aria-label="短剧工作区">{(["canvas", "documents"] as const).map((pane) => <button type="button" role="tab" key={pane} aria-selected={dramaPane === pane && !dramaChatCovers} tabIndex={dramaPane === pane ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, ["canvas", "documents"] as const, dramaPane, selectDramaPane); }} onClick={() => { selectDramaPane(pane); }}>{pane === "canvas" ? "制作" : "文稿"}</button>)}</div>}
+      <div className="oh-drama-workspace-actions">{(hasFiles || dramaDirectoryOpen) && <button type="button" className="oh-drama-files-toggle" aria-label={dramaDirectoryOpen ? "收起项目文稿" : "展开项目文稿"} title={dramaDirectoryOpen ? "收起目录" : "展开目录"} aria-expanded={dramaDirectoryOpen} onClick={toggleDramaFiles}><SidebarIcon size={15} /><span>目录</span></button>}<button type="button" className="oh-drama-chat-toggle" aria-label={dramaChatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={dramaChatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={dramaChatOpen} onClick={() => { actions.setDramaChatOpen(!dramaChatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新项目文件" onClick={refreshCreative}><RefreshIcon /></button><button type="button" className="oh-workbench-icon-btn" aria-label="收起创作工作台" title="收起创作工作台" onClick={() => { applyWorkbenchPreference("closed"); }}><CloseIcon /></button></div>
     </header>}
     {workbench === "story" && <header className="oh-story-workspace-toolbar">
       <div className="oh-story-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current={workbench} modes={workbenchModes} onSelect={selectWorkbench} /><WorkbenchSettingsButton onClick={() => { setSettingsOpen(true); }} /></div>
       <div className="oh-story-workspace-meta">{selected !== undefined && <><span className="oh-story-workspace-file" title={selected}>{selectedBasename}</span>{storyWordCount !== undefined && <span className="oh-story-workspace-words">{storyWordCount.toLocaleString("zh-Hans-CN")} 字</span>}</>}</div>
       <div className="oh-story-workspace-actions">
-        {storyHasFiles && <button type="button" className="oh-story-files-toggle" aria-label={storyDirectoryOpen ? "收起项目目录" : "展开项目目录"} title={storyDirectoryOpen ? "收起目录" : "展开目录"} aria-expanded={storyDirectoryOpen} onClick={toggleStoryDirectory}><SidebarIcon size={15} /><span>目录</span></button>}
+        {hasFiles && <button type="button" className="oh-story-files-toggle" aria-label={storyDirectoryOpen ? "收起项目目录" : "展开项目目录"} title={storyDirectoryOpen ? "收起目录" : "展开目录"} aria-expanded={storyDirectoryOpen} onClick={toggleStoryDirectory}><SidebarIcon size={15} /><span>目录</span></button>}
         <button type="button" className="oh-story-chat-toggle" aria-label={storyChatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={storyChatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={storyChatOpen} onClick={() => { const next = !storyChatOpen; actions.setStoryChatOpen(next); if (!next) actions.setStoryPane("studio"); }}><PanelRightIcon size={15} /><span>对话</span></button>
         <button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新" onClick={refreshCreative}><RefreshIcon /></button>
         <button type="button" className="oh-workbench-icon-btn oh-workbench-collapse" aria-label="收起创作工作台" title="收起创作工作台" onClick={() => { applyWorkbenchPreference("closed"); }}><CloseIcon /></button>
       </div>
     </header>}
-    <aside className="oh-story-tree" hidden={storyEmpty} aria-hidden={(workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (storyEmpty || !storyDirectoryOpen)) || undefined}>
+    <aside className="oh-story-tree" hidden={storyEmpty} aria-hidden={(workbench === "drama" && !dramaDirectoryOpen) || (workbench === "story" && (storyEmpty || !storyDirectoryOpen)) || undefined}>
       {error !== undefined && <div className="oh-story-error" role="alert"><span>{error}</span><button type="button" onClick={refreshCreative}>重试</button></div>}
       {workspace?.metadataErrors.map((message) => <div className="oh-story-warning" key={message}>{message}</div>)}
       <nav ref={navRef} aria-label={workbench === "story" ? "小说项目文件" : "短剧项目文件"}>
@@ -2247,7 +2276,7 @@ function CreativeWorkbench({
         <button type="button" onClick={() => { setUnlockedTracking((current) => ({ ...current, [selected]: !current[selected] })); }}>{trackingLocked ? "仍然解锁编辑" : "恢复只读"}</button>
       </div>}
       {dramaCanvasActive
-        ? dramaProductionView ?? <div className="oh-drama-empty-workspace"><strong>从第一集开始创作</strong><p>聊聊想拍的故事，人物、分镜和成片会在这里展开。</p><button type="button" onClick={() => { continueDramaInChat(); }}>和 AI 讨论第一集</button></div>
+        ? dramaProductionView ?? dramaEmpty
         : selected === undefined
         ? workbench === "story"
           ? <div className="oh-story-create-empty">
@@ -2256,12 +2285,7 @@ function CreativeWorkbench({
               <p>聊聊想写的故事，大纲与正文会在这里展开。</p>
               <button type="button" className="oh-story-create-primary" onClick={() => { continueStoryInChat("我想开始写一个新故事，先聊聊题材、主角和想写的感觉。"); }}>和 AI 聊聊新故事</button>
             </div>
-          : <div className="oh-story-empty">
-              <p>当前工作区还没有短剧项目。可以直接和 AI 从第一集的故事和角色聊起。</p>
-              <div className="oh-story-empty-actions">
-                <button type="button" onClick={() => { continueDramaInChat(); }}>和 AI 讨论第一集</button>
-              </div>
-            </div>
+          : dramaEmpty
         : selectedMedia && selectedFile !== undefined
           ? <div className="oh-story-media-document">{selectedFile.mimeType?.startsWith("image/") === true
               ? <img src={endpoint("media", sessionId, selectedFile.path, selectedFile.version)} alt={selectedFile.path} />

@@ -173,7 +173,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await assertTabFocused(dramaProductionTab, "ArrowLeft did not move the drama workspace tabs to 制作.", true);
   await dramaProductionTab.press("ArrowRight");
   await assertTabFocused(dramaDocumentsTab, "ArrowRight did not return the drama workspace tabs to 文稿.", true);
-  await page.getByRole("button", { name: "收起项目文稿", exact: true }).click();
+  await page.getByRole("button", { name: "展开项目文稿", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   await page.getByRole("tab", { name: "源码" }).click();
   const compactSource = page.getByRole("textbox", { name: compactPath });
   await compactSource.press("End");

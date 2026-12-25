@@ -3,6 +3,7 @@ import {
   creatorDocumentPaths,
   deduplicateEpisodeAssets,
   episodeDirectoryForPath,
+  episodeDocumentToReveal,
   normalizeAssetTitle,
   parseCutList,
   parseEpisodeAspect,
@@ -174,6 +175,30 @@ describe("short-drama production projection", () => {
     expect(production.diagnostics).toEqual([]);
     expect(production.shots[0]?.references).toEqual(["IMG-XUTANG", "REF-01"]);
     expect(productionCompleteness(production.shots[0]!).references).toBe(true);
+  });
+});
+
+describe("文稿 following the episode picker", () => {
+  const files = [
+    "剧集/EP001/分镜.md", "剧集/EP002/分镜.md", "剧集/EP002/剧本.md", "剧集/EP003/视觉设定.md", "设定/人物.md"
+  ].map((path) => ({ path, kind: "text" }));
+
+  it("keeps a document of this episode and any project-level document", () => {
+    expect(episodeDocumentToReveal(files, "剧集/EP002", "剧集/EP002/分镜.md")).toBeUndefined();
+    expect(episodeDocumentToReveal(files, "剧集/EP002", "设定/人物.md")).toBeUndefined();
+    expect(episodeDocumentToReveal(files, undefined, "剧集/EP001/分镜.md")).toBeUndefined();
+  });
+
+  it("opens the same document of the picked episode, then its screenplay, then its first text", () => {
+    expect(episodeDocumentToReveal(files, "剧集/EP002", "剧集/EP001/分镜.md")).toBe("剧集/EP002/分镜.md");
+    expect(episodeDocumentToReveal(files, "剧集/EP002", "剧集/EP001/视频提示词.md")).toBe("剧集/EP002/剧本.md");
+    expect(episodeDocumentToReveal(files, "剧集/EP003", undefined)).toBe("剧集/EP003/视觉设定.md");
+    expect(episodeDocumentToReveal(files, "剧集/EP004", "剧集/EP001/分镜.md")).toBeUndefined();
+  });
+
+  it("never opens media as a document", () => {
+    const media = [{ path: "剧集/EP005/制作成果/成片/成片.mp4", kind: "video" }];
+    expect(episodeDocumentToReveal(media, "剧集/EP005", undefined)).toBeUndefined();
   });
 });
 
