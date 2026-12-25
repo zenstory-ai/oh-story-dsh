@@ -124,6 +124,23 @@ export function episodeDirectoryForPath(path: string | undefined): string | unde
   return match?.[1];
 }
 
+/**
+ * The document 文稿 shows for an episode while a file of another episode is still selected: the same
+ * document of this episode, else its screenplay, else its first text file. Undefined keeps the
+ * selection, which already belongs to this episode or to the whole project.
+ */
+export function episodeDocumentToReveal(
+  files: readonly { readonly path: string; readonly kind: string }[],
+  directory: string | undefined,
+  selected: string | undefined
+): string | undefined {
+  if (directory === undefined) return undefined;
+  if (selected !== undefined && (selected.startsWith(`${directory}/`) || !selected.startsWith("剧集/"))) return undefined;
+  const texts = files.filter((file) => file.kind === "text" && file.path.startsWith(`${directory}/`)).map((file) => file.path);
+  const sameDocument = `${directory}/${selected?.split("/").at(-1) ?? ""}`;
+  return [sameDocument, `${directory}/剧本.md`].find((path) => texts.includes(path)) ?? texts[0];
+}
+
 export function isCreatorDocumentPath(path: string): boolean {
   const directory = episodeDirectoryForPath(path);
   const name = path.split("/").at(-1);

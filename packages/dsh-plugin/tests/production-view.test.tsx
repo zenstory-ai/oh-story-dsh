@@ -108,7 +108,8 @@ describe("production sequence view", () => {
     />);
     expect(html).toContain(">门外停步</strong>");
     expect(html).toContain("选择 门外停步 成片素材");
-    expect(html).toContain("泛黄卡片 · 静帧 · card.webp");
+    expect(html).toMatch(/<option value="img-card" title="[^"]*card\.webp">泛黄卡片 · 静帧<\/option>/u);
+    expect(html).toMatch(/>静帧 V1<\/option>/u);
   });
 
   it("maps selected media to exact MOTION, SHOT and IMG composition sources", () => {
@@ -143,10 +144,10 @@ describe("production sequence view", () => {
     expect(html).toContain('<video class="oh-story-media-preview" src="/media/video"');
     expect(html).toContain("已可合成");
     expect(html).toContain(">合成成片</button>");
-    expect(html).not.toContain("缺少素材");
+    expect(html).not.toContain("还没有画面");
     expect(html).not.toContain('<button type="button" disabled="">合成成片</button>');
     expect(html).toContain('aria-label="选择 SHOT-EP001-001 成片素材"');
-    expect(html).toContain("IMG-EP001-CARD · 静帧 · card.webp");
+    expect(html).toContain(">IMG-EP001-CARD · 静帧</option>");
   });
 
   it("renders an explicitly selected IMG source even when video is available", () => {
@@ -162,7 +163,7 @@ describe("production sequence view", () => {
       onCompose={() => undefined}
     />);
     expect(html).toContain('<img class="oh-story-media-preview" src="/media/card" alt="IMG-EP001-CARD"');
-    expect(html).toContain('<option value="img-card" selected="">IMG-EP001-CARD · 静帧 · card.webp</option>');
+    expect(html).toMatch(/<option value="img-card" title="[^"]*card\.webp" selected="">IMG-EP001-CARD · 静帧<\/option>/u);
     expect(html).toContain("已可合成");
   });
 
@@ -176,8 +177,12 @@ describe("production sequence view", () => {
       onSequenceChange={() => undefined}
       onCompose={() => undefined}
     />);
-    expect(html).toContain("2 个阻塞项");
-    expect(html.match(/缺少素材/gu)).toHaveLength(2);
+    expect(html).toContain("还差 2 个镜头的画面");
+    expect(html.match(/"oh-story-sequence-missing">还没有画面</gu)).toHaveLength(2);
+    expect(html).toContain("<li>镜 02 SHOT-EP001-002：还没有画面</li>");
+    // A shot nothing can fill leads back to 分镜 instead of offering an empty picker.
+    expect(html).toContain('aria-label="去分镜生成 SHOT-EP001-002"');
+    expect(html).not.toContain("<select");
     expect(html).not.toContain("/media/other");
     expect(html).toMatch(/<button type="button" disabled="" title="[^"]*">合成成片<\/button>/u);
 
@@ -266,7 +271,7 @@ describe("production sequence view", () => {
     expect(assetsHtml).toContain(">去写图片提示词</button>");
     expect(assetsHtml).toContain(">生成素材</button>");
     expect(assetsHtml).toContain("<summary>提示词与原文</summary>");
-    expect(assetsHtml).toContain("选中某个镜头后，可在此勾选已有图片作为补充参考。");
+    expect(assetsHtml).not.toContain("的参考。</p>");
     expect(assetsHtml).not.toContain("写进来源条目的「输入参考图」后才会送进生产");
     expect(assetsHtml).toContain('<option value="audio">音频</option>');
     expect(assetsHtml).toContain('<audio class="oh-story-media-preview oh-story-audio-preview" src="/media/bgm.mp3" controls="" preload="metadata">');
@@ -446,7 +451,7 @@ describe("production sequence view", () => {
     expect(assetsHtml).toContain('class="oh-story-asset-card oh-story-music-card" role="group" tabindex="0" aria-label="配乐 悬疑铺底"');
   });
 
-  it("shows 未配置媒体 API when zero adapters are configured", () => {
+  it("shows 未连接生成服务 when zero adapters are configured", () => {
     const html = renderToStaticMarkup(<ProductionStatus
       sessionId="s1"
       initialPreflight={{
@@ -462,10 +467,10 @@ describe("production sequence view", () => {
       diagnostics={[]}
       onNavigate={() => undefined}
     />);
-    expect(html).toContain("<em>未配置媒体 API</em>");
+    expect(html).toContain("<em>未连接生成服务</em>");
     expect(html).not.toContain("部分能力可用");
 
-    // When the episode already has generated media, avoid alarming "未配置媒体 API" noise.
+    // When the episode already has generated media, avoid "未连接生成服务" noise.
     const calmHtml = renderToStaticMarkup(<ProductionStatus
       sessionId="s1"
       hasGeneratedMedia
@@ -481,8 +486,8 @@ describe("production sequence view", () => {
       diagnostics={[]}
       onNavigate={() => undefined}
     />);
-    expect(calmHtml).toContain("<em>媒体配置</em>");
-    expect(calmHtml).not.toContain("未配置媒体 API");
+    expect(calmHtml).toContain("制作详情<b");
+    expect(calmHtml).not.toContain("未连接生成服务");
   });
 
   it("renders rich Overview landing with hero player, 5-stage progress, sampled shots, scenes, deduplicated assets, and zero nag cards", () => {
@@ -934,8 +939,8 @@ describe("production sequence view", () => {
       onRemoveQueued={async () => undefined}
       onRefresh={() => undefined}
     />);
-    expect(tasksHtml).toContain("<strong>本次会话暂无进行中的生成任务</strong>");
-    expect(tasksHtml).toContain("从分镜、设定或画布发起生成后，任务进度会显示在这里；确认操作在对话栏完成。");
+    expect(tasksHtml).toContain("<h2>本次会话暂无进行中的生成任务</h2>");
+    expect(tasksHtml).toContain(">去分镜生成</button>");
     expect(tasksHtml).not.toContain("还没有生成记录");
   });
 });
