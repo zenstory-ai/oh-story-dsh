@@ -156,7 +156,12 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     }
 
     await rm(join(world.storyRoot, agentMutationPath));
-    await page.getByTitle("刷新").click();
+    const refreshAnimation = await page.getByTitle("刷新").evaluate(async (button: HTMLElement) => {
+      button.click();
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      return getComputedStyle(button.querySelector("svg")!).animationName;
+    });
+    if (refreshAnimation !== "oh-spin") throw new Error(`Refreshing the project files gave no visible feedback: ${refreshAnimation}`);
     await agentTreeFile.waitFor({ state: "detached", timeout: 10_000 });
 
     const mixedMarker = join(world.storyRoot, "short-drama.json");

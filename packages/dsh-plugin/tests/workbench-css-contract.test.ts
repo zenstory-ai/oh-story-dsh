@@ -26,9 +26,14 @@ describe("workbench stylesheet contracts", () => {
   it("shows the pressed narrow toggle by aria-pressed and keeps real tabs on aria-selected", () => {
     const sheet = css("plugin.css");
     const pressed = declarations(sheet, '.oh-game-mobile-switcher button[aria-pressed="true"]');
-    expect(pressed).toMatch(/background: var\(--dsw-alias-button-ghost-active-fill\)/u);
+    expect(pressed).toMatch(/background: var\(--os-segment-active\)/u);
     expect(pressed).toMatch(/font-weight: 600/u);
-    expect(declarations(sheet, '.oh-game-tabs button[aria-selected="true"]')).toBe(pressed);
+    // Every segmented control lifts its selected capsule the same way, in both stylesheets.
+    for (const tabs of [".oh-game-tabs", ".oh-story-editor-tabs", ".oh-drama-workspace-views", ".oh-video-tabs", ".oh-video-version-tabs"]) {
+      expect(declarations(sheet, `${tabs} button[aria-selected="true"]`)).toMatch(/background: var\(--os-segment-active\);[^}]*font-weight: 600/u);
+      expect(css("video-studio.css")).not.toContain(`${tabs} button[aria-selected`);
+    }
+    expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3");
     // The switcher renders aria-pressed (index.tsx), so no rule may key it on aria-selected again.
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher button\[aria-selected/u);
     expect(source("index.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
@@ -61,14 +66,39 @@ describe("workbench stylesheet contracts", () => {
     expect(article).toContain("min-height: auto");
   });
 
-  it("keeps the narrow video toggle on screen and the first transcript line below it", () => {
+  it("keeps the narrow toggle opaque and on screen, and the first transcript line below it", () => {
     const sheet = css("plugin.css");
-    const video = declarations(sheet, '[data-oh-story-scroller][data-oh-story-workbench="video"][data-oh-story-layout="compact"] .oh-game-mobile-switcher');
-    expect(video).toContain("position: sticky");
-    expect(video).not.toContain("position: absolute");
-    for (const workbench of ["story", "video"]) {
+    const switcher = declarations(sheet, ".oh-game-mobile-switcher");
+    expect(switcher).toContain("position: sticky");
+    expect(switcher).toMatch(/background: linear-gradient\(var\(--os-surface-subtle\), var\(--os-surface-subtle\)\), var\(--os-bg\)/u);
+    expect(sheet).not.toMatch(/\.oh-game-mobile-switcher \{[^}]*position: absolute/u);
+    expect(declarations(sheet, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
+    for (const workbench of ["story", "video", "game"]) {
       expect(declarations(sheet, `[data-oh-story-scroller][data-oh-story-workbench="${workbench}"][data-oh-story-layout="compact"][data-oh-studio-pane="chat"] [data-oh-story-chat-flow]`)).toMatch(/padding-top: \d+px/u);
     }
+  });
+
+  it("leaves the Chat transcript scrollable in every game and video layout", () => {
+    // The scrollport is also the transcript's: clipping it takes the message history away.
+    for (const workbench of ["game", "video"]) {
+      expect(css("plugin.css")).not.toMatch(new RegExp(`\\[data-oh-story-workbench="${workbench}"\\][^{ ]*\\[data-oh-story-open\\] \\{[^}]*overflow: hidden`, "u"));
+    }
+  });
+
+  it("keeps the retained discussion inside the Chat column, above the Composer", () => {
+    const anchor = declarations(css("plugin.css"), ".oh-story-context-anchor");
+    expect(anchor).toContain("position: sticky");
+    expect(anchor).toContain("grid-column: -2 / -1");
+    expect(anchor).toMatch(/top: calc\([^;]*var\(--oh-story-composer-height, 152px\) - 10px\)/u);
+    expect(declarations(css("plugin.css"), ".oh-story-context-fallback")).toContain("position: absolute");
+  });
+
+  it("draws one disclosure chevron instead of the browser's triangle", () => {
+    const sheet = css("plugin.css");
+    const scope = ".oh-media-settings:not(.oh-video-details-card)";
+    expect(declarations(sheet, `${scope} > summary`)).toContain("list-style: none");
+    expect(declarations(sheet, `${scope}[open] > summary::before`)).toContain("rotate(45deg)");
+    expect(sheet).toContain(":is(.oh-story-production, .oh-game-documents, .oh-story-welcome) details > summary::before");
   });
 
   it("keeps a readable file name beside the editor's save state", () => {

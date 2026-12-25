@@ -144,7 +144,11 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     for (const starter of WELCOME_STARTERS) {
       expect(markup).toContain(starter.title);
       expect(markup).toContain(starter.prompt);
+      // The command is what the click fills in, not something the creator has to read.
+      expect(markup).not.toContain(`<code>${starter.prompt}</code>`);
     }
+    // Visible without opening the details: Standard loads the Skills, Minimal does not.
+    expect(markup.slice(markup.indexOf("</details>"))).toContain("Minimal");
 
     const element = WelcomeGuide({ onDismiss, onStartPrompt });
     const header = (element.props.children as readonly { readonly props?: { readonly children?: unknown } }[])[0];

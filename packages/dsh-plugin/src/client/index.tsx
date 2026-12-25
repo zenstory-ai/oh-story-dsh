@@ -983,12 +983,15 @@ function CreativeWorkbench({
   const expanded = useStore((memory) => memory.expanded);
   const setExpanded = actions.setExpanded;
   const [manualChatContext, setManualChatContext] = useState<string>();
-  const [contextCopyStatus, setContextCopyStatus] = useState<string>();
+  const [contextCopyStatus, setContextCopyStatus] = useState<"copied" | "failed">();
   const [missingCopyStatus, setMissingCopyStatus] = useState<string>();
   const [savedPathNotice, setSavedPathNotice] = useState<string>();
   const savedNoticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [unlockedTracking, setUnlockedTracking] = useState<Readonly<Record<string, boolean>>>({});
   const [creativeLoadAttempt, setCreativeLoadAttempt] = useState(0);
+  const [refreshStarted, setRefreshStarted] = useState(false);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => { globalThis.clearTimeout(refreshTimer.current); }, []);
   const [fileReadAttempts, setFileReadAttempts] = useState<Readonly<Record<string, number>>>({});
   const [fileReadErrors, setFileReadErrors] = useState<Readonly<Record<string, string>>>({});
   useEffect(() => { setMissingCopyStatus(undefined); }, [selected]);
@@ -1970,6 +1973,10 @@ function CreativeWorkbench({
     });
   };
   const refreshCreative = (): void => {
+    // Most refreshes settle within a frame or two; keep the icon turning long enough to be seen.
+    globalThis.clearTimeout(refreshTimer.current);
+    setRefreshStarted(true);
+    refreshTimer.current = globalThis.setTimeout(() => { setRefreshStarted(false); }, 700);
     setCreativeLoadAttempt((current) => current + 1);
     setEpisodeLoadAttempt((current) => current + 1);
     if (selected !== undefined) retryReadFile(selected);
@@ -2064,6 +2071,8 @@ function CreativeWorkbench({
     else if (workbench === "video") { setVideoPane(pane); if (pane === "chat") actions.setVideoChatOpen(true); }
     else { actions.setStoryPane(pane); if (pane === "chat") { actions.setStoryChatOpen(true); actions.setStoryFilesOpen(false); } }
   };
+  const chatOpen = { story: storyChatOpen, drama: dramaChatOpen, game: gameChatOpen, video: videoChatOpen }[workbench];
+  const chatVisible = chatOpen && (!compactLayout || workbench === "drama" || compactPane === "chat");
   const storyHasFiles = workbench === "story" ? groups.length > 0 : true;
   const storyEmpty = workbench === "story" && !storyHasFiles;
   const storyDirectoryOpen = compactLayout ? storyFilesOpen : !storySidebarCollapsed;
@@ -2072,16 +2081,15 @@ function CreativeWorkbench({
     else actions.setStorySidebarCollapsed(!storySidebarCollapsed);
   };
 
-  return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-workbench={workbench} data-empty-story={storyEmpty ? "true" : undefined} data-drama-pane={dramaPane} data-drama-files={dramaFilesOpen ? "open" : "closed"} data-drama-chat={dramaChatOpen ? "open" : "closed"} data-story-chat={storyChatOpen ? "open" : "closed"} data-story-files={storyFilesOpen ? "open" : "closed"} data-story-sidebar={storySidebarCollapsed ? "collapsed" : "open"}>
+  return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-refreshing={refreshStarted || undefined} data-workbench={workbench} data-empty-story={storyEmpty ? "true" : undefined} data-drama-pane={dramaPane} data-drama-files={dramaFilesOpen ? "open" : "closed"} data-drama-chat={dramaChatOpen ? "open" : "closed"} data-story-chat={storyChatOpen ? "open" : "closed"} data-story-files={storyFilesOpen ? "open" : "closed"} data-story-sidebar={storySidebarCollapsed ? "collapsed" : "open"}>
     <SkillShadowBanner key={sessionId} report={skillShadows} />
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
-    {manualChatContext !== undefined && <aside className="oh-story-context-fallback" aria-live="polite" aria-label="带到 Chat 的讨论内容">
-      <header><strong>讨论内容已保留</strong><button type="button" aria-label="关闭讨论内容" onClick={() => { setManualChatContext(undefined); }}><CloseIcon size={14} /></button></header>
-      <p>讨论内容未自动填入 Chat，已有输入保持原样。你可以在这里查看或复制选中内容。</p>
-      <button type="button" onClick={() => { void navigator.clipboard.writeText(manualChatContext).then(() => { setContextCopyStatus("已复制，可贴入 Chat 继续讨论。"); }).catch(() => { setContextCopyStatus("复制暂不可用，可展开选中内容手动复制。"); }); }}>复制讨论内容</button>
-      {contextCopyStatus !== undefined && <p role="status">{contextCopyStatus}</p>}
-      <details><summary>查看选中内容</summary><pre>{manualChatContext}</pre></details>
-    </aside>}
+    {manualChatContext !== undefined && chatVisible && <div className="oh-story-context-anchor"><aside className="oh-story-context-fallback" aria-live="polite" aria-label="带到 Chat 的讨论内容">
+      <header><strong>输入框里还有未发送的内容</strong><button type="button" className="oh-workbench-icon-btn" aria-label="关闭讨论内容" title="关闭" onClick={() => { setManualChatContext(undefined); }}><CloseIcon size={14} /></button></header>
+      <p>{contextCopyStatus === "failed" ? "没能自动复制，请选中下面的内容手动复制。" : contextCopyStatus === "copied" ? "已复制，贴进输入框就能继续讨论。" : "这段讨论没有自动填入，可以复制后贴进去。"}</p>
+      <blockquote data-full={contextCopyStatus === "failed" || undefined}>{manualChatContext}</blockquote>
+      <button type="button" aria-label="复制讨论内容" onClick={() => { void navigator.clipboard.writeText(manualChatContext).then(() => { setContextCopyStatus("copied"); }).catch(() => { setContextCopyStatus("failed"); }); }}>{contextCopyStatus === "copied" ? "已复制" : "复制"}</button>
+    </aside></div>}
     {/* A pair of pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the
         plugin neither owns nor relabels, so it cannot be a tabpanel of a plugin tablist. */}
     {(workbench === "game" || workbench === "video" || workbench === "story") && <div className="oh-game-mobile-switcher" role="group" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : "窄屏小说工作台"}>

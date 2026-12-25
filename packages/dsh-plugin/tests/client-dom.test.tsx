@@ -21,7 +21,7 @@ import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
 import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
-import { BookSparkIcon, CheckIcon, ChevronDownIcon, CloseIcon, PanelRightIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
+import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ClapperIcon, CloseIcon, MinusIcon, PanelRightIcon, PlusIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
 import { WorkbenchSelect } from "../src/client/workbench-select.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
@@ -115,7 +115,13 @@ describe("DSH DOM ledger helpers", () => {
       <SidebarIcon key="sidebar" />,
       <PanelRightIcon key="panel-right" />,
       <BookSparkIcon key="book-spark" />,
+      <ClapperIcon key="clapper" />,
       <ChevronDownIcon key="chevron" />,
+      <ChevronRightIcon key="chevron-right" />,
+      <ArrowLeftIcon key="arrow-left" />,
+      <ArrowRightIcon key="arrow-right" />,
+      <PlusIcon key="plus" />,
+      <MinusIcon key="minus" />,
       <CheckIcon key="check" />
     ]) {
       const html = renderToStaticMarkup(icon);

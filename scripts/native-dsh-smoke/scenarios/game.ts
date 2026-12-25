@@ -176,6 +176,12 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   const retainedGameContext = page.getByRole("complementary", { name: "带到 Chat 的讨论内容", exact: true });
   await retainedGameContext.waitFor({ state: "visible", timeout: 10_000 });
   if (!await retainedGameContext.getByRole("button", { name: "复制讨论内容", exact: true }).isVisible()) throw new Error("The selected context was lost while preserving an existing Chat draft.");
+  // The card belongs to the Chat column: right above the Composer, never over the game workbench.
+  const [retainedBox, gamePaneBox, composerSeatBox] = await Promise.all([retainedGameContext, gameStudio, page.locator(COMPOSER_SEAT).first()].map((locator) => locator.boundingBox()));
+  if (retainedBox == null || gamePaneBox == null || composerSeatBox == null
+    || retainedBox.x < gamePaneBox.x + gamePaneBox.width || retainedBox.y + retainedBox.height > composerSeatBox.y) {
+    throw new Error(`The retained discussion covers the workbench or the Composer: ${JSON.stringify({ retainedBox, gamePaneBox, composerSeatBox })}`);
+  }
   await retainedGameContext.getByRole("button", { name: "关闭讨论内容", exact: true }).click();
   await gameComposer.fill("");
 
