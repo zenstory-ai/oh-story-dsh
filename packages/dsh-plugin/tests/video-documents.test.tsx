@@ -43,6 +43,20 @@ function makeEditor(overrides: Partial<GameDocumentEditor> = {}): GameDocumentEd
 }
 
 describe("VideoDocuments", () => {
+  it("keeps a streamed Agent preview read-only and out of draft and saved indicators", () => {
+    const path = `${project.root}/work/EDIT_PLAN.md`;
+    const html = renderToStaticMarkup(<VideoDocuments
+      project={project}
+      editor={makeEditor({ selected: path, mode: "source", buffers: {
+        [path]: { content: "# 正在", saved: "# 完整的旧稿", version: "1", source: "agent" }
+      } })}
+      onChat={vi.fn()}
+    />);
+    expect(html).toContain("# 正在");
+    expect(html).toMatch(/<textarea[^>]*readonly/iu);
+    expect(html).not.toMatch(/尚未保存|保存文稿|已保存/u);
+  });
+
   it("groups v0.8.0 production records under 高级制作记录（JSON）, keeps them collapsed by default, and keeps timeline.json inspectable", () => {
     const editPlanPath = "video-recaps/ep1/work/EDIT_PLAN.md";
     const defaultHtml = renderToStaticMarkup(<VideoDocuments

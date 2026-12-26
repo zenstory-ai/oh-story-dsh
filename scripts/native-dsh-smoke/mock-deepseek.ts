@@ -288,7 +288,7 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
               ? { id: "call_game_build_update_smoke", name: "write", args: { file_path: gameUpdatePath, content: gameUpdateContent } }
             : plainWriteTurn
               ? { id: "call_plain_write_smoke", name: "write", args: { file_path: plainWritePath, content: plainWriteContent } }
-              : { id: "call_oh_story_write_smoke", name: "write", args: { file_path: agentMutationPath, content: agentMutationContent } };
+              : { id: `call_oh_story_write_${crypto.randomUUID()}`, name: "write", args: { file_path: agentMutationPath, content: agentMutationContent } };
         record(roleParentTurn ? "role-parent-start" : productionIntentTurn ? "production-intent" : todoLayoutTurn ? "todo" : gameUpdateTurn ? "game-write" : plainWriteTurn ? "plain-write" : "write");
         events = messagesToolCall(tool.id, tool.name, tool.args);
       } else {

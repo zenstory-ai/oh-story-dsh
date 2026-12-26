@@ -19,6 +19,8 @@ export interface VideoNarrativeSegment {
   readonly id: string;
   /** Narration array position. Save code must clone that item and retain fields not projected here. */
   readonly index?: number | undefined;
+  /** Original timeline.subtitles position when no audio narration exists. */
+  readonly subtitleIndex?: number | undefined;
   readonly kind: VideoNarrativeKind;
   readonly text?: string | undefined;
   readonly output: VideoTimeRange;
@@ -73,7 +75,7 @@ interface ClipRange extends VideoTimeRange {
   readonly outputEnd: number;
 }
 
-const MAX_SEGMENTS = 1_000;
+export const MAX_SEGMENTS = 1_000;
 const MAX_SOURCE_RANGES = 32;
 const MAX_SECONDS = 24 * 60 * 60;
 const MAX_TEXT = 20_000;
@@ -333,13 +335,13 @@ function projectTimelineV3(
   }
 
   const rawSubtitles = list(timeline.subtitles) ?? [];
-  const parsedSubtitles: { readonly start: number; readonly end: number; readonly text: string; readonly style?: string | undefined }[] = [];
-  for (const candidate of rawSubtitles.slice(0, MAX_SEGMENTS)) {
+  const parsedSubtitles: { readonly index: number; readonly start: number; readonly end: number; readonly text: string; readonly style?: string | undefined }[] = [];
+  for (const [index, candidate] of rawSubtitles.slice(0, MAX_SEGMENTS).entries()) {
     const item = record(candidate);
     const span = item === undefined ? undefined : range(item.start, item.end);
     const subtitleText = item === undefined ? undefined : shortText(item.text);
     if (span !== undefined && subtitleText !== undefined) {
-      parsedSubtitles.push({ start: span.start, end: span.end, text: subtitleText, style: shortText(item?.style) });
+      parsedSubtitles.push({ index, start: span.start, end: span.end, text: subtitleText, style: shortText(item?.style) });
     }
   }
 
@@ -410,6 +412,7 @@ function projectTimelineV3(
       narrations.push({
         id: `subtitle-${String(index + 1)}`,
         kind: "narration",
+        subtitleIndex: sub.index,
         text: sub.text,
         output,
         sourceRanges: mapped ?? [],

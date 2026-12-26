@@ -20,7 +20,7 @@ import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
-import { timelineNarrationRange, VideoDocuments } from "../src/client/video-documents.js";
+import { timelineNarrationRange, VideoDocuments, type VideoEditTarget } from "../src/client/video-documents.js";
 import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
 import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ClapperIcon, CloseIcon, MinusIcon, PanelRightIcon, PlusIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
@@ -41,6 +41,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.head.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** A Conversation body the way DSH renders it, with the hero frame mounted inside. */
@@ -337,7 +338,7 @@ describe("audit regression behaviors in DOM", () => {
       narrative: projectVideoNarrative({ editMode: "full", narration: [...segments] })
     });
 
-    const renderProject = (project: VideoProject) => {
+    const renderProject = (project: VideoProject, buffers = editor.buffers) => {
       act(() => {
         root.render(<VideoStudio
           sessionId="s1"
@@ -355,7 +356,7 @@ describe("audit regression behaviors in DOM", () => {
           chatOpen={false}
           onChatOpen={vi.fn()}
           onContinueInChat={vi.fn()}
-          editor={editor}
+          editor={{ ...editor, buffers }}
           canvasByProject={{}}
           onCanvasChange={vi.fn()}
         />);
@@ -381,8 +382,15 @@ describe("audit regression behaviors in DOM", () => {
       { start: 0, end: 2, narration: "第一段解说" },
       { start: 2, end: 4, narration: "第二段新增解说" },
       { start: 4, end: 6, narration: "第三段新版解说" }
-    ], "v2"));
+    ], "v2"), { "video-recaps/recap/work/narration.json": {
+      version: "nv3", content: '[{"start":0,"end":2,"narration":"新版第一句"}]', saved: "", source: "human"
+    } });
+    expect(host.querySelector(".oh-video-script-panel")?.textContent).not.toContain("新版第一句");
     expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("2 段");
+    const staleEdit = [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].find((button) => button.textContent === "改稿");
+    act(() => { staleEdit!.click(); });
+    expect(editor.onSelect).not.toHaveBeenCalled();
+    expect(host.querySelector(".oh-video-notice")?.textContent).toContain("解说稿已更新");
     const reloadButton = host.querySelector<HTMLButtonElement>(".oh-video-version-notice button");
     expect(reloadButton?.textContent).toBe("载入新版本");
     act(() => { reloadButton!.click(); });
@@ -391,7 +399,7 @@ describe("audit regression behaviors in DOM", () => {
 
   it("puts the cursor in the narration row 改稿 was pressed on, once", () => {
     const path = "video-recaps/recap/work/narration.json";
-    const content = JSON.stringify([{ start: 0, end: 2, narration: "第一段" }, { start: 2, end: 4, narration: "" }]);
+    const content = JSON.stringify(Array.from({ length: 201 }, (_, i) => ({ start: i * 2, end: i * 2 + 2, narration: i === 200 ? "" : "解说" })));
     const editor: GameDocumentEditor = {
       selected: path, buffers: { [path]: { content, saved: content, version: "1", source: "disk" } }, mode: "source", textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
       onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
@@ -402,39 +410,154 @@ describe("audit regression behaviors in DOM", () => {
     };
     const scrollIntoView = vi.fn();
     (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView = scrollIntoView;
-    const editRow = { current: 1 as number | undefined };
+    const segment = { kind: "narration" as const, id: "narration-201", index: 200, output: { start: 400, end: 402 }, sourceRanges: [], sourceMapping: "identity" as const };
+    const editRow: { current: VideoEditTarget | undefined } = { current: { path, version: "1", segment } };
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     roots.push(root);
     act(() => { root.render(<VideoDocuments project={project} editor={editor} editRow={editRow} onChat={vi.fn()} />); });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("第 2 段解说");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("第 201 段解说");
     expect(document.activeElement?.getAttribute("placeholder")).toBe("这一段没有解说");
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(editRow.current).toBeUndefined();
 
+    // An oversized document stays editable in full, with 改稿 selecting its raw text value.
+    const oversized = JSON.stringify(Array.from({ length: 1001 }, (_, i) => ({
+      start: i * 2, end: i * 2 + 2, narration: i === 200 ? "第 201 段" : "解说"
+    })));
+    editRow.current = { path, version: "2", segment };
+    // Project metadata can arrive before a refresh finishes loading the new text.
+    const refreshed = { ...project, artifacts: project.artifacts.map((file) => ({ ...file, version: "2" })) };
+    for (const source of ["disk", "human"] as const) {
+      const previous = { ...editor, buffers: { [path]: { ...editor.buffers[path]!, source } } };
+      act(() => { root.render(<VideoDocuments project={refreshed} editor={previous} editRow={editRow} onChat={vi.fn()} />); });
+      expect(editRow.current?.version).toBe("2");
+      expect(host.textContent).not.toContain("段落已变化");
+    }
+    const rawEditor = { ...editor, buffers: { [path]: { content: oversized, saved: oversized, version: "2", source: "disk" as const } } };
+    act(() => { root.render(<VideoDocuments project={refreshed} editor={rawEditor} editRow={editRow} onChat={vi.fn()} />); });
+    const raw = document.activeElement as HTMLTextAreaElement;
+    expect(raw.getAttribute("aria-label")).toBe(path);
+    expect(raw.value).toBe(oversized);
+    expect(raw.value.slice(raw.selectionStart, raw.selectionEnd)).toBe("第 201 段");
+
     // Projects with only timeline.json edit the raw file: the chosen sentence is selected there.
     const timelinePath = "video-recaps/recap/work/timeline.json";
-    const timeline = JSON.stringify({ audio: { narration: [{ at: 0, text: "同一句" }, { at: 2, text: "同一句" }, { at: 4, text: "最后一句" }] } }, null, 2);
-    editRow.current = 1;
+    const timeline = JSON.stringify({ audio: { narration: [{ at: 0, text: "同一句" }, { at: 2, text: "同一句" }, { at: 4, text: "最后一句" }] } }, null, 2).replaceAll("\n", "\r\n");
+    const target = { path: timelinePath, version: "1", segment: { ...segment, index: 1, id: "narration-2", output: { start: 2, end: 4 } } };
+    editRow.current = target;
     const timelineEditor = { ...editor, selected: timelinePath, buffers: { [timelinePath]: { content: timeline, saved: timeline, version: "1", source: "disk" as const } } };
     act(() => { root.render(<VideoDocuments project={{ ...project, artifacts: [{ path: timelinePath, version: "1", label: "时间线", kind: "plan" }] }} editor={timelineEditor} editRow={editRow} onChat={vi.fn()} />); });
     const source = document.activeElement as HTMLTextAreaElement;
     expect(source.getAttribute("aria-label")).toBe(timelinePath);
     expect(source.value.slice(source.selectionStart, source.selectionEnd)).toBe("同一句");
-    expect(source.selectionStart).toBe(timeline.lastIndexOf("同一句"));
+    expect(source.selectionStart).toBe(source.value.lastIndexOf("同一句"));
     expect(editRow.current).toBeUndefined();
+
+    const showDraft = (content: string, version = "1") => {
+      const draft = { ...timelineEditor, buffers: { [timelinePath]: { content, saved: timeline, version, source: "human" as const } } };
+      act(() => { root.render(<VideoDocuments project={{ ...project, artifacts: [{ path: timelinePath, version, label: "时间线", kind: "plan" }] }} editor={draft} editRow={editRow} onChat={vi.fn()} />); });
+    };
+    editRow.current = target;
+    showDraft(JSON.stringify({ audio: { narration: [{ at: 2, text: "同一句" }, { at: 0, text: "另一段" }] } }));
+    expect(host.textContent).toContain("段落已变化");
+    expect(source.selectionStart).toBe(source.selectionEnd);
+    editRow.current = target;
+    showDraft(timeline, "2");
+    expect(source.selectionStart).toBe(source.selectionEnd);
+
+    const captions = { schema_version: 3, subtitles: [
+      { start: 0, end: 1, style: "dialogue", text: "原声" }, null, { start: 1, end: 2, text: "字幕解说" }
+    ] };
+    const subtitle = projectVideoNarrative({ timeline: captions }).segments[0]!;
+    editRow.current = { path: timelinePath, version: "3", segment: subtitle };
+    showDraft(JSON.stringify(captions), "3");
+    expect(source.value.slice(source.selectionStart, source.selectionEnd)).toBe("字幕解说");
   });
 
   it("finds a narration sentence in timeline.json written with \\u escapes", () => {
     const content = '{"audio":{"narration":[{"text":"\\u6700\\u540e"},{"text":""}]}}';
     const range = timelineNarrationRange(content, 0);
     expect(content.slice(...range!)).toBe("\\u6700\\u540e");
-    expect(timelineNarrationRange(content, 1)).toBeUndefined();
+    const empty = content.lastIndexOf('""') + 1;
+    expect(timelineNarrationRange(content, 1)).toEqual([empty, empty]);
     expect(timelineNarrationRange('{"audio":{"narration":[{"text":"\\ud83d\\ude00"}]}}', 0)).toBeDefined();
     const spoken = '{"audio":{"narration":[{"text":"同","spoken_text":"同"},{"text":"同","spoken_text":"同"}]}}';
     expect(timelineNarrationRange(spoken, 1)?.[0]).toBe(spoken.indexOf("同", spoken.indexOf("},{")));
     expect(timelineNarrationRange("{", 0)).toBeUndefined();
+  });
+
+  it("selects the chosen narration value in its own row even if metadata shares the same text", () => {
+    const repeated = '{"audio":{"narration":[{"file":"text","text":"text"}]}}';
+    expect(timelineNarrationRange(repeated, 0)?.[0]).toBe(repeated.lastIndexOf('"text"') + 1);
+
+    const content = '{"meta":{"narration":[{"text":"text"}]},"audio":{"narration":[null,{"file":"text","attributes":{"text":"text"},"text":"t\\u0065xt"},{"text":"  ","spoken_text":"a\\/b"}]}}';
+    expect(timelineNarrationRange(content, 0)).toBeUndefined();
+    const range = timelineNarrationRange(content, 1);
+    expect(range?.[0]).toBe(content.indexOf("t\\u0065xt"));
+    expect(range === undefined ? undefined : content.slice(...range)).toBe("t\\u0065xt");
+    const fallback = timelineNarrationRange(content, 2);
+    expect(fallback === undefined ? undefined : content.slice(...fallback)).toBe("a\\/b");
+  });
+
+  it("shows QC timestamp markers only on the output they describe", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const finalPath = "video-recaps/recap/outputs/final.mp4";
+    const project: VideoProject = {
+      id: "recap", root: "video-recaps/recap", title: "雨夜来信", state: "ready", stage: "complete", stageLabel: "成片已就绪",
+      previews: [
+        { role: "final", label: "成片", path: finalPath, version: "1", bytes: 1024, mimeType: "video/mp4" },
+        { role: "edited", label: "粗剪", path: "video-recaps/recap/work/preview.mp4", version: "1", bytes: 1024, mimeType: "video/mp4" }
+      ],
+      artifacts: [],
+      qualityCheck: {
+        media: finalPath, version: "q1", ok: true, status: "warn", summary: "需复核", checks: [],
+        reviewHints: [{ check: "visual", code: "black", label: "黑屏", message: "检测到黑屏", severity: "warn", timestamp: 2 }]
+      }
+    };
+    const editor: GameDocumentEditor = {
+      selected: undefined, buffers: {}, mode: "preview", textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
+      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
+    };
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    const render = (current: VideoProject) => act(() => { root.render(<VideoStudio sessionId="s1" projects={[current]} files={[]} running={false}
+      projectId={project.id} tab="preview" hidden={false} paneId="pane" chatOpen={false}
+      onProject={vi.fn()} onTab={vi.fn()} onWorkbench={vi.fn()} onCollapse={vi.fn()} onChatOpen={vi.fn()}
+      onContinueInChat={vi.fn()} editor={editor} canvasByProject={{}} onCanvasChange={vi.fn()} />); });
+    render(project);
+    const metadata = () => {
+      const player = host.querySelector("video")!;
+      Object.defineProperty(player, "duration", { value: 10, configurable: true });
+      act(() => { player.dispatchEvent(new Event("loadedmetadata")); });
+    };
+    metadata();
+    expect(host.querySelector(".oh-video-qc-rail")).not.toBeNull();
+    const updated = { ...project, previews: project.previews.map((asset) => ({ ...asset, version: "2" })) };
+    render(updated);
+    expect(host.querySelector(".oh-video-qc-rail")).toBeNull();
+    act(() => { host.querySelector<HTMLButtonElement>(".oh-video-version-notice button")!.click(); });
+    metadata();
+    expect(host.querySelector(".oh-video-qc-rail")).toBeNull();
+    act(() => { host.querySelector<HTMLButtonElement>(".oh-video-qc-toggle")!.click(); });
+    expect(host.querySelector(".oh-video-qc-hint-actions")?.textContent).toBe("讨论");
+    act(() => { host.querySelector<HTMLButtonElement>(".oh-video-details-trigger")!.click(); });
+    expect(host.querySelector(".oh-video-details-qc")?.textContent).not.toContain("跳到");
+    expect(host.querySelector(".oh-video-details-qc")?.textContent).toContain("黑屏");
+    expect(host.querySelector(".oh-video-notice")?.textContent).toContain("重新体检");
+    expect(host.querySelector("video")?.currentTime).toBe(0);
+    render({ ...updated, qualityCheck: { ...project.qualityCheck!, version: "q2" } });
+    expect(host.querySelector(".oh-video-qc-rail")).not.toBeNull();
+    const edited = [...host.querySelectorAll<HTMLButtonElement>(".oh-video-version-tabs button")]
+      .find((button) => button.textContent?.includes("粗剪"));
+    expect(edited).toBeDefined();
+    act(() => { edited!.click(); });
+    metadata();
+    expect(host.querySelector(".oh-video-qc-rail")).toBeNull();
+    expect(host.textContent).toContain("需复核");
   });
 
   it("seeks <video> and highlights active cut and sequence row when clicking a timeline block in SequenceBoard", () => {

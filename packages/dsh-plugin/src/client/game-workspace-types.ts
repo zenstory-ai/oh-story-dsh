@@ -24,8 +24,15 @@ export interface GameDocumentBuffer {
   readonly version: string;
   readonly saving?: boolean | undefined;
   readonly error?: string | undefined;
+  readonly errorDetail?: string | undefined;
   readonly missing?: boolean | undefined;
   readonly conflict?: { readonly message: string; readonly theirs?: string | undefined; readonly theirsVersion?: string | undefined } | undefined;
+}
+
+/** Only the creator's edits can be saved. A streamed Agent preview may be a strict prefix. */
+export function isHumanDraft(buffer: GameDocumentBuffer | undefined): boolean {
+  // An undo back to the old disk text is still a draft until the pending save settles.
+  return buffer?.source === "human" && (buffer.saving === true || buffer.conflict !== undefined || buffer.content !== buffer.saved);
 }
 
 export type GameCanvasState = CreativeCanvasState;

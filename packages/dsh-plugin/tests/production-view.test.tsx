@@ -529,6 +529,7 @@ describe("production sequence view", () => {
 
     const finalCut = { id: "final-cut", targetId: episode, kind: "video" as const, url: "/media/final.mp4", path: `${episode}/制作成果/成片/成片.mp4` };
     const overviewHtml = renderToStaticMarkup(<DramaProductionView
+      updatingPaths={[`${episode}/剧本.md`]}
       sessionId="s1"
       production={production}
       documents={docs}
@@ -570,6 +571,10 @@ describe("production sequence view", () => {
     expect(overviewHtml).toContain('data-stage="shots" data-state="partial"');
     expect(overviewHtml).toContain("分镜预览");
     expect(overviewHtml).toContain("场次脉络");
+    expect(overviewHtml).toContain('class="oh-drama-scene-row" disabled=""');
+    expect(overviewHtml).toContain("更新完成后再跳转");
+    expect(overviewHtml).toContain('class="oh-drama-section-link" disabled="">看剧本');
+    expect(overviewHtml).toContain('data-stage="script" data-state="done" disabled=""');
     expect(overviewHtml).toContain("星澜酒店婚礼大礼堂");
     expect(overviewHtml).toContain("视觉设定");
     expect(overviewHtml).toContain("江辰角色板");

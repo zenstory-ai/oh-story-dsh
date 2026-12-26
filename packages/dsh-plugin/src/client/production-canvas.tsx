@@ -68,6 +68,7 @@ export interface ProductionCanvasProps {
   /** Undefined until the creator pans or zooms this episode; the first view then frames the nodes. */
   readonly viewport: CanvasViewport | undefined;
   readonly onSelect: (id: string | undefined) => void;
+  readonly updatingPaths?: readonly string[] | undefined;
   readonly onNavigate: (target: DramaDocumentTarget) => void;
   readonly onCanvasChange: (canvas: Record<string, CanvasPoint>) => void;
   readonly onViewportChange: (viewport: CanvasViewport) => void;
@@ -94,7 +95,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
   const versions = props.versions ?? [];
   const selections = props.selections ?? {};
   const navigate = (node: ProductionCanvasNode) => {
-    if (node.target !== undefined) props.onNavigate(node.target);
+    if (node.target !== undefined && !props.updatingPaths?.includes(node.target.path)) props.onNavigate(node.target);
   };
 
   const canvas = useInfiniteCanvas({
@@ -229,7 +230,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
     </div>
     {selectedNode !== undefined && <div className="oh-story-canvas-context" aria-live="polite">
       <strong>{selectedNode.title}</strong>
-      {selectedNode.target !== undefined && <button type="button" onClick={() => { navigate(selectedNode); }}>打开原文</button>}
+      {selectedNode.target !== undefined && <button type="button" disabled={props.updatingPaths?.includes(selectedNode.target.path)} onClick={() => { navigate(selectedNode); }}>打开原文</button>}
       {props.onContinueInChat !== undefined && <button type="button" onClick={() => { props.onContinueInChat?.(selectedNode.id); }}>在对话中继续</button>}
       <button type="button" aria-label="取消选中" title="取消选中 (Esc)" onClick={() => { props.onSelect(undefined); }}><CloseIcon /></button>
     </div>}

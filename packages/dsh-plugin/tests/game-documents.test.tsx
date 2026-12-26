@@ -32,6 +32,21 @@ function makeEditor(overrides: Partial<GameDocumentEditor> = {}): GameDocumentEd
 }
 
 describe("GameDocuments", () => {
+  it("keeps a streamed Agent preview read-only and out of draft and saved indicators", () => {
+    const path = `${project.root}/_progress.md`;
+    const html = renderToStaticMarkup(<GameDocuments
+      project={project}
+      files={[{ path, bytes: 120, version: "1", kind: "text" }]}
+      editor={makeEditor({ selected: path, mode: "source", buffers: {
+        [path]: { content: "# 正在", saved: "# 完整的旧稿", version: "1", source: "agent" }
+      } })}
+      onChat={vi.fn()}
+    />);
+    expect(html).toContain("# 正在");
+    expect(html).toMatch(/<textarea[^>]*readonly/iu);
+    expect(html).not.toMatch(/尚未保存|保存文稿|已保存/u);
+  });
+
   it("shows fileReadError with alert role and retry button instead of infinite loading", () => {
     const path = `${project.root}/_progress.md`;
     const html = renderToStaticMarkup(<GameDocuments

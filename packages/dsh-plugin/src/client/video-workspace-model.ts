@@ -136,52 +136,92 @@ export function editVideoNarration(content: string, index: number, text: string)
 
 /** Overlay wording only when the authored row still describes the same interval. Media stays intact. */
 export function videoDraftText(segment: VideoNarrativeSegment, content: string | undefined): string | undefined {
-  if (segment.kind !== "narration" || segment.index === undefined || content === undefined) return segment.text;
-  try {
-    const parsed: unknown = JSON.parse(content);
-    if (Array.isArray(parsed)) {
-      const row: unknown = parsed[segment.index];
-      if (typeof row === "object" && row !== null && "start" in row && "end" in row && row.start === segment.output.start && row.end === segment.output.end && "narration" in row && typeof row.narration === "string") {
-        return row.narration;
-      }
-      return segment.text;
+  return matchingDraftText(segment, content) ?? segment.text;
+}
+
+/** Missing means the row no longer matches. Empty wording is still a valid draft. */
+export function matchingDraftText(segment: VideoNarrativeSegment, content: string | undefined, saved?: string): string | undefined {
+  return draftMatcher(content, saved)(segment);
+}
+
+/** Share one parsed draft between the player, timeline and discussion. */
+export function videoDraftLookup(content: string | undefined, saved?: string): (segment: VideoNarrativeSegment) => string | undefined {
+  if (content === saved) return (segment) => segment.text;
+  const match = draftMatcher(content, saved, true);
+  return (segment) => match(segment) ?? segment.text;
+}
+
+function parseDraft(content: string | undefined): unknown {
+  if (content === undefined) return undefined;
+  try { return JSON.parse(content) as unknown; }
+  catch { return undefined; }
+}
+
+function narrationAt(doc: unknown, index: number | undefined): Record<string, unknown> | undefined {
+  if (index === undefined || typeof doc !== "object" || doc === null || !("audio" in doc)) return undefined;
+  const { audio } = doc;
+  if (typeof audio !== "object" || audio === null || !("narration" in audio) || !Array.isArray(audio.narration)) return undefined;
+  const item: unknown = audio.narration[index];
+  return typeof item === "object" && item !== null && !Array.isArray(item) ? item as Record<string, unknown> : undefined;
+}
+
+function draftMatcher(content: string | undefined, saved: string | undefined, preview = false): (segment: VideoNarrativeSegment) => string | undefined {
+  const parsed = parseDraft(content);
+  if (parsed === undefined) return () => undefined;
+  if (saved === content) return (segment) => matchingRow(segment, parsed);
+  const original = parseDraft(saved);
+  return (segment) => {
+    const text = matchingRow(segment, parsed);
+    if (text === undefined) return undefined;
+    const savedId = narrationAt(original, segment.index)?.id;
+    const id = narrationAt(parsed, segment.index)?.id;
+    if (typeof savedId === "string" && savedId.trim() !== ""
+      && (typeof id !== "string" || id.trim() !== savedId.trim())) return undefined;
+    return preview && text === matchingRow(segment, original) ? segment.text : text;
+  };
+}
+
+function matchingRow(segment: VideoNarrativeSegment, parsed: unknown): string | undefined {
+  if (segment.kind !== "narration") return undefined;
+  if (segment.subtitleIndex !== undefined) {
+    if (typeof parsed !== "object" || parsed === null || !("subtitles" in parsed) || !Array.isArray(parsed.subtitles)) return undefined;
+    const cue: unknown = parsed.subtitles[segment.subtitleIndex];
+    return typeof cue === "object" && cue !== null && "start" in cue && "end" in cue && "text" in cue
+      && (!("style" in cue) || typeof cue.style !== "string" || cue.style.trim() === "" || cue.style.trim() === "narration")
+      && cue.start === segment.output.start && cue.end === segment.output.end && typeof cue.text === "string" ? cue.text : undefined;
+  }
+  if (segment.index === undefined) return undefined;
+  if (Array.isArray(parsed)) {
+    const row: unknown = parsed[segment.index];
+    if (typeof row === "object" && row !== null && "start" in row && "end" in row && row.start === segment.output.start && row.end === segment.output.end && "narration" in row && typeof row.narration === "string") {
+      return row.narration;
     }
-    if (typeof parsed === "object" && parsed !== null) {
-      const doc = parsed as Record<string, unknown>;
-      const audio = typeof doc.audio === "object" && doc.audio !== null && !Array.isArray(doc.audio)
-        ? doc.audio as Record<string, unknown>
+    return undefined;
+  }
+  const item = narrationAt(parsed, segment.index);
+  if (item === undefined) return undefined;
+  const at = typeof item.at === "number" && Number.isFinite(item.at) ? item.at : undefined;
+  const duration = typeof item.duration === "number" && Number.isFinite(item.duration) ? item.duration : undefined;
+  const explicitEnd = typeof item.end === "number" && Number.isFinite(item.end) ? item.end : undefined;
+  const slotS = typeof item.slot_s === "number" && Number.isFinite(item.slot_s) ? item.slot_s : undefined;
+  const itemId = typeof item.id === "string" && item.id.trim() !== "" ? item.id.trim() : undefined;
+  const idMatches = itemId === undefined || itemId === segment.id;
+  const startMatches = at === segment.output.start;
+  const derivedEnd = at !== undefined && duration !== undefined && duration > 0.001
+    ? Math.round((at + duration) * 10_000) / 10_000
+    : at !== undefined && explicitEnd !== undefined && explicitEnd - at > 0.001
+      ? explicitEnd
+      : at !== undefined && slotS !== undefined && slotS > 0.001
+        ? Math.round((at + slotS) * 10_000) / 10_000
         : undefined;
-      const items = Array.isArray(audio?.narration) ? audio.narration : undefined;
-      const candidate: unknown = items?.[segment.index];
-      if (typeof candidate === "object" && candidate !== null && !Array.isArray(candidate)) {
-        const item = candidate as Record<string, unknown>;
-        const at = typeof item.at === "number" && Number.isFinite(item.at) ? item.at : undefined;
-        const duration = typeof item.duration === "number" && Number.isFinite(item.duration) ? item.duration : undefined;
-        const explicitEnd = typeof item.end === "number" && Number.isFinite(item.end) ? item.end : undefined;
-        const slotS = typeof item.slot_s === "number" && Number.isFinite(item.slot_s) ? item.slot_s : undefined;
-        const itemId = typeof item.id === "string" && item.id.trim() !== "" ? item.id.trim() : undefined;
-        const idMatches = itemId === undefined || itemId === segment.id;
-        const startMatches = at !== undefined && Math.abs(at - segment.output.start) <= 0.001;
-        const derivedEnd = at !== undefined && duration !== undefined && duration > 0.001
-          ? Math.round((at + duration) * 10_000) / 10_000
-          : at !== undefined && explicitEnd !== undefined && explicitEnd - at > 0.001
-            ? explicitEnd
-            : at !== undefined && slotS !== undefined && slotS > 0.001
-              ? Math.round((at + slotS) * 10_000) / 10_000
-              : undefined;
-        const endMatches = derivedEnd === undefined || Math.abs(derivedEnd - segment.output.end) <= 0.001;
-        const updatedText = typeof item.text === "string"
-          ? item.text
-          : typeof item.spoken_text === "string"
-            ? item.spoken_text
-            : undefined;
-        if (idMatches && startMatches && endMatches && updatedText !== undefined) {
-          return updatedText;
-        }
-      }
-    }
-  } catch { /* Keep the loaded wording while a source edit is incomplete. */ }
-  return segment.text;
+  const endMatches = derivedEnd === undefined || Math.abs(derivedEnd - segment.output.end) <= 0.001;
+  const text = typeof item.text === "string" ? item.text : undefined;
+  const spoken = typeof item.spoken_text === "string" ? item.spoken_text : undefined;
+  const updatedText = text?.trim() ? text : spoken?.trim() ? spoken : text ?? spoken;
+  if (idMatches && startMatches && endMatches && updatedText !== undefined) {
+    return updatedText;
+  }
+  return undefined;
 }
 
 /** The message a creator sends from 讨论: the work, the moment and the wording, never file paths or versions. */
