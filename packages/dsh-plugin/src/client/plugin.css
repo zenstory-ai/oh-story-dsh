@@ -1060,7 +1060,7 @@
 .oh-story-tasks-badge { display: inline-flex; min-width: 16px; height: 16px; align-items: center; justify-content: center; padding: 0 4px; border-radius: 999px; color: #fff; background: var(--os-accent-solid); font: 600 10.5px/1 var(--os-font); font-variant-numeric: tabular-nums; }
 .oh-story-production-summary { color: var(--os-muted); font-size: 12px; white-space: nowrap; }
 .oh-story-production-notice { justify-content: space-between; margin: 8px 12px 0; padding: 7px 10px; border: 1px solid var(--os-border); border-radius: var(--dsw-radius-sm, 8px); color: var(--os-fg2); background: var(--os-l1); font-size: 12.5px; }
-.oh-story-production-notice button { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--os-fg2); }
+.oh-story-production-notice button { display: inline-flex; min-width: 24px; flex: none; height: 24px; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--os-fg2); }
 .oh-story-shot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-items: start; gap: 12px; }
 .oh-story-shot-card,
 .oh-story-asset-card,

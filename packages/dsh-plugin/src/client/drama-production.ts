@@ -154,6 +154,19 @@ export function creatorDocumentPaths(files: readonly { readonly path: string }[]
     .sort((left, right) => creatorDocumentOrder(left) - creatorDocumentOrder(right) || left.localeCompare(right, "zh-Hans-CN"));
 }
 
+/** Reconciliation removes absent shots, so only project complete documents into the production view. */
+export function productionDocumentContent(buffer: {
+  readonly source: "agent" | "disk" | "human";
+  readonly content: string;
+  readonly saved: string;
+  readonly version: string;
+  readonly missing?: boolean | undefined;
+} | undefined): string | undefined {
+  if (buffer === undefined || buffer.missing === true) return undefined;
+  if (buffer.source !== "agent") return buffer.content;
+  return buffer.version === "" ? undefined : buffer.saved;
+}
+
 export function parseEpisodeProduction(documents: Readonly<Record<string, string>>, episodeDirectory: string): DramaEpisodeProduction {
   const storyboardPath = `${episodeDirectory}/分镜.md`;
   const imagePromptPath = `${episodeDirectory}/图片提示词.md`;
@@ -481,7 +494,7 @@ function levelTwoSections(content: string): MarkdownSection[] {
 
 function bulletFields(body: string): Map<string, string> {
   const fields = new Map<string, string>();
-  for (const match of body.matchAll(/^\s*[-*]\s+([^：:\n]+)[：:]\s*(.+?)\s*$/gmu)) {
+  for (const match of body.matchAll(/^[^\S\r\n]*[-*][^\S\r\n]+([^：:\r\n]+)[：:](.*)$/gmu)) {
     const rawKey = match[1]?.trim() ?? "";
     let rawValue = match[2]?.trim() ?? "";
     const wrappedColon = (rawKey.startsWith("**") && !rawKey.endsWith("**") && rawValue.startsWith("**"))
@@ -713,8 +726,18 @@ export function parseEpisodeAspect(
   documents: Readonly<Record<string, string>> | undefined,
   episodeDirectory: string
 ): "wide" | "tall" {
+  const cutList = documents?.[`${episodeDirectory}/剪辑单.md`];
+  if (cutList !== undefined) {
+    const aspect = firstField(cutListHeaderFields(cutList), "画幅与帧率", "画幅");
+    const dimensions = aspect?.match(/([0-9]{2,5})\s*[×xX*]\s*([0-9]{2,5})/u);
+    if (dimensions !== undefined && dimensions !== null) {
+      const width = Number(dimensions[1]);
+      const height = Number(dimensions[2]);
+      if (width > 0 && height > 0) return height > width ? "tall" : "wide";
+    }
+  }
   const sources = [
-    documents?.[`${episodeDirectory}/剪辑单.md`],
+    cutList,
     documents?.[`${episodeDirectory}/视觉设定.md`],
     documents?.[`${episodeDirectory}/图片提示词.md`]
   ].filter((value): value is string => value !== undefined && value !== "").join("\n");
@@ -764,28 +787,56 @@ export function parseScreenplayScenes(path: string, content: string): DramaScree
   });
 }
 
-function parseTimeRange(value: string): { readonly start: number; readonly end: number; readonly text: string } | undefined {
-  const match = /^([0-9]+(?:\.[0-9]+)?)\s*[-–—~]\s*([0-9]+(?:\.[0-9]+)?)\s+(.+)$/u.exec(value.trim());
-  if (match?.[1] === undefined || match[2] === undefined || match[3] === undefined) return undefined;
-  const start = Number(match[1]);
-  const end = Number(match[2]);
+function parseTimeRange(value: string) {
+  const match = /^([0-9]*\.[0-9]+|[0-9]+)\s*[-–—－−~～]\s*([0-9]*\.[0-9]+|[0-9]+)(?:\s+(.+))?$/u.exec(value.trim());
+  if (match?.[1] === undefined || match[2] === undefined) return undefined;
+  const [, from, to, text] = match;
+  const start = Number(from);
+  const end = Number(to);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
-  return { start: Math.max(0, start), end: Math.max(start, end), text: match[3].trim() };
+  return { start, end: Math.max(start, end), text: text?.trim(), decimal: from.includes(".") && to.includes(".") };
+}
+
+function parseCutSubtitle(
+  value: string,
+  numbered: boolean,
+  windowValue: string | undefined,
+  cursor: number,
+  durationSeconds: number
+): DramaCutSubtitle | undefined {
+  if (value === "无") return undefined;
+  const inline = parseTimeRange(value);
+  // The renderer treats text starting with a range such as 「3-5 天」 as dialogue.
+  // Only numbered cues allow integer seconds.
+  const hasInlineTiming = inline?.text !== undefined && (numbered || inline.decimal);
+  if (numbered && !hasInlineTiming) return undefined;
+  const timing = hasInlineTiming ? inline : windowValue === undefined ? undefined : parseTimeRange(windowValue);
+  if (!hasInlineTiming && windowValue !== undefined && (timing === undefined || timing.text !== undefined)) return undefined;
+  const text = (hasInlineTiming ? inline.text : value)?.replace(/[（(]重点[：:]\s*.+?\s*[）)]$/u, "").trim();
+  if (!text) return undefined;
+  return {
+    startSeconds: cursor + (timing?.start ?? 0),
+    endSeconds: cursor + (timing?.end ?? durationSeconds),
+    text
+  };
 }
 
 function parseNumericSeconds(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
-  const match = /([0-9]+(?:\.[0-9]+)?)/u.exec(value);
+  const match = /([0-9]*\.[0-9]+|[0-9]+)/u.exec(value);
   if (match?.[1] === undefined) return undefined;
   const parsed = Number(match[1]);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
+function cutListHeaderFields(content: string): ReadonlyMap<string, string> {
+  const firstHeading = content.search(/^##[ \t]+CUT-[A-Z0-9-]+/imu);
+  return bulletFields(firstHeading < 0 ? content : content.slice(0, firstHeading));
+}
+
 export function parseCutList(path: string, content: string): DramaCutList | undefined {
   if (content.trim() === "") return undefined;
-  const firstHeading = content.search(/^##\s+/mu);
-  const headerBody = firstHeading < 0 ? content : content.slice(0, firstHeading);
-  const headerFields = bulletFields(headerBody);
+  const headerFields = cutListHeaderFields(content);
   const targetSeconds = parseNumericSeconds(firstField(headerFields, "成片目标时长", "目标时长"));
   const aspectSpec = firstField(headerFields, "画幅与帧率", "画幅");
   const loudness = firstField(headerFields, "交付响度", "响度");
@@ -816,21 +867,14 @@ export function parseCutList(path: string, content: string): DramaCutList | unde
     const screenTexts: DramaCutScreenText[] = [];
     const audioCues: DramaCutAudioCue[] = [];
 
-    for (const lineMatch of section.body.matchAll(/^\s*[-*]\s+([^：:\n]+)[：:]\s*(.+?)\s*$/gmu)) {
-      const key = (lineMatch[1] ?? "").replace(/^(?:\*\*|__)+|(?:\*\*|__)+$/gu, "").trim();
-      const val = (lineMatch[2] ?? "").trim();
+    for (const [key, val] of fields) {
       if (/^字幕(?:\s*\d+)?$/u.test(key)) {
-        const range = parseTimeRange(val);
-        if (range !== undefined) {
-          subtitles.push({
-            startSeconds: cursor + range.start,
-            endSeconds: cursor + Math.max(range.end, range.start + 0.1),
-            text: range.text
-          });
-        }
+        const numbered = key !== "字幕";
+        const subtitle = parseCutSubtitle(val, numbered, numbered ? undefined : fields.get("字幕时间"), cursor, durationSeconds);
+        if (subtitle !== undefined) subtitles.push(subtitle);
       } else if (/^画面文字(?:\s*\d+)?$/u.test(key)) {
         const range = parseTimeRange(val);
-        if (range !== undefined) {
+        if (range?.text !== undefined) {
           screenTexts.push({
             startSeconds: cursor + range.start,
             endSeconds: cursor + Math.max(range.end, range.start + 0.1),
@@ -842,7 +886,7 @@ export function parseCutList(path: string, content: string): DramaCutList | unde
           ? "voice"
           : /^(?:配乐|环境声|BGM)/iu.test(key) ? "bgm" : "sfx";
         const range = parseTimeRange(val);
-        if (range !== undefined) {
+        if (range?.text !== undefined) {
           audioCues.push({
             kind,
             startSeconds: cursor + range.start,
@@ -850,7 +894,8 @@ export function parseCutList(path: string, content: string): DramaCutList | unde
             label: range.text
           });
         } else {
-          const at = parseNumericSeconds(val) ?? 0;
+          const voiceStart = kind === "voice" ? /^(-?(?:[0-9]*\.[0-9]+|[0-9]+))\s/u.exec(val)?.[1] : undefined;
+          const at = voiceStart !== undefined ? Number(voiceStart) : parseNumericSeconds(val) ?? 0;
           audioCues.push({ kind, startSeconds: cursor + at, label: val });
         }
       }

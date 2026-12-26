@@ -109,6 +109,30 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     } catch {
       throw new Error("Agent write did not automatically select its file in the tree.");
     }
+    // The second write has a valid base version. Saving its partial preview would truncate the file.
+    await waitForValue(() => streamedEditor.isEditable(), Boolean, "The finished Agent file stayed read-only");
+    const beforeRewrite = await latestSeq(origin, s.storySession);
+    mock.hold("write");
+    const rewrite = promptSession(origin, s.storySession, agentMutationPrompt)
+      .then(() => waitForCompletedTurn(origin, s.storySession, beforeRewrite, world.turnTimeout));
+    rewrite.catch(() => undefined);
+    await mock.waitForHeld("write");
+    await waitForValue(() => streamedEditor.inputValue(), (value) => value === streamedValue,
+      "The Agent rewrite did not expose the same streamed prefix");
+    const saves: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url() === agentFileUrl) saves.push(request.url());
+    });
+    await streamedEditor.press("Control+s");
+    await streamedEditor.press("Meta+s");
+    if (await streamedEditor.isEditable() || saves.length > 0
+      || ((await (await dshFetch(agentFileUrl)).json()) as { content?: string }).content !== agentMutationContent) {
+      throw new Error("A streamed Agent preview could overwrite an existing file.");
+    }
+    mock.release("write");
+    await approveUntilDone(page, rewrite);
+    await waitForValue(() => streamedEditor.isEditable(), Boolean, "The rewritten document never became editable");
+    if (saves.length > 0) throw new Error("A save shortcut submitted a partial Agent preview.");
     await selectFile(page, chapterPath);
     const agentFolder = page.locator(".oh-story-file-folder > summary").filter({ hasText: /^角色\d+$/u }).first();
     await agentFolder.click();
@@ -234,6 +258,14 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   });
   await sourceTab.click();
   const followedSource = await chapterEditor.evaluate((element) => element.scrollTop);
+  await page.keyboard.press("Tab");
+  const caret = await chapterEditor.evaluate((node) => {
+    const element = node as HTMLTextAreaElement;
+    return { focused: document.activeElement === element, start: element.selectionStart, end: element.selectionEnd };
+  });
+  if (!caret.focused || caret.start !== caret.end || caret.start === 0) {
+    throw new Error(`Reading on left an old selection active: ${JSON.stringify(caret)}`);
+  }
   await previewTab.click();
   const followedPreview = await chapterPreview.evaluate((element) => element.scrollTop);
   if (followedSource <= 0 || Math.abs(followedSource - editorPosition.scrollTop) <= 1 || Math.abs(followedPreview - 900) > 2) {
@@ -248,7 +280,10 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await sourceTab.click();
   const draftChapter = `${chapter.content}\n<!-- session draft smoke -->\n`;
   await chapterEditor.fill(draftChapter);
+  const warnsBeforeUnload = () => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
   await selectSession(page, s.dramaWorkspace.title, dramaSessionTitle);
+  await page.locator('.oh-story-split-surface[data-workbench="drama"]').waitFor({ state: "visible" });
+  if (!await warnsBeforeUnload()) throw new Error("Switching Sessions left an unsaved draft without an unload warning.");
   await selectSession(page, s.storyWorkspace.title, storySessionTitle);
   const restoredDraft = page.getByRole("textbox", { name: chapterPath });
   await restoredDraft.waitFor({ state: "visible", timeout: 10_000 });
@@ -269,6 +304,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     throw new Error(`Browser editor save returned HTTP ${String(browserSaveResponse.status())}.`);
   }
   await saveButton.waitFor({ state: "hidden", timeout: 10_000 });
+  if (await warnsBeforeUnload()) throw new Error("The unload warning remained active after saving the last draft.");
   const savedResponse = await dshFetch(chapterUrl);
   const savedChapter = await savedResponse.json() as { readonly content?: string; readonly version?: string };
   if (!savedResponse.ok || savedChapter.content !== editedChapter || savedChapter.version === undefined) {

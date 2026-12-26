@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { VideoNarrativeProjection, VideoNarrativeSegment, VideoTimeRange, VideoTimelineClip } from "../video-narrative.js";
 import type { VideoCheckItemStatus, VideoPreviewAsset, VideoQualityReviewHint } from "../video-project.js";
 import type { WorkbenchMode } from "./file-activity.js";
@@ -6,16 +6,15 @@ import type { CreativeCanvasState } from "./creative-canvas.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import type { GameWorkspaceFile } from "./game-workspace-types.js";
 import { VideoDetails } from "./video-details.js";
-import { VideoDocuments } from "./video-documents.js";
+import { VideoDocuments, type VideoEditTarget } from "./video-documents.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { endpoint, handleTabKey } from "./workbench-ui.js";
 import { routeErrorBody } from "./request-error.js";
 import {
-  videoCreativeDocuments,
   videoDiscussPrompt,
-  videoDraftText,
+  videoDraftLookup,
   videoPreviewLabel,
   videoRange,
   videoSegmentAt,
@@ -175,35 +174,36 @@ export function applyLoadedSeek(
   return { status: "applied", clearNotice: request.preserveNotice !== true, range: effectiveRange };
 }
 
-/**
- * Resolve which output preview role and seek target a `check.json` v1 review hint should jump to.
- * Respects `qualityCheck.mediaRole` / `media`, clamps tail timestamps, and NEVER seeks raw `source`
- * with output-clock timestamps.
- */
+function reviewHintOutputRole(
+  project: Pick<VideoProject, "previews" | "qualityCheck">,
+  loadedRole: VideoPreviewAsset["role"] | undefined
+): "final" | "edited" | undefined {
+  const hasFinal = project.previews.some((asset) => asset.role === "final");
+  const hasEdited = project.previews.some((asset) => asset.role === "edited");
+  const mediaRole = project.qualityCheck?.mediaRole;
+  const media = project.qualityCheck?.media;
+  if (media !== undefined) {
+    const match = project.previews.find((asset) => asset.role !== "source" && asset.path === media);
+    return match?.role === "source" ? undefined : match?.role;
+  }
+  if (mediaRole !== undefined) return project.previews.some((asset) => asset.role === mediaRole) ? mediaRole : undefined;
+  if (loadedRole === "final" && hasFinal) return "final";
+  if (loadedRole === "edited" && hasEdited) return "edited";
+  return hasFinal ? "final" : hasEdited ? "edited" : undefined;
+}
+
+/** Locate a QC timestamp on the matching output and allow clamping to the end of that video. */
 export function resolveReviewHintSeek(
   project: Pick<VideoProject, "previews" | "qualityCheck">,
   loadedRole: VideoPreviewAsset["role"] | undefined,
   hint: VideoQualityReviewHint
 ): { readonly request: VideoSeekRequest } | { readonly notice: string } | undefined {
   if (hint.timestamp === undefined) return undefined;
-  const hasFinal = project.previews.some((asset) => asset.role === "final");
-  const hasEdited = project.previews.some((asset) => asset.role === "edited");
-  const mediaRole = project.qualityCheck?.mediaRole;
-  const matchedMediaRole = project.qualityCheck?.media === undefined
-    ? undefined
-    : project.previews.find((asset) => asset.role !== "source" && asset.path === project.qualityCheck?.media)?.role;
-
-  let targetRole: "final" | "edited" | undefined;
-  if (mediaRole === "final" && hasFinal) targetRole = "final";
-  else if (mediaRole === "edited" && hasEdited) targetRole = "edited";
-  else if (matchedMediaRole === "final" || matchedMediaRole === "edited") targetRole = matchedMediaRole;
-  else if (loadedRole === "final" && hasFinal) targetRole = "final";
-  else if (loadedRole === "edited" && hasEdited) targetRole = "edited";
-  else if (hasFinal) targetRole = "final";
-  else if (hasEdited) targetRole = "edited";
-
+  const targetRole = reviewHintOutputRole(project, loadedRole);
   if (targetRole === undefined) {
-    return { notice: "暂无成片或粗剪预览，无法按质检时间戳跳转。" };
+    return { notice: project.previews.some((asset) => asset.role !== "source")
+      ? "体检对应的视频已不在项目中，请重新体检。"
+      : "暂无成片或粗剪预览，无法按质检时间戳跳转。" };
   }
   const hintRange = hint.endTimestamp !== undefined && hint.endTimestamp > hint.timestamp
     ? { start: hint.timestamp, end: hint.endTimestamp }
@@ -349,7 +349,7 @@ export function videoTimelineRailModel(input: {
   readonly duration: number;
   readonly currentTime: number;
   readonly selectedId?: string | undefined;
-  readonly draftContent?: string | undefined;
+  readonly draftText?: ((segment: VideoNarrativeSegment) => string | undefined) | undefined;
   readonly resolveSourceSpan?: ((segment: VideoNarrativeSegment) => VideoTimeRange | undefined) | undefined;
   readonly canSeekSegment?: ((segment: VideoNarrativeSegment) => boolean) | undefined;
 }): VideoTimelineRailModel {
@@ -403,7 +403,7 @@ export function videoTimelineRailModel(input: {
     // The legend already says which colour is 解说, so every block carries just its number.
     const label = item.segment.kind === "original" ? "原声" : num;
     const tooltipTitle = item.segment.kind === "original" ? "保留原声" : `解说 ${num}`;
-    const excerpt = truncateTimelineExcerpt(videoDraftText(item.segment, input.draftContent));
+    const excerpt = truncateTimelineExcerpt(input.draftText?.(item.segment) ?? item.segment.text);
     const timing = videoRange(item.span);
     const tooltip = excerpt === undefined
       ? `${tooltipTitle} · ${timing}`
@@ -441,7 +441,7 @@ export function VideoTimelineRail({
   duration,
   currentTime,
   selectedId,
-  draftContent,
+  draftText,
   resolveSourceSpan,
   canSeekSegment,
   onSelectSegment
@@ -451,7 +451,7 @@ export function VideoTimelineRail({
   readonly duration: number;
   readonly currentTime: number;
   readonly selectedId?: string | undefined;
-  readonly draftContent?: string | undefined;
+  readonly draftText?: ((segment: VideoNarrativeSegment) => string | undefined) | undefined;
   readonly resolveSourceSpan?: ((segment: VideoNarrativeSegment) => VideoTimeRange | undefined) | undefined;
   readonly canSeekSegment?: ((segment: VideoNarrativeSegment) => boolean) | undefined;
   readonly onSelectSegment: (segment: VideoNarrativeSegment) => void;
@@ -462,7 +462,7 @@ export function VideoTimelineRail({
     duration,
     currentTime,
     selectedId,
-    draftContent,
+    draftText,
     resolveSourceSpan,
     canSeekSegment
   });
@@ -609,7 +609,7 @@ export function VideoQualityCheckPanel({
 }: {
   readonly qualityCheck: NonNullable<VideoProject["qualityCheck"]>;
   readonly initialOpen?: boolean | undefined;
-  readonly onSeekHint: (hint: VideoQualityReviewHint) => void;
+  readonly onSeekHint: ((hint: VideoQualityReviewHint) => void) | undefined;
   readonly onDiscussHint: (hint: VideoQualityReviewHint) => void;
 }) {
   const [open, setOpen] = useState(initialOpen);
@@ -642,7 +642,7 @@ export function VideoQualityCheckPanel({
             <p>{hint.message}</p>
           </div>
           <div className="oh-video-qc-hint-actions">
-            {hint.timestamp !== undefined && <button type="button" onClick={() => { onSeekHint(hint); }}>
+            {hint.timestamp !== undefined && onSeekHint !== undefined && <button type="button" onClick={() => { onSeekHint(hint); }}>
               跳到 {hint.endTimestamp !== undefined ? videoRange({ start: hint.timestamp, end: hint.endTimestamp }) : videoTime(hint.timestamp)}
             </button>}
             <button type="button" onClick={() => { onDiscussHint(hint); }}>讨论</button>
@@ -906,15 +906,28 @@ function VideoWorkspace(props: VideoStudioProps & {
   const scriptScrolledAt = useRef(0);
   const playerShell = useRef<HTMLDivElement>(null);
   const pendingSeek = useRef<VideoSeekRequest>();
-  const editRow = useRef<number>();
+  const editRow = useRef<VideoEditTarget>();
   const currentAsset = project.previews.find((asset) => asset.role === loaded?.asset.role);
   const pending = loaded !== undefined && currentAsset !== undefined && !sameAsset(loaded.asset, currentAsset);
+  // check.json has no output fingerprint. Keep the versions seen with this report
+  // even when the user reloads the player or switches between preview roles.
+  const qualityCheck = project.qualityCheck;
+  const reportKey = qualityCheck === undefined ? undefined : JSON.stringify([qualityCheck.path, qualityCheck.version]);
+  const [reviewed, setReviewed] = useState({ reportKey, previews: project.previews });
+  if (reportKey !== undefined && reviewed.reportKey !== reportKey) {
+    setReviewed({ reportKey, previews: project.previews });
+  }
+  const reviewRole = reviewHintOutputRole(project, loaded?.asset.role);
+  const staleReport = reportKey !== undefined && reviewed.reportKey === reportKey && reviewRole !== undefined
+    && !sameAsset(reviewed.previews.find((asset) => asset.role === reviewRole), project.previews.find((asset) => asset.role === reviewRole));
   const scriptPending = hasNarrativeVersionChanged(loaded, project);
   const loadedSegments = loaded?.narrative?.segments ?? [];
   const narrative = loaded?.narrative;
-  const activeDraftPath = preferredDraftPath(project);
   const loadedDraftPath = loaded === undefined ? undefined : preferredDraftPath(loaded);
-  const loadedDraft = loadedDraftPath === undefined ? undefined : props.editor.buffers[loadedDraftPath]?.content;
+  const draftBuffer = loadedDraftPath === undefined ? undefined : props.editor.buffers[loadedDraftPath];
+  const draftVersion = loadedDraftPath === loaded?.timelinePath ? loaded?.timelineVersion : loaded?.narrationVersion;
+  const loadedDraft = draftBuffer !== undefined && draftBuffer.version === draftVersion && draftBuffer.source !== "agent" ? draftBuffer : undefined;
+  const draftText = useMemo(() => videoDraftLookup(loadedDraft?.content, loadedDraft?.saved), [loadedDraft?.content, loadedDraft?.saved]);
   const effectiveTab = resolveVideoTab(props.tab);
   const active = !props.hidden && effectiveTab === "preview";
   const scrollSegmentIntoView = (segmentId: string): void => {
@@ -1037,6 +1050,10 @@ function VideoWorkspace(props: VideoStudioProps & {
       setNotice(resolved.notice);
       return;
     }
+    if (pending && loaded?.asset.role === resolved.request.role) {
+      setNotice("体检对应的是新版本，请先载入新版本再核对。");
+      return;
+    }
     requestSeek(resolved.request);
   };
 
@@ -1052,9 +1069,13 @@ function VideoWorkspace(props: VideoStudioProps & {
   };
 
   const editSegment = (segment: VideoNarrativeSegment): void => {
-    const path = loadedDraftPath ?? activeDraftPath ?? videoCreativeDocuments(project)[0]?.path;
-    if (path !== undefined) props.editor.onSelect(path);
-    editRow.current = segment.index;
+    const file = project.artifacts.find((artifact) => artifact.path === loadedDraftPath);
+    if (scriptPending || file === undefined) {
+      setNotice("解说稿已更新，请先载入新版本或打开文稿核对。");
+      return;
+    }
+    editRow.current = { path: file.path, version: file.version, segment };
+    props.editor.onSelect(file.path);
     props.editor.onMode("source");
     props.onTab("docs");
   };
@@ -1069,7 +1090,7 @@ function VideoWorkspace(props: VideoStudioProps & {
       time: currentTime,
       segment,
       picked: picked !== undefined,
-      text: segment === undefined ? undefined : videoDraftText(segment, loadedDraft)
+      text: segment === undefined ? undefined : draftText(segment)
     }));
   };
 
@@ -1092,14 +1113,14 @@ function VideoWorkspace(props: VideoStudioProps & {
     finally { setExporting(false); }
   };
 
-  const qualityCheck = project.qualityCheck;
   const scriptExpanded = showScript || (!props.chatOpen && !scriptCollapsed && !narrow);
   const detailsFileReadError = props.editor.selected === undefined ? undefined : props.fileReadError;
 
   const renderSegment = (segment: VideoNarrativeSegment, index: number) => {
     const firstSource = segment.sourceRanges[0];
+    const wording = draftText(segment);
     return <article className="oh-video-script-segment" key={segment.id} data-segment-id={segment.id} data-selected={selectedId === segment.id} data-kind={segment.kind}>
-      <button className="oh-video-segment-jump" type="button" disabled={!canOutput(segment)} onClick={() => { locate(segment); }}><span>{segment.kind === "original" ? "保留原声" : `解说 ${String((segment.index ?? index) + 1).padStart(2, "0")}`}<small>{narrative?.authoredClock === "unknown" ? "文稿时间" : "输出"} {videoRange(segment.output)}</small></span><p>{videoDraftText(segment, loadedDraft) ?? "听一听原片里值得留下的声音。"}{videoDraftText(segment, loadedDraft) !== segment.text && <small className="oh-video-draft-wording">改稿文案 · 配音未更新</small>}</p></button>
+      <button className="oh-video-segment-jump" type="button" disabled={!canOutput(segment)} onClick={() => { locate(segment); }}><span>{segment.kind === "original" ? "保留原声" : `解说 ${String((segment.index ?? index) + 1).padStart(2, "0")}`}<small>{narrative?.authoredClock === "unknown" ? "文稿时间" : "输出"} {videoRange(segment.output)}</small></span><p>{wording ?? "听一听原片里值得留下的声音。"}{wording !== segment.text && <small className="oh-video-draft-wording">改稿文案 · 配音未更新</small>}</p></button>
       <footer>{canSource(segment) && firstSource !== undefined ? <button type="button" onClick={() => { locate(segment, true); }}>原片 {videoRange(firstSource)}</button> : <span>{segment.sourceRanges.length > 1 && "对应多段原片"}</span>}<div>{segment.kind === "narration" && <button type="button" onClick={() => { editSegment(segment); }}>改稿</button>}<button type="button" aria-label={`讨论第 ${String(index + 1)} 段`} onClick={() => { discuss(segment); }}>讨论</button></div></footer>
     </article>;
   };
@@ -1183,7 +1204,7 @@ function VideoWorkspace(props: VideoStudioProps & {
                 duration={duration}
                 currentTime={currentTime}
                 selectedId={selectedId}
-                draftContent={loadedDraft}
+                draftText={draftText}
                 resolveSourceSpan={(segment) => videoSourceRange({ ...project, narrative }, segment, props.files)}
                 canSeekSegment={(segment) => loaded.asset.role === "source" ? canSource(segment) : canOutput(segment)}
                 onSelectSegment={(segment) => {
@@ -1191,13 +1212,14 @@ function VideoWorkspace(props: VideoStudioProps & {
                   scrollSegmentIntoView(segment.id);
                 }}
               />
-              {loaded.asset.role !== "source" && qualityCheck !== undefined && (
+              {qualityCheck !== undefined && !staleReport && !pending && loaded.asset.role === reviewRole && (
                 <VideoQcMarkerRail reviewHints={qualityCheck.reviewHints} duration={duration} onSeekHint={seekReviewHint} />
               )}
               <div role="status">{(props.running || range !== undefined) && <div className="oh-video-player-caption"><span>{range === undefined ? "" : `核对 ${videoRange(range)}`}</span><span>{props.running ? "正在继续制作 · 当前视频保留" : ""}</span></div>}</div>
             </div>
           </div>}
-          {qualityCheck !== undefined && <VideoQualityCheckPanel key={`${project.id}:${qualityCheck.version ?? qualityCheck.status}`} qualityCheck={qualityCheck} initialOpen={qualityCheck.status === "fail"} onSeekHint={seekReviewHint} onDiscussHint={discussReviewHint} />}
+          {staleReport && <p className="oh-video-notice" role="status">视频已更新，旧报告的时间点已停用，请重新体检。</p>}
+          {qualityCheck !== undefined && <VideoQualityCheckPanel key={`${project.id}:${qualityCheck.version ?? qualityCheck.status}`} qualityCheck={qualityCheck} initialOpen={qualityCheck.status === "fail"} onSeekHint={staleReport ? undefined : seekReviewHint} onDiscussHint={discussReviewHint} />}
           {loaded !== undefined && currentAsset === undefined && <p className="oh-video-notice" role="status">当前视频已从项目移除，已打开的画面保留；可以选择其他视频继续核对。</p>}
           {nextUpdateAsset !== undefined && <div className="oh-video-version-notice" role="status"><div><strong>新版本已准备好</strong><span>当前视频保留，准备好后再载入。</span></div><button type="button" onClick={() => { load(nextUpdateAsset); }}>载入新版本</button></div>}
         </div>
@@ -1206,6 +1228,6 @@ function VideoWorkspace(props: VideoStudioProps & {
       </div>
     </section>
     <section role="tabpanel" id={`${props.tabsId}-docs-panel`} aria-labelledby={`${props.tabsId}-docs-tab`} hidden={effectiveTab !== "docs"}>{!props.hidden && effectiveTab === "docs" && <VideoDocuments project={project} editRow={editRow} editor={props.editor} onChat={props.onContinueInChat} fileReadError={props.fileReadError} onRetryRead={props.onRetryRead} resolveImageSrc={props.resolveImageSrc} justSaved={props.justSaved} />}<div className="oh-video-document-export">{subtitleArtifact !== undefined && <button type="button" disabled={exporting} onClick={() => { void downloadSubtitles(); }}>{exporting ? "正在导出…" : "导出项目字幕"}</button>}</div></section>
-    {props.detailsOpen && <VideoDetails key={project.id} sessionId={sessionId} project={project} fileReadError={detailsFileReadError} fileReadErrorPath={props.editor.selected} onRetryRead={props.onRetryRead} onSeekHint={seekReviewHint} onDiscussHint={discussReviewHint} onClose={props.onCloseDetails} />}
+    {props.detailsOpen && <VideoDetails key={project.id} sessionId={sessionId} project={project} fileReadError={detailsFileReadError} fileReadErrorPath={props.editor.selected} onRetryRead={props.onRetryRead} onSeekHint={staleReport ? undefined : seekReviewHint} onDiscussHint={discussReviewHint} onClose={props.onCloseDetails} />}
   </div>;
 }

@@ -45,6 +45,7 @@ import {
   episodeDocumentToReveal,
   isCreatorDocumentPath,
   parseEpisodeProduction,
+  productionDocumentContent,
   productionKnownTargets,
   resolveMediaTargetIds,
   targetDisplayName,
@@ -79,7 +80,7 @@ import {
 } from "./welcome-guide.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
 import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
-import type { GameCanvasState, GameProject, GameWorkspaceTab } from "./game-workspace-types.js";
+import { isHumanDraft, type GameDocumentBuffer as FileBuffer, type GameCanvasState, type GameProject, type GameWorkspaceTab } from "./game-workspace-types.js";
 import { videoCreativeDocuments } from "./video-workspace-model.js";
 import { appendRuntimeError, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, previewUrls } from "./game-preview-state.js";
 import { focusChatContext } from "./chat-context.js";
@@ -93,7 +94,7 @@ import { endpoint, handleTabKey } from "./workbench-ui.js";
 import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
 import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
-import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
+import { ClientRuntimeContext, createClientRuntime, FileReadOrder, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
 import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
 
 
@@ -189,23 +190,6 @@ interface FilePayload {
   readonly bytes: number;
   readonly version: string;
 }
-interface FileBuffer {
-  readonly content: string;
-  readonly saved: string;
-  readonly source: "disk" | "human" | "agent";
-  readonly version: string;
-  readonly saving?: boolean | undefined;
-  readonly error?: string | undefined;
-  /** The technical reason behind `error`, for its tooltip. */
-  readonly errorDetail?: string | undefined;
-  readonly missing?: boolean | undefined;
-  readonly conflict?: {
-    readonly message: string;
-    readonly theirs?: string | undefined;
-    readonly theirsVersion?: string | undefined;
-  } | undefined;
-}
-
 interface WorkbenchMemory {
   buffers: Record<string, FileBuffer>;
   workbenchPreference: WorkbenchPreference | undefined;
@@ -1042,38 +1026,6 @@ function CreativeWorkbench({
   const gameDocuments = useMemo(() => activeGame === undefined ? [] : gameCreativeDocuments(activeGame, workspace?.files ?? []), [activeGame, workspace?.files]);
   const activeVideo = videoProjectId === "" ? undefined : workspace?.videos.find((project) => project.id === videoProjectId) ?? workspace?.videos[0];
   const videoDocuments = useMemo(() => activeVideo === undefined ? [] : videoCreativeDocuments(activeVideo), [activeVideo]);
-  const creativeDocuments = workbench === "video" ? videoDocuments : gameDocuments;
-  useEffect(() => {
-    if ((workbench !== "video" || activeVideo === undefined) && (workbench !== "game" || activeGame === undefined)) return;
-    const missing = creativeDocuments.filter(({ path }) => {
-      const current = buffersRef.current[path];
-      const file = workspace?.files.find((item) => item.path === path);
-      return !activityPaths.has(path) && (current === undefined || current.source === "agent" || (current.version !== file?.version && current.content === current.saved));
-    });
-    if (missing.length === 0) return;
-    const controller = new AbortController();
-    void Promise.all(missing.map(async ({ path }) => {
-      try {
-        const file = await json<FilePayload>(await fetch(endpoint("file", sessionId, path), { signal: controller.signal }));
-        if (controller.signal.aborted) return;
-        setBuffers((current) => {
-          const existing = current[path];
-          if (existing?.source === "human" && existing.content !== existing.saved) return current;
-          if (latestActivityPaths.current.has(path)) return current;
-          return { ...current, [path]: { content: file.content, saved: file.content, source: "disk", version: file.version } };
-        });
-        setFileReadErrors((current) => {
-          if (!(path in current)) return current;
-          const next = { ...current };
-          delete next[path];
-          return next;
-        });
-      } catch (reason) {
-        if (!controller.signal.aborted) setFileReadErrors((current) => ({ ...current, [path]: reason instanceof Error ? reason.message : String(reason) }));
-      }
-    }));
-    return () => { controller.abort(); };
-  }, [activeGame?.id, activeVideo?.id, activityPaths, creativeDocuments, creativeLoadAttempt, sessionId, setBuffers, workbench, workspace?.files]);
   const productionSection = useStore((memory) => memory.productionSection);
   const setProductionSection = actions.setProductionSection;
   const productionSelectedIds = useStore((memory) => memory.productionSelectedIds);
@@ -1119,6 +1071,7 @@ function CreativeWorkbench({
   const liveTurns = useRef(new Set<number>());
   if (liveTurn !== undefined) liveTurns.current.add(liveTurn);
   const saveLocks = useRef(new Set<string>());
+  const [readOrder] = useState(() => new FileReadOrder());
   const buffer = selected === undefined ? undefined : buffers[selected];
   const selectedFile = workspace?.files.find((file) => file.path === selected);
   const selectedDiskVersion = selectedFile?.version;
@@ -1129,7 +1082,7 @@ function CreativeWorkbench({
   const trackingFile = selected !== undefined && isTrackingPath(selected);
   const trackingLocked = trackingFile && unlockedTracking[selected] !== true;
   const dirtyPaths = useMemo(
-    () => new Set(Object.entries(buffers).filter(([, value]) => value.source === "human" && value.content !== value.saved).map(([path]) => path)),
+    () => new Set(Object.entries(buffers).filter(([, value]) => isHumanDraft(value)).map(([path]) => path)),
     [buffers]
   );
   const missingPaths = useMemo(
@@ -1150,7 +1103,7 @@ function CreativeWorkbench({
     const targetPath = relativeResolved ?? rootResolved;
     return targetPath === undefined ? undefined : endpoint("media", sessionId, targetPath);
   }, [selected, sessionId, workspace?.files]);
-  const dirty = buffer?.source === "human" && buffer.content !== buffer.saved;
+  const dirty = isHumanDraft(buffer);
   const saving = buffer?.saving === true;
   const fileError = buffer?.error;
   const conflict = buffer?.conflict;
@@ -1179,12 +1132,13 @@ function CreativeWorkbench({
     const hasCutList = workspace?.files.some((file) => file.kind === "text" && file.path === cutListPath) === true;
     return hasCutList ? [...episodeDocumentPaths, cutListPath] : episodeDocumentPaths;
   }, [episodeDirectory, episodeDocumentPaths, workspace?.files]);
-  const [episodeLoadAttempt, setEpisodeLoadAttempt] = useState(0);
-  const [episodeLoadFailure, setEpisodeLoadFailure] = useState<{ readonly episode: string; readonly message: string }>();
+  const cutListPath = episodeReadPaths.find((path) => path.endsWith("/剪辑单.md"));
+  const cutListError = cutListPath === undefined ? undefined : fileReadErrors[cutListPath];
   const episodeDocuments = useMemo(() => Object.fromEntries(episodeReadPaths.flatMap((path) => {
-    const current = buffers[path];
-    return current === undefined || current.missing === true ? [] : [[path, current.content] as const];
-  })), [buffers, episodeReadPaths]);
+    if (path === cutListPath && cutListError !== undefined) return [];
+    const content = productionDocumentContent(buffers[path]);
+    return content === undefined ? [] : [[path, content] as const];
+  })), [buffers, cutListError, cutListPath, episodeReadPaths]);
   const episodeProduction = useMemo(
     () => episodeDirectory === undefined ? undefined : parseEpisodeProduction(episodeDocuments, episodeDirectory),
     [episodeDirectory, episodeDocuments]
@@ -1328,14 +1282,15 @@ function CreativeWorkbench({
   useLayoutEffect(() => {
     const prev = restoreTrigger.current;
     const isDiskUpdate = buffer?.source === "disk" && buffer.version !== prev.diskVersion;
-    const isViewChange = selected !== prev.selected || editorMode !== prev.mode || editorReady !== prev.ready;
+    const ready = editorReady && !dramaCanvasActive;
+    const isViewChange = selected !== prev.selected || editorMode !== prev.mode || ready !== prev.ready;
     restoreTrigger.current = {
       selected,
       mode: editorMode,
-      ready: editorReady,
+      ready,
       diskVersion: buffer?.source === "disk" ? buffer.version : prev.diskVersion
     };
-    if (selected === undefined || !editorReady) return;
+    if (selected === undefined || !ready) return;
     const position = editorPositions.current.get(selected);
     const preview = previewRef.current;
     if (preview !== null) {
@@ -1347,21 +1302,17 @@ function CreativeWorkbench({
     if (!isViewChange && !isDiskUpdate) return;
     const element = textareaRef.current;
     if (element === null) return;
-    if (position !== undefined) {
+    if (position?.scrollTop !== undefined) {
       const end = Math.min(position.selectionEnd, element.value.length);
       element.setSelectionRange(Math.min(position.selectionStart, end), end);
+    } else if (position !== undefined) {
+      // A moved preview invalidates the old selection. Typing must never replace offscreen text.
+      const offset = Math.round(position.ratio * element.value.length);
+      const caret = offset > 0 && (element.value.codePointAt(offset - 1) ?? 0) > 0xffff ? offset + 1 : offset;
+      element.setSelectionRange(caret, caret);
     }
     element.scrollTop = position?.scrollTop ?? scrollTopForRatio(element, position?.ratio ?? 0);
-  }, [buffer?.content, buffer?.source, buffer?.version, editorMode, editorReady, selected]);
-
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent): void => {
-      if (!Object.values(buffersRef.current).some((value) => value.source === "human" && value.content !== value.saved)) return;
-      event.preventDefault();
-    };
-    globalThis.addEventListener("beforeunload", warn);
-    return () => { globalThis.removeEventListener("beforeunload", warn); };
-  }, []);
+  }, [buffer?.content, buffer?.source, buffer?.version, dramaCanvasActive, editorMode, editorReady, selected]);
 
   const expandPath = useCallback((path: string): void => {
     const segments = path.split("/");
@@ -1482,9 +1433,7 @@ function CreativeWorkbench({
   const followAgentPath = useCallback((path: string): void => {
     expandPath(path);
     const current = selected === undefined ? undefined : buffersRef.current[selected];
-    const preserveUnsavedDraft = path !== selected
-      && current?.source === "human"
-      && current.content !== current.saved;
+    const preserveUnsavedDraft = path !== selected && isHumanDraft(current);
     if (preserveUnsavedDraft) return;
     // Never preempt a running game or video preview: agent writes may expand the tree, not navigate.
     if ((workbench === "game" && gameTab !== "design") || (workbench === "video" && videoTab !== "docs")) return;
@@ -1529,7 +1478,7 @@ function CreativeWorkbench({
         // A write that just settled is on disk before the workspace reload lists it; keep its
         // preview (and so the selection) until then. A denied write never settles and is pruned.
         if (value.source === "agent" && sessionRunning && path === settledPath) continue;
-        if (value.source === "human" && value.content !== value.saved) {
+        if (isHumanDraft(value)) {
           if (value.missing !== true) {
             next[path] = { ...value, missing: true, error: "文件已从工作区移除。本地草稿仍保留，可复制后放弃草稿。" };
             changed = true;
@@ -1542,6 +1491,41 @@ function CreativeWorkbench({
       return changed ? next : current;
     });
   }, [activityPaths, sessionRunning, settledPath, workspace, workspaceLoading]);
+
+  const acceptFile = useCallback((file: FilePayload) => {
+    if (latestActivityPaths.current.has(file.path)) return;
+    setFileReadErrors((current) => {
+      if (!(file.path in current)) return current;
+      const next = { ...current };
+      delete next[file.path];
+      return next;
+    });
+    setBuffers((current) => {
+      const existing = current[file.path];
+      if (existing !== undefined && isHumanDraft(existing)) {
+        if (existing.version === file.version) {
+          return { ...current, [file.path]: { ...existing, missing: false, error: undefined, conflict: undefined } };
+        }
+        return {
+          ...current,
+          [file.path]: {
+            ...existing,
+            missing: false,
+            error: undefined,
+            conflict: {
+              message: conflictMessage(file.path),
+              theirs: file.content,
+              theirsVersion: file.version
+            }
+          }
+        };
+      }
+      return {
+        ...current,
+        [file.path]: { content: file.content, saved: file.content, source: "disk", version: file.version }
+      };
+    });
+  }, [setBuffers]);
 
   useEffect(() => {
     if (selected === undefined || selectedMedia || selectedDiskVersion === undefined || selectedInActivity) return;
@@ -1556,44 +1540,16 @@ function CreativeWorkbench({
       const existing = current[selected];
       return existing === undefined ? current : { ...current, [selected]: { ...existing, error: undefined } };
     });
+    const acceptRead = readOrder.begin(selected);
     void fetch(endpoint("file", sessionId, selected), { signal: controller.signal })
       .then((response) => json<FilePayload>(response))
       .then((file) => {
+        if (controller.signal.aborted || saveLocks.current.has(selected) || !acceptRead()) return;
         rememberEditorPosition();
-        setFileReadErrors((current) => {
-          if (!(file.path in current)) return current;
-          const next = { ...current };
-          delete next[file.path];
-          return next;
-        });
-        setBuffers((current) => {
-          const existing = current[file.path];
-          if (existing?.source === "human" && existing.content !== existing.saved) {
-            if (existing.version === file.version) {
-              return { ...current, [file.path]: { ...existing, missing: false, error: undefined, conflict: undefined } };
-            }
-            return {
-              ...current,
-              [file.path]: {
-                ...existing,
-                missing: false,
-                error: undefined,
-                conflict: {
-                  message: conflictMessage(file.path),
-                  theirs: file.content,
-                  theirsVersion: file.version
-                }
-              }
-            };
-          }
-          return {
-            ...current,
-            [file.path]: { content: file.content, saved: file.content, source: "disk", version: file.version }
-          };
-        });
+        acceptFile(file);
       })
       .catch((reason: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || saveLocks.current.has(selected) || !acceptRead()) return;
         const message = reason instanceof Error ? reason.message : String(reason);
         setFileReadErrors((current) => ({ ...current, [selected]: message }));
         setBuffers((current) => {
@@ -1605,49 +1561,36 @@ function CreativeWorkbench({
         });
       });
     return () => { controller.abort(); };
-  }, [rememberEditorPosition, selected, selectedDiskVersion, selectedInActivity, selectedMedia, selectedReadAttempt, sessionId, setBuffers]);
+  }, [acceptFile, readOrder, rememberEditorPosition, selected, selectedDiskVersion, selectedInActivity, selectedMedia, selectedReadAttempt, sessionId, setBuffers]);
 
+  // Each document settles independently. An unreadable optional cut list must not hide the episode.
+  const failedRead = useStableCallback((path: string) => fileReadErrors[path] !== undefined);
+  const preloadPaths = useMemo(() => {
+    if (workbench === "game") return gameDocuments.map((file) => file.path);
+    if (workbench === "video") return videoDocuments.map((file) => file.path);
+    return productionAvailable ? episodeReadPaths : [];
+  }, [episodeReadPaths, gameDocuments, productionAvailable, videoDocuments, workbench]);
   useEffect(() => {
-    if (!productionAvailable) return;
-    const toLoad = episodeReadPaths.filter((path) => {
-      if (activityPaths.has(path)) return false;
+    const missing = preloadPaths.filter((path) => {
       const current = buffersRef.current[path];
       const file = workspace?.files.find((item) => item.path === path);
-      return current === undefined
-        || current.source === "agent"
+      if (activityPaths.has(path)) return false;
+      return current === undefined || current.source === "agent" || current.missing === true || failedRead(path)
         || (current.version !== file?.version && current.content === current.saved);
     });
-    if (toLoad.length === 0) return;
+    if (missing.length === 0) return;
     const controller = new AbortController();
-    setEpisodeLoadFailure(undefined);
-    void Promise.all(toLoad.map((path) => fetch(endpoint("file", sessionId, path), { signal: controller.signal }).then((response) => json<FilePayload>(response))))
-      .then((files) => {
-        setBuffers((current) => {
-          const next = { ...current };
-          for (const file of files) {
-            const existing = next[file.path];
-            if (existing?.source === "human" && existing.content !== existing.saved) continue;
-            if (latestActivityPaths.current.has(file.path)) continue;
-            next[file.path] = { content: file.content, saved: file.content, source: "disk", version: file.version };
-          }
-          return next;
-        });
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted) {
-          setEpisodeLoadFailure({ episode: episodeDirectory ?? "", message: reason instanceof Error ? reason.message : String(reason) });
-          setBuffers((current) => {
-            const next = { ...current };
-            for (const path of toLoad) {
-              const existing = next[path];
-              if (existing !== undefined) next[path] = { ...existing, error: READ_FAILED_MESSAGE, errorDetail: reason instanceof Error ? reason.message : String(reason) };
-            }
-            return next;
-          });
-        }
-      });
+    void Promise.all(missing.map(async (path) => {
+      const acceptRead = readOrder.begin(path);
+      try {
+        const file = await json<FilePayload>(await fetch(endpoint("file", sessionId, path), { signal: controller.signal }));
+        if (!controller.signal.aborted && !saveLocks.current.has(path) && acceptRead()) acceptFile(file);
+      } catch (reason) {
+        if (!controller.signal.aborted && !saveLocks.current.has(path) && acceptRead()) setFileReadErrors((current) => ({ ...current, [path]: reason instanceof Error ? reason.message : String(reason) }));
+      }
+    }));
     return () => { controller.abort(); };
-  }, [activityPaths, episodeDirectory, episodeLoadAttempt, episodeReadPaths, productionAvailable, sessionId, setBuffers, workspace?.files]);
+  }, [acceptFile, activityPaths, creativeLoadAttempt, failedRead, preloadPaths, readOrder, sessionId, setBuffers, workspace?.files]);
 
   useEffect(() => {
     if (normalizedActivities.length === 0) return;
@@ -1657,7 +1600,7 @@ function CreativeWorkbench({
       let next = current;
       for (const { activity: currentActivity, path } of normalizedActivities) {
         const existing = next[path];
-        if (existing?.source === "human" && existing.content !== existing.saved) {
+        if (existing !== undefined && isHumanDraft(existing)) {
           next = {
             ...next,
             [path]: {
@@ -1756,7 +1699,7 @@ function CreativeWorkbench({
   const savePath = useCallback(async (path: string) => {
     if (saveLocks.current.has(path)) return;
     const submitted = buffersRef.current[path];
-    if (submitted === undefined || submitted.missing === true || submitted.content === submitted.saved) return;
+    if (submitted === undefined || submitted.missing === true || !isHumanDraft(submitted)) return;
     saveLocks.current.add(path);
     setBuffers((current) => {
       const existing = current[path];
@@ -1771,7 +1714,7 @@ function CreativeWorkbench({
       rememberEditorPosition();
       setBuffers((current) => {
         const latest = current[path];
-        if (latest === undefined) return current;
+        if (latest?.source !== "human" || latest.saving !== true) return current;
         const unchanged = latest.content === submitted.content;
         return {
           ...current,
@@ -1829,9 +1772,10 @@ function CreativeWorkbench({
         });
       }
     } finally {
+      readOrder.invalidate(path);
       saveLocks.current.delete(path);
     }
-  }, [reload, rememberEditorPosition, sessionId]);
+  }, [readOrder, reload, rememberEditorPosition, sessionId]);
 
   useEffect(() => {
     if (!open) return;
@@ -1843,7 +1787,11 @@ function CreativeWorkbench({
       if ((workbench === "story" || workbench === "drama") && (dramaCanvasActive || editorMode === "production")) return;
       if (selected === undefined) return;
       const activeBuffer = buffersRef.current[selected];
-      if (activeBuffer === undefined || activeBuffer.missing === true || activeBuffer.content === activeBuffer.saved) return;
+      if (activeBuffer?.source === "agent") {
+        event.preventDefault();
+        return;
+      }
+      if (activeBuffer?.missing === true || !isHumanDraft(activeBuffer)) return;
       event.preventDefault();
       void savePath(selected);
     };
@@ -1983,12 +1931,14 @@ function CreativeWorkbench({
     }
   };
   const navigateProductionTarget = (target: DramaDocumentTarget): void => {
+    // Offsets refer to the last complete document, never the partial write.
+    if (buffersRef.current[target.path]?.source === "agent") return;
     actions.setDramaPane("documents");
     actions.setDramaFilesOpen(!compactLayout);
     const content = buffersRef.current[target.path]?.content ?? "";
-    const before = content.slice(0, target.offset);
+    const before = content.slice(0, target.offset).replaceAll("\r\n", "\n");
     const approximateScrollTop = Math.max(0, before.split(/\r?\n/u).length * 28 - 96);
-    editorPositions.current.set(target.path, { ratio: 0, scrollTop: approximateScrollTop, selectionStart: target.offset, selectionEnd: target.offset });
+    editorPositions.current.set(target.path, { ratio: 0, scrollTop: approximateScrollTop, selectionStart: before.length, selectionEnd: before.length });
     modeSelection.current = target.path;
     revealPath(target.path);
     setEditorMode("source");
@@ -2071,7 +2021,6 @@ function CreativeWorkbench({
     setRefreshStarted(true);
     refreshTimer.current = globalThis.setTimeout(() => { setRefreshStarted(false); }, 700);
     setCreativeLoadAttempt((current) => current + 1);
-    setEpisodeLoadAttempt((current) => current + 1);
     if (selected !== undefined) retryReadFile(selected);
     reload();
   };
@@ -2080,7 +2029,7 @@ function CreativeWorkbench({
     onSelect: revealPath, onMode: setEditorMode, onSave: savePath, onConflict: resolveConflict,
     onEdit: (path, content) => { setBuffers((current) => {
       const existing = current[path];
-      return existing === undefined ? current : { ...current, [path]: { ...existing, content, source: "human" } };
+      return existing === undefined || existing.source === "agent" ? current : { ...current, [path]: { ...existing, content, source: "human" } };
     }); },
     onDiscard: (path) => { setBuffers((current) => { const next = { ...current }; delete next[path]; return next; }); setSelected(undefined); },
     onRememberPosition: rememberEditorPosition, onRetry: refreshCreative
@@ -2089,16 +2038,20 @@ function CreativeWorkbench({
     actions.setDramaChatOpen(true);
     await sendProductionPrompt(prompt);
   };
-  const episodeDocumentsPending = episodeReadPaths.some((path) => buffers[path] === undefined && !activityPaths.has(path));
+  const pendingDocuments = episodeDocumentPaths.filter((path) => episodeDocuments[path] === undefined);
+  const episodeLoadFailure = episodeDocumentPaths.map((path) => fileReadErrors[path]).find((error) => error !== undefined);
   const dramaProductionView = episodeProduction === undefined ? undefined : <WorkbenchErrorBoundary key={episodeDirectory ?? "drama"} label="短剧生产视图">
-    {episodeDocumentsPending
-      ? episodeLoadFailure !== undefined && episodeLoadFailure.episode === episodeDirectory
-        ? <div className="oh-story-empty" role="alert">暂时无法读取本集文稿：{episodeLoadFailure.message}<button type="button" onClick={() => { setEpisodeLoadAttempt((current) => current + 1); }}>重新读取</button></div>
+    {pendingDocuments.length > 0
+      ? episodeLoadFailure !== undefined
+        ? <div className="oh-story-empty" role="alert">暂时无法读取本集文稿：{episodeLoadFailure}<button type="button" onClick={refreshCreative}>重新读取</button></div>
         : <div className="oh-story-empty oh-loading-state" role="status">正在整理本集概况…</div>
       : <DramaProductionView
         sessionId={sessionId}
         production={episodeProduction}
         documents={episodeDocuments}
+        updatingPaths={episodeReadPaths.filter((path) => buffers[path]?.source === "agent")}
+        cutListError={cutListError}
+        documentError={episodeLoadFailure}
         sessionRunning={sessionRunning}
         queue={productionQueue}
         section={productionSection}
@@ -2138,7 +2091,7 @@ function CreativeWorkbench({
     [selected, workbench, workspace?.files]
   );
   const hasChapterNav = workbench === "story" && (chapterNav.prev !== undefined || chapterNav.next !== undefined);
-  const justSavedSelected = !dirty && !saving && savedPathNotice !== undefined && savedPathNotice === selected;
+  const justSavedSelected = buffer?.source === "disk" && !saving && savedPathNotice !== undefined && savedPathNotice === selected;
   const toggleGroup = useStableCallback((key: string, open: boolean): void => {
     setExpanded((current) => ({ ...current, [key]: open }));
   });
@@ -2399,13 +2352,13 @@ function CreativeWorkbench({
           : <textarea
             ref={textareaRef}
             value={buffer.content}
-            readOnly={trackingLocked}
+            readOnly={trackingLocked || buffer.source === "agent"}
             data-format={structured ? "structured" : "prose"}
             onBlur={rememberEditorPosition}
             onScroll={rememberEditorPosition}
             onSelect={rememberEditorPosition}
             onChange={(event) => {
-              if (trackingLocked) return;
+              if (trackingLocked || buffer.source === "agent") return;
               const content = event.target.value;
               setBuffers((current) => ({
                 ...current,
@@ -2470,7 +2423,7 @@ function SessionWorkbenchMemory(props: WorkbenchSlotProps) {
 function WorkbenchMemoryMirror({ sessionId, useStore }: Pick<WorkbenchSlotProps, "sessionId" | "useStore">) {
   const cache = useWorkbenchMemoryCache();
   const memory = useStore((state) => state);
-  useEffect(() => {
+  useLayoutEffect(() => {
     cache.remember(sessionId, memory);
   }, [cache, memory, sessionId]);
   return null;
@@ -2819,6 +2772,14 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
 type WorkbenchSeatProps = PropsRuntime<"shell.overlay"> & PropsRenderSlots<"oh-story.workspace">;
 
 function WorkbenchSeat({ SessionProvider, renderSlot }: WorkbenchSeatProps) {
+  const memory = useWorkbenchMemoryCache();
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent): void => {
+      if (memory.hasUnsavedDrafts()) event.preventDefault();
+    };
+    globalThis.addEventListener("beforeunload", warn);
+    return () => { globalThis.removeEventListener("beforeunload", warn); };
+  }, [memory]);
   return <SessionProvider>{renderSlot("oh-story.workspace", {})}</SessionProvider>;
 }
 
@@ -2873,7 +2834,7 @@ export function apply(context: ClientContext): void {
   // Everything that outlives a render belongs to this plugin instance: a reload, a second
   // instance or a test gets its own welcome form, mode choices, Session memory and file targets.
   const runtime = createClientRuntime();
-  const memory = new SessionMemoryCache<WorkbenchMemory>(MAX_SESSION_MEMORY);
+  const memory = new SessionMemoryCache<WorkbenchMemory>(MAX_SESSION_MEMORY, (entry) => Object.values(entry.buffers).some(isHumanDraft));
   const reconnect = new WorkspaceReconnectSignal();
   context.on("connection/reset", () => { reconnect.emit(); });
   const controller = runtime.welcome;

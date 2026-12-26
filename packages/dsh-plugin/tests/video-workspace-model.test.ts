@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { projectVideoNarrative } from "../src/video-narrative.js";
 import {
   editVideoNarration,
@@ -7,6 +7,8 @@ import {
   videoDiscussPrompt,
   videoDocumentTitle,
   videoDraftText,
+  videoDraftLookup,
+  matchingDraftText,
   videoPreviewLabel,
   videoProductionRecords,
   videoRange,
@@ -45,6 +47,42 @@ describe("video workspace facts and edits", () => {
     expect(videoDraftText(segment, "{unfinished")).toBe("原配音");
   });
 
+  it("rejects a replacement that drops a saved narration ID without blocking legacy rows", () => {
+    const timeline = { schema_version: 3, audio: { narration: [{ id: "voice-A", at: 1, duration: 2, text: "甲" }] } };
+    const segment = projectVideoNarrative({ timeline }).segments[0]!;
+    const saved = JSON.stringify(timeline);
+    const replaced = JSON.stringify({ audio: { narration: [{ at: 1, duration: 2, text: "乙" }] } });
+    expect(matchingDraftText(segment, replaced, saved)).toBeUndefined();
+    expect(videoDraftLookup(replaced, saved)(segment)).toBe("甲");
+    expect(matchingDraftText(segment, saved.replace("甲", "乙"), saved)).toBe("乙");
+    const legacy = { schema_version: 3, audio: { narration: [{ at: 1, duration: 2, text: "甲" }] } };
+    expect(matchingDraftText(projectVideoNarrative({ timeline: legacy }).segments[0]!, replaced, JSON.stringify(legacy))).toBe("乙");
+  });
+
+  it("does not mark unchanged padded captions as reworded when another row changes", () => {
+    const timeline = { schema_version: 3, subtitles: [{ start: 1, end: 2, text: " 原文 " }, { start: 2, end: 3, text: "末句" }] };
+    const [first, last] = projectVideoNarrative({ timeline }).segments;
+    const saved = JSON.stringify(timeline);
+    expect(videoDraftLookup(saved, saved)(first!)).toBe(first!.text);
+    const lookup = videoDraftLookup(saved.replace("末句", "改写"), saved);
+    expect(lookup(first!)).toBe(first!.text);
+    expect(lookup(last!)).toBe("改写");
+    expect(matchingDraftText(first!, saved, saved)).toBe(" 原文 ");
+  });
+
+  it("parses the draft once for an entire subtitle-only timeline", () => {
+    const timeline = { schema_version: 3, subtitles: Array.from({ length: 1000 }, (_, i) => ({ start: i, end: i + 1, text: String(i) })) };
+    const { segments } = projectVideoNarrative({ timeline });
+    const content = JSON.stringify(timeline);
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      const lookup = videoDraftLookup(content);
+      const words = segments.map(lookup);
+      expect(words[999]).toBe("999");
+      expect(parse.mock.calls.filter(([value]) => value === content)).toHaveLength(1);
+    } finally { parse.mockRestore(); }
+  });
+
   it("overlays live timeline.json v3 audio.narration wording only when timing and id still match", () => {
     const narrative = projectVideoNarrative({
       timeline: {
@@ -74,6 +112,8 @@ describe("video workspace facts and edits", () => {
     });
     expect(videoDraftText(timed, editedSameTiming)).toBe("改稿后的解说");
     expect(videoDraftText(draft, editedSameTiming)).toBe("草稿新文案");
+    expect(videoDraftText(timed, editedSameTiming.replace("改稿后的解说", ""))).toBe("");
+    expect(videoDraftText(timed, editedSameTiming.replace('"改稿后的解说"', '"","spoken_text":"另有口播"'))).toBe("另有口播");
 
     const editedShiftedTiming = JSON.stringify({
       schema_version: 3,

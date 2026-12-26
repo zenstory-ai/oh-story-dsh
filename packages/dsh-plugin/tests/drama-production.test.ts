@@ -16,10 +16,13 @@ import {
   parseVideoGroups,
   parseVideoPrompts,
   productionCompleteness,
+  productionDocumentContent,
   productionKnownTargets,
   resolveMediaTargetIds,
   targetDisplayName
 } from "../src/client/drama-production.js";
+
+import { reconcileSequence } from "../src/client/production-runtime.js";
 
 const episode = "剧集/EP001";
 const storyboard = `# EP001 分镜
@@ -543,6 +546,89 @@ describe("Drama Skills 0.13.0 bold keys, GROUP-* linkage, and MUSIC-* entries", 
     expect(cutList?.cuts).toHaveLength(2);
     expect(cutList?.cuts[1]).toMatchObject({ id: "CUT-EP001-002", label: "02", startSeconds: 25.3, durationSeconds: 17 });
     expect(cutList?.cuts[1]?.subtitles[0]).toMatchObject({ startSeconds: 26.2, endSeconds: 30.25, text: "台上怎么回事？" });
+  });
+
+  it("keeps manual ordering and source choices while a storyboard rewrite is still streaming", () => {
+    const saved = storyboard + storyboard.replaceAll("SHOT-EP001-001", "SHOT-EP001-002");
+    const stream = { source: "agent" as const, content: storyboard, saved, version: "v1" };
+    const selected = [{ shotId: "SHOT-EP001-002", sourceVersionId: "chosen" }, { shotId: "SHOT-EP001-001" }];
+    const shots = parseStoryboard(`${episode}/分镜.md`, productionDocumentContent(stream)!);
+    expect(reconcileSequence(shots.map((shot) => shot.id), selected, [], {})).toMatchObject(selected);
+    expect(productionDocumentContent({ ...stream, version: "" })).toBeUndefined();
+    expect(productionDocumentContent({ ...stream, source: "human" })).toBe(storyboard);
+    expect(productionDocumentContent({ ...stream, source: "disk" })).toBe(storyboard);
+  });
+
+  it("keeps empty fields on their own line and preserves fractional cut durations", () => {
+    const cuts = parseCutList(`${episode}/剪辑单.md`, [
+      "## CUT-001", "- 时长：.5", "- 字幕：", "- 配乐：无",
+      "## CUT-002", "- 入点：.5", "- 出点：1.5", "- 字幕时间：", "- 字幕：到了。", "- 配音：-.25 旁白"
+    ].join("\r\n"))?.cuts;
+    expect(cuts?.[0]).toMatchObject({ durationSeconds: 0.5, subtitles: [], audioCues: [{ kind: "bgm", label: "无" }] });
+    expect(cuts?.[1]).toMatchObject({
+      durationSeconds: 1, subtitles: [{ startSeconds: 0.5, endSeconds: 1.5, text: "到了。" }],
+      audioCues: [{ kind: "voice", startSeconds: 0.25 }]
+    });
+  });
+
+  it("uses the renderer's subtitle timings and field formatting in the cut timeline", () => {
+    const cutList = parseCutList(`${episode}/剪辑单.md`, [
+      "## CUT-EP001-001 · 下单",
+      "- 入点：5.00",
+      "- 时长：4.00",
+      "- 字幕：3-5 天内交货（重点：交货）",
+      "",
+      "## CUT-EP001-002 · 接话",
+      "- 时长：2.00",
+      "- **字幕：** 先坐下。",
+      "- **字幕时间：** .25～1.50",
+      "",
+      "## CUT-EP001-003 · 补充",
+      "- 时长：2.00",
+      "- **字幕**：.50－2.50 还有一件事。",
+      "",
+      "## CUT-EP001-004 · 对话",
+      "- 时长：3.00",
+      "- **字幕 1：** 1−2 嗯。",
+      "- 字幕 2：2-3 那就明天见。",
+      "",
+      "## CUT-EP001-005 · 空镜",
+      "- 时长：2.00",
+      "- 字幕：无"
+    ].join("\n"));
+    expect(cutList?.cuts.map((cut) => cut.subtitles)).toEqual([
+      [{ startSeconds: 0, endSeconds: 4, text: "3-5 天内交货" }],
+      [{ startSeconds: 4.25, endSeconds: 5.5, text: "先坐下。" }],
+      [{ startSeconds: 6.5, endSeconds: 8.5, text: "还有一件事。" }],
+      [
+        { startSeconds: 9, endSeconds: 10, text: "嗯。" },
+        { startSeconds: 10, endSeconds: 11, text: "那就明天见。" }
+      ],
+      []
+    ]);
+  });
+
+  it("uses the cut list delivery dimensions for episode orientation", () => {
+    expect(parseEpisodeAspect({
+      [`${episode}/剪辑单.md`]: "# 剪辑单\n## 交付规格\n- **画幅与帧率：** 1080×1920 · 24fps\n## CUT-001\n- 画幅：1920×1080",
+      [`${episode}/视觉设定.md`]: "- 制作形态：横屏"
+    }, episode)).toBe("tall");
+    expect(parseEpisodeAspect({
+      [`${episode}/剪辑单.md`]: "# 剪辑单\n- 画幅与帧率：1920x1080 · 24fps",
+      [`${episode}/视觉设定.md`]: "- 制作形态：竖屏"
+    }, episode)).toBe("wide");
+  });
+
+  it("places voiceover preroll in the preceding cut", () => {
+    const cutList = parseCutList(`${episode}/剪辑单.md`, [
+      "## CUT-EP001-001 · 等待",
+      "- 时长：4.00",
+      "",
+      "## CUT-EP001-002 · 听见",
+      "- 时长：2.00",
+      "- 配音：-0.40 制作成果/配音/请进.wav"
+    ].join("\n"));
+    expect(cutList?.cuts[1]?.audioCues).toMatchObject([{ kind: "voice", startSeconds: 3.6 }]);
   });
 
   it("classifies empty-shot, lawn, banquet, hall, and layout plates as scene assets", () => {

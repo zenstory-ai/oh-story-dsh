@@ -1,4 +1,4 @@
-import { basename, extname } from "node:path";
+import { basename, extname, posix } from "node:path";
 import { VIDEO_DIRECTORY } from "./creative-paths.js";
 import { projectVideoNarrative, type VideoNarrativeProjection, type VideoTimelineClip } from "./video-narrative.js";
 
@@ -281,6 +281,29 @@ function referencedMedia(files: readonly VideoWorkspaceFile[], value: unknown): 
   return matching.length === 1 ? matching[0] : undefined;
 }
 
+// A QC timestamp is specific to one output. Do not substitute another directory's namesake.
+function checkedMedia(files: readonly VideoWorkspaceFile[], root: string, reportPath: string | undefined, raw: string, workspaceRoot: string | undefined) {
+  const normalized = raw.replaceAll("\\", "/");
+  const path = posix.normalize(normalized);
+  if (posix.isAbsolute(path) || /^[a-z]:\//iu.test(path)) {
+    if (workspaceRoot === undefined) return undefined;
+    const base = workspaceRoot.replaceAll("\\", "/");
+    return files.find((file) => path === posix.join(base, file.path));
+  }
+  if (reportPath !== undefined) {
+    const target = posix.join(posix.dirname(reportPath), normalized);
+    const adjacent = files.find((file) => file.path === target);
+    if (adjacent !== undefined) return adjacent;
+  }
+  if (normalized.startsWith("./") || normalized.startsWith("../")) return undefined;
+  if (!normalized.includes("/")) {
+    const matches = files.filter((file) => file.path.endsWith(`/${path}`));
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  return files.find((file) => file.path === path)
+    ?? files.find((file) => file.path === `${root}/${path}`);
+}
+
 function previewAsset(
   file: VideoWorkspaceFile,
   role: VideoPreviewAsset["role"],
@@ -432,6 +455,7 @@ export function summarizeVideoProject(
   files: readonly VideoWorkspaceFile[],
   metadata: {
     readonly project?: unknown;
+    readonly workspaceRoot?: string | undefined;
     readonly runManifest?: unknown;
     readonly assembly?: unknown;
     readonly narration?: unknown;
@@ -612,7 +636,7 @@ export function summarizeVideoProject(
     path: checkFile?.path,
     version: checkFile?.version,
     resolveMedia: (raw) => {
-      const matched = referencedMedia(projectFiles, raw);
+      const matched = checkedMedia(projectFiles, root, checkFile?.path, raw, metadata.workspaceRoot);
       if (matched !== undefined) {
         if (final !== undefined && matched.path === final.path) return { path: matched.path, role: "final" };
         if (edited !== undefined && matched.path === edited.path) return { path: matched.path, role: "edited" };

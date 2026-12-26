@@ -1,6 +1,7 @@
 import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { summarizeVideoProject } from "../src/video-project.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import {
@@ -219,6 +220,47 @@ describe("VideoStudio mismatch notice survival, review hint clamping & mediaRole
     expect(forEdited).toEqual({
       request: { role: "edited", time: 30, range: { start: 30, end: 31.2 }, clampToDuration: true }
     });
+
+    const missingOutput = resolveReviewHintSeek(
+      { previews: [preview, final], qualityCheck: { ...sampleQualityCheck, media: "outputs/old.mp4" } },
+      "edited",
+      tailHint
+    );
+    expect(missingOutput).toHaveProperty("notice");
+
+    const root = "video-recaps/a";
+    const output = asset("final", `${root}/outputs/final.mp4`);
+    const projectFor = (media: string) => summarizeVideoProject(root, [{ ...output, kind: "media" }], {
+      workspaceRoot: "/project",
+      qualityCheck: { media, checks: { visual: { status: "warn" } } }
+    });
+    expect(resolveReviewHintSeek(projectFor("work/out/final.mp4"), "final", tailHint)).toHaveProperty("notice");
+    expect(resolveReviewHintSeek(projectFor(`/unrelated/${output.path}`), "final", tailHint)).toHaveProperty("notice");
+    for (const media of ["outputs/final.mp4", `/project/${output.path}`, "final.mp4"]) {
+      expect(resolveReviewHintSeek(projectFor(media), "final", tailHint)).toHaveProperty("request.role", "final");
+    }
+
+    const collision = summarizeVideoProject(root, [
+      { ...output, path: `${root}/out/final.mp4`, kind: "media" },
+      { ...output, path: `${root}/work/out/final.mp4`, kind: "media" },
+      { path: `${root}/work/check.json`, bytes: 15, version: "qc", kind: "text" }
+    ], { qualityCheck: { media: "out/final.mp4", checks: { visual: { status: "warn" } } } });
+    expect(collision.qualityCheck?.media).toBe(`${root}/work/out/final.mp4`);
+    expect(resolveReviewHintSeek(collision, "final", tailHint)).toHaveProperty("notice");
+
+    const adjacent = summarizeVideoProject(root, [
+      { ...output, kind: "media" },
+      { ...output, path: `${root}/work/final.mp4`, kind: "media" },
+      { path: `${root}/outputs/check.json`, bytes: 15, version: "qc", kind: "text" }
+    ], { qualityCheck: { media: "final.mp4", checks: { visual: { status: "warn" } } } });
+    expect(adjacent.qualityCheck?.media).toBe(output.path);
+    expect(resolveReviewHintSeek(adjacent, "final", tailHint)).toHaveProperty("request.role", "final");
+
+    const anchored = summarizeVideoProject(root, [
+      { ...output, path: `${root}/out/final.mp4`, kind: "media" },
+      { path: `${root}/work/check.json`, bytes: 15, version: "qc", kind: "text" }
+    ], { qualityCheck: { media: "./out/final.mp4", checks: { visual: { status: "warn" } } } });
+    expect(resolveReviewHintSeek(anchored, "final", tailHint)).toHaveProperty("notice");
 
     const sourceOnly = resolveReviewHintSeek(
       { previews: [source], qualityCheck: { ...sampleQualityCheck, mediaRole: "final" } },

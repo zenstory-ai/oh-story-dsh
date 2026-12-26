@@ -15,6 +15,7 @@ describe("ProductionCanvas", () => {
     }, episode);
     const markup = renderToStaticMarkup(<ProductionCanvas
       production={production}
+      updatingPaths={[`${episode}/分镜.md`]}
       selectedId="SHOT-EP001-001"
       canvas={{}}
       viewport={undefined}
@@ -24,6 +25,7 @@ describe("ProductionCanvas", () => {
       onCanvasChange={() => undefined}
       onViewportChange={() => undefined}
     />);
+    expect(markup).toContain('disabled="">打开原文');
     const metas = [...markup.matchAll(/class="oh-story-canvas-node-meta">(.*?)<\/div>/gu)].map((match) => match[1]);
     const shotMeta = metas.find((meta) => meta?.includes("已有视频"));
     expect(shotMeta).toContain("已有视频");

@@ -1115,6 +1115,7 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       readTextFile("EDIT_PLAN.md")
     ]);
     return summarizeVideoProject(root, files, {
+      workspaceRoot: realm.cwd,
       project,
       runManifest,
       assembly,

@@ -3,6 +3,25 @@ import { WelcomeGuideController } from "./welcome-guide.js";
 import { workbenchPreferenceStorage } from "./workbench-presence.js";
 import { createWorkbenchModesStore } from "./workbench-settings.js";
 
+/** Ignore a late preload once a newer read or a completed write has superseded it. */
+export class FileReadOrder {
+  private sequence = 0;
+  private readonly applied = new Map<string, number>();
+
+  begin(path: string): () => boolean {
+    const request = ++this.sequence;
+    return () => {
+      if (request <= (this.applied.get(path) ?? 0)) return false;
+      this.applied.set(path, request);
+      return true;
+    };
+  }
+
+  invalidate(path: string): void {
+    this.applied.set(path, ++this.sequence);
+  }
+}
+
 /** What one Session's workbench tells the blank-home welcome guide rendered in its Conversation. */
 export interface HeroWelcomeEntry {
   readonly suppress: boolean;
@@ -48,7 +67,7 @@ export class HeroWelcomeRegistry {
 }
 
 /**
- * A most-recently-used map that keeps at most `limit` Sessions' entries.
+ * Limit the Session cache without evicting the only copy of an unsaved draft.
  *
  * DSH 0.1.7 binds session-scoped Store instances to the Session binding's generation and drops
  * them when that generation is released or rebound, which a Session switch is enough to do, and
@@ -59,7 +78,12 @@ export class HeroWelcomeRegistry {
 export class SessionMemoryCache<T> {
   private readonly values = new Map<string, T>();
 
-  constructor(private readonly limit: number) {}
+  constructor(private readonly limit: number, private readonly hasDraft: (value: T) => boolean) {}
+
+  hasUnsavedDrafts(): boolean {
+    for (const value of this.values.values()) if (this.hasDraft(value)) return true;
+    return false;
+  }
 
   get(sessionId: string): T | undefined {
     return this.values.get(sessionId);
@@ -68,10 +92,10 @@ export class SessionMemoryCache<T> {
   remember(sessionId: string, value: T): void {
     this.values.delete(sessionId);
     this.values.set(sessionId, value);
-    while (this.values.size > this.limit) {
-      const oldest = this.values.keys().next().value;
-      if (oldest === undefined) break;
-      this.values.delete(oldest);
+    if (this.values.size <= this.limit) return;
+    for (const [id, entry] of this.values) {
+      if (this.values.size <= this.limit || id === sessionId) break;
+      if (!this.hasDraft(entry)) this.values.delete(id);
     }
   }
 }

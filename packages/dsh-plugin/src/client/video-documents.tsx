@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { MAX_SEGMENTS, type VideoNarrativeSegment } from "../video-narrative.js";
 import type { VideoArtifactSummary } from "../video-project.js";
+import { isHumanDraft } from "./game-workspace-types.js";
 import { ConfirmButton } from "./confirm-button.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import { CheckIcon } from "./workbench-icons.js";
 import {
   editVideoNarration,
+  matchingDraftText,
   videoCreativeDocuments,
   videoDocumentTitle,
   videoProductionRecords,
@@ -17,8 +20,8 @@ interface NarrationRow { readonly index: number; readonly narration: string; rea
 function narrationRows(content: string): NarrationRow[] {
   try {
     const value: unknown = JSON.parse(content);
-    if (!Array.isArray(value)) return [];
-    return value.slice(0, 200).flatMap((row: unknown, index) => typeof row === "object" && row !== null && "narration" in row && typeof row.narration === "string" && "start" in row && typeof row.start === "number" && Number.isFinite(row.start) && "end" in row && typeof row.end === "number" && Number.isFinite(row.end) ? [{ index, narration: row.narration, start: row.start, end: row.end }] : []);
+    if (!Array.isArray(value) || value.length > MAX_SEGMENTS) return [];
+    return value.flatMap((row: unknown, index) => typeof row === "object" && row !== null && "narration" in row && typeof row.narration === "string" && "start" in row && typeof row.start === "number" && Number.isFinite(row.start) && "end" in row && typeof row.end === "number" && Number.isFinite(row.end) ? [{ index, narration: row.narration, start: row.start, end: row.end }] : []);
   } catch { return []; }
 }
 
@@ -65,21 +68,81 @@ export function readableJson(content: string): readonly ReadablePlanItem[] {
   return result;
 }
 
-/** Where narration `row` sits in a raw timeline.json, so 改稿 can select it; undefined when it has no text there. */
-export function timelineNarrationRange(content: string, row: number): readonly [start: number, end: number] | undefined {
+export interface VideoEditTarget {
+  readonly path: string;
+  readonly version: string;
+  readonly segment: VideoNarrativeSegment;
+}
+
+type SourceRange = readonly [start: number, end: number];
+
+/** Find one direct child of a validated JSON container without reserializing its source. */
+function jsonChildRange(content: string, start: number, key: string | number): SourceRange | undefined {
+  const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}[\]:,]|[^\s"{}[\]:,]+/gu;
+  tokens.lastIndex = start;
+  const next = () => tokens.exec(content);
+  const array = typeof key === "number";
+  if (next()?.[0] !== (array ? "[" : "{")) return undefined;
+  let match: SourceRange | undefined;
+  for (let index = 0; ; index += 1) {
+    const member = next();
+    if (member === null || member[0] === "]" || member[0] === "}") break;
+    const name: unknown = array ? index : JSON.parse(member[0]);
+    if (!array) next(); // Skip the colon before the property value.
+    const value = array ? member : next();
+    if (value === null) break;
+    let depth = 0;
+    let token = value;
+    while (true) {
+      if (token[0] === "[" || token[0] === "{") depth += 1;
+      else if (token[0] === "]" || token[0] === "}") depth -= 1;
+      if (depth === 0) break;
+      const nested = next();
+      if (nested === null) return undefined;
+      token = nested;
+    }
+    // JSON.parse uses the last value when an object property is repeated.
+    if (name === key) {
+      match = [value.index, tokens.lastIndex];
+      if (array) return match;
+    }
+    if (next()?.[0] !== ",") break;
+  }
+  return match;
+}
+
+function narrationTextRange(content: string, row: number, source: "timeline" | "narration" | "subtitle"): SourceRange | undefined {
   try {
-    const items = (JSON.parse(content) as { audio?: { narration?: readonly { text?: unknown; spoken_text?: unknown }[] } }).audio?.narration ?? [];
-    const texts = items.map((item) => [item.text, item.spoken_text].find((value) => typeof value === "string" && value.trim() !== ""));
-    const text = texts[row];
-    if (typeof text !== "string" || text === "") return undefined;
-    const plain = JSON.stringify(text);
-    // JSON escapes UTF-16 units one by one, so an emoji becomes two escapes.
-    const escaped = Array.from({ length: plain.length }, (_, index) => plain.charCodeAt(index)).map((unit) => unit < 0x80 ? String.fromCharCode(unit) : `\\u${unit.toString(16).padStart(4, "0")}`).join("");
-    const token = content.includes(plain) ? plain : escaped;
-    let at = content.indexOf('"narration"');
-    for (let seen = items.slice(0, row).flatMap((item) => [item.text, item.spoken_text]).filter((other) => other === text).length; seen >= 0 && at !== -1; seen -= 1) at = content.indexOf(token, at + 1);
-    return at === -1 ? undefined : [at + 1, at + token.length - 1];
+    JSON.parse(content);
+    let rowsStart = 0;
+    if (source === "subtitle") {
+      const subtitles = jsonChildRange(content, 0, "subtitles");
+      if (subtitles === undefined) return undefined;
+      rowsStart = subtitles[0];
+    } else if (source === "timeline") {
+      const audio = jsonChildRange(content, 0, "audio");
+      const rows = audio === undefined ? undefined : jsonChildRange(content, audio[0], "narration");
+      if (rows === undefined) return undefined;
+      rowsStart = rows[0];
+    }
+    const item = jsonChildRange(content, rowsStart, row);
+    if (item === undefined) return undefined;
+    let empty: SourceRange | undefined;
+    for (const field of source === "narration" ? ["narration"] : source === "subtitle" ? ["text"] : ["text", "spoken_text"]) {
+      const value = jsonChildRange(content, item[0], field);
+      if (value === undefined || content[value[0]] !== '"') continue;
+      const text = JSON.parse(content.slice(...value)) as string;
+      const range: SourceRange = [value[0] + 1, value[1] - 1];
+      if (text.trim() !== "") return range;
+      empty ??= range;
+    }
+    return empty;
   } catch { return undefined; }
+}
+
+/** Where 改稿 should select the chosen narration value in raw timeline.json. */
+export function timelineNarrationRange(content: string, row: number): SourceRange | undefined {
+  return narrationTextRange(content, row, "timeline");
 }
 
 export function VideoDocuments({
@@ -95,7 +158,7 @@ export function VideoDocuments({
   readonly project: VideoProject;
   readonly editor: GameDocumentEditor;
   /** Narration row 改稿 was pressed on; focused once its text box is on screen, then cleared. */
-  readonly editRow?: MutableRefObject<number | undefined> | undefined;
+  readonly editRow?: MutableRefObject<VideoEditTarget | undefined> | undefined;
   readonly onChat: (prompt: string) => void;
   readonly fileReadError?: string | null | undefined;
   readonly onRetryRead?: (() => void) | undefined;
@@ -133,33 +196,51 @@ export function VideoDocuments({
   const readError = (path === undefined ? undefined : editor.errors[path])
     ?? (fileReadError !== null && fileReadError !== undefined && fileReadError !== "" && (editor.selected === undefined || editor.selected === path) ? fileReadError : undefined);
   const retryRead = onRetryRead ?? editor.onRetry;
-  const dirty = buffer !== undefined && buffer.content !== buffer.saved;
+  const dirty = isHumanDraft(buffer);
+  const streaming = buffer?.source === "agent";
   const source = editor.mode === "source";
   const [missingCopyStatus, setMissingCopyStatus] = useState<string>();
   useEffect(() => { setMissingCopyStatus(undefined); }, [path]);
   const narration = path?.endsWith("/narration.json") === true;
   const rows = buffer === undefined || !narration ? [] : narrationRows(buffer.content);
   const rowList = useRef<HTMLDivElement>(null);
-  const loaded = buffer?.content;
+  const [unmatchedPath, setUnmatchedPath] = useState<string>();
   useEffect(() => {
-    if (editRow?.current === undefined || !source || loaded === undefined) return;
-    const row = editRow.current;
+    if (editRow?.current === undefined || !source || buffer === undefined) return;
+    const target = editRow.current;
+    // The project index can refresh first. Wait for its matching file read, never for a dirty draft.
+    if (target.path === path && target.version === selected?.version && target.version !== buffer.version
+      && !streaming && !dirty && !buffer.missing && readError === undefined) return;
     editRow.current = undefined;
+    const { segment } = target;
+    const row = segment.subtitleIndex ?? segment.index;
+    if (target.path !== path || target.version !== buffer.version || streaming || buffer.missing === true
+      || row === undefined || matchingDraftText(segment, buffer.content, buffer.saved) === undefined) {
+      setUnmatchedPath(path);
+      return;
+    }
+    setUnmatchedPath(undefined);
     if (rows.length === 0) {
-      const range = path?.endsWith("/timeline.json") === true ? timelineNarrationRange(loaded, row) : undefined;
-      if (range === undefined) return;
       const box = editor.textareaRef.current;
       if (box === null) return;
+      const range = narrationTextRange(box.value, row, narration ? "narration" : segment.subtitleIndex === undefined ? "timeline" : "subtitle");
+      if (range === undefined) { setUnmatchedPath(path); return; }
       box.setSelectionRange(...range);
       box.focus();
-      // Browsers don't reveal a selection made by script; line count is close enough to bring it into view.
-      box.scrollTop = loaded.slice(0, range[0]).split("\n").length / loaded.split("\n").length * box.scrollHeight - box.clientHeight / 2;
+      // Include soft wraps in compact JSON. Measure once, only on an explicit 改稿 jump.
+      const prefix = box.cloneNode(false) as HTMLTextAreaElement;
+      prefix.removeAttribute("aria-label");
+      prefix.style.cssText = `position:absolute;visibility:hidden;width:${String(box.offsetWidth)}px;height:0;min-height:0;`;
+      prefix.value = box.value.slice(0, range[0]);
+      box.after(prefix);
+      box.scrollTop = prefix.scrollHeight - box.clientHeight / 2;
+      prefix.remove();
       return;
     }
     const box = rowList.current?.querySelector<HTMLTextAreaElement>(`[data-row="${String(row)}"]`);
     box?.scrollIntoView({ block: "center" });
     box?.focus({ preventScroll: true });
-  }, [editRow, editor.textareaRef, loaded, path, rows.length, source]);
+  }, [buffer, dirty, editRow, editor.textareaRef, narration, path, readError, rows.length, selected?.version, source, streaming]);
   const title = selected === undefined ? "创作文稿" : videoDocumentTitle(selected);
   const structured = buffer === undefined || narration ? [] : readableJson(buffer.content);
   const isCodeArtifact = path !== undefined && (path.endsWith(".srt") || path.endsWith(".ass") || path.endsWith(".json"));
@@ -171,7 +252,7 @@ export function VideoDocuments({
     onClick={() => { editor.onSelect(file.path); }}
   >
     <span>{artifactLabel(file)}</span>
-    {editor.buffers[file.path] !== undefined && editor.buffers[file.path]?.content !== editor.buffers[file.path]?.saved && <i title="尚未保存" />}
+    {isHumanDraft(editor.buffers[file.path]) && <i title="尚未保存" />}
   </button>;
   return <div className="oh-video-documents oh-game-documents">
     <nav aria-label="视频创作文稿">
@@ -190,13 +271,13 @@ export function VideoDocuments({
         <div className="oh-video-doc-title-group">
           <h2 title={path}>{title}</h2>
           {dirty && <span className="oh-game-draft-label oh-video-doc-dirty-pill" role="status">改稿草稿 · 尚未保存</span>}
-          {!dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}
-          {!dirty && buffer?.saving !== true && justSaved !== true && source && buffer !== undefined && buffer.missing !== true && <span className="oh-video-doc-saved-hint" role="status">当前已保存</span>}
+          {!streaming && !dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}
+          {!streaming && !dirty && buffer?.saving !== true && justSaved !== true && source && buffer !== undefined && buffer.missing !== true && <span className="oh-video-doc-saved-hint" role="status">当前已保存</span>}
         </div>
         <div className="oh-video-doc-actions">
           {buffer !== undefined && buffer.missing !== true && <>
             <button type="button" onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : narration && rows.length > 0 ? "编辑解说" : "编辑原文"}</button>
-            {(source || dirty || buffer.saving === true) && <button className="oh-story-save" data-dirty={dirty ? "true" : undefined} title={dirty ? "保存（⌘S / Ctrl+S）" : "当前没有未保存的修改"} type="button" disabled={!dirty || buffer.saving === true} onClick={() => { if (path !== undefined && dirty) void editor.onSave(path); }}>{buffer.saving === true ? "正在保存…" : dirty ? "保存文稿" : "已保存"}</button>}
+            {!streaming && (source || dirty || buffer.saving === true) && <button className="oh-story-save" data-dirty={dirty ? "true" : undefined} title={dirty ? "保存（⌘S / Ctrl+S）" : "当前没有未保存的修改"} type="button" disabled={!dirty || buffer.saving === true} onClick={() => { if (path !== undefined && dirty) void editor.onSave(path); }}>{buffer.saving === true ? "正在保存…" : dirty ? "保存文稿" : "已保存"}</button>}
           </>}
           <button type="button" onClick={() => { onChat(`我想继续讨论《${project.title}》的「${title}」。${path === undefined ? "" : `文稿：${path}。`}请先讨论表达与修改思路。`); }}>讨论</button>
         </div>
@@ -204,6 +285,7 @@ export function VideoDocuments({
       {path === undefined ? <div className="oh-game-design-empty"><strong>先想清楚，怎么讲</strong><p>一起讨论观众最想知道什么、哪些画面和原声值得留下。已有文稿会出现在这里。</p><button type="button" onClick={() => { onChat(`我想讨论《${project.title}》的解说方向，先明确故事主线和想保留的原声。`); }}>聊聊解说方向</button></div>
         : buffer === undefined ? <div className={`oh-game-design-empty${readError === undefined ? " oh-loading-state" : ""}`} role={readError === undefined ? "status" : "alert"}><p>{readError ?? "正在读取文稿…"}</p>{readError !== undefined && <button type="button" onClick={retryRead}>重新读取</button>}</div>
           : <>
+            {unmatchedPath === path && <div className="oh-video-notice" role="status">文稿版本或段落已变化，请核对原文后再改稿。</div>}
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
             {buffer.conflict !== undefined && <div className="oh-story-conflict" role="alert">
               <p>{buffer.conflict.message}</p>
@@ -213,8 +295,8 @@ export function VideoDocuments({
               </>}
             </div>}
             {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${path} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
-              : narration && rows.length > 0 ? <div ref={rowList} className="oh-video-script-document">{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{videoRange(row)}</span></header>{source ? <textarea aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
-                : source ? <textarea ref={editor.textareaRef} aria-label={path} value={buffer.content} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
+              : narration && rows.length > 0 ? <div ref={rowList} className="oh-video-script-document">{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{videoRange(row)}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
+                : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={path} value={buffer.content} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
                   : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={path} resolveImageSrc={resolveImageSrc} />
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
                       : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={`${path} 源码`}>{buffer.content}</pre>
