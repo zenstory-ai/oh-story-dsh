@@ -7,7 +7,11 @@ import { DramaProductionView } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { createPendingJob, reconcileProductionJobs, type ProductionJob, type ProductionMediaVersion } from "../src/client/production-runtime.js";
 
-beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom has no popovers.
+  HTMLElement.prototype.showPopover = () => undefined;
+});
 const roots: Root[] = [];
 afterEach(() => {
   act(() => { for (const root of roots.splice(0)) root.unmount(); });

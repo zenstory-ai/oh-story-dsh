@@ -6,6 +6,7 @@ import { initialReadableViewport, type CanvasViewport } from "./canvas-viewport.
 import { productionCanvasEdges, productionCanvasNodes, type ProductionCanvasNode } from "./production-canvas-model.js";
 import { nodeRects, useInfiniteCanvas } from "./use-infinite-canvas.js";
 import { CloseIcon, MinusIcon, PlusIcon } from "./workbench-icons.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 export type DramaMediaVersion = Omit<ProductionMediaVersion, "kind"> & {
   readonly kind: ProductionMediaVersion["kind"] | "audio";
@@ -142,24 +143,20 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
             ? nodes.length
             : nodes.filter((node) => canvasNodeMatchesFilter(node, nodeVersionsById.get(node.id) ?? [], option.value)).length;
           return (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={filter === option.value}
-              title={`${option.label}（${String(matchCount)} 项）`}
-              onClick={() => { setFilter(option.value); }}
-            >{option.label}</button>
+            <WorkbenchTooltip key={option.value} label={`${String(matchCount)} 项`}>
+              <button type="button" aria-pressed={filter === option.value} onClick={() => { setFilter(option.value); }}>{option.label}</button>
+            </WorkbenchTooltip>
           );
         })}
       </div>
       <div className="oh-story-canvas-controls">
-        <button type="button" aria-label="缩小画布" title="缩小 (-)" onClick={canvas.zoomOut}><MinusIcon /></button>
-        <button type="button" className="oh-canvas-zoom-readout" aria-label="重置缩放到 100%" title="点击重置缩放到 100%" aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button>
-        <button type="button" aria-label="放大画布" title="放大 (+)" onClick={canvas.zoomIn}><PlusIcon /></button>
-        <button type="button" title="适应全部 (0)" onClick={canvas.fitAll}>适应</button>
+        <WorkbenchTooltip label="缩小画布" keys={["-"]}><button type="button" aria-label="缩小画布" onClick={canvas.zoomOut}><MinusIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label="重置缩放到 100%"><button type="button" className="oh-canvas-zoom-readout" aria-label="重置缩放到 100%" aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button></WorkbenchTooltip>
+        <WorkbenchTooltip label="放大画布" keys={["+"]}><button type="button" aria-label="放大画布" onClick={canvas.zoomIn}><PlusIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label="显示全部卡片" keys={["0"]}><button type="button" onClick={canvas.fitAll}>适应</button></WorkbenchTooltip>
         <span className="oh-canvas-controls-sep" aria-hidden="true" />
-        <button type="button" title="重置所有节点位置" onClick={canvas.resetLayout}>复位</button>
-        {canvas.canUndoReset && <button type="button" title="恢复复位前的画布排布" onClick={canvas.undoResetLayout}>撤销复位</button>}
+        <WorkbenchTooltip label="把卡片放回默认位置"><button type="button" onClick={canvas.resetLayout}>复位</button></WorkbenchTooltip>
+        {canvas.canUndoReset && <WorkbenchTooltip label="恢复复位前的位置"><button type="button" onClick={canvas.undoResetLayout}>撤销复位</button></WorkbenchTooltip>}
       </div>
     </div>
     <div
@@ -235,7 +232,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
       <strong>{selectedNode.title}</strong>
       {selectedNode.target !== undefined && <button type="button" disabled={props.updatingPaths?.includes(selectedNode.target.path)} onClick={() => { navigate(selectedNode); }}>打开原文</button>}
       {props.onContinueInChat !== undefined && <button type="button" onClick={() => { props.onContinueInChat?.(selectedNode.id); }}>在对话中继续</button>}
-      <button type="button" aria-label="取消选中" title="取消选中 (Esc)" onClick={() => { props.onSelect(undefined); }}><CloseIcon /></button>
+      <WorkbenchTooltip label="取消选中" keys={["Esc"]}><button type="button" aria-label="取消选中" onClick={() => { props.onSelect(undefined); }}><CloseIcon /></button></WorkbenchTooltip>
     </div>}
   </section>;
 }
@@ -287,7 +284,7 @@ function CanvasNodeCard(props: {
       props.onNavigate(props.node);
     }}
   >
-    <header className="oh-story-canvas-node-head" title={`${String(props.relations)} 条关系`}><div><small>{props.node.eyebrow}</small><strong>{props.node.title}</strong></div></header>
+    <header className="oh-story-canvas-node-head" title={props.node.title}><div><small>{props.node.eyebrow}</small><strong>{props.node.title}</strong></div></header>
     {props.node.kind !== "story" && <div className="oh-story-canvas-node-media">
       {selectedVersion === undefined
         ? <div className="oh-story-canvas-node-placeholder">还没有画面</div>

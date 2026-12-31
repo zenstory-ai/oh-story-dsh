@@ -7,6 +7,7 @@ import { CloseIcon } from "./workbench-icons.js";
 import { failureDetail, json } from "./request-error.js";
 import { WorkbenchNotice } from "./workbench-notice.js";
 import { videoDocumentTitle, videoPreviewLabel, videoRange, videoTime, type VideoProject } from "./video-workspace-model.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 const CHECK_STATUS_LABEL: Readonly<Record<VideoCheckItemStatus, string>> = {
   pass: "通过",
@@ -169,7 +170,7 @@ export function VideoDetails({
         <h2>制作详情</h2>
         {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state}>{project.stageLabel}</span>}
       </div>
-      <button type="button" aria-label="关闭" title="关闭" onClick={closeDialog}><CloseIcon /></button>
+      <WorkbenchTooltip label="关闭"><button type="button" aria-label="关闭" onClick={closeDialog}><CloseIcon /></button></WorkbenchTooltip>
     </header>
     <div className="oh-video-details-body">
       {project !== undefined

@@ -106,9 +106,9 @@ describe("ProductionCanvas", () => {
       onViewportChange={() => undefined}
     />);
     expect(htmlAll).toContain('class="oh-story-canvas-filter"');
-    expect(htmlAll).toContain('aria-pressed="true" title="全部（3 项）">全部</button>');
-    expect(htmlAll).toContain('aria-pressed="false" title="还没有画面（1 项）">还没有画面</button>');
-    expect(htmlAll).toContain('aria-pressed="false" title="已生成（1 项）">已生成</button>');
+    expect(htmlAll).toContain('aria-pressed="true">全部</button>');
+    expect(htmlAll).toContain('aria-pressed="false">还没有画面</button>');
+    expect(htmlAll).toContain('aria-pressed="false">已生成</button>');
     expect(htmlAll).toContain('<span class="oh-story-canvas-version-badge">V1</span>');
     expect(htmlAll).toContain('<span class="oh-story-canvas-version-badge">V2</span>');
     expect(htmlAll.match(/<article class="oh-story-canvas-node"/gu)).toHaveLength(3);

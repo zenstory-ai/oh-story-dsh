@@ -46,7 +46,7 @@ export function WorkbenchLauncher({ sessionId }: { readonly sessionId: string })
   if (inHeader || entry === undefined) return null;
   return entry.unread
     ? <button className="oh-story-launcher" type="button" {...retryButton(entry)}><ZenStoryMark size={15} /><b>{UNREAD_LABEL}</b></button>
-    : <button className="oh-story-launcher" type="button" title="打开创作工作台" aria-label="打开创作工作台" onClick={() => { entry.choose("open"); }}>
+    : <button className="oh-story-launcher" type="button" aria-label="打开创作工作台" onClick={() => { entry.choose("open"); }}>
       <ZenStoryMark size={15} /><b>创作工作台</b>
     </button>;
 }

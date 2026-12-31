@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { onEscape } from "./workbench-ui.js";
 
 /**
@@ -12,14 +13,15 @@ export function ConfirmButton({
   onConfirm,
   disabled = false,
   className,
-  title
+  hint
 }: {
   readonly label: string;
   readonly confirmLabel: string;
   readonly onConfirm: () => void;
   readonly disabled?: boolean | undefined;
   readonly className?: string | undefined;
-  readonly title?: string | undefined;
+  /** What confirming costs or cannot undo, in the button's tooltip. */
+  readonly hint?: string | undefined;
 }) {
   const [armed, setArmed] = useState(false);
   const groupRef = useRef<HTMLSpanElement>(null);
@@ -40,14 +42,14 @@ export function ConfirmButton({
   useEffect(() => armed ? onEscape(() => groupRef.current, () => { disarm(true); }) : undefined, [armed]);
 
   if (!armed) {
-    return <button
+    const trigger = <button
       ref={triggerRef}
       type="button"
       className={className}
-      title={title}
       disabled={disabled}
       onClick={() => { setArmed(true); }}
     >{label}</button>;
+    return hint === undefined ? trigger : <WorkbenchTooltip label={hint}>{trigger}</WorkbenchTooltip>;
   }
 
   return <span
