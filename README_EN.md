@@ -1,4 +1,4 @@
-<!-- Last synced with README.md: 2026-12-18 -->
+<!-- Last synced with README.md: 2026-12-31 -->
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/zenstory-ai/zenstory/main/apps/web/public/brand/zenstory-ai-mark.svg" alt="ZenStory AI" width="76" height="76">
@@ -40,14 +40,14 @@
 | **Interactive game** | [NovelToGame 0.10.1](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.1) · 5 Skills | `/novel-to-game quick`, `/game-build`, `/game-qa` |
 | **Video recap** | [video-recap-skills 1.2.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.2.0) · 2 Skills | `/video-recap`, `/video-reference` |
 
-> Latest release: **v0.2.2**, paired by default with DeepSeek Harness `0.4.0-rc.2` (npm `latest`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
+> Latest release: **v0.2.3**. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
 
 ## Installation
 
 Paired by default with DSH `0.4.0-rc.2` on **Node.js 24.22.3+ or 26.13.1+** (the command brings a temporary `pnpm`, so nothing else needs to be installed globally):
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add @oh-story/dsh@0.2.2 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add @oh-story/dsh@0.2.3 &&
 npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
@@ -63,7 +63,7 @@ Use the **same DSH version** for both `plugin add` and `web` (`>=0.4.0-rc.2 <0.4
 <summary>Install the prebuilt tarball from GitHub Releases</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.2/oh-story-dsh-0.2.2.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.3/oh-story-dsh-0.2.3.tgz &&
 npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
@@ -72,9 +72,9 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 <details>
 <summary>Configure short-drama media APIs (images / video / speech / music)</summary>
 
-DeepSeek writes the screenplay, storyboard, and prompts; `short-drama-produce` calls external vendor APIs for images, video, speech, and music (requires Python 3.9+ locally, plus `ffmpeg`/`ffprobe` for final-cut assembly). You can finish all five documents and generate keyframe images without a video key.
+DeepSeek writes the screenplay, storyboard, and prompts; `short-drama-produce` calls external vendor APIs for images, video, speech, and music (requires Python 3.9+ locally, plus `ffmpeg`/`ffprobe` for final-cut assembly). An image service alone is enough for keyframes, and all five documents can be written with no service at all.
 
-Open **Production details** in the drama or video workbench, **Workbench settings**, or **Plugins → Oh Story creative workbenches**, press **Edit** beside a service, fill in its API key, model, voice, or API address, and save. **DSH stores these settings on the host and shares them across projects.** A key saved under the same name in **Settings → Models** (such as `OPENAI_API_KEY`) works automatically. Changes affect every workbench and model using that name. Saved settings override launch environment variables immediately. Removing a saved setting restores the environment fallback without restarting DSH. The workbench displays only status and source. Use trusted endpoints because provider requests may send your key there. Drama endpoints require HTTPS. To use a key from outside the project with an endpoint defined in the project’s `.env`, save a trusted endpoint in the workbench or explicitly export it before starting DSH.
+Open **Production details** in the drama or video workbench, **Workbench settings**, or **Plugins → Oh Story creative workbenches**, press **Edit** beside a service, fill in its API key, model, voice, or API address, and save. **DSH stores these settings on the host and shares them across projects.** A key saved under the same name in **Settings → Models** (such as `OPENAI_API_KEY`) works automatically. Changes affect every workbench and model using that name. Saved settings override launch environment variables immediately. Removing a saved setting restores the environment fallback without restarting DSH. The workbench displays only status and source. Use trusted endpoints because provider requests may send your key there. Drama endpoints require HTTPS. To use a key from outside the project with an endpoint defined in the project’s `.env`, save a trusted endpoint in the workbench or explicitly export it before starting DSH; otherwise the script stops.
 
 | Modality | Vendor | Required variables | Optional variables |
 | --- | --- | --- | --- |
@@ -92,7 +92,9 @@ export ARK_API_KEY=... SEEDANCE_MODEL=...
 npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
-DSH removes every environment variable whose name contains `KEY`, `TOKEN`, `SECRET` or `PASSWORD` from the Agent's shell, so the Agent cannot see these keys in a terminal. To generate media the Agent uses the plugin's `oh_story_media_run` tool instead: it runs only the bundled generation scripts and hands the matching keys to that one child process, so keys never enter the conversation or project files, and any key echoed in the output is masked; every run asks for your approval (except in full-access mode). It runs only on the machine running DSH, so DSH refuses it while the Session has selected a remote execution host. **Production details** shows vendor readiness and missing settings on the machine running DSH. The built-in `seedance` and `minimax-h3` profiles accept character voice references (`reference_audio`) by default; confirm that your configured model supports audio input. For custom adapters, timeouts, or external `reference_roles`, set the plugin's `dramaAdapterConfig` in `cordis.patch.yml` to the absolute path of your config file, or point `OH_STORY_DRAMA_ADAPTER_CONFIG` at it; the plugin setting wins. See the bundled `short-drama-produce/references/builtin-providers.md` for parameter limits.
+DSH removes every environment variable whose name contains `KEY`, `TOKEN`, `SECRET` or `PASSWORD` from the Agent's shell, so the Agent cannot see these keys in a terminal. To generate media the Agent uses the plugin's `oh_story_media_run` tool instead: it runs only the bundled generation scripts and hands the matching keys to that one child process, so keys never enter the conversation or project files, and any key echoed in the output is masked; every run asks for your approval (except in **Full access** mode). It runs only on the machine running DSH, so DSH refuses it while the Session has selected a remote execution host. **Production details** shows vendor readiness and missing settings on the machine running DSH. The built-in `seedance` and `minimax-h3` profiles accept character voice references (`reference_audio`) by default; confirm that your configured model supports audio input. For custom adapters, timeouts, or external `reference_roles`, set the plugin's `dramaAdapterConfig` in `cordis.patch.yml` to the absolute path of your config file, or point `OH_STORY_DRAMA_ADAPTER_CONFIG` at it; the plugin setting wins. See the bundled `short-drama-produce/references/builtin-providers.md` for parameter limits.
+
+Once you confirm, the run continues as a DSH background job. To stop it, press **Stop the job on this computer** under **Generation jobs** in the short-drama workbench, or end it in DSH's list of background jobs. Only the local process stops: an order the provider has accepted is neither cancelled nor refunded. If DSH closes before a run ends, reopen the session and continue the conversation. The plugin has the Agent check first whether the script is still running (it may ask you to look at your system's process list) and which files exist. Short-drama video results can be recovered with `collect`, and the Agent has to get your consent before it submits anything again.
 
 </details>
 
@@ -106,10 +108,10 @@ Video Recap 1.2.0 is local-first; the basic workflow only requires **Python 3.10
 <details>
 <summary>Install into a separate profile alongside stock DSH</summary>
 
-Bundled Skills load in any session preset that enables the skill tool (`Standard` or `PTC`, named `Legacy mode` and `Agent Mode` in DSH `0.4.1`; `Minimal` skips skills). To leave your default `web` profile untouched, install into a separate `story` profile:
+In a profile with the plugin, sessions in **Standard mode** and **PTC mode** can use the bundled Skills (DSH `0.4.1` calls them **Legacy mode** and **Agent Mode**); **Minimal mode** and **Chat mode** load no Skills. To leave your default `web` profile untouched, install into a separate `story` profile:
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile story add @oh-story/dsh@0.2.2
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile story add @oh-story/dsh@0.2.3
 ```
 
 Then edit `~/.dsh/profiles/story/package.json` so DSH's Web UI loads before the plugin:
@@ -133,13 +135,17 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # creation workb
 
 ## The four workbenches
 
-All four workbenches run inside official DSH Web, keeping native DSH chat, model switching, token counts, and tool approvals on the right. Click the current workbench name at the top left to switch. Use **Workbench settings** beside it to hide unused entries per workspace or restore them with **Show all**. Hiding an entry keeps its files and Skills intact.
+All four workbenches run inside official DSH Web, keeping native DSH chat, model switching, token counts, and tool approvals on the right. Click the current workbench name at the top left to switch. Use **Workbench settings** beside it to hide unused entries per workspace, which keeps their files and Skills intact, or restore them with **Show all**. After a page reload, a session returns to the workbench and document it last had open (remembered in this browser).
 
 ### Novel workbench
 
 ![Novel workbench: files, manuscript, and chat side by side](docs/images/story-workbench.webp)
 
-File tree, Markdown editor, and native Chat work side by side: the editor follows live as the agent writes character sheets, outlines, or chapters, clicking any file path in Chat opens it, and unsaved manual edits are protected from concurrent writes. Covers topic planning, chart scanning, book deconstruction, serialized long- and short-form drafting, review, de-AI-flavor polish, platform listing copy, and cover prompts.
+Files, manuscript, and native Chat sit side by side: the editor follows live as the Agent writes character sheets, outlines, or chapters, and clicking a file path in Chat opens the document. The Agent never overwrites your unsaved changes; when both of you changed a document, you can compare the versions and choose one.
+
+Switch between **Preview** and **Edit** at any time. The toolbar shows the length of the chapter and of the whole book, counted from the saved chapters. **Copy all** gives you the text without `#` or `**`, ready to paste into a publishing platform. Select a passage and click **Discuss** to put it in the input box together with the section it comes from.
+
+The Skills cover topic planning, chart scanning, book deconstruction, serialized long- and short-form drafting, review, de-AI-flavor polish, platform listing copy, and cover prompts. Before handing over new text, the Agent is told to go back to the settings and earlier chapters and check names and kinship terms, ages, times, and the rules of the world. That is one more check, not a guarantee, so reread the chapters that matter.
 
 ### Short-drama workbench
 
@@ -149,33 +155,40 @@ File tree, Markdown editor, and native Chat work side by side: the editor follow
 
 ![Short-drama canvas: how scenes, plates, and shots connect](docs/images/drama-canvas.webp)
 
-Each episode maintains up to five Markdown files as needed: `剧本.md` (screenplay), `视觉设定.md` (visual settings), `分镜.md` (storyboard), `图片提示词.md` (image prompts), and `视频提示词.md` (video prompts). **Overview** shows how far the episode has come, **Storyboard** generates keyframes and video shot by shot, and **Final cut** lines up picture, dialogue, and audio on three tracks. The **Canvas** links scenes, character and location plates, and shots in one view, so you can send any shot into Chat to iterate. **Production details** flags duplicate IDs and broken cross-file references by line number; paid image, video, speech, and music runs wait for your confirmation in Chat, and `/short-drama-edit` renders the final cut from `剪辑单.md` into `剧集/<EP>/制作成果/成片/`.
+Each episode maintains up to five Markdown files as needed: `剧本.md` (screenplay), `视觉设定.md` (visual design), `分镜.md` (storyboard), `图片提示词.md` (image prompts), and `视频提示词.md` (video prompts). **Overview** shows how far the episode has come, **Storyboard** generates keyframes and video shot by shot, and **Final cut** lines up picture, dialogue, and audio on three tracks. The **Canvas** links scenes, character and location plates, and shots in one view, so you can take any shot into Chat to iterate. **Production details** flags duplicate IDs and broken cross-file references by line number.
+
+When you press a generate button, the workbench first checks that a matching service is connected and that the documents it needs have no unsaved changes; if something is missing it asks you instead of sending the order. Paid image, video, speech, and music runs show their parameters in Chat and wait for your confirmation. `/short-drama-edit` renders the final cut from `剪辑单.md` into `剧集/<EP>/制作成果/成片/`. A short-drama project can sit in the workspace itself or one folder down; with several projects, the episode list also shows the project name.
 
 ### Interactive-game workbench
 
 ![Game workbench: play on the left, chat on the right](docs/images/game-workbench.webp)
 
-Built around `game-adaptations/<project>/` with **Playtest / Documents** views. Play `build/app/index.html` inside an isolated iframe sandbox on the left and tell Chat what to change as you go; **Documents** holds the source evidence, gameplay, and character notes. Switching views or collapsing Chat keeps your playtest state intact, and new builds wait for you to load them.
+Built around `game-adaptations/<project>/` with **Playtest / Documents** views. Play `build/app/index.html` inside an isolated iframe sandbox on the left, and press **Discuss playtest** to tell Chat what to change as you go; **Documents** holds the source evidence, gameplay, and character notes. Switching views or collapsing Chat keeps your playtest state intact, and once you have started playing, a new version waits until you load it.
 
 ### Video-recap workbench
 
 ![Video workbench: preview, narration timeline, and script](docs/images/video-workbench.webp)
 
-Built around `video-recaps/<project>/` with **Preview / Documents** views. The timeline under the player marks every narration segment and preserved original line; click one to jump there, or go back to the matching source interval. Edit narration segment by segment without shifting timing or regenerating existing voiceover. Source videos live in `sources/`, working files in `work/`, and finished cuts in `outputs/`.
+Built around `video-recaps/<project>/` with **Preview / Documents** views. The timeline under the player marks every narration segment and preserved original line; click one to jump there, or, where the edit is mapped to the source video, back to the matching part of it.
+
+Click **Edit** on a segment to change only that line of narration; picture and times stay. By comparing the script with the subtitles, the workbench marks the segments whose voice-over is still the old one. **Ask the AI to redo these** fills in a message for you to check and send, so the whole narration need not be recorded again. **Export subtitles** gives you the subtitles of the current final cut, not the transcript of the source video.
+
+A project keeps its source videos in `sources/`, working files in `work/`, and finished cuts in `work/out/` (`outputs/` in older projects).
 
 ### Shared principles
 
 - **Plain files first**: every view reads Markdown, JSON, and media files straight from your workspace with no hidden database — editing a file updates the project directly.
 - **Confirmation before paid calls**: short-drama media jobs show preflight checks and parameters in Chat and wait for your approval before calling external APIs.
+- **Long work runs in the background**: Roles the Agent sends out and media runs you confirmed continue in the background while you keep chatting, and their results come back to the conversation. Stopping the current reply does not stop them.
 - **Out of the way for coding**: workbenches open only in folders with creative files and collapse to stock DSH in one click; see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for boundaries.
 
 ## Start creating
 
 Click **Add workspace** beside **Workspaces** in the left sidebar, choose your project folder, and start a session:
 
-- **Existing creative folder**: the matching workbench opens automatically. Click its name to switch between `Novel / Short drama / Game / Video`. For a very long serial, raise the **Workspace file limit** (default 10,000, up to 30,000) or the **File size limit** under **Plugins → `@oh-story/dsh`**; changes apply at once. A Session that uses a remote execution host cannot open the workbench yet.
-- **Loose chapter files**: chapters lying directly in the folder (such as `第一章.txt`) do not open a workbench by themselves. The welcome card, or one line in its place once you have closed it, says how many it found; choose `Import with AI`, review the sentence it fills in, and send it. The Agent copies them to where the workbench lists them and keeps the originals.
-- **Empty folder**: pick a skill-enabled preset (the default works: `Standard` in DSH `0.4.0`, `Agent Mode` in `0.4.1`) then choose a direction on the welcome card of a blank Session, finish the sentence it fills in, and send it; you can also send `/story`, `/short-drama`, `/novel-to-game quick`, or `/video-recap` directly. The workbench opens as soon as the first project file is written. Dismiss the welcome card inline (with undo) or toggle it under **Plugins → Oh Story creative workbenches** (`welcomeGuide: false` in `cordis.patch.yml`).
+- **Existing creative folder**: the matching workbench opens automatically. Click its name to switch between **Novel**, **Short drama**, **Game**, and **Video**. For a very long serial, raise the **Workspace file limit** (default 10,000, up to 30,000) or the **File size limit** under **Plugins → Oh Story creative workbenches**; changes apply at once. A session that uses a remote execution host cannot open the workbench yet.
+- **Loose chapter files**: chapters lying directly in the folder (such as `第一章.txt`) do not open a workbench by themselves. The welcome card, or one line in its place once you have closed it, says how many it found; choose **Import with AI**, review the sentence it fills in, and send it. The Agent copies them to where the workbench lists them and keeps the originals.
+- **Empty folder**: keep the default session mode (**Standard mode** in DSH `0.4.0`, **Agent Mode** in `0.4.1`), choose a direction on the welcome card of a blank session, finish the sentence it fills in, and send it; you can also send `/story`, `/short-drama`, `/novel-to-game quick`, or `/video-recap` directly. The workbench opens as soon as the first project file is written. Close the card with **Do not show the welcome guide again** (you can **Undo** it), or turn it on and off under **Plugins → Oh Story creative workbenches** (`welcomeGuide: false` in `cordis.patch.yml`).
 
 Copy and adapt any starter prompt below:
 
@@ -248,12 +261,12 @@ Full sample files: [`剧本.md`](scripts/demo-fixtures/drama/让你管账号/剧
 
 ### 3. Cross-file broken links pinpointed by line number
 
-When a shot cites a missing scene, a video prompt points to a nonexistent shot, or an image ID is duplicated, **Production details** reports the exact file and line number (translated):
+When a shot cites a missing scene, a video prompt points to a nonexistent shot, or an image ID is duplicated, **Production details** reports the exact file and line number:
 
 ```text
-Source EP001-SC009 of SHOT-EP001-002 does not exist in the screenplay.               分镜.md:36
-MOTION-EP001-003 points to missing shot SHOT-EP001-030.                              视频提示词.md:31
-IMG-JIANGCHEN-SHEET is duplicated in this episode; the later entry shadows the first. 图片提示词.md:3
+Source EP001-SC009 of SHOT-EP001-002 does not exist in the screenplay.                     分镜.md:36
+MOTION-EP001-003 points to missing shot SHOT-EP001-030.                                    视频提示词.md:31
+IMG-JIANGCHEN-SHEET is duplicated in this episode; the later entry shadows the earlier one. 图片提示词.md:3
 ```
 
 ## FAQ
@@ -264,23 +277,27 @@ No — all four skill suites are standalone open-source repositories ([oh-story]
 
 ### Will installing this affect normal coding sessions in DSH?
 
-No — the workbenches stay hidden unless the workspace contains creative project files. You can collapse them anytime from the header or isolate the plugin in a separate `story` profile as shown under [Installation](#installation).
+No, apart from a welcome card in blank sessions, which you can turn off with **Do not show the welcome guide again**. The workbenches stay hidden unless the workspace contains creative project files. You can collapse a workbench at any time or isolate the plugin in a separate `story` profile as shown under [Installation](#installation).
 
 ### Does DeepSeek generate images and video itself? How is token usage billed?
 
-The plugin makes no hidden model calls; DSH natively meters every chat turn and Role call below each reply. DeepSeek writes scripts, storyboards, and prompts, while `short-drama-produce` calls the external media APIs you configure for images, video, speech, and music. Without video keys, you can still complete all five short-drama files and generate keyframe images.
+The plugin makes no hidden model calls. DSH meters the tokens of your chat and of the Roles, and shows the usage of the chat below each reply. DeepSeek writes scripts, storyboards, and prompts, while `short-drama-produce` calls the external media APIs you configure for the images, video, speech, and music of a short drama; those providers charge you directly.
 
 ### Troubleshooting install, authentication, or a missing workbench
 
-If `plugin add` reports `pnpm not found on PATH`, run the full command under [Installation](#installation) with `--package pnpm@11.7.0`. For authentication prompts or port `3080` conflicts, open the full `?token=...` URL printed in the terminal or restart with `web --port 3081`. Click the current workbench name at the top left to switch. If the workbench is missing, make sure `plugin add` and `web` use the same DSH version and profile (with `@deepseek-ai/dsh-web-app` in custom `bundles`), and run `/story` or another creation command in an empty folder to create the first project file.
+If `plugin add` reports `pnpm not found on PATH`, run the full command under [Installation](#installation) with `--package pnpm@11.7.0`. For authentication prompts or port `3080` conflicts, open the full `?token=...` URL printed in the terminal or restart with `web --port 3081`. If the workbench is missing, make sure `plugin add` and `web` use the same DSH version and profile (with `@deepseek-ai/dsh-web-app` in custom `bundles`), and run `/story` or another creation command in an empty folder to create the first project file.
 
 ### Does it run on Windows, macOS, and Linux?
 
-Yes — CI runs type, asset, unit, and build checks across macOS, Windows, and Linux on every commit. Local pipeline scripts use standard local tools when invoked: Python 3 and Node.js 18+ for novel analysis and tracking, Python 3.9+ and `ffmpeg`/`ffprobe` for short-drama production and assembly (plus Node.js for Remotion text overlays), and Python 3.10+ with `ffmpeg`/`ffprobe` for video recaps.
+Yes. Every pull request and every commit merged into `main` runs the bundled-Skill checks, unit tests, and build on all three systems; the full test inside a real DSH Web runs on Linux only. Local pipeline scripts use standard local tools when invoked: Python 3 and Node.js 18+ for novel analysis and tracking, Python 3.9+ and `ffmpeg`/`ffprobe` for short-drama production and assembly (plus Node.js for Remotion text overlays), and Python 3.10+ with `ffmpeg`/`ffprobe` for video recaps.
 
 ### What do I do after upgrading?
 
-Rerun both commands under [Installation](#installation): the new `plugin add`, then start that same DSH version. Update the DSH and plugin versions together; bundled Skills and Roles update automatically. Migration notes for projects created with older versions are documented in [CHANGELOG.md](CHANGELOG.md).
+Rerun both commands under [Installation](#installation): the new `plugin add`, then start that same DSH version. Update the DSH and plugin versions together; bundled Skills and Roles update automatically.
+
+Since `0.2.3` the interface follows the language of DSH, which follows your browser until you choose one: unless the browser is in Chinese, the workbenches are in English.
+
+Migration notes for projects created with older versions are documented in [CHANGELOG.md](CHANGELOG.md).
 
 ## Acknowledgments
 

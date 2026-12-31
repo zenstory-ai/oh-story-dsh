@@ -29,7 +29,7 @@
 
 ## 这是什么
 
-`oh-story-dsh` 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的开源社区插件，为 DSH Web 加上**小说、短剧、互动游戏、视频解说**四个创作工作台。Agent、会话、模型配置与权限审批继续走原生 DSH，作品直接以普通文件保存在本地工作区里。界面跟随 DSH「设置 → 通用设置 → 语言」：DSH 用中文时显示中文，用其他语言时显示英文。作品内容、文件名和文件夹名保持原样。
+`oh-story-dsh` 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的开源社区插件，为 DSH Web 加上**小说、短剧、互动游戏、视频解说**四个创作工作台。Agent、会话、模型配置与权限审批继续走原生 DSH，作品直接以普通文件保存在本地工作区里。界面跟随 DSH「设置 → 通用设置 → 语言」：DSH 用中文时显示中文，用其他语言时显示英文；作品内容、文件名和文件夹名保持原样。
 
 | 工作台 | 内置技能包（随插件固定版本打包） | 常用入口 |
 | --- | --- | --- |
@@ -38,18 +38,18 @@
 | **互动游戏** | [NovelToGame 0.10.1](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.1) · 5 Skills | `/novel-to-game quick`、`/game-build`、`/game-qa` |
 | **视频解说** | [video-recap-skills 1.2.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.2.0) · 2 Skills | `/video-recap`、`/video-reference` |
 
-> 当前版本 **v0.2.2**，默认配套 DeepSeek Harness `0.4.0-rc.2`（npm `latest`），需 Node.js 24.22.3+ 或 26.13.1+。版本记录与迁移说明见 [CHANGELOG.md](CHANGELOG.md)、[Releases](https://github.com/zenstory-ai/oh-story-dsh/releases) 与[升级问答](#升级到新版本后要做什么)。
+> 当前版本 **v0.2.3**。版本记录与迁移说明见 [CHANGELOG.md](CHANGELOG.md)、[Releases](https://github.com/zenstory-ai/oh-story-dsh/releases) 与[升级问答](#升级到新版本后要做什么)。
 
 ## 安装
 
 默认配套 DSH `0.4.0-rc.2`，需要 **Node.js 24.22.3+ 或 26.13.1+**（命令已自带临时 `pnpm`，无需提前安装）：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add @oh-story/dsh@0.2.2 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add @oh-story/dsh@0.2.3 &&
 npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
-保持终端开启；浏览器若未自动弹出，复制终端打印的完整 `http://127.0.0.1:3080/?token=...` 链接打开（首次登录靠链接里的 `token` 认证）。进入后在「设置 → 模型」填入 Provider 与 API Key，或在启动前设置环境变量 `DEEPSEEK_API_KEY`；只看本地已有工程可在首次引导点「稍后配置 / Configure later」。
+保持终端开启；浏览器若未自动弹出，复制终端打印的完整 `http://127.0.0.1:3080/?token=...` 链接打开（首次登录靠链接里的 `token` 认证）。进入后在「设置 → 模型」填入 Provider 与 API Key，或在启动前设置环境变量 `DEEPSEEK_API_KEY`；只看本地已有工程可在首次引导点「稍后配置」。
 
 <!-- dsh-hosts:begin readme-zh -->
 安装和启动请保持同一个 DSH 版本（支持 `>=0.4.0-rc.2 <0.4.1-0` 与 `>=0.4.1-alpha.1 <0.4.2-0`；试用 `0.4.1-alpha.1` 时把两条命令里的版本号一起替换；DSH `>=0.3.0-rc.4 <0.4.0-rc.2` 请使用插件 `0.2.1` 或升级 DSH，更早的 DSH 需要升级）。
@@ -61,7 +61,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 <summary>从 GitHub Release 安装预构建包</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.2/oh-story-dsh-0.2.2.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.3/oh-story-dsh-0.2.3.tgz &&
 npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
@@ -70,7 +70,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 <details>
 <summary>配置短剧媒体生成 API（生图 / 生视频 / 配音 / 配乐）</summary>
 
-DeepSeek 负责写剧本、分镜和提示词；生成图片、视频、配音与配乐时，`short-drama-produce` 调用对应供应商接口（本机需安装 Python 3.9+，合成成片另需 `ffmpeg`/`ffprobe`）。不配视频 Key 也能写完五份文档并出关键帧图片。
+DeepSeek 负责写剧本、分镜和提示词；生成图片、视频、配音与配乐时，`short-drama-produce` 调用对应供应商接口（本机需安装 Python 3.9+，合成成片另需 `ffmpeg`/`ffprobe`）。只配图片服务就能出关键帧；都不配也能写完五份文档。
 
 打开短剧或视频的「制作详情」、「工作台设置」或「插件 → Oh Story 创作工作台」，在服务右侧点「编辑」，填写 API 密钥、模型、音色或 API 地址后保存。**配置保存在本机 DSH 凭据存储，所有项目共享。** DSH「设置 → 模型」里保存的同名 Key（如 `OPENAI_API_KEY`）会自动生效。修改或移除会影响所有使用同名配置的工作台和模型。保存后立即覆盖同名启动环境变量，移除后恢复环境变量，无需重启。工作台只显示配置状态和来源。请只填写可信的供应商地址，生成请求可能会向该地址发送 Key。短剧地址须用 HTTPS。若地址来自项目 `.env` 而 Key 来自项目外，请在工作台保存可信地址或在启动 DSH 前显式导出地址，否则脚本会停止。
 
@@ -90,9 +90,9 @@ export ARK_API_KEY=... SEEDANCE_MODEL=...
 npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
-DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 Agent 的 shell 里清掉，所以 Agent 在终端里看不到这些 Key。生成媒体时，Agent 改用插件的 `oh_story_media_run` 工具：它只运行内置的生成脚本，把对应 Key 直接传给这一个子进程，Key 不进对话或项目文件，输出里出现的 Key 也会被遮去；每次运行都要你确认（「完全访问」模式除外）；它只在运行 DSH 的本机运行，会话选了远程执行主机时 DSH 会拒绝它。短剧「制作详情」会列出本机各供应商是否就绪和缺少的配置。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义适配器、超时或外部 `reference_roles`，在 `cordis.patch.yml` 里把插件设置 `dramaAdapterConfig` 填成配置文件的绝对路径，或用环境变量 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向它；两者都有时以插件设置为准。参数范围见内置的 `short-drama-produce/references/builtin-providers.md`。
+DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 Agent 的 shell 里清掉，所以 Agent 在终端里看不到这些 Key。生成媒体时，Agent 改用插件的 `oh_story_media_run` 工具：它只运行内置的生成脚本，把对应 Key 直接传给这一个子进程，Key 不进对话或项目文件，输出里出现的 Key 也会被遮去；每次运行都要你确认（「完全权限」模式除外）；它只在运行 DSH 的本机运行，会话选了远程执行主机时 DSH 会拒绝它。短剧「制作详情」会列出本机各供应商是否就绪和缺少的配置。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义适配器、超时或外部 `reference_roles`，在 `cordis.patch.yml` 里把插件设置 `dramaAdapterConfig` 填成配置文件的绝对路径，或用环境变量 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向它；两者都有时以插件设置为准。参数范围见内置的 `short-drama-produce/references/builtin-providers.md`。
 
-确认后，生成任务在 DSH 后台运行，对话可以继续；按「停止」或结束当前回复不会中断它，完成后 Agent 会收到通知并核对文件。要停止任务，短剧可以在工作台「生成任务」里点「停止本机任务」，也可以在 DSH 的后台任务列表里结束它。结束任务只停本机进程，不会取消供应商已接收的任务，也不会退款。如果 DSH 在任务完成前关闭，重新打开会话并继续对话即可：插件会要求 Agent 先确认脚本是否还在运行并核对已有文件（Agent 的命令可能受沙箱限制，看不到系统里的其他进程，这时会请你在系统的进程列表里查看），短剧视频任务可以用 `collect` 找回结果；重新提交前要先征得你同意。
+确认后，生成任务在 DSH 后台运行，完成后 Agent 会收到通知并核对文件。要停止任务，短剧可以在工作台「生成任务」里点「停止本机任务」，也可以在 DSH 的后台任务列表里结束它。结束任务只停本机进程，不会取消供应商已接收的任务，也不会退款。如果 DSH 在任务完成前关闭，重新打开会话并继续对话即可：插件会要求 Agent 先确认脚本是否还在运行并核对已有文件（Agent 的命令可能受沙箱限制，看不到系统里的其他进程，这时会请你在系统的进程列表里查看），短剧视频任务可以用 `collect` 找回结果；重新提交前要先征得你同意。
 
 </details>
 
@@ -106,10 +106,10 @@ DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 A
 <details>
 <summary>装进独立 profile，与日常编程环境分开</summary>
 
-在装有本插件的 profile 下，只要会话模式启用了技能工具（如 `Standard`、`PTC`，在 DSH `0.4.1` 里叫 `Legacy mode`、`Agent Mode`；`Minimal` 不加载技能），就能调用内置创作技能。想让默认 `web` 环境保持原样，可装进独立的 `story` profile：
+在装有本插件的 profile 里，「标准模式」「PTC 模式」的会话都能调用内置创作技能（在 DSH `0.4.1` 里叫「传统模式」「智能体模式」），「极简模式」和「聊天模式」不加载技能。想让默认 `web` 环境保持原样，可装进独立的 `story` profile：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile story add @oh-story/dsh@0.2.2
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile story add @oh-story/dsh@0.2.3
 ```
 
 再编辑 `~/.dsh/profiles/story/package.json`，把 Web 界面包排在插件前面：
@@ -133,13 +133,17 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 
 ## 四个工作台
 
-四个工作台都跑在官方 DSH Web 会话里，右侧对话、模型切换、Token 统计与权限审批均为原生 DSH 界面。点击左上角的工作台名称即可切换。旁边的「工作台设置」可以按工作区隐藏不用的入口，点「显示全部」即可恢复。隐藏入口不会删文件或停用技能。
+四个工作台都跑在官方 DSH Web 会话里，右侧对话、模型切换、Token 统计与权限审批均为原生 DSH 界面。点击左上角的工作台名称即可切换；旁边的「工作台设置」可以按工作区隐藏不用的入口，不会删文件或停用技能，点「显示全部」即可恢复。刷新页面后，会回到这个会话上次打开的工作台和文稿（记在当前浏览器里）。
 
 ### 小说工作台
 
 ![小说工作台：目录、正文与对话同屏](docs/images/story-workbench.webp)
 
-文件树、Markdown 编辑器与右侧对话同屏联动：Agent 写设定、大纲或正文时编辑器实时跟进，点对话里的文件路径就能打开对应文稿，你正在手动改写的未保存草稿也不会被 Agent 覆盖。覆盖选题、扫榜、拆文、长短篇连载、审稿、去 AI 味、番茄建书资料与封面提示词。
+目录、文稿与右侧对话同屏：Agent 写设定、大纲或正文时编辑器实时跟进，点对话里的文件路径就能打开对应文稿。你没保存的改动不会被 Agent 覆盖；同一份文稿两边都改了，可以先对比再选用哪一版。
+
+「预览」和「编辑」随时切换，工具栏显示本章字数和按已保存章节合计的全书字数。「复制全文」得到不带 `#`、`**` 的文字，可以直接贴到发布平台。选中一段再点「讨论」，这段话会和所在小节一起放进输入框。
+
+技能覆盖选题、扫榜、拆文、长短篇连载、审稿、去 AI 味、番茄建书资料与封面提示词。交稿前，插件会要求 Agent 翻回设定和前文，核对称呼、年龄、时间和世界规矩；这只是多一道检查，仍可能有漏掉的矛盾，重要章节请自己再看一遍。
 
 ### 短剧工作台
 
@@ -149,33 +153,40 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 
 ![短剧工作台画布：场次、设定与镜头的关系](docs/images/drama-canvas.webp)
 
-每集按需维护最多五份文档：`剧本.md`、`视觉设定.md`、`分镜.md`、`图片提示词.md`、`视频提示词.md`。「概况」一屏看清这一集做到哪一步，「分镜」逐镜生成关键帧和视频，「成片」按画面、台词、音频三轨排好。「画布」把场次、角色与场景参考板、镜头串在同一视图里，点选镜头就能送进右侧对话接着改。「制作详情」会标出重复 ID 与跨文件断链的具体行号；生图、生视频、配音与配乐一律先在对话里预览参数并经你确认才调付费接口，成片由 `/short-drama-edit` 按 `剪辑单.md` 渲染到 `剧集/<EP>/制作成果/成片/`。
+每集按需维护最多五份文档：`剧本.md`、`视觉设定.md`、`分镜.md`、`图片提示词.md`、`视频提示词.md`。「概况」一屏看清这一集做到哪一步，「分镜」逐镜生成关键帧和视频，「成片」按画面、台词、音频三轨排好。「画布」把场次、角色与场景参考板、镜头串在同一视图里，选中镜头就能带到对话里接着改。「制作详情」会标出重复 ID 与跨文件断链的具体行号。
+
+点生成时，工作台先检查有没有连接对应的生成服务、要用到的文稿有没有没保存的改动，有问题就先问你，不会直接提交。生图、生视频、配音与配乐一律先在对话里预览参数，经你确认才调付费接口。成片由 `/short-drama-edit` 按 `剪辑单.md` 渲染到 `剧集/<EP>/制作成果/成片/`。短剧项目可以直接放在工作区里，也可以放在下一层文件夹里；有几个项目时，选集处会带上项目名。
 
 ### 互动游戏工作台
 
 ![游戏工作台：左侧试玩，右侧对话](docs/images/game-workbench.webp)
 
-围绕 `game-adaptations/<project>/` 提供「试玩 / 文稿」两种视图。左侧独立沙箱直接运行 `build/app/index.html` 可玩版本，边玩边把感受说给右侧对话；「文稿」收着原著依据、玩法与人物设定。切视图或收起对话不会打断试玩进度，开始玩以后，新构建也由你决定何时载入。
+围绕 `game-adaptations/<project>/` 提供「试玩 / 文稿」两种视图。左侧独立沙箱直接运行 `build/app/index.html` 可玩版本，边玩边点「讨论试玩」，把感受说给右侧对话；「文稿」收着原著依据、玩法与人物设定。切视图或收起对话不会打断试玩进度，开始玩以后，新版本由你决定何时载入。
 
 ### 视频解说工作台
 
 ![视频工作台：成片预览、解说时间轴与解说稿](docs/images/video-workbench.webp)
 
-围绕 `video-recaps/<project>/` 提供「预览 / 文稿」两种视图。播放器下方的时间轴标出每段解说和保留的原声，点哪段就跳到哪段；有剪辑映射时可一键跳回原片对应区间；解说词可逐段改写保存，保留原有时间轴且不会擅自重做已有配音；改过的段落会标出来，可以请 AI 只重配这几段。原片放在 `sources/`，中间文件在 `work/`，成片输出到 `work/out/`（旧项目为 `outputs/`）。
+围绕 `video-recaps/<project>/` 提供「预览 / 文稿」两种视图。播放器下方的时间轴标出每段解说和保留的原声，点哪段就跳到哪段；有剪辑映射时可一键跳回原片对应区间。
+
+点某一段的「改稿」，只改这句解说，画面和时间不动。工作台会对照字幕，标出哪几段「配音还是旧的」；点「请 AI 重配这几段」，看过填好的话再发送，不用整篇重配。「导出成片字幕」导出的是当前成片的字幕，不是原片的识别稿。
+
+项目里的原片放在 `sources/`，中间文件在 `work/`，成片输出到 `work/out/`（旧项目为 `outputs/`）。
 
 ### 共同原则
 
 - **作品全在本地文件里**：界面内容直接读取工作区里的 Markdown、JSON 与媒体文件，不另建封闭数据库，改文件就是改作品。
-- **付费生成先确认**：短剧媒体任务先在对话里列出预检结果与参数，你点确认后才调用外部付费接口。
-- **代码仓库零打扰**：只有目录里存在创作文件时才展开工作台，随时可一键收起回原版 DSH；职责边界见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
+- **付费生成先确认**：短剧媒体任务先在对话里列出预检结果与参数，你确认后才调用外部付费接口。
+- **耗时的工作在后台做**：派出的 Role 和确认后的媒体生成在后台运行，对话可以接着用，做完会把结果送回来。停止当前回复不会中断它们。
+- **不打扰代码仓库**：只有目录里存在创作文件时才展开工作台，随时可一键收起回原版 DSH；职责边界见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 开始创作
 
-点击左侧 **Workspaces** 旁的 **添加工作区 / Add workspace**，选定作品目录并新建会话：
+点击左侧「工作区」旁的「添加工作区」，选定作品目录并新建会话：
 
 - **已有工程目录**：自动打开对应工作台，点击当前名称可切换小说、短剧、游戏或视频。连载文件很多时，可在「插件 → Oh Story 创作工作台」调高「工作区文件上限」（默认 10000，最多 30000）和「单个文件大小上限」，保存后立即生效。选用远程执行主机的会话暂时不能打开工作台。
 - **只有散放的稿子**：章节文件（如 `第一章.txt`）直接放在文件夹里时，工作台不会自动展开；欢迎卡片会写明找到几个（关掉欢迎引导后也留有一行提示），点「让 AI 接管」，看过填好的话再发送，稿子会收进工作台的目录，原文件保留。
-- **全新空目录**：选用支持技能的会话模式（默认模式即可：DSH `0.4.0` 是 `Standard`，`0.4.1` 是 `Agent Mode`），在空白会话的欢迎卡片里选一个方向，把填好的那句话写完再发送；也可以直接发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap`。写出第一份项目文件后工作台自动展开。欢迎卡片可点「不再显示欢迎引导」关闭（随后可「撤销」），也可在「插件 → Oh Story 创作工作台」随时开关（或通过 `cordis.patch.yml` 的 `welcomeGuide: false` 控制）。
+- **全新空目录**：会话模式用默认的就行（DSH `0.4.0` 是「标准模式」，`0.4.1` 是「智能体模式」），在空白会话的欢迎卡片里选一个方向，把填好的那句话写完再发送；也可以直接发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap`。写出第一份项目文件后工作台自动展开。欢迎卡片可点「不再显示欢迎引导」关闭（随后可「撤销」），也可在「插件 → Oh Story 创作工作台」随时开关（或通过 `cordis.patch.yml` 的 `welcomeGuide: false` 控制）。
 
 可直接复制下面的开局提示词（替换方括号内容）：
 
@@ -264,23 +275,27 @@ IMG-JIANGCHEN-SHEET 在当前集内重复，后出现的条目会遮蔽前一条
 
 ### 装上插件后，平时用 DSH 写代码会被影响吗？
 
-不会，工作台只在包含创作文件的目录里出现，普通代码仓库保持原版界面。你也可以随时在顶栏收起工作台，或按[安装](#安装)中的折叠说明装进独立的 `story` profile。
+基本不会。工作台只在包含创作文件的目录里出现；普通代码仓库只在空白会话里多一张欢迎卡片，点「不再显示欢迎引导」就能关掉。你也可以随时在顶栏收起工作台，或按[安装](#安装)中的折叠说明装进独立的 `story` profile。
 
 ### DeepSeek 会直接生成图片和视频吗？Token 怎么计费？
 
-插件自身不发起隐藏的模型请求，对话与子角色（Role）消耗的 Token 全部由 DSH 原生统计并显示在每条回复下方。DeepSeek 只负责写文稿和提示词，图片、视频、配音与配乐由 `short-drama-produce` 调用你配置的第三方媒体 API。不配视频 Key 也能写完五份短剧文档并出关键帧图片。
+插件自身不发起隐藏的模型请求，对话与子角色（Role）消耗的 Token 由 DSH 统计，对话用量显示在每条回复下方。DeepSeek 只负责写文稿和提示词，短剧的图片、视频、配音与配乐由 `short-drama-produce` 调用你配置的第三方媒体 API，费用由供应商收取。
 
 ### 安装报错、要求认证，或进入后找不到工作台？
 
-报 `pnpm not found on PATH` 时，使用[安装](#安装)中带 `--package pnpm@11.7.0` 的完整命令即可。提示需要认证或 `3080` 端口被占用时，打开终端打印的完整 `?token=...` 链接，或改用 `web --port 3081` 重新启动。左上角只显示当前工作台名称，点击名称即可切换。如果看不到工作台，确认 `plugin add` 与 `web` 用了同一 DSH 版本和同一 profile（自定义 profile 的 `bundles` 需含 `@deepseek-ai/dsh-web-app`），空目录先在对话里运行 `/story` 等命令写出首个文件后工作台就会展开。
+报 `pnpm not found on PATH` 时，使用[安装](#安装)中带 `--package pnpm@11.7.0` 的完整命令即可。提示需要认证或 `3080` 端口被占用时，打开终端打印的完整 `?token=...` 链接，或改用 `web --port 3081` 重新启动。如果看不到工作台，确认 `plugin add` 与 `web` 用了同一 DSH 版本和同一 profile（自定义 profile 的 `bundles` 需含 `@deepseek-ai/dsh-web-app`），空目录先在对话里运行 `/story` 等命令写出首个文件后工作台就会展开。
 
 ### 支持 Windows、macOS 和 Linux 吗？
 
-支持，每次提交都会在 macOS、Windows 与 Linux CI 上跑完类型、内置技能校验、单测与构建检查。本地脚本按不同工作流依赖对应的本地工具：小说拆文与追踪需 Python 3 和 Node.js 18+，短剧生产与成片合成需 Python 3.9+ 和 `ffmpeg`/`ffprobe`（渲染画面文字另需 Node.js），视频解说需 Python 3.10+ 和 `ffmpeg`/`ffprobe`。
+支持。每个 PR 和合入 `main` 的提交都会在三个系统上跑内置技能校验、单测与构建；装进真实 DSH Web 的整套测试只在 Linux 上跑。本地脚本按不同工作流依赖对应的本地工具：小说拆文与追踪需 Python 3 和 Node.js 18+，短剧生产与成片合成需 Python 3.9+ 和 `ffmpeg`/`ffprobe`（渲染画面文字另需 Node.js），视频解说需 Python 3.10+ 和 `ffmpeg`/`ffprobe`。
 
 ### 升级到新版本后要做什么？
 
-重新运行[安装](#安装)里的两条命令即可：先用新版 `plugin add`，再用同一个 DSH 版本启动。DSH 与插件的版本号要一起更新，内置 Skills 与 Roles 会随插件自动更新。旧版工程的字段与参数迁移说明见 [CHANGELOG.md](CHANGELOG.md)。
+重新运行[安装](#安装)里的两条命令即可：先用新版 `plugin add`，再用同一个 DSH 版本启动。DSH 与插件的版本号要一起更新，内置 Skills 与 Roles 会随插件自动更新。
+
+从 `0.2.2` 升级后界面变成英文，是因为界面现在跟随 DSH 的语言：没在 DSH 里选过语言时，DSH 跟随浏览器，浏览器不是中文就会看到英文。到 DSH「设置 → 通用设置 → 语言」选中文即可。
+
+旧版工程的字段与参数迁移说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 致谢
 

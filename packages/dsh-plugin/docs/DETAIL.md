@@ -13,15 +13,19 @@ In a blank Session, pick Write a novel, Make a short drama, Make an interactive 
 - `/novel-to-game quick`: a game made from a novel, playable inside the workbench.
 - `/video-recap`: a narrated recap of a video, with voice-over and subtitles.
 
-The matching workbench opens when the first file is written. Click the workbench name (Novel, Short drama, Game, or Video) at its top left to switch. The settings button beside it hides the ones you do not use and deletes nothing.
+The matching workbench opens when the first file is written. Click the workbench name (Novel, Short drama, Game, or Video) at its top left to switch. Workbench settings beside it hides the ones you do not use and deletes nothing. After a page reload you are back at the workbench and document you last had open.
+
+If you have already written part of a book and its chapter files lie loose in the folder, choose Import with AI on the welcome card, look over the sentence it fills in, and send it. The chapters are filed where the workbench lists them, and your originals stay.
 
 **Editing together**
 
-The workbench updates while the Agent writes. You can edit and save there as well. The Agent never overwrites changes you have not saved, and when both of you changed a file, you choose which version to keep.
+The workbench updates while the Agent writes. You can write and save there as well, under Edit. The Agent never overwrites changes you have not saved, and when both of you changed the same text, you choose which version to keep. Select a passage and click Discuss to put it in the input box, then add what you think and send it.
+
+Roles and the media runs you confirmed work in the background while you keep chatting. Stopping the current reply does not stop them.
 
 **Costs and keys**
 
-Writing uses the model you selected in DSH. Images, video, voice-over, and music for a short drama, and cloud voice-over or transcription for a recap, need your own provider API keys. Enter them on this page under Image, video and voice-over services; Workbench settings opens the same list, and Production details in short drama and video shows the services that workbench uses. DSH stores the keys on this machine. Providers charge for these jobs, and each run asks for your confirmation first, except in full-access mode.
+Writing uses the model you selected in DSH. Images, video, voice-over, and music for a short drama, and cloud voice-over or transcription for a recap, need your own provider API keys. Enter them on this page under Image, video and voice-over services; Workbench settings opens the same list, and Production details in short drama and video shows the services that workbench uses. DSH stores the keys on this machine. Providers charge for these jobs, and each run asks for your confirmation first, except in Full access mode.
 
 **Settings**
 
