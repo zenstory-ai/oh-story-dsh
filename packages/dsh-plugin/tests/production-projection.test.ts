@@ -1,0 +1,97 @@
+import { Context } from "@deepseek-ai/cordis";
+import type { SessionEvent } from "@deepseek-ai/dsh-session";
+import SessionProjectionRegistry from "@deepseek-ai/dsh-session-projection";
+import type { ToolDefinition, ToolRuntime } from "@deepseek-ai/dsh-tools";
+import { describe, expect, it, vi } from "vitest";
+import { OH_STORY_PRODUCTION_TOOL_NAME } from "../src/production-intent.js";
+import { productionProjection } from "../src/production-projection.js";
+import { registerOhStoryProductionTool } from "../src/production-tool.js";
+
+const episode = "剧集/EP001";
+const focus = { action: "focus_target", episode, targetId: "SHOT-EP001-008" };
+const sequence = (...shotIds: string[]) => ({ action: "set_sequence", episode, shotIds });
+const job = (jobId: string, extra: object = {}) => ({ action: "track_job", episode, jobId, targetId: "SHOT-EP001-001", jobKind: "image", ...extra });
+
+interface LoggedEvent { readonly type: string; readonly data: unknown }
+
+/** Session events in log order; `seq` is the position, as DSH numbers them. */
+function log(...events: readonly LoggedEvent[]): SessionEvent[] {
+  return events.map((event, seq) => ({ ...event, seq, time: 0 }) as unknown as SessionEvent);
+}
+const turn = { type: "turn/start", data: { turn: 1 } };
+const call = (callId: string, args: unknown, name = OH_STORY_PRODUCTION_TOOL_NAME) => (
+  { type: "tool/call", data: { turn: 1, step: 1, callId, name, arguments: typeof args === "string" ? args : JSON.stringify(args) } });
+const result = (toolCallId: string, isError = false) => (
+  { type: "tool/result", data: { turn: 1, step: 1, message: { role: "tool", toolCallId, isError, content: [] } } });
+const nested = (args: unknown, isError = false) => (
+  { type: "tool/ptc-dispatch", data: { rootCallId: "r", parentCallId: "r", subCallId: "r:ptc:1", name: OH_STORY_PRODUCTION_TOOL_NAME, arguments: args, isError, content: [] } });
+
+const fold = (events: readonly SessionEvent[]) => events.reduce(productionProjection.apply, productionProjection.init());
+const intents = (...events: readonly LoggedEvent[]) => productionProjection.wire.view(fold(log(...events)));
+
+describe("production intents folded from the Session log", () => {
+  it("keeps only successful, valid calls of our tool, at the event that settled them", () => {
+    expect(intents(
+      call("a", { action: "open_section", episode, section: "assets" }), result("a"),
+      call("b", focus), result("b", true),
+      call("c", "{bad"), result("c"),
+      call("d", focus, "read"), result("d"),
+      call("e", focus)
+    )).toEqual([{ seq: 1, intent: { action: "open_section", episode, section: "assets" } }]);
+  });
+
+  it("replaces an older shot order instead of handing both to the page", () => {
+    expect(intents(call("a", sequence("SHOT-A", "SHOT-B")), result("a"), call("b", sequence("SHOT-B", "SHOT-A")), result("b")))
+      .toEqual([{ seq: 3, intent: sequence("SHOT-B", "SHOT-A") }]);
+  });
+
+  it("keeps a re-registered job's prompt and count when the call omits them", () => {
+    expect(intents(
+      call("a", job("j1", { prompt: "雨夜", expectedOutputs: 3 })), result("a"),
+      call("b", job("j2")), result("b"),
+      call("c", job("j1", { jobKind: "video" })), result("c")
+    )).toEqual([
+      { seq: 3, intent: job("j2") },
+      { seq: 5, intent: job("j1", { jobKind: "video", prompt: "雨夜", expectedOutputs: 3 }) }
+    ]);
+  });
+
+  it("drops a focus request once a later Turn starts, and keeps orders and jobs", () => {
+    const events = [turn, call("a", focus), result("a"), call("b", sequence("SHOT-A")), result("b")];
+    expect(intents(...events).map(({ intent }) => intent.action)).toEqual(["focus_target", "set_sequence"]);
+    expect(intents(...events, turn).map(({ intent }) => intent.action)).toEqual(["set_sequence"]);
+  });
+
+  it("reads Agent Mode calls from their nested dispatch", () => {
+    expect(intents(nested(sequence("SHOT-A")), nested(sequence("SHOT-B"), true))).toEqual([{ seq: 0, intent: sequence("SHOT-A") }]);
+  });
+
+  it("does no work for unrelated events and survives a checkpoint", () => {
+    const state = fold(log(call("a", job("j1")), result("a"), call("b", focus)));
+    for (const event of log(turn, call("x", {}, "read"), result("x"), { type: "session/title", data: {} })) {
+      expect(productionProjection.apply(state, event)).toBe(state);
+    }
+    expect(productionProjection.stateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state);
+    expect(() => productionProjection.wire.viewSchema.parse([{ seq: 0, intent: { action: "set_sequence", episode, shotIds: [] } }])).toThrow();
+  });
+});
+
+describe("registration", () => {
+  it("reaches DSH's projection registry as a client view that Session lists leave out", async () => {
+    const root = new Context();
+    const registered: string[] = [];
+    let tool: ToolDefinition | undefined;
+    await root.plugin({ name: "session-data", apply: (context: Context) => {
+      context.provide("sessionData", { register: (definition: { key: string }) => { registered.push(definition.key); return Promise.resolve({ dispose: vi.fn(), stateOf: vi.fn() }); } } as never);
+    } });
+    await root.plugin({ name: "tools", apply: (context: Context) => {
+      context.provide("tools", { register: (value: ToolDefinition) => { tool = value; } } as unknown as ToolRuntime);
+    } });
+    await root.plugin(SessionProjectionRegistry);
+    await root.plugin({ name: "oh-story-production", inject: ["tools"], apply: registerOhStoryProductionTool });
+    await vi.waitFor(() => { expect(registered).toContain("ohStoryProduction"); });
+    expect(tool?.name).toBe(OH_STORY_PRODUCTION_TOOL_NAME);
+    expect([...root.sessionProjections.summaryKeys()]).not.toContain("ohStoryProduction");
+    await root.fiber.dispose();
+  });
+});

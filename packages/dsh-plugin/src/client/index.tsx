@@ -63,8 +63,7 @@ import { createPendingJob, type
   type ProductionQueueEntry,
   type ProductionSequenceItem
 } from "./production-runtime.js";
-import { sameSettledProductionIntents, settledProductionIntents, type SettledProductionIntent } from "./production-intents.js";
-import { OH_STORY_PRODUCTION_TOOL_NAME } from "../production-intent.js";
+import { OH_STORY_PRODUCTION_TOOL_NAME, type ProductionIntentEntry } from "../production-intent.js";
 import { VideoStudio, type VideoProject, type VideoWorkspaceTab } from "./video-studio.js";
 import {
   hasCreativeProject,
@@ -224,7 +223,8 @@ interface WorkbenchMemory {
   productionSequence: Record<string, ProductionSequenceItem[]>;
   productionCanvas: Record<string, Record<string, CanvasPoint>>;
   productionViewport: Record<string, CanvasViewport>;
-  productionIntentCalls: Record<string, boolean>;
+  /** Session event of the latest production intent this workbench has applied; -1 before the first. */
+  productionIntentSeq: number;
   /** Latest settled Agent write the workbench has already followed or taken as history. */
   settledMutation: string | undefined;
   /** False only in a Store instance the plugin has not restored this Session's memory into yet. */
@@ -298,7 +298,7 @@ function createWorkbenchStore() {
       productionSequence: {},
       productionCanvas: {},
       productionViewport: {},
-      productionIntentCalls: {},
+      productionIntentSeq: -1,
       settledMutation: undefined,
       hydrated: false
     }),
@@ -386,9 +386,7 @@ function createWorkbenchStore() {
       setProductionViewport: (draft, update: Update<Record<string, CanvasViewport>>) => {
         draft.productionViewport = applyUpdate(draft.productionViewport, update);
       },
-      setProductionIntentCalls: (draft, update: Update<Record<string, boolean>>) => {
-        draft.productionIntentCalls = applyUpdate(draft.productionIntentCalls, update);
-      }
+      setProductionIntentSeq: (draft, seq: number) => { draft.productionIntentSeq = seq; }
     }
   });
 }
@@ -508,6 +506,7 @@ const READ_FAILED_MESSAGE = "没能读到最新内容，请点刷新再试。";
 const conflictMessage = (path: string): string => `${path} 刚在别处改过，可能是 AI 写的。用哪一版？`;
 
 const EMPTY_FILE_TREE: readonly FileTreeNode[] = [];
+const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
 
 /** How often the workspace is re-listed while the Session runs; see {@link useWorkspace}. */
 const LIVE_WORKSPACE_REFRESH_MS = 4_000;
@@ -939,7 +938,7 @@ function CreativeWorkbench({
   readonly liveTurn: number | undefined;
   readonly sessionRunning: boolean;
   readonly productionQueue: readonly ProductionQueueEntry[];
-  readonly productionIntents: readonly SettledProductionIntent[];
+  readonly productionIntents: readonly ProductionIntentEntry[];
   readonly workspace: WorkspacePayload | undefined;
   readonly workbench: WorkbenchMode;
   readonly workbenchModes: readonly WorkbenchMode[];
@@ -1036,7 +1035,7 @@ function CreativeWorkbench({
   const productionSequenceByEpisode = useStore((memory) => memory.productionSequence);
   const productionCanvasByEpisode = useStore((memory) => memory.productionCanvas);
   const productionViewportByEpisode = useStore((memory) => memory.productionViewport);
-  const productionIntentCalls = useStore((memory) => memory.productionIntentCalls);
+  const productionIntentSeq = useStore((memory) => memory.productionIntentSeq);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const followWorkbenchTabFocus = useRef(false);
   useLayoutEffect(() => {
@@ -1353,8 +1352,9 @@ function CreativeWorkbench({
 
   useEffect(() => {
     if (workspace === undefined) return;
-    const pending = productionIntents.filter(({ callId }) => productionIntentCalls[callId] !== true);
-    if (pending.length === 0) return;
+    const pending = productionIntents.filter(({ seq }) => seq > productionIntentSeq);
+    const latest = pending.at(-1);
+    if (latest === undefined) return;
     for (const { intent } of pending) {
       if (intent.action === "open_section" || intent.action === "focus_target") {
         const documentPath = ["分镜.md", "图片提示词.md", "视觉设定.md", "剧本.md", "视频提示词.md"]
@@ -1415,11 +1415,8 @@ function CreativeWorkbench({
         });
       }
     }
-    actions.setProductionIntentCalls((current) => ({
-      ...current,
-      ...Object.fromEntries(pending.map(({ callId }) => [callId, true]))
-    }));
-  }, [actions, expandPath, productionIntentCalls, productionIntents, setEditorMode, setProductionSection, setSelected, setWorkbench, workbenchModes, workspace]);
+    actions.setProductionIntentSeq(latest.seq);
+  }, [actions, expandPath, productionIntentSeq, productionIntents, setEditorMode, setProductionSection, setSelected, setWorkbench, workbenchModes, workspace]);
 
   // Latch first entry into the game workbench: before that the Studio must not mount, or every
   // session downloads and runs a game in a display:none iframe. Once mounted it
@@ -2451,7 +2448,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const settledMutation = useChat((snapshot) => latestSettledMutation(snapshot));
   const settledMutationTurn = useChat((snapshot) => latestSettledMutationTurn(snapshot));
   const liveTurn = useChat((snapshot) => openTurn(snapshot));
-  const productionIntents = useChat(settledProductionIntents, sameSettledProductionIntents);
+  const productionIntents = useProjection("ohStoryProduction") ?? NO_PRODUCTION_INTENTS;
   const selectedWorkbench = useStore((memory) => memory.workbench);
   const gamePane = useStore((memory) => memory.gamePane);
   const gameChatOpen = useStore((memory) => memory.gameChatOpen);
