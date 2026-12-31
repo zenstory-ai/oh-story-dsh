@@ -324,11 +324,11 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (await videoChatToggle.isVisible()) throw new Error("500px Video Studio repeated the 制作/对话 switch with a Chat button.");
   const [, compactVideoToolbar, compactVideoProject, compactVideoViews, compactVideoSwitch] = compactVideoBoxes;
   if (!compactVideoToolbar || !compactVideoProject || !compactVideoViews || !compactVideoSwitch
-    || compactVideoToolbar.height > 160
+    || compactVideoToolbar.height > 100
     || compactVideoProject.width < 120
     || compactVideoProject.y < compactVideoSwitch.y + compactVideoSwitch.height - 1
-    || compactVideoViews.y < compactVideoProject.y + compactVideoProject.height - 1) {
-    throw new Error(`500px Video Studio did not keep its clean 3-row compact toolbar layout: ${JSON.stringify(compactVideoBoxes)}`);
+    || Math.abs(compactVideoViews.y + compactVideoViews.height / 2 - compactVideoProject.y - compactVideoProject.height / 2) > 4) {
+    throw new Error(`500px Video Studio took more than two toolbar rows: ${JSON.stringify(compactVideoBoxes)}`);
   }
   await compactVideoChatTab.focus();
   await compactVideoChatTab.press("Enter");

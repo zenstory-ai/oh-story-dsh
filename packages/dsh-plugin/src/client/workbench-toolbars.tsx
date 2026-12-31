@@ -5,6 +5,7 @@ import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import type { WorkbenchPanes } from "./workbench-panes.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { handleTabKey } from "./workbench-ui.js";
 
 function countCreativeWords(text: string): number {
@@ -27,12 +28,12 @@ interface WorkbenchToolbarActions {
  * plugin neither owns nor relabels, so it cannot be a tabpanel of a plugin tablist.
  */
 export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane }: {
-  readonly workbench: Exclude<WorkbenchMode, "drama">;
+  readonly workbench: WorkbenchMode;
   readonly compactPane: "studio" | "chat";
   readonly studioId: string;
   readonly onPane: (pane: "studio" | "chat") => void;
 }) {
-  return <div className="oh-game-mobile-switcher" role="group" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : "窄屏小说工作台"}>
+  return <div className="oh-game-mobile-switcher" role="group" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : workbench === "drama" ? "窄屏短剧工作台" : "窄屏小说工作台"}>
     {(["studio", "chat"] as const).map((pane) => <button
       type="button"
       key={pane}
@@ -43,7 +44,7 @@ export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane }: 
   </div>;
 }
 
-export function DramaToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, episodes, episode, onEpisode, hasFiles, onPane, panes: { dramaPane, dramaChatCovers, dramaDirectoryOpen, dramaChatOpen, toggleDramaFiles, toggleDramaChat } }: WorkbenchToolbarActions & {
+export function DramaToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, episodes, episode, onEpisode, hasFiles, onPane, panes: { dramaPane, treeOpen, dramaChatOpen, toggleTree, toggleDramaChat } }: WorkbenchToolbarActions & {
   readonly episodes: readonly string[];
   readonly episode: string | undefined;
   readonly onEpisode: (directory: string) => void;
@@ -51,27 +52,27 @@ export function DramaToolbar({ workbenchModes, onWorkbench, onSettings, onRefres
   readonly onPane: (pane: WorkbenchMemory["dramaPane"]) => void;
   readonly panes: WorkbenchPanes;
 }) {
-  return <header className="oh-drama-workspace-toolbar">
-    <div className="oh-drama-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="drama" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
-    {episodes.length > 0 && <div className="oh-drama-episode-picker"><WorkbenchSelect ariaLabel="选择短剧剧集" value={episode ?? ""} options={episodes.map((directory) => ({ value: directory, label: directory.split("/").at(-1) ?? directory }))} onChange={onEpisode} /></div>}
-    {hasFiles && <div className="oh-drama-workspace-views" role="tablist" aria-label="短剧工作区">{(["canvas", "documents"] as const).map((pane) => <button type="button" role="tab" key={pane} aria-selected={dramaPane === pane && !dramaChatCovers} tabIndex={dramaPane === pane ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, ["canvas", "documents"] as const, dramaPane, onPane); }} onClick={() => { onPane(pane); }}>{pane === "canvas" ? "制作" : "文稿"}</button>)}</div>}
-    <div className="oh-drama-workspace-actions">{(hasFiles || dramaDirectoryOpen) && <button type="button" className="oh-drama-files-toggle" aria-label={dramaDirectoryOpen ? "收起项目文稿" : "展开项目文稿"} title={dramaDirectoryOpen ? "收起目录" : "展开目录"} aria-expanded={dramaDirectoryOpen} onClick={toggleDramaFiles}><SidebarIcon size={15} /><span>目录</span></button>}<button type="button" className="oh-drama-chat-toggle" aria-label={dramaChatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={dramaChatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={dramaChatOpen} onClick={toggleDramaChat}><PanelRightIcon size={15} /><span>对话</span></button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新项目文件" onClick={onRefresh}><RefreshIcon /></button><button type="button" className="oh-workbench-icon-btn" aria-label="收起创作工作台" title="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></div>
+  return <header className="oh-workbench-toolbar oh-drama-workspace-toolbar">
+    <div className="oh-toolbar-lead oh-drama-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="drama" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
+    {episodes.length > 0 && <div className="oh-toolbar-picker oh-drama-episode-picker"><WorkbenchSelect ariaLabel="选择短剧剧集" value={episode ?? ""} options={episodes.map((directory) => ({ value: directory, label: directory.split("/").at(-1) ?? directory }))} onChange={onEpisode} /></div>}
+    {hasFiles && <div className="oh-drama-workspace-views" role="tablist" aria-label="短剧工作区">{(["canvas", "documents"] as const).map((pane) => <button type="button" role="tab" key={pane} aria-selected={dramaPane === pane} tabIndex={dramaPane === pane ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, ["canvas", "documents"] as const, dramaPane, onPane); }} onClick={() => { onPane(pane); }}>{pane === "canvas" ? "制作" : "文稿"}</button>)}</div>}
+    <div className="oh-toolbar-actions oh-drama-workspace-actions">{(hasFiles || treeOpen) && <WorkbenchTooltip label={treeOpen ? "收起目录" : "展开目录"}><button type="button" className="oh-toolbar-fold oh-drama-files-toggle" aria-label={treeOpen ? "收起项目文稿" : "展开项目文稿"} aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>目录</span></button></WorkbenchTooltip>}<WorkbenchTooltip label={dramaChatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className="oh-toolbar-fold oh-drama-chat-toggle" aria-label={dramaChatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={dramaChatOpen} onClick={toggleDramaChat}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip><button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新项目文件" onClick={onRefresh}><RefreshIcon /></button><button type="button" className="oh-workbench-icon-btn" aria-label="收起创作工作台" title="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></div>
   </header>;
 }
 
-export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, manuscript, hasFiles, panes: { storyDirectoryOpen, storyChatOpen, toggleStoryDirectory, toggleStoryChat } }: WorkbenchToolbarActions & {
+export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, manuscript, hasFiles, panes: { treeOpen, storyChatOpen, toggleTree, toggleStoryChat } }: WorkbenchToolbarActions & {
   /** The text whose words the toolbar counts. */
   readonly manuscript: string | undefined;
   readonly hasFiles: boolean;
   readonly panes: WorkbenchPanes;
 }) {
   const storyWordCount = manuscript === undefined ? undefined : countCreativeWords(manuscript);
-  return <header className="oh-story-workspace-toolbar">
-    <div className="oh-story-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="story" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
+  return <header className="oh-workbench-toolbar oh-story-workspace-toolbar">
+    <div className="oh-toolbar-lead oh-story-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="story" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
     <div className="oh-story-workspace-meta">{storyWordCount !== undefined && <span className="oh-story-workspace-words">{storyWordCount.toLocaleString("zh-Hans-CN")} 字</span>}</div>
-    <div className="oh-story-workspace-actions">
-      {hasFiles && <button type="button" className="oh-story-files-toggle" aria-label={storyDirectoryOpen ? "收起项目目录" : "展开项目目录"} title={storyDirectoryOpen ? "收起目录" : "展开目录"} aria-expanded={storyDirectoryOpen} onClick={toggleStoryDirectory}><SidebarIcon size={15} /><span>目录</span></button>}
-      <button type="button" className="oh-story-chat-toggle" aria-label={storyChatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={storyChatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={storyChatOpen} onClick={toggleStoryChat}><PanelRightIcon size={15} /><span>对话</span></button>
+    <div className="oh-toolbar-actions oh-story-workspace-actions">
+      {hasFiles && <WorkbenchTooltip label={treeOpen ? "收起目录" : "展开目录"}><button type="button" className="oh-toolbar-fold oh-story-files-toggle" aria-label={treeOpen ? "收起项目目录" : "展开项目目录"} aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>目录</span></button></WorkbenchTooltip>}
+      <WorkbenchTooltip label={storyChatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className="oh-toolbar-fold oh-story-chat-toggle" aria-label={storyChatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={storyChatOpen} onClick={toggleStoryChat}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip>
       <button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" title="刷新" onClick={onRefresh}><RefreshIcon /></button>
       <button type="button" className="oh-workbench-icon-btn oh-workbench-collapse" aria-label="收起创作工作台" title="收起创作工作台" onClick={onCollapse}><CloseIcon /></button>
     </div>

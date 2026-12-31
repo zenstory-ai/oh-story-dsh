@@ -9,7 +9,7 @@ const source = (name: string): string => readFileSync(new URL(`../src/client/${n
 /** The stylesheet without comments and with whitespace collapsed, so selectors compare as written. */
 const css = (name: string): string => source(name).replace(/\/\*[\s\S]*?\*\//gu, "").replace(/\s+/gu, " ");
 
-const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "welcome-guide.css", "media-services.css"];
+const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "workbench-layout.css", "welcome-guide.css", "media-services.css", "tool-card.css", "drama-generate.css"];
 
 /** Every declaration block whose selector list contains `selector` exactly, joined. */
 function declarations(sheet: string, selector: string): string {
@@ -85,17 +85,24 @@ describe("workbench stylesheet contracts", () => {
     expect(switcher).toContain("position: sticky");
     expect(switcher).toMatch(/background: linear-gradient\(var\(--os-surface-subtle\), var\(--os-surface-subtle\)\), var\(--os-bg\)/u);
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher \{[^}]*position: absolute/u);
-    expect(declarations(sheet, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
-    for (const workbench of ["story", "video", "game"]) {
-      expect(declarations(sheet, `[data-oh-story-scroller][data-oh-story-workbench="${workbench}"][data-oh-story-layout="compact"][data-oh-studio-pane="chat"] [data-oh-story-chat-flow]`)).toMatch(/padding-top: \d+px/u);
-    }
+    const layout = css("workbench-layout.css");
+    expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
+    expect(declarations(layout, '[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] [data-oh-story-chat-flow]')).toMatch(/padding-top: \d+px/u);
   });
 
   it("leaves the Chat transcript scrollable in every game and video layout", () => {
     // The scrollport is also the transcript's: clipping it takes the message history away.
-    for (const workbench of ["game", "video"]) {
-      expect(css("plugin.css")).not.toMatch(new RegExp(`\\[data-oh-story-workbench="${workbench}"\\][^{ ]*\\[data-oh-story-open\\] \\{[^}]*overflow: hidden`, "u"));
-    }
+    const clipped = [...`${css("plugin.css")} ${css("workbench-layout.css")}`.matchAll(/([^{}]+)\{([^{}]*overflow: hidden[^{}]*)\}/gu)]
+      .map((match) => (match[1] ?? "").trim()).filter((selector) => selector.startsWith("[data-oh-story-scroller]") && !/\] [.>[]/u.test(selector.replaceAll(", ", ",")));
+    expect(clipped).toEqual(['[data-oh-story-scroller]:is([data-oh-story-workbench="story"], [data-oh-story-workbench="drama"])[data-oh-panes="studio"]']);
+  });
+
+  it("folds toolbar buttons to icons before a toolbar takes a second row", () => {
+    const sheet = css("workbench-layout.css");
+    expect(sheet).toContain("@container oh-toolbar (max-width: 640px) { .oh-toolbar-fold > span { display: none; }");
+    expect(declarations(sheet, ".oh-workbench-toolbar")).not.toContain("flex-wrap");
+    expect(sheet).toContain('[data-oh-story-layout="compact"] .oh-workbench-toolbar:not(.oh-story-workspace-toolbar) { flex-wrap: wrap; }');
+    expect(declarations(sheet, ".oh-toolbar-picker")).toContain("min-width: 48px");
   });
 
   it("keeps the retained discussion inside the Chat column, above the Composer", () => {
@@ -305,10 +312,8 @@ describe("workbench stylesheet contracts", () => {
       expect(declarations(pluginSheet, selector)).toContain("var(--dsw-radius-md, 12px)");
     }
 
-    // Novel Plan A collapsible Chat + row 2 placement for tree & editor
-    expect(declarations(pluginSheet, '[data-oh-story-scroller][data-oh-story-workbench="story"][data-oh-story-chat="closed"][data-oh-story-open]')).toContain("--oh-story-chat-width: 0px");
-    expect(declarations(pluginSheet, '[data-workbench="story"] > .oh-story-tree')).toContain("grid-row: 2");
-    expect(declarations(pluginSheet, '[data-workbench="story"] > .oh-story-editor')).toContain("grid-row: 2");
+    // Row 2 placement for tree & editor
+    expect(css("workbench-layout.css")).toMatch(/> :is\(\.oh-story-tree, \.oh-story-editor\) \{ grid-row: 2;/u);
   });
 
   it("enforces novice UX polish contracts: single-chevron selects, calm dividers, Novel empty hero, symmetrical toggles, and mobile timeline scroll", () => {
@@ -331,8 +336,7 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(pluginSheet, ".oh-story-editor > header[hidden]")).toContain("display: none");
     expect(declarations(pluginSheet, ".oh-story-production-bar")).toContain("color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent)");
 
-    // Empty Novel & Game single-CTA states + collapsed sidebar column
-    expect(declarations(pluginSheet, '[data-oh-story-scroller][data-oh-story-workbench="story"][data-empty-story="true"]:not([data-oh-story-layout="compact"])[data-oh-story-open]')).toContain("--oh-story-files-width: 0px");
+    // Empty Novel & Game single-CTA states
     expect(declarations(pluginSheet, ".oh-story-create-empty")).toContain("align-items: center");
     expect(declarations(pluginSheet, ".oh-game-create-empty")).toContain("align-items: center");
     expect(declarations(pluginSheet, ".oh-story-create-primary")).toContain("var(--os-accent-solid)");

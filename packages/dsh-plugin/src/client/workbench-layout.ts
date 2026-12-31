@@ -2,8 +2,9 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "reac
 import { composerSeatOf, findSessionSlot, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
 import { creativeRelativePath, workbenchModeForPath, type FileMutationActivity, type WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
-import { trackLauncherSeam } from "./workbench-launcher.js";
-import type { WorkbenchStore } from "./workbench-memory.js";
+import type { ColumnLayout, WorkbenchColumns } from "./workbench-columns.js";
+import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
+import { compactPaneOf, showCompactPane } from "./workbench-panes.js";
 
 /** Finds, and tags for the plugin's stylesheets, the DSH Session slot the workbench is portalled into. */
 export function useWorkbenchSeat(sessionId: string): { readonly marker: RefObject<HTMLSpanElement | null>; readonly target: HTMLElement | undefined } {
@@ -72,28 +73,41 @@ export function useWorkbenchSeat(sessionId: string): { readonly marker: RefObjec
 
 /** Attributes the bridge writes on DSH's scrollport while the workbench is open; all removed on close. */
 const SCROLLER_LAYOUT_DATASET = [
-  "ohStoryLayout", "ohStoryWorkbench", "ohStudioPane", "ohGameChat", "ohVideoChat",
-  "ohDramaChat", "ohDramaFiles", "ohStoryChat", "ohStoryFiles", "ohStorySidebar", "emptyStory"
+  "ohStoryLayout", "ohStoryWorkbench", "ohPanes", "ohStoryTree"
 ] as const;
 
-/** Publishes the open workbench's layout on DSH's scrollport and reports whether it is compact. */
-export function useWorkbenchLayout({ target, open, workbench, workspace, activities, useStore }: {
+const PINNED_TOOLBAR = ":is(.oh-story-workspace-toolbar, .oh-drama-workspace-toolbar)";
+
+function typingInWorkbench(doc: Document): boolean {
+  const active = doc.activeElement;
+  return active !== null && active.matches("textarea, input, [contenteditable]") && active.closest(".oh-story-split-surface") !== null;
+}
+
+/** DSH moves its columns for longer than one frame after the window changes. */
+const WINDOW_RESIZE_SETTLES_MS = 500;
+
+export interface WorkbenchLayout extends Pick<ColumnLayout, "compact" | "drawer"> {
+  readonly columns: WorkbenchColumns;
+}
+
+/** Publishes the open workbench's layout on DSH's scrollport and reports what does not fit side by side. */
+export function useWorkbenchLayout({ target, open, workbench, workspace, activities, columns, useStore, actions }: {
   readonly target: HTMLElement | undefined;
   readonly open: boolean;
   readonly workbench: WorkbenchMode;
   readonly workspace: WorkspacePayload | undefined;
   readonly activities: readonly FileMutationActivity[];
+  readonly columns: WorkbenchColumns;
   readonly useStore: WorkbenchStore;
-}): boolean {
-  const gamePane = useStore((memory) => memory.gamePane);
+  readonly actions: WorkbenchActions;
+}): WorkbenchLayout {
+  const studioPane = useStore((memory) => compactPaneOf(memory, workbench));
   const gameChatOpen = useStore((memory) => memory.gameChatOpen);
   const videoChatOpen = useStore((memory) => memory.videoChatOpen);
-  const videoPane = useStore((memory) => memory.videoPane);
   const dramaChatOpen = useStore((memory) => memory.dramaChatOpen);
   const dramaFilesOpen = useStore((memory) => memory.dramaFilesOpen);
-  const storyPane = useStore((memory) => memory.storyPane);
   const storyChatOpen = useStore((memory) => memory.storyChatOpen);
-  const storyFilesOpen = useStore((memory) => memory.storyFilesOpen);
+  const treeDrawerOpen = useStore((memory) => memory.treeDrawerOpen);
   const storySidebarCollapsed = useStore((memory) => memory.storySidebarCollapsed);
   const hasMissingStoryBuffer = useStore((memory) => Object.entries(memory.buffers).some(
     ([path, entry]) => entry.missing === true && workbenchModeForPath(path) === "story"
@@ -107,13 +121,18 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
     })) return false;
     return !hasMissingStoryBuffer;
   }, [activities, hasMissingStoryBuffer, workbench, workspace?.cwd, workspace?.files]);
-  const [compactLayout, setCompactLayout] = useState(false);
+  const [fit, setFit] = useState<Pick<ColumnLayout, "compact" | "drawer">>({ compact: false, drawer: false });
+  /** The last fit published on this scrollport; opening the workbench in a narrow place is not a change. */
+  const published = useRef<{ readonly scroller: Element; readonly compact: boolean }>(undefined);
+  const windowResizedAt = useRef(Number.NEGATIVE_INFINITY);
+  /** The workbench whose studio made way for Chat, to be shown again when the room returns. */
+  const showedChatFor = useRef<WorkbenchMode>(undefined);
   useLayoutEffect(() => {
     const scroller = target?.parentElement;
     if (scroller === undefined || scroller === null) return;
     if (!open) {
-      setCompactLayout(false);
-      return trackLauncherSeam(scroller);
+      published.current = undefined;
+      return;
     }
     scroller.setAttribute(OWNED.open, "");
     const tagged = new Set<Element>();
@@ -145,20 +164,32 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
       if (parkedAtTail()) parked = true;
       else if (performance.now() - drivenAt < 400) parked = false;
     };
+    const publishWidths = (): void => {
+      const { tree, chat } = columns.get();
+      scroller.style.setProperty("--oh-story-files-width", `${String(tree?.width ?? 0)}px`);
+      scroller.style.setProperty("--oh-story-chat-width", `${String(chat?.width ?? 0)}px`);
+    };
+    const followFit = (host: HTMLElement, compact: boolean, chatOpen: boolean): void => {
+      const before = published.current?.scroller === host ? published.current : undefined;
+      published.current = { scroller: host, compact };
+      if (before === undefined) return;
+      if (compact && !before.compact) {
+        const bySidebar = performance.now() - windowResizedAt.current > WINDOW_RESIZE_SETTLES_MS;
+        if (bySidebar && chatOpen && studioPane === "studio" && !typingInWorkbench(host.ownerDocument)) {
+          showedChatFor.current = workbench;
+          showCompactPane(actions, workbench, "chat");
+        }
+      } else if (!compact && before.compact && showedChatFor.current !== undefined) {
+        showCompactPane(actions, showedChatFor.current, "studio");
+        showedChatFor.current = undefined;
+      }
+    };
     const publishLayout = (): void => {
       scroller.style.setProperty("--oh-story-scroll-height", `${String(scroller.clientHeight)}px`);
-      const dramaToolbarHeight = scroller.querySelector(".oh-drama-workspace-toolbar")?.getBoundingClientRect().height;
-      if (dramaToolbarHeight !== undefined && dramaToolbarHeight > 0) {
-        scroller.style.setProperty("--oh-drama-toolbar-height", `${String(Math.ceil(dramaToolbarHeight))}px`);
-      } else {
-        scroller.style.removeProperty("--oh-drama-toolbar-height");
-      }
-      const storyToolbarHeight = scroller.querySelector(".oh-story-workspace-toolbar")?.getBoundingClientRect().height;
-      if (storyToolbarHeight !== undefined && storyToolbarHeight > 0) {
-        scroller.style.setProperty("--oh-story-toolbar-height", `${String(Math.ceil(storyToolbarHeight))}px`);
-      } else {
-        scroller.style.removeProperty("--oh-story-toolbar-height");
-      }
+      // Drama's toolbar can take two rows; game and video lay theirs out inside their own studio.
+      const toolbarHeight = scroller.querySelector(PINNED_TOOLBAR)?.getBoundingClientRect().height ?? 0;
+      if (toolbarHeight > 0) scroller.style.setProperty("--oh-workbench-toolbar-height", `${String(Math.ceil(toolbarHeight))}px`);
+      else scroller.style.removeProperty("--oh-workbench-toolbar-height");
       // Publish the seat's measured height beside DSH's own composer-height variable
       // rather than over it, so writing a variable DSH also owns can never turn into a
       // resize duel. DSH 0.1.2 grew the seat with the streaming Todo panel while
@@ -172,22 +203,17 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
       if (seatHeight > 0) scroller.style.setProperty("--oh-story-composer-height", `${String(seatHeight)}px`);
       else scroller.style.removeProperty("--oh-story-composer-height");
       scroller.dataset.ohStoryWorkbench = workbench;
-      scroller.dataset.ohGameChat = gameChatOpen ? "open" : "closed";
-      scroller.dataset.ohVideoChat = videoChatOpen ? "open" : "closed";
-      scroller.dataset.ohDramaChat = dramaChatOpen ? "open" : "closed";
-      scroller.dataset.ohDramaFiles = dramaFilesOpen ? "open" : "closed";
-      scroller.dataset.ohStoryChat = storyChatOpen ? "open" : "closed";
-      scroller.dataset.ohStoryFiles = storyFilesOpen ? "open" : "closed";
-      scroller.dataset.ohStorySidebar = storySidebarCollapsed ? "collapsed" : "open";
-      if (storyEmpty) scroller.dataset.emptyStory = "true";
-      else delete scroller.dataset.emptyStory;
-      const studioPane = workbench === "video" ? videoPane : workbench === "story" ? storyPane : gamePane;
-      scroller.dataset.ohStudioPane = studioPane;
-      const compactAt = workbench === "game" || workbench === "video" ? 720 : 620;
-      const mediumAt = workbench === "game" || workbench === "video" ? 960 : 900;
-      const layout = scroller.clientWidth < compactAt ? "compact" : scroller.clientWidth < mediumAt ? "medium" : "wide";
-      if (scroller.dataset.ohStoryLayout !== layout) scroller.dataset.ohStoryLayout = layout;
-      setCompactLayout((current) => current === (layout === "compact") ? current : layout === "compact");
+      const chatOpen = { story: storyChatOpen, drama: dramaChatOpen, game: gameChatOpen, video: videoChatOpen }[workbench];
+      const treeColumn = workbench === "story" ? !storyEmpty && !storySidebarCollapsed : workbench === "drama" && dramaFilesOpen;
+      const width = scroller.clientWidth;
+      const { compact, drawer } = columns.arrange({ width, workbench, treeOpen: treeColumn, chatOpen });
+      publishWidths();
+      scroller.dataset.ohStoryLayout = compact ? "compact" : width < (workbench === "game" || workbench === "video" ? 960 : 900) ? "medium" : "wide";
+      scroller.dataset.ohPanes = compact ? studioPane : chatOpen ? "both" : "studio";
+      const treeOpen = drawer ? treeDrawerOpen && !storyEmpty : treeColumn;
+      scroller.dataset.ohStoryTree = !treeOpen ? "closed" : drawer ? "drawer" : "column";
+      setFit((current) => current.compact === compact && current.drawer === drawer ? current : { compact, drawer });
+      followFit(scroller, compact, chatOpen);
       if (parked) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
     };
     const observer = new ResizeObserver(publishLayout);
@@ -202,15 +228,16 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
       tag(flow, OWNED.chatFlow);
       const seat = composerSeatOf(scroller);
       tag(seat, OWNED.composer);
-      const dramaToolbar = scroller.querySelector(".oh-drama-workspace-toolbar");
-      const storyToolbar = scroller.querySelector(".oh-story-workspace-toolbar");
-      for (const pane of [seat, flow, dramaToolbar, storyToolbar]) {
+      for (const pane of [seat, flow, scroller.querySelector(PINNED_TOOLBAR)]) {
         if (pane === null || observed.has(pane)) continue;
         observed.add(pane);
         observer.observe(pane);
       }
     };
+    const markWindowResized = (): void => { windowResizedAt.current = performance.now(); };
+    globalThis.addEventListener("resize", markWindowResized);
     publishLayout();
+    const stopWidths = columns.subscribe(publishWidths);
     scroller.addEventListener("scroll", trackParked, { passive: true });
     for (const driven of ["wheel", "touchmove", "pointerdown", "keydown"]) {
       scroller.addEventListener(driven, markDriven, { passive: true });
@@ -228,6 +255,8 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
     panes.observe(scroller, { childList: true, subtree: true });
     return () => {
       panes.disconnect();
+      stopWidths();
+      globalThis.removeEventListener("resize", markWindowResized);
       scroller.removeEventListener("scroll", trackParked);
       for (const driven of ["wheel", "touchmove", "pointerdown", "keydown"]) {
         scroller.removeEventListener(driven, markDriven);
@@ -240,11 +269,12 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
         element.removeAttribute(OWNED.chatFlow);
       }
       scroller.style.removeProperty("--oh-story-scroll-height");
-      scroller.style.removeProperty("--oh-drama-toolbar-height");
-      scroller.style.removeProperty("--oh-story-toolbar-height");
+      scroller.style.removeProperty("--oh-workbench-toolbar-height");
       scroller.style.removeProperty("--oh-story-composer-height");
+      scroller.style.removeProperty("--oh-story-files-width");
+      scroller.style.removeProperty("--oh-story-chat-width");
       for (const key of SCROLLER_LAYOUT_DATASET) delete scroller.dataset[key];
     };
-  }, [dramaChatOpen, dramaFilesOpen, gameChatOpen, gamePane, open, storyChatOpen, storyEmpty, storyFilesOpen, storyPane, storySidebarCollapsed, target, videoChatOpen, videoPane, workbench]);
-  return compactLayout;
+  }, [actions, columns, dramaChatOpen, dramaFilesOpen, gameChatOpen, open, storyChatOpen, storyEmpty, storySidebarCollapsed, studioPane, target, treeDrawerOpen, videoChatOpen, workbench]);
+  return useMemo(() => ({ ...fit, columns }), [columns, fit]);
 }

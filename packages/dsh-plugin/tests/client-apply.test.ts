@@ -68,7 +68,7 @@ describe("browser entry", () => {
 
     page.answer(true);
     expect(page.registered()).toEqual([
-      "conversation.hero.frame", "oh-story.workspace", "plugins.bundle.config:@oh-story/dsh", "shell.overlay", ...toolCards
+      "conversation.hero.frame", "conversation.session.header.utilities", "oh-story.workspace", "plugins.bundle.config:@oh-story/dsh", "shell.overlay", ...toolCards
     ]);
     page.answer(false);
     expect(page.registered()).toEqual(toolCards);

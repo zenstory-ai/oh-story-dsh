@@ -93,9 +93,9 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`Official Composer did not remain fixed while Chat scrolled: ${JSON.stringify(composerScroll)}`);
   }
   // DSH's navigation/sidebar width differs by platform and font metrics.
-  // Calibrate the browser until the conversation center itself reaches
-  // roughly its documented 640 px minimum instead of guessing a viewport.
-  let narrowViewportWidth = 842;
+  // Calibrate the browser until the conversation center itself is just wide
+  // enough for the work beside Chat (720px) instead of guessing a viewport.
+  let narrowViewportWidth = 942;
   let narrowScroller = { clientWidth: 0, scrollWidth: 0 };
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await resizeTo(page, { width: narrowViewportWidth, height: 900 });
@@ -103,9 +103,12 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth
     }));
-    if (narrowScroller.clientWidth >= 620) break;
-    narrowViewportWidth += 640 - narrowScroller.clientWidth;
+    if (narrowScroller.clientWidth >= 720 && narrowScroller.clientWidth < 860) break;
+    narrowViewportWidth += 740 - narrowScroller.clientWidth;
   }
+  // Three columns no longer fit: the tree is a drawer over the document.
+  const narrowTreeColumn = await page.locator(".oh-story-tree").boundingBox();
+  await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();
   const narrowTree = await page.locator(".oh-story-tree").boundingBox();
   const narrowEditor = await page.locator(".oh-story-editor").boundingBox();
   const narrowChat = await chatLocator.boundingBox();
@@ -113,12 +116,12 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     clientWidth: element.clientWidth,
     scrollWidth: element.scrollWidth
   }));
-  if (narrowTree === null || narrowEditor === null || narrowChat === null
-    || narrowScroller.clientWidth < 620
+  if (narrowTreeColumn !== null || narrowTree === null || narrowEditor === null || narrowChat === null
+    || narrowScroller.clientWidth < 720
     || await scrollerLocator.getAttribute("data-oh-story-layout") !== "medium"
     || narrowWorkbench.scrollWidth > narrowWorkbench.clientWidth + 1
-    || narrowTree.width < 100 || narrowEditor.width < 200 || narrowChat.width < 240) {
-    throw new Error(`Workbench overflowed the minimum DSH center width: ${JSON.stringify({ narrowViewportWidth, narrowScroller, narrowWorkbench, narrowTree, narrowEditor, narrowChat })}`);
+    || narrowTree.width < 180 || narrowEditor.width < 319 || narrowChat.width < 359) {
+    throw new Error(`Workbench overflowed the minimum DSH center width: ${JSON.stringify({ narrowViewportWidth, narrowScroller, narrowWorkbench, narrowTreeColumn, narrowTree, narrowEditor, narrowChat })}`);
   }
   await assertChatAnchorContract(page, chatLocator, scrollerLocator, composerLocator, "medium");
   await openGroup(page, "剧集");
@@ -127,6 +130,10 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await selectFile(page, compactPath);
   await page.getByRole("article", { name: `${compactPath} 渲染预览` }).waitFor({ state: "visible", timeout: 10_000 });
   await resizeTo(page, { width: 500, height: 900 });
+  // A narrower window keeps the document; 对话 gives Chat the whole surface.
+  const dramaCompactSwitch = page.getByRole("group", { name: "窄屏短剧工作台" });
+  await dramaCompactSwitch.getByRole("button", { name: "对话", exact: true }).click();
+  await composerLocator.waitFor({ state: "visible", timeout: 10_000 });
   const compactScroller = await scrollerLocator.evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }));
   const compactChatBoxes = await Promise.all([
     chatLocator.boundingBox(), composerLocator.boundingBox(),
@@ -144,8 +151,9 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`500px Chat mode did not give the native conversation the compact surface: ${JSON.stringify({ compactScroller, compactChatBoxes, compactEditorWhileChatOpen, compactTreeWhileChatOpen, pageOverflow })}`);
   }
   await assertChatAnchorContract(page, chatLocator, scrollerLocator, composerLocator, "compact");
-  await page.getByRole("button", { name: "收起原生 Chat", exact: true }).click();
+  await dramaCompactSwitch.getByRole("button", { name: "制作", exact: true }).click();
   await page.locator(".oh-story-editor").waitFor({ state: "visible", timeout: 10_000 });
+  await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();
   const compactFileTextWidth = await page.locator(`button[data-file-path=${JSON.stringify(compactPath)}]`).evaluate((element) => {
     const style = getComputedStyle(element);
     return element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);

@@ -122,6 +122,15 @@ export function ChevronUpIcon({ size = 14, className }: WorkbenchIconProps) {
   </IconBase>;
 }
 
+/** Details about the current item. */
+export function InfoIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <circle cx="8" cy="8" r="5.75" />
+    <path d="M8 7.5v3.25" />
+    <path d="M8 5.25v.01" />
+  </IconBase>;
+}
+
 /** Rightward chevron for drill-in rows and collapsed disclosures. */
 export function ChevronRightIcon({ size = 14, className }: WorkbenchIconProps) {
   return <IconBase size={size} stroke={REGULAR_STROKE} className={className}>
