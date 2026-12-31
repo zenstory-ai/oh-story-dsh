@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import { useAgentWrites } from "./agent-follow.js";
 import { childWorking, isLiveRun, useMediaRuns } from "./background-work.js";
@@ -7,14 +7,14 @@ import { useClientRuntime } from "./client-runtime.js";
 import { CreativeWorkbench } from "./creative-workbench.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
 import { sessionLastOpened } from "./last-opened.js";
-import { keepUnsavedSetting } from "./media-setting-editor.js";
+import { holdsUnsavedSetting, keepUnsavedSetting } from "./media-setting-editor.js";
 import { productionQueueFromInbox } from "./production-runtime.js";
 import { useWorkbenchOpen } from "./use-workbench-open.js";
 import { useWorkspace } from "./use-workspace.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
 import { useWorkbenchLayout, useWorkbenchSeat } from "./workbench-layout.js";
 import { useWorkbenchMemoryCache, type WorkbenchSlotProps } from "./workbench-memory.js";
-import { useBlankSessionChat } from "./workbench-panes.js";
+import { showCompactPane, useBlankSessionChat } from "./workbench-panes.js";
 import { workbenchPreferenceStorage, type WorkbenchPreference } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 
@@ -107,8 +107,15 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const { marker, target } = useWorkbenchSeat(sessionId);
   /** Closing takes 制作详情 off the page, which may hold a key that was typed and not saved. */
   const change = useCallback((preference: WorkbenchPreference): void => {
-    if (preference !== "closed" || !keepUnsavedSetting(target ?? null)) choose(preference);
-  }, [choose, target]);
+    const panel = target ?? null;
+    if (preference === "closed" && holdsUnsavedSetting(panel)) {
+      // In a narrow workbench the conversation may stand in front of the form.
+      flushSync(() => { showCompactPane(actions, workbench, "studio"); });
+      keepUnsavedSetting(panel);
+      return;
+    }
+    choose(preference);
+  }, [actions, choose, target, workbench]);
   const { workbenchToggle } = runtime;
   useLayoutEffect(() => {
     // Without creative work there is nothing to open, unless the workspace could not be read. A

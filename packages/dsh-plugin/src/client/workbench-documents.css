@@ -55,7 +55,9 @@
 .oh-story-document-panel > .oh-story-markdown { padding: clamp(24px, 6%, 48px) clamp(24px, 6%, 48px) 64px; }
 
 /* A version question or its answer, between the header and the text. */
+.oh-document-notices { flex: none; display: flex; flex-direction: column; }
 .oh-story-editor > .oh-notice,
+.oh-document-notices > .oh-notice,
 .oh-game-document-notices > .oh-notice { flex: none; margin: 8px 12px; }
 /* The page scrolls under these: a question or a failed save stays in view, and nothing above it moves when it comes up.
    In a short window 对比两版 covers the document's header rather than going under it, where nothing brings it back. */

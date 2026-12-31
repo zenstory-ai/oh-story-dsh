@@ -377,7 +377,9 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   const conflictEditor = documentEditor(page, chapterPath);
   await conflictEditor.waitFor({ state: "visible", timeout: 10_000 });
   if (await conflictEditor.inputValue() !== chapter.content) throw new Error("Editor did not reconcile the authoritative restored file.");
-  await conflictEditor.fill(`${chapter.content}\n<!-- local conflict draft -->\n`);
+  await conflictEditor.fill(`${chapter.content}\n${"雨一直下。\n".repeat(80)}<!-- local conflict draft -->`);
+  await conflictEditor.press("ControlOrMeta+End");
+  await conflictEditor.press("Enter");
   const conflictBaseResponse = await dshFetch(chapterUrl);
   const conflictBase = await conflictBaseResponse.json() as { readonly content?: string; readonly version?: string };
   if (!conflictBaseResponse.ok || conflictBase.content === undefined || conflictBase.version === undefined) throw new Error("Could not prepare browser conflict fixture.");
@@ -389,9 +391,13 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   });
   const external = await externalResponse.json() as { readonly version?: string };
   if (!externalResponse.ok || external.version === undefined) throw new Error("Could not stage the external browser conflict.");
-  await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
+  // Pressed without taking the cursor out of the text, as when the change comes from the Agent.
+  await page.getByRole("button", { name: "刷新项目文件", exact: true }).evaluate((button: HTMLElement) => { button.click(); });
   const conflictAlert = page.getByRole("alert").filter({ hasText: `「${documentTitle(chapterPath)}」刚被改过` });
   await conflictAlert.waitFor({ state: "visible", timeout: 10_000 });
+  await assertElementFocused(conflictEditor, "The question about two versions took the cursor out of the text.");
+  const hiddenBelow = await conflictEditor.evaluate((box) => box.scrollHeight - Number.parseFloat(getComputedStyle(box).paddingBottom) - box.scrollTop - box.clientHeight);
+  if (hiddenBelow > 1) throw new Error(`The question about two versions pushed the line being written ${String(hiddenBelow)}px out of view.`);
   await selectFile(page, "大纲/细纲_第001章.md");
   if (await page.getByRole("alert").count() !== 0) throw new Error("A file conflict leaked into a different editor tab.");
   await selectFile(page, chapterPath);
