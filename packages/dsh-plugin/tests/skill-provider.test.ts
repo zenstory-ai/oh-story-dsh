@@ -66,12 +66,16 @@ describe("rules the plugin adds where the pinned Skills leave a gap", () => {
 
   it("takes over a manuscript through story-import, keeps the author's names, and says what the 小说 view lists", async () => {
     const skills = await publishedSkills(createOhStorySkillProvider(skillRoot));
-    expect(skills.get("story")).toMatch(/作者已有写好、但没放进 正文\/ 的稿子[^；]*先 story-import，不用 story-setup 代替/u);
-    expect(skills.get("story-setup")).toContain("（包括散在工作区里、没放进 正文/ 的 txt、md 章节）直接转 story-import 导入");
+    expect(skills.get("story")).toMatch(/作者已有写好、但没放进 正文\/ 或 正文\.md 的稿子[^；]*先 story-import，不用 story-setup 代替/u);
+    // Only loose chapters go straight to an import, which builds a second project; a book in place is asked about.
+    const setup = skills.get("story-setup")!.replace(/\n +/gu, "");
+    expect(setup).toContain("没有 追踪/ 的，建议用story-import 导入。这两种只提建议，作者同意再做。短篇本来就没有 追踪/，不用导入。");
+    expect(setup.match(/[^。]*直接转 story-import[^。]*。/gu)).toEqual(["散在工作区里、没放进 正文/ 或 正文.md 的 txt、md 章节，直接转 story-import 导入。"]);
     for (const name of ["story-import", "story-long-write"]) {
       expect(skills.get(name), name).toContain("Keep the author's chapter titles and headings; ask before renaming existing chapter files.");
     }
-    expect(skills.get("story-import")).toContain("Leave the author's own files unchanged, and tell the author that the 小说 view shows the copies in 正文/");
+    expect(skills.get("story-import")).toContain("Leave the author's own files unchanged, and tell the author that the 小说 view shows the copies in 正文/ (正文.md for a short story), that a long book's copies are listed as 第001章, 第002章 … while titles and headings stay as written");
+    await expect(readFile(resolve(skillRoot, "story-import/references/structure-mapping-long.md"), "utf8")).resolves.toContain("`正文/第{三位补零}章_{章名}.md`");
     for (const name of ["story", "story-setup"]) {
       const listed = /The 小说 view lists a book's own folders \(([^)]+) …\) or a short story's ([^ ]+), ([^ ]+) and ([^ ]+\.md)\. .*never read plugin code to find this out\./u.exec(skills.get(name) ?? "");
       expect(listed, name).not.toBeNull();
