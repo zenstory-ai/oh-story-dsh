@@ -1157,8 +1157,8 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 .oh-story-asset-card h3 { margin: 4px 2px 2px; color: var(--os-fg); font-size: 13px; font-weight: 500; line-height: 1.4; }
 .oh-story-shot-card > p,
 .oh-story-task-board article > p { margin: 0 2px; color: var(--os-muted); font-size: 12px; }
-.oh-story-shot-card dl { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 6px; margin: 8px 2px; font-size: 12px; }
-.oh-story-shot-card dt { width: 18px; height: 18px; border-radius: var(--dsw-radius-xs); color: var(--os-accent-text); background: var(--os-accent-soft); font-size: 12px; line-height: 18px; text-align: center; }
+.oh-story-shot-card dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 6px; margin: 8px 2px; font-size: 12px; }
+.oh-story-shot-card dt { min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 3px; border-radius: var(--dsw-radius-xs); color: var(--os-accent-text); background: var(--os-accent-soft); font-size: 12px; line-height: 18px; text-align: center; }
 .oh-story-shot-card dd { min-width: 0; margin: 0; color: var(--os-fg2); overflow-wrap: anywhere; }
 .oh-story-shot-status,
 .oh-story-reference-links { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 2px 0; }
@@ -1564,8 +1564,9 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 .oh-drama-overview-eyebrow { color: var(--os-muted); font: 500 12px/1.3 var(--ds-font-family-code); letter-spacing: .08em; }
 .oh-drama-overview-head h2 { margin: 0; color: var(--os-fg); font-size: 20px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
 .oh-drama-overview-facts { margin: 2px 0 0; color: var(--os-muted); font-size: 12px; }
-.oh-drama-overview-stages { display: flex; flex: 1; flex-direction: column; padding: 4px; border: 1px solid var(--os-border); border-radius: var(--dsw-radius-md); background: var(--os-l1); }
-.oh-story-production .oh-drama-stage-row { display: grid; width: 100%; flex: 1; grid-template-columns: 18px 72px minmax(0, 1fr) 14px; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; text-align: left; font-size: 13px; }
+/* The stage names share the width of the longest one. The outer columns include the padding of a row. */
+.oh-drama-overview-stages { display: grid; flex: 1; grid-template-columns: 28px minmax(72px, max-content) minmax(0, 1fr) 24px; grid-auto-rows: 1fr; column-gap: 8px; padding: 4px; border: 1px solid var(--os-border); border-radius: var(--dsw-radius-md); background: var(--os-l1); }
+.oh-story-production .oh-drama-stage-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 8px 10px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; text-align: left; font-size: 13px; }
 .oh-story-production .oh-drama-stage-row:hover { background: var(--os-hover); }
 .oh-drama-stage-mark { width: 9px; height: 9px; box-sizing: border-box; justify-self: center; border: 1.5px solid color-mix(in srgb, var(--os-muted) 60%, transparent); border-radius: 50%; corner-shape: round; }
 [data-state="partial"] > .oh-drama-stage-mark { border-color: var(--os-accent); }

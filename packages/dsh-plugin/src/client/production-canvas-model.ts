@@ -1,4 +1,5 @@
-import { deduplicateEpisodeAssets, type DramaDocumentTarget, type DramaEpisodeProduction } from "./drama-production.js";
+import { deduplicateEpisodeAssets, type DramaAssetKind, type DramaDocumentTarget, type DramaEpisodeProduction } from "./drama-production.js";
+import type { I18n, PlainKey } from "./i18n.js";
 import type { CanvasPoint } from "./production-runtime.js";
 
 export type ProductionCanvasNodeKind = "story" | "asset" | "shot";
@@ -32,7 +33,6 @@ export interface ProductionCanvasEdge {
   readonly from: string;
   readonly to: string;
   readonly kind: ProductionCanvasEdgeKind;
-  readonly label: string;
 }
 
 const STORY_SIZE = { width: 260, height: 210 } as const;
@@ -48,15 +48,15 @@ const GROUP_GAP = 180;
  */
 const TALL_GROUP = 2_100;
 
-const ASSET_LABEL = {
-  character: "人物参考",
-  scene: "场景参考",
-  prop: "道具参考",
-  state: "状态参考",
-  unknown: "视觉设定"
-} as const;
+const ASSET_LABEL: Readonly<Record<DramaAssetKind, PlainKey>> = {
+  character: "drama.asset.character.reference",
+  scene: "drama.asset.location.reference",
+  prop: "drama.asset.prop.reference",
+  state: "drama.asset.state.reference",
+  unknown: "shared.file.visualDesign"
+};
 
-export function productionCanvasNodes(production: DramaEpisodeProduction, documents: Readonly<Record<string, string>> = {}): ProductionCanvasNode[] {
+export function productionCanvasNodes({ t, plural }: I18n, production: DramaEpisodeProduction, documents: Readonly<Record<string, string>> = {}): ProductionCanvasNode[] {
   const screenplayPath = `${production.episodeDirectory}/剧本.md`;
   const documentScenes = screenplayScenes(screenplayPath, documents[screenplayPath]);
   const sceneIds = unique([...documentScenes.map((scene) => scene.id), ...production.shots.flatMap((shot) => shot.sceneIds.length > 0
@@ -69,10 +69,10 @@ export function productionCanvasNodes(production: DramaEpisodeProduction, docume
     const excerpt = documentScene ?? storyExcerpt(target, documents);
     return {
       id,
-      title: excerpt?.title.replace(/^[A-Z0-9]+-SC\d+\s*[·｜|]?\s*/iu, "") || `场次 ${String(index + 1)}`,
+      title: excerpt?.title.replace(/^[A-Z0-9]+-SC\d+\s*[·｜|]?\s*/iu, "") || t("drama.canvas.scene.title", { number: index + 1 }),
       kind: "story" as const,
-      eyebrow: "剧本场次",
-      description: excerpt?.body ?? (related.length === 0 ? undefined : `延展为 ${String(related.length)} 个镜头`),
+      eyebrow: t("drama.canvas.scene"),
+      description: excerpt?.body ?? (related.length === 0 ? undefined : plural("drama.canvas.scene.shots", related.length)),
       target
     };
   });
@@ -99,13 +99,15 @@ export function productionCanvasNodes(production: DramaEpisodeProduction, docume
   const assets = assetSources.map((asset) => ({
     ...asset,
     kind: "asset" as const,
-    eyebrow: ASSET_LABEL[asset.kind]
+    eyebrow: t(ASSET_LABEL[asset.kind])
   }));
   const shots = production.shots.map((shot, index) => ({
     id: shot.id,
     title: shot.title,
     kind: "shot" as const,
-    eyebrow: `${String(index + 1).padStart(2, "0")} · 镜头${shot.durationSeconds === undefined ? "" : ` · ${String(shot.durationSeconds)}s`}`,
+    eyebrow: shot.durationSeconds === undefined
+      ? t("drama.canvas.shot", { number: twoDigits(index + 1) })
+      : t("drama.canvas.shot.timed", { number: twoDigits(index + 1), seconds: shot.durationSeconds }),
     description: shot.purpose ?? shot.shotSpec ?? shot.start,
     prompt: shot.keyframePrompt,
     videoPrompt: shot.group?.prompt ?? shot.motion?.prompt,
@@ -128,24 +130,23 @@ export function productionCanvasNodes(production: DramaEpisodeProduction, docume
   const shotLayout = layoutGrid(shots.length, shotOrigin, SHOT_SIZE, gridColumns(shots.length, SHOT_SIZE, 3));
 
   return [
-    ...story.map((node, index) => ({ ...node, mark: `场 ${String(index + 1).padStart(2, "0")}`, initial: storyLayout[index]!, ...STORY_SIZE })),
+    ...story.map((node, index) => ({ ...node, mark: t("drama.canvas.scene.mark", { number: twoDigits(index + 1) }), initial: storyLayout[index]!, ...STORY_SIZE })),
     ...assets.map((node, index) => ({ ...node, mark: node.title, initial: assetLayout[index]!, ...ASSET_SIZE })),
-    ...shots.map((node, index) => ({ ...node, mark: `镜 ${String(index + 1).padStart(2, "0")}`, initial: shotLayout[index]!, ...SHOT_SIZE }))
+    ...shots.map((node, index) => ({ ...node, mark: t("drama.shot.number", { number: twoDigits(index + 1) }), initial: shotLayout[index]!, ...SHOT_SIZE }))
   ];
 }
 
 export function productionCanvasEdges(
   production: DramaEpisodeProduction,
-  knownNodeIds?: ReadonlySet<string>
+  nodeIds: ReadonlySet<string>
 ): ProductionCanvasEdge[] {
-  const nodeIds = knownNodeIds ?? new Set(productionCanvasNodes(production).map((node) => node.id));
   const edges: ProductionCanvasEdge[] = [];
   for (const [index, shot] of production.shots.entries()) {
     const stories = shot.sceneIds.length > 0 ? shot.sceneIds : shot.source === undefined ? [] : [shot.source];
-    for (const id of stories) if (nodeIds.has(id)) edges.push({ from: id, to: shot.id, kind: "story", label: "故事里的镜头" });
-    for (const id of shot.references) if (nodeIds.has(id)) edges.push({ from: id, to: shot.id, kind: "reference", label: "画面参考" });
+    for (const id of stories) if (nodeIds.has(id)) edges.push({ from: id, to: shot.id, kind: "story" });
+    for (const id of shot.references) if (nodeIds.has(id)) edges.push({ from: id, to: shot.id, kind: "reference" });
     const next = production.shots[index + 1];
-    if (next !== undefined) edges.push({ from: shot.id, to: next.id, kind: "sequence", label: "接着发生" });
+    if (next !== undefined) edges.push({ from: shot.id, to: next.id, kind: "sequence" });
   }
   return uniqueBy(edges, (edge) => `${edge.kind}:${edge.from}:${edge.to}`);
 }
@@ -168,6 +169,8 @@ function gridColumns(count: number, size: { readonly width: number; readonly hei
 function gridRight(points: readonly CanvasPoint[], size: { readonly width: number }, fallback: number): number {
   return points.length === 0 ? fallback : Math.max(...points.map((point) => point.x + size.width));
 }
+
+const twoDigits = (value: number): string => String(value).padStart(2, "0");
 
 function unique(values: readonly string[]): string[] {
   return [...new Set(values)];

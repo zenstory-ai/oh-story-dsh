@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { DramaAdapterModality } from "../drama-adapters.js";
 import type { DramaPreflight } from "./drama-production-view.js";
-import { GENERATION_SERVICE_NAME } from "./production-prompts.js";
+import { useI18n } from "./i18n.js";
 import { useStableCallback } from "./use-stable-callback.js";
 import { endpoint, onEscape } from "./workbench-ui.js";
 
@@ -26,19 +26,20 @@ export async function generationServiceMissing(sessionId: string, modality: Gene
 /** Renders what an order waits for beside its button. `card` tells apart cards that order the same thing. */
 export type OrderNoteFor = (key: string, card?: string) => ReactNode;
 
-/** Away from its button the note names the order (`subject`) and has a button to put it away; Escape does so anywhere. */
-export function ServiceNote({ modality, subject, trigger, onConnect, onProceed, onCancel }: {
-  readonly modality: GenerationModality;
-  readonly subject?: string | undefined;
+/** `away` from its button the note also has a button to put it away; Escape does so anywhere. */
+export function ServiceNote({ message, away, trigger, onConnect, onProceed, onCancel }: {
+  /** Which service is missing, and for which order when the note is away from its button. */
+  readonly message: string;
+  readonly away: boolean;
   /** The button that was pressed, if it is still there. */
   readonly trigger: Element | null;
   readonly onConnect: () => void;
   readonly onProceed: () => void;
   readonly onCancel: () => void;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   const before = useRef<Element | null>(null);
-  const text = `${subject === undefined ? "" : `${subject}还没发出：`}还没连接${GENERATION_SERVICE_NAME[modality]}生成服务`;
   // The pressed button was disabled while the check ran, which dropped the keyboard focus.
   useEffect(() => {
     before.current = document.activeElement;
@@ -55,13 +56,13 @@ export function ServiceNote({ modality, subject, trigger, onConnect, onProceed, 
     ref={ref}
     className="oh-drama-service-note"
     role="group"
-    aria-label={text}
+    aria-label={message}
     tabIndex={-1}
     onPointerDown={(event) => { event.stopPropagation(); }}
   >
-    <span>{text}</span>
-    <button type="button" onClick={onConnect}>去连接</button>
-    <button type="button" onClick={onProceed}>发给 AI 继续准备</button>
-    {subject !== undefined && <button type="button" onClick={cancel}>取消</button>}
+    <span>{message}</span>
+    <button type="button" onClick={onConnect}>{t("drama.service.connect")}</button>
+    <button type="button" onClick={onProceed}>{t("drama.service.proceed")}</button>
+    {away && <button type="button" onClick={cancel}>{t("shared.cancel")}</button>}
   </div>;
 }

@@ -23,6 +23,7 @@ import {
 } from "../src/client/drama-production.js";
 
 import { reconcileSequence } from "../src/client/production-runtime.js";
+import { zhI18n } from "./support/i18n.js";
 
 const episode = "剧集/EP001";
 const storyboard = `# EP001 分镜
@@ -235,7 +236,7 @@ describe("storyboard contract regressions", () => {
       [`${episode}/视觉设定.md`]: "## 人物 · 江辰\n- ID：VISUAL_CHAR_JIANGCHEN\n- 识别锚点：左眉尾旧疤。\n"
     }, episode);
     const diagnostic = production.diagnostics.find((item) => item.code === "invalid_visual_id");
-    expect(diagnostic?.message).toContain("VISUAL_CHAR_JIANGCHEN");
+    expect(zhI18n.text(diagnostic!.message)).toBe("江辰 的 “- ID：VISUAL_CHAR_JIANGCHEN” 格式无效，已回退为按标题生成的 ID；请写成 VISUAL- 加大写字母、数字或连字符。");
     expect(production.diagnostics.map((item) => item.code)).not.toContain("generated_visual_id");
   });
 });
@@ -259,7 +260,7 @@ describe("storyboard scene sources (Drama Skills 0.6.5, #100)", () => {
       [`${episode}/剧本.md`]: screenplay,
       [`${episode}/分镜.md`]: "## SHOT-EP001-002 · B\n- 来源：EP001-SC002、EP001-SC404\n"
     }, episode);
-    expect(production.diagnostics.filter((item) => item.code === "unknown_source").map((item) => item.message))
+    expect(production.diagnostics.filter((item) => item.code === "unknown_source").map((item) => zhI18n.text(item.message)))
       .toEqual(["SHOT-EP001-002 的来源 EP001-SC404 在剧本中不存在。"]);
     expect(production.targets.has("EP001-SC002")).toBe(true);
   });
@@ -271,7 +272,7 @@ describe("storyboard scene sources (Drama Skills 0.6.5, #100)", () => {
     }, episode);
     expect(production.shots.map((shot) => shot.sceneIds)).toEqual([[], []]);
     expect(production.targets.get("序幕")?.path).toBe(`${episode}/剧本.md`);
-    expect(production.diagnostics.filter((item) => item.code === "unknown_source").map((item) => item.message))
+    expect(production.diagnostics.filter((item) => item.code === "unknown_source").map((item) => zhI18n.text(item.message)))
       .toEqual(["SHOT-EP001-002 的来源 尾声 在剧本中不存在。"]);
   });
 });

@@ -1,6 +1,7 @@
 /** Which production jobs a media run and a result belong to, and what that means for ordering them again. */
 import { isLiveRun, type MediaRun } from "./background-work.js";
 import { targetDisplayName, type DramaEpisodeProduction } from "./drama-production.js";
+import { message, pluralMessage, type PlainKey, type UiText } from "./i18n.js";
 import { resolveSourceEntry } from "./production-prompts.js";
 import type { ProductionJob, ProductionMediaVersion } from "./production-runtime.js";
 
@@ -65,23 +66,23 @@ export function mayBeComplete(job: ProductionJob, jobs: readonly ProductionJob[]
   return job.uncounted !== true || generatingRun(job, jobs, runs) === undefined && unseenRun(job, jobs, runs) === undefined;
 }
 
-const REASONS: Partial<Record<MediaRun["status"], string>> = {
-  failed: "这次生成没有正常完成。",
-  stopped: "这次生成已在本机停止。",
-  interrupted: "DSH 中途关闭，这次生成被打断了。",
-  lost: "有一次生成没有结束记录，它可能还在运行。",
-  elsewhere: "原来的对话里可能还在生成它，这里看不到是否完成。"
+const REASONS: Partial<Record<MediaRun["status"], PlainKey>> = {
+  failed: "drama.run.failed",
+  stopped: "drama.run.stopped",
+  interrupted: "drama.run.interrupted",
+  lost: "drama.run.lost",
+  elsewhere: "drama.run.elsewhere"
 };
 
 /**
  * What to tell the creator when this job's last run ended without finishing, or when one was lost sight
  * of. The latter is said whatever happened since: a collect that was refused does not end it.
  */
-export function endedEarly(job: ProductionJob, jobs: readonly ProductionJob[], runs: readonly MediaRun[]): string | undefined {
+export function endedEarly(job: ProductionJob, jobs: readonly ProductionJob[], runs: readonly MediaRun[]): UiText | undefined {
   const last = runsOf(job, jobs, runs).at(-1);
-  const reasons = new Set([last, unseenRun(job, jobs, runs)].map((run) => run && REASONS[run.status]));
-  const reason = [...reasons].join("");
-  return reason === "" ? undefined : `${reason}供应商可能已经接单并计费，请先在对话里检查并取回成果，不要直接重新生成。`;
+  const [first, second] = new Set([last, unseenRun(job, jobs, runs)].flatMap((run) => (run && REASONS[run.status]) ?? []));
+  if (first === undefined) return undefined;
+  return message("drama.run.charged", { reason: second === undefined ? message(first) : message("drama.run.both", { first: message(first), second: message(second) }) });
 }
 
 const TARGET_ID = /^(?:SHOT|IMG|MOTION|GROUP)(?:-[A-Z0-9]+)+$/iu;
@@ -107,7 +108,7 @@ export interface UnseenJob { readonly id: string; readonly run: UnseenRun }
 
 export interface OrderCheck {
   /** Why the target must not be ordered now: a second order for it would be charged again. */
-  readonly refusal?: string;
+  readonly refusal?: UiText;
   /** What the creator must know, and confirm, before it is ordered. */
   readonly unseen: readonly UnseenJob[];
 }
@@ -130,9 +131,9 @@ export function checkOrder(
     if (job.kind !== kind || targets?.some(isTarget) === false) continue;
     const live = generatingRun(job, jobs, runs);
     if (live !== undefined) {
-      const refusal = !namesJob(live, job.id) ? `后台有生成任务在运行，工作台认不出里面有没有「${name}」。请等它结束，避免重复扣费。`
-        : targets === undefined ? `有一批${kind === "image" ? "图片" : "视频"}正在生成，工作台认不出里面有没有「${name}」。请等它完成，避免重复扣费。`
-          : `「${name}」正在生成，请等它完成；要重新生成，先到「生成任务」里停止它。`;
+      const refusal = message(!namesJob(live, job.id) ? "drama.refusal.background"
+        : targets !== undefined ? "drama.refusal.generating"
+          : kind === "image" ? "drama.refusal.images" : "drama.refusal.videos", { name });
       return { refusal, unseen: [] };
     }
     const run = unseenRun(job, jobs, runs);
@@ -142,10 +143,10 @@ export function checkOrder(
   return { unseen };
 }
 
-/** What the creator confirms before ordering all the same. `subject` names the shot, or counts those of a batch. */
-export function orderQuestion(subject: string, unseen: readonly UnseenJob[]): string {
-  const reason = unseen.every(({ run }) => run.status === "elsewhere")
-    ? "可能还在原来的对话里生成，这里看不到是否完成"
-    : "以前的生成没有结束记录，可能还在运行";
-  return `${subject}${reason}。现在重新生成，可能会重复扣费。`;
+/** What the creator confirms before ordering all the same. `subject` is the shot's name, or the number of those in a batch. */
+export function orderQuestion(subject: UiText | number, unseen: readonly UnseenJob[]): UiText {
+  const elsewhere = unseen.every(({ run }) => run.status === "elsewhere");
+  return typeof subject === "number"
+    ? pluralMessage(elsewhere ? "drama.repeat.batchElsewhere" : "drama.repeat.batchLost", subject)
+    : message(elsewhere ? "drama.repeat.elsewhere" : "drama.repeat.lost", { name: subject });
 }

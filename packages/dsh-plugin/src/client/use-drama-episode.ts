@@ -15,7 +15,7 @@ import {
   targetDisplayName
 } from "./drama-production.js";
 import type { WorkbenchMode } from "./file-activity.js";
-import type { I18n } from "./i18n.js";
+import type { I18n, UiText } from "./i18n.js";
 import { mediaBelongsToEpisode, mediaTargetFromPath, type ProductionMediaVersion } from "./production-runtime.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchStore } from "./workbench-memory.js";
@@ -117,7 +117,7 @@ export type DramaEpisode = ReturnType<typeof useDramaEpisode>;
 
 /** What 对话 opens with when the creator discusses the episode or one of its targets. */
 export function dramaDiscussionPrompt({ t }: I18n, { episodeDirectory, episodeProduction, episodeDocuments }: DramaEpisode, targetId: string | undefined): string | undefined {
-  let title: string | undefined;
+  let title: UiText | undefined;
   if (targetId !== undefined && episodeProduction !== undefined) {
     const resolved = targetDisplayName(episodeProduction, targetId, episodeDocuments);
     title = resolved !== targetId || episodeProduction.targets.has(targetId) ? resolved : undefined;

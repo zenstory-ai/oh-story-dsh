@@ -7,6 +7,7 @@ import { DramaProductionView } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { runsForEpisode } from "../src/client/production-media-runs.js";
 import { cancelJob, createPendingJob, endPreparation, queuedItemForJob, reconcileProductionJobs, trackJob, type ProductionJob, type ProductionMediaVersion } from "../src/client/production-runtime.js";
+import { saying } from "./support/saying.js";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,7 +62,7 @@ describe("production jobs and the media runs that generate them", () => {
   it("believes a job's own ended run over an unrelated live one, such as music", () => {
     const music = run("run . --job-id music-theme", "running", "oh-story-media-2");
     const [ended, open] = idle([job("JOB-1"), job("JOB-2")], [run("run . --job-id JOB-1", "failed"), music]);
-    expect(ended).toMatchObject({ status: "dispatched_unknown", error: expect.stringContaining("可能已经接单并计费") });
+    expect(ended).toMatchObject({ status: "dispatched_unknown", error: saying("可能已经接单并计费") });
     expect(open?.status).toBe("running");
   });
 
@@ -76,33 +77,33 @@ describe("production jobs and the media runs that generate them", () => {
   it("does not call a run over because a later attempt to collect it was refused", () => {
     const after = (status: MediaRunStatus) => idle([job("JOB-1")], [run("run . --job-id JOB-1", status), run("collect . --job-id JOB-1", "failed")])[0];
     expect(after("running")?.status).toBe("running");
-    expect(after("elsewhere")?.error).toMatch(/这次生成没有正常完成。原来的对话里可能还在生成它/u);
-    expect(after("lost")?.error).toMatch(/这次生成没有正常完成。有一次生成没有结束记录，它可能还在运行/u);
+    expect(after("elsewhere")?.error).toEqual(saying(/这次生成没有正常完成。原来的对话里可能还在生成它/u));
+    expect(after("lost")?.error).toEqual(saying(/这次生成没有正常完成。有一次生成没有结束记录，它可能还在运行/u));
   });
 
   it("says plainly that a run may go on where this Session cannot see it, until its results are here", () => {
     for (const [status, text] of [["elsewhere", /^原来的对话里可能还在生成它，这里看不到是否完成。供应商可能已经接单并计费/u], ["lost", /^有一次生成没有结束记录，它可能还在运行。供应商可能已经接单并计费/u]] as const) {
       const unseen = run("run . --job-id JOB-1", status);
-      expect(idle([job("JOB-1")], [unseen])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringMatching(text) });
+      expect(idle([job("JOB-1")], [unseen])[0]).toMatchObject({ status: "dispatched_unknown", error: saying(text) });
       expect(idle([job("JOB-1")], [unseen], [output("JOB-1")])[0]).toMatchObject({ status: "succeeded", error: undefined });
     }
   });
 
   it("never takes an unnamed run of the original Session for a job registered after the fork", () => {
     const inherited = run("run . --job-id music-theme", "elsewhere");
-    expect(idle([job("JOB-1")], [inherited])[0]?.error).toContain("这一轮已结束，还没找到生成结果");
-    expect(idle([job("JOB-1", { inherited: true })], [inherited])[0]?.error).toContain("原来的对话里可能还在生成它");
+    expect(idle([job("JOB-1")], [inherited])[0]?.error).toEqual(saying("这一轮已结束，还没找到生成结果"));
+    expect(idle([job("JOB-1", { inherited: true })], [inherited])[0]?.error).toEqual(saying("原来的对话里可能还在生成它"));
     // What the fork's own batch did is told either way.
     const own = run("run-batch . --batch-id mine", "failed", "oh-story-media-2");
-    expect(idle([job("JOB-1")], [inherited, own])[0]?.error).toMatch(/^这次生成没有正常完成。供应商/u);
-    expect(idle([job("JOB-1", { inherited: true })], [inherited, own])[0]?.error).toMatch(/^这次生成没有正常完成。原来的对话里可能还在生成它/u);
+    expect(idle([job("JOB-1")], [inherited, own])[0]?.error).toEqual(saying(/^这次生成没有正常完成。供应商/u));
+    expect(idle([job("JOB-1", { inherited: true })], [inherited, own])[0]?.error).toEqual(saying(/^这次生成没有正常完成。原来的对话里可能还在生成它/u));
   });
 
   it("gives an unnamed run from before the fork only to jobs from before it, also when it is known to be lost or failed", () => {
     for (const status of ["lost", "failed"] as const) {
       const old: MediaRun = { ...run("run . --job-id music-theme", status), elsewhere: true };
-      expect(idle([job("JOB-1")], [old])[0]?.error).toContain("这一轮已结束，还没找到生成结果");
-      expect(idle([job("JOB-1", { inherited: true })], [old])[0]?.error).toContain("供应商可能已经接单并计费，请先在对话里检查");
+      expect(idle([job("JOB-1")], [old])[0]?.error).toEqual(saying("这一轮已结束，还没找到生成结果"));
+      expect(idle([job("JOB-1", { inherited: true })], [old])[0]?.error).toEqual(saying("供应商可能已经接单并计费，请先在对话里检查"));
     }
   });
 
@@ -110,23 +111,23 @@ describe("production jobs and the media runs that generate them", () => {
     const first = run("run . --job-id B-SHOT-001", "finished");
     const batch = job("B", { targetId: "BATCH-KEYFRAMES", expectedOutputs: 3, inherited: true });
     for (const runs of [[], [{ ...first, elsewhere: true as const }]]) {
-      expect(idle([batch], runs, [output("B")])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringMatching(/^原来的对话里可能还在生成它/u) });
+      expect(idle([batch], runs, [output("B")])[0]).toMatchObject({ status: "dispatched_unknown", error: saying(/^原来的对话里可能还在生成它/u) });
     }
     // One that names the job tells how it went.
-    expect(idle([job("JOB-1", { inherited: true })], [{ ...run("run . --job-id JOB-1", "finished"), elsewhere: true }])[0]?.error).toContain("这一轮已结束，还没找到生成结果");
+    expect(idle([job("JOB-1", { inherited: true })], [{ ...run("run . --job-id JOB-1", "finished"), elsewhere: true }])[0]?.error).toEqual(saying("这一轮已结束，还没找到生成结果"));
   });
 
   it("keeps the warning about a run out of sight during a turn, also when some results are here", () => {
     const lost = run("run-batch . --batch-id mine", "lost");
     const [warned] = idle([job("B", { targetId: "BATCH-KEYFRAMES", expectedOutputs: 3 })], [lost], [output("B")]);
-    expect(reconcileProductionJobs([warned!], [], true, [output("B")], [lost])[0]).toMatchObject({ status: "dispatched_unknown", completedOutputs: 1, error: expect.stringContaining("可能还在运行") });
+    expect(reconcileProductionJobs([warned!], [], true, [output("B")], [lost])[0]).toMatchObject({ status: "dispatched_unknown", completedOutputs: 1, error: saying("可能还在运行") });
   });
 
   it("does not call a batch of unknown size complete at its first result while more may come", () => {
     const [batch] = trackJob([], { action: "track_job", episode, jobId: "B", targetId: "EP001-keyframes", jobKind: "image" }, undefined);
     for (const args of ["run-batch . --batch-id B", "run-batch . --batch-id mine"]) {
       expect(idle([batch!], [run(args)], [output("B")])[0]).toMatchObject({ status: "running", completedOutputs: 1, progress: 99 });
-      expect(idle([batch!], [run(args, "lost")], [output("B")])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringContaining("可能还在运行") });
+      expect(idle([batch!], [run(args, "lost")], [output("B")])[0]).toMatchObject({ status: "dispatched_unknown", error: saying("可能还在运行") });
       expect(idle([batch!], [run(args, "finished")], [output("B")])[0]?.status).toBe("succeeded");
     }
     // Its shots may be run one by one: each finish looks like the end until the next run starts.
@@ -144,7 +145,7 @@ describe("production jobs and the media runs that generate them", () => {
   it("tells how the newest run that names no job ended, once the turn is over", () => {
     for (const [status, text] of [["lost", "可能还在运行"], ["failed", "没有正常完成"], ["stopped", "已在本机停止"], ["interrupted", "被打断了"]] as const) {
       const runs = [run("run . --job-id music-theme", "finished"), run("run-batch . --batch-id mine", status, "oh-story-media-2")];
-      expect(idle([job("JOB-1")], runs)[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringMatching(new RegExp(`${text}.*可能已经接单并计费`, "u")) });
+      expect(idle([job("JOB-1")], runs)[0]).toMatchObject({ status: "dispatched_unknown", error: saying(new RegExp(`${text}.*可能已经接单并计费`, "u")) });
       // The Agent has just registered the job and is about to run it.
       expect(reconcileProductionJobs([job("JOB-1")], [], true, [], runs)[0]?.status).toBe("running");
     }
@@ -160,7 +161,7 @@ describe("production jobs and the media runs that generate them", () => {
   it("warns about the charge when a run ended without finishing, even while the Agent works on", () => {
     for (const status of ["stopped", "interrupted", "failed", "lost"] as const) {
       const [ended] = reconcileProductionJobs([job("JOB-1")], [], true, [], [run("run . --job-id JOB-1", status)]);
-      expect(ended).toMatchObject({ status: "dispatched_unknown", error: expect.stringMatching(/可能已经接单并计费.*不要直接重新生成/u) });
+      expect(ended).toMatchObject({ status: "dispatched_unknown", error: saying(/可能已经接单并计费.*不要直接重新生成/u) });
     }
     // Collecting the result afterwards is the newer run.
     expect(idle([job("JOB-1")], [run("run . --job-id JOB-1", "stopped"), run("collect . --job-id JOB-1")])[0]?.status).toBe("running");
@@ -174,8 +175,8 @@ describe("production jobs and the media runs that generate them", () => {
       for (const args of ["run . --job-id JOB-1", "run-batch . --batch-id JOB-1"]) {
         expect(idle([cut!], [run(args)])[0]).toMatchObject({ status: "running", progress: 10, error: undefined });
         // The workbench may see the run only after it is over.
-        expect(idle([cut!], [run(args, "lost")])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringContaining("可能还在运行") });
-        expect(idle([cut!], [run(args, "finished")])[0]).toMatchObject({ status: "dispatched_unknown", error: "这一轮已结束，还没找到生成结果。先刷新看看，避免重复扣费。" });
+        expect(idle([cut!], [run(args, "lost")])[0]).toMatchObject({ status: "dispatched_unknown", error: saying("可能还在运行") });
+        expect(idle([cut!], [run(args, "finished")])[0]).toMatchObject({ status: "dispatched_unknown", error: saying(/^这一轮已结束，还没找到生成结果。先刷新看看，避免重复扣费。$/u) });
         expect(idle([cut!], [run(args, "finished")], [output("JOB-1")])[0]).toMatchObject({ status: "succeeded", completedOutputs: 1, error: undefined });
       }
     }
@@ -201,8 +202,8 @@ describe("production jobs and the media runs that generate them", () => {
     const stopped = (runs: readonly MediaRun[], extra: Partial<ProductionJob> = {}) => cancelJob([job("JOB-1", extra), job("JOB-2")], "JOB-1", runs);
     expect(stopped([]).map(({ status }) => status)).toEqual(["canceled", "running"]);
     expect(stopped([run(mine, "finished")])[0]).toMatchObject({ status: "canceled", progress: 0 });
-    expect(stopped([run(mine, "lost")])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringContaining("可能还在运行") });
-    expect(stopped([], { inherited: true })[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringContaining("原来的对话里可能还在生成它") });
+    expect(stopped([run(mine, "lost")])[0]).toMatchObject({ status: "dispatched_unknown", error: saying("可能还在运行") });
+    expect(stopped([], { inherited: true })[0]).toMatchObject({ status: "dispatched_unknown", error: saying("原来的对话里可能还在生成它") });
     // Only one that has begun can have a run which names no job.
     expect(stopped([run(mine, "lost")], { status: "preparing" })[0]?.status).toBe("canceled");
   });
@@ -414,7 +415,7 @@ describe("the task board", () => {
     expect(host.textContent).toContain("生成中");
     await click(host, "停止当前生成");
     jobs = idle(jobs, runs, [output("B")]);
-    expect(jobs[0]).toMatchObject({ status: "dispatched_unknown", completedOutputs: 1, error: expect.stringContaining("可能还在") });
+    expect(jobs[0]).toMatchObject({ status: "dispatched_unknown", completedOutputs: 1, error: saying("可能还在") });
     const asked = await order("生成关键帧", jobs, runs, 1, [output("B")]);
     expect(asked.prompt).toBeUndefined();
     expect(asked.question).toMatch(/^「推门」.*可能会重复扣费/u);
