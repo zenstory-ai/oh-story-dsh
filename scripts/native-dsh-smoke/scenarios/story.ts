@@ -48,12 +48,8 @@ import { fixtureModel, type SmokeWorld } from "../world.js";
 async function assertCopyAndDiscuss(page: Page): Promise<void> {
   const chapterText = await documentPreview(page, chapterPath).innerText();
   // Caught on its way out, so a run on someone's machine leaves their clipboard alone.
-  await page.evaluate(() => {
-    Object.defineProperty(navigator.clipboard, "writeText", {
-      configurable: true,
-      value: async (text: string) => { (globalThis as { __ohSmokeCopied?: string }).__ohSmokeCopied = text; }
-    });
-  });
+  // A string: the bundler names functions through a helper that the page does not have.
+  await page.evaluate('Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: async (text) => { globalThis.__ohSmokeCopied = text; } })');
   const copy = page.locator(".oh-document-copy");
   if ((await copy.innerText()).trim() !== "复制全文") throw new Error("The chapter does not offer 复制全文.");
   await copy.click();

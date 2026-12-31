@@ -54,7 +54,7 @@ describe("对话 beside the drama workbench", () => {
     expect(chatOpen()).toBe("false");
   });
 
-  it("is not remembered from a blank Session that never showed the drama workbench", async () => {
+  it("is not remembered from a blank Session, which opens it by itself", async () => {
     const files = { "正文/第001章.md": "# 雨夜", [storyboard]: "## SHOT-EP001-001 · 门外停步" };
     page = await openPage(pageWorld({ files }), (ms) => vi.advanceTimersByTimeAsync(ms), { blank: true });
     await page.settle();
@@ -63,7 +63,9 @@ describe("对话 beside the drama workbench", () => {
     await page.click(".oh-workbench-switcher-trigger");
     await page.click('[role="menuitemradio"]', "短剧");
     expect(chatOpen()).toBe("true");
-    expect(localStorage.getItem(dramaChatKey("/books/demo"))).toBe("open");
+    expect(localStorage.getItem(dramaChatKey("/books/demo"))).toBeNull();
+    await page.click(".oh-drama-chat-toggle");
+    expect(localStorage.getItem(dramaChatKey("/books/demo"))).toBe("closed");
   });
 });
 

@@ -16,13 +16,15 @@ import {
 } from "./workbench-presence.js";
 
 /** Whether the workbench is open in this Session, and the creator's way to change it. */
-export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, sessionWorkbench, useStore, actions }: {
+export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, blank, sessionWorkbench, useStore, actions }: {
   readonly workspace: WorkspacePayload | undefined;
   /** The Session's folder as DSH already knows it, before the workspace is read. */
   readonly sessionCwd: string | undefined;
   readonly error: WorkspaceFailure | undefined;
   /** This page has no memory of the Session yet, so its workbench is still the default one. */
   readonly firstVisit: boolean;
+  /** The Session has no messages yet. */
+  readonly blank: boolean;
   /** The workbench this Session showed before the page was loaded. */
   readonly sessionWorkbench: WorkbenchMode | undefined;
   readonly useStore: WorkbenchStore;
@@ -60,11 +62,12 @@ export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, ses
       chat.known = readDramaChat(workbenchPreferenceStorage(), cwd) ?? dramaChatOpen;
       if (chat.known !== dramaChatOpen) { setDramaChatOpen(chat.known); return; }
     }
-    // A blank Session opens 对话 in all four workbenches; only what stood beside this one is remembered.
     if (chat.known === dramaChatOpen || workbench !== "drama") return;
     chat.known = dramaChatOpen;
+    // A blank Session opens 对话 by itself, which is not how the creator wants the other Sessions here.
+    if (blank && dramaChatOpen) return;
     writeDramaChat(workbenchPreferenceStorage(), cwd, dramaChatOpen);
-  }, [cwd, dramaChatOpen, setDramaChatOpen, workbench]);
+  }, [blank, cwd, dramaChatOpen, setDramaChatOpen, workbench]);
 
   useEffect(() => {
     if (workspace === undefined) return;

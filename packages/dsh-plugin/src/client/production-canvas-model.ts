@@ -42,8 +42,11 @@ const ORIGIN = { x: 80, y: 80 } as const;
 const COLUMN_GAP = 36;
 const ROW_GAP = 72;
 const GROUP_GAP = 180;
-/** About four rows of shots. A group that would grow taller gets more columns, so that a long episode still fits on the screen. */
-const TALL_GROUP = 1_900;
+/**
+ * About five rows. A group that would grow taller gets more columns, so that a long episode still fits on the
+ * screen. Lower, and the dozen characters and places of a usual episode push the shots out of the first view.
+ */
+const TALL_GROUP = 2_100;
 
 const ASSET_LABEL = {
   character: "人物参考",

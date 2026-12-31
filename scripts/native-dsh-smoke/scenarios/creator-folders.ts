@@ -121,8 +121,8 @@ export const narrowNewSessionScenario = browserScenario<SmokeWorld>("narrow-new-
   // DSH's own 新建会话 stays in the current workspace. At this width it lies in the sidebar drawer.
   const create = page.getByRole("button", { name: /^(?:New session|新建会话)$/u }).filter({ visible: true }).first();
   const drawer = page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first();
-  await create.or(drawer).first().waitFor({ state: "visible", timeout: 10_000 });
-  if (!await create.isVisible()) await drawer.click();
+  await drawer.waitFor({ state: "visible", timeout: 10_000 });
+  await drawer.click();
   await create.click();
   await waitForOtherSession(page, s.dramaSession);
 

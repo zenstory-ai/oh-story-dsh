@@ -77,7 +77,8 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const subagent = useSessions((sessions) => sessions.byId[sessionId]?.origin === "subagent");
   const headerCwd = useSession((snapshot) => snapshot.cwd);
   const [lastOpened] = useState(() => firstVisit ? sessionLastOpened(workbenchPreferenceStorage(), sessionId) : undefined);
-  const { open, creativeProject, cwd, choose } = useWorkbenchOpen({ workspace, sessionCwd: subagent ? undefined : headerCwd, error, firstVisit, sessionWorkbench: lastOpened?.workbench, useStore, actions });
+  const sessionBlank = useSessions((state) => state.byId[sessionId]?.blank === true);
+  const { open, creativeProject, cwd, choose } = useWorkbenchOpen({ workspace, sessionCwd: subagent ? undefined : headerCwd, error, firstVisit, blank: sessionBlank, sessionWorkbench: lastOpened?.workbench, useStore, actions });
   const modesStore = runtime.workbenchModes;
   const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(cwd, notify), [modesStore, cwd]);
   const getModes = useCallback(() => modesStore.get(cwd), [modesStore, cwd]);
@@ -88,7 +89,6 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   }, [actions, selectedWorkbench, workbench]);
   // DSH 0.1.7 opens a fresh home straight into a blank Session in its default workspace, so
   // "no Session yet" no longer marks a first launch. A blank Session without creative work does.
-  const sessionBlank = useSessions((state) => state.byId[sessionId]?.blank === true);
   const startWelcomePrompt = useCallback((prompt: string): boolean => focusProductionChat(prompt), [focusProductionChat]);
   const heroWelcome = runtime.heroWelcome;
   useLayoutEffect(() => {

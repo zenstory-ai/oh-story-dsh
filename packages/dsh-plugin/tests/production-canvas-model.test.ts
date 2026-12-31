@@ -43,6 +43,13 @@ describe("production canvas projection", () => {
       [`${episode}/分镜.md`]: Array.from({ length: 12 }, (_, index) => `## SHOT-EP001-${String(index + 1).padStart(3, "0")} · 镜头\n- 时长：4s`).join("\n\n")
     }, episode));
     expect(new Set(short.map((node) => node.initial.x))).toHaveLength(3);
+
+    // The settings of a usual episode leave the first shots in view where the canvas opens at a readable zoom.
+    const usual = productionCanvasNodes(parseEpisodeProduction({
+      [`${episode}/图片提示词.md`]: Array.from({ length: 10 }, (_, index) => `## IMG-EP001-${String(index)} · 设定${String(index)}\n### 可复制提示词\n> 图`).join("\n\n"),
+      [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 镜头\n- 时长：4s"
+    }, episode));
+    expect(new Set(usual.filter((node) => node.kind === "asset").map((node) => node.initial.x))).toHaveLength(2);
   });
 
   it("keeps shots in a multi-column grid and derives only document-backed relationships", () => {
