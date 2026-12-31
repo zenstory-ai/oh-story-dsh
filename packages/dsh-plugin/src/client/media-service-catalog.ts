@@ -137,3 +137,8 @@ export function mediaServiceState(service: MediaService, settings: MediaSettingS
   const rest = missing.map((field) => field.label).join("、");
   return { text: `${configured} · 还缺${rest.startsWith("API") ? " " : ""}${rest}`, tone: "partial" };
 }
+
+/** How many of the services need nothing more; every header that counts them uses this. */
+export function readyServices(services: readonly MediaService[], settings: MediaSettingStates): number {
+  return services.filter((service) => mediaServiceState(service, settings).tone === "ready").length;
+}

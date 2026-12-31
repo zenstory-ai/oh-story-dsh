@@ -8,7 +8,7 @@ import { DRAMA_MEDIA_SERVICES, mediaServiceState, VIDEO_MEDIA_SERVICES, type Med
 import { MediaServiceList, MediaServicesHelp } from "../src/client/media-services.js";
 import { VideoEnvironment } from "../src/client/video-environment.js";
 import { OhStoryPluginConfig, WelcomeGuideController } from "../src/client/welcome-guide.js";
-import { DRAMA_ADAPTERS } from "../src/drama-adapters.js";
+import { DRAMA_ADAPTERS, dramaAdapterStatuses } from "../src/drama-adapters.js";
 import { MEDIA_SETTING_NAMES, VIDEO_RECAP_SETTINGS } from "../src/media-credentials.js";
 
 const VARIABLE = /[A-Z]{2,}_[A-Z]/u;
@@ -113,9 +113,29 @@ describe("media service catalogue", () => {
     // The Host reports a source without `configured` for an address it refuses to send a key to.
     expect(mediaServiceState(video("asr"), { ASR_API_KEY: secret, ASR_API_URL: { configured: false, source: "stored", secret: false } })).toEqual({ text: "API 地址不能用，请重新填写", tone: "partial" });
   });
+
+  it("agrees with the Host about which drama adapters can run", () => {
+    const names = [...new Set(DRAMA_ADAPTERS.flatMap((adapter) => [...adapter.requiredEnv, ...adapter.optionalEnv]))];
+    const secret = (on: readonly string[]): MediaSettingStates => Object.fromEntries(names.map((name) => [name, { configured: on.includes(name), secret: true }]));
+    for (const on of [[], ...names.map((name) => [name]), ...names.map((name) => names.filter((other) => other !== name)), names]) {
+      const settings = secret(on);
+      for (const adapter of dramaAdapterStatuses(settings)) {
+        const { tone } = mediaServiceState(DRAMA_MEDIA_SERVICES.find((item) => item.id === adapter.name)!, settings);
+        if (adapter.configured) expect(tone, `${adapter.name} with ${on.join()}`).not.toBe("idle");
+        else expect(tone, `${adapter.name} with ${on.join()}`).not.toBe("ready");
+      }
+    }
+  });
 });
 
 describe("media services on screen", () => {
+  it("counts in 制作详情 the services its list shows as connected", async () => {
+    mediaHost(["OPENAI_API_KEY", "OPENAI_IMAGE_MODEL", "MINIMAX_API_KEY"]);
+    await show(<ProductionStatus sessionId="s" diagnostics={[]} onNavigate={() => undefined} initialOpen />);
+    expect([...host.querySelectorAll('[data-state="ready"]')].map((item) => item.getAttribute("data-media-service"))).toEqual(["openai-image", "minimax-speech"]);
+    expect(host.querySelector(".oh-story-details-head")?.textContent).toContain("媒体配置 2/5");
+  });
+
   it("shows no variable name until a folded part is opened", async () => {
     mediaHost();
     await show(<ProductionStatus sessionId="s" diagnostics={[]} onNavigate={() => undefined} initialOpen />);

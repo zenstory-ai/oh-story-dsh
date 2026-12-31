@@ -9,7 +9,8 @@ const source = (name: string): string => readFileSync(new URL(`../src/client/${n
 /** The stylesheet without comments and with whitespace collapsed, so selectors compare as written. */
 const css = (name: string): string => source(name).replace(/\/\*[\s\S]*?\*\//gu, "").replace(/\s+/gu, " ");
 
-const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "workbench-layout.css", "workbench-states.css", "workbench-documents.css", "welcome-guide.css", "media-services.css", "tool-card.css", "drama-generate.css"];
+/** The sheets of the bundled workbench.css, in its order, from the build script itself. */
+const WORKBENCH_SHEETS = [...readFileSync(new URL("../../../scripts/build-dsh-plugin.ts", import.meta.url), "utf8").matchAll(/"src\/client\/([\w-]+\.css)"/gu)].map((match) => match[1]!);
 
 /** Every declaration block whose selector list contains `selector` exactly, joined. */
 function declarations(sheet: string, selector: string): string {
@@ -454,6 +455,12 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, ".oh-media-services .oh-media-button[data-primary]")).toContain("background: var(--dsw-alias-button-primary-fill)");
     // DSH's plugin page is outside the workbench, where its own variables are not set.
     expect(sheet).not.toMatch(/var\(--(?:os|vb|vfg|video)/u);
+  });
+
+  it("bundles every sheet after the base one", () => {
+    const files = readdirSync(new URL("../src/client/", import.meta.url)).filter((name) => name.endsWith(".css"));
+    expect([...WORKBENCH_SHEETS].sort()).toEqual(files.sort());
+    expect(WORKBENCH_SHEETS[0]).toBe("plugin.css");
   });
 
   it("opts every pill and circle out of DSH's superellipse corners", () => {

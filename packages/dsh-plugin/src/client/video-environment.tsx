@@ -1,5 +1,5 @@
 import type { VideoPreflightStatus } from "../workspace-route.js";
-import { mediaServiceState, VIDEO_MEDIA_SERVICES } from "./media-service-catalog.js";
+import { readyServices, VIDEO_MEDIA_SERVICES } from "./media-service-catalog.js";
 import { MediaPreflightNotice, MediaServiceList, MediaServicesHelp, useMediaPreflight, VoiceChoice } from "./media-services.js";
 
 export type VideoPreflight = VideoPreflightStatus;
@@ -60,7 +60,7 @@ export function VideoEnvironment({ calmDiagnostics = false }: { readonly calmDia
   const request = useMediaPreflight<VideoPreflight>("video-preflight");
   const { preflight } = request;
   const connected = typeof preflight === "object"
-    ? VIDEO_MEDIA_SERVICES.filter((service) => mediaServiceState(service, preflight.settings).tone === "ready").length
+    ? readyServices(VIDEO_MEDIA_SERVICES, preflight.settings)
     : 0;
   return <>
     <details className="oh-video-details-card oh-media-settings oh-video-details-settings">

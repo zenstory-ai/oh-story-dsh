@@ -21,7 +21,7 @@ import type { MediaSettingState } from "../media-credentials.js";
 import { isLiveRun, type MediaRun } from "./background-work.js";
 import { ConfirmButton } from "./confirm-button.js";
 import { generationServiceMissing, ServiceNote, type GenerationModality, type ServiceNoteFor } from "./drama-service-note.js";
-import { DRAMA_MEDIA_SERVICES } from "./media-service-catalog.js";
+import { DRAMA_MEDIA_SERVICES, readyServices } from "./media-service-catalog.js";
 import { MediaServiceList, MediaServicesHelp } from "./media-services.js";
 import { useMediaSettingsRefresh } from "./media-setting-editor.js";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon } from "./workbench-icons.js";
@@ -675,16 +675,14 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
       });
   };
 
-  const configured = typeof preflight === "object"
-    ? preflight.adapters.filter((adapter) => adapter.configured && missingModelEnvVars(adapter).length === 0).length
-    : 0;
+  const configured = typeof preflight === "object" ? readyServices(DRAMA_MEDIA_SERVICES, preflight.settings) : 0;
   const anyConfigured = typeof preflight === "object" ? preflight.adapters.some((adapter) => adapter.configured) : false;
-  const total = typeof preflight === "object" ? preflight.adapters.length : 0;
+  const total = DRAMA_MEDIA_SERVICES.length;
   const environmentTone = typeof preflight !== "object"
     ? "neutral"
     : !preflight.python.ok || !preflight.adapterConfig.ok
       ? "error"
-      : total > 0 && configured === total ? "ready" : anyConfigured ? "partial" : hasGeneratedMedia ? "neutral" : "idle";
+      : configured === total ? "ready" : anyConfigured ? "partial" : hasGeneratedMedia ? "neutral" : "idle";
   const protocolErrors = diagnostics.filter((item) => item.severity === "error").length;
   const adapterFile = typeof preflight === "object" ? preflight.adapterConfig.path.split(/[\\/]/u).at(-1) : undefined;
   const detailTone = protocolErrors > 0 ? "error" : !hasGeneratedMedia && diagnostics.length > 0 ? "warning" : environmentTone;
@@ -693,7 +691,7 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
       : !hasGeneratedMedia && diagnostics.length > 0 ? `${String(diagnostics.length)} 项提醒`
         : typeof preflight !== "object" ? undefined
           : !preflight.python.ok || !preflight.adapterConfig.ok ? "需要配置"
-            : total > 0 && configured === total ? "制作就绪"
+            : configured === total ? "制作就绪"
               : anyConfigured ? "部分能力可用" : hasGeneratedMedia ? undefined : "未连接生成服务";
   const devAdapterHints = typeof preflight === "object"
     ? preflight.adapters.flatMap((adapter) => {
@@ -741,7 +739,7 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
       <header className="oh-story-details-head">
         <div>
           <strong>制作详情</strong>
-          <span>{typeof preflight === "object" && total > 0 ? `媒体配置 ${String(configured)}/${String(total)}` : "媒体配置与诊断"}</span>
+          <span>{typeof preflight === "object" ? `媒体配置 ${String(configured)}/${String(total)}` : "媒体配置与诊断"}</span>
         </div>
         <button type="button" className="oh-story-details-close" aria-label="关闭制作详情" onClick={() => { setOpen(false); triggerRef.current?.focus(); }}><CloseIcon /></button>
       </header>
