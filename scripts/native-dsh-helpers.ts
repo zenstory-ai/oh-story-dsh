@@ -57,11 +57,36 @@ export interface DshWeb {
 }
 
 /**
+ * The DSH plugins `dsh web` reported as not running, with DSH's reason. DSH 0.4.1-alpha.1 can lose a
+ * race on a slow machine: `approval` waits for `systemPrompt`, fails when it is not there yet, and is
+ * not tried again. Every paid run is then refused, because nothing can ask the creator.
+ */
+export function inactiveDshEntries(output: string): readonly string[] {
+  const [, report] = /^dsh: warning: \d+ (?:entry|entries) did not activate\n([\s\S]*)/mu.exec(output) ?? [];
+  return report === undefined ? [] : [...report.matchAll(/^\S+ \(@?[\w./-]+\): .+$/gmu)].map(([line]) => line);
+}
+
+/** Start `dsh web`, again when DSH itself came up without one of its own plugins; a plugin of ours that fails is a failure. */
+export async function startDshWeb(dshBin: string, cwd: string, env: NodeJS.ProcessEnv, logs: string[]): Promise<DshWeb> {
+  for (let attempt = 1; ; attempt += 1) {
+    const from = logs.length;
+    const dsh = await launchDshWeb(dshBin, cwd, env, logs);
+    const inactive = inactiveDshEntries(logs.slice(from).join(""));
+    if (inactive.length === 0) return dsh;
+    await stopDshProcess(dsh.child);
+    const reason = `DSH started without some of its plugins:\n${inactive.join("\n")}`;
+    if (attempt === 3 || inactive.some((entry) => !entry.includes("(@deepseek-ai/"))) throw new Error(reason);
+    console.warn(`[dsh] ${reason}\n[dsh] starting it again (${String(attempt)} of 2)`);
+  }
+}
+
+/**
  * Start `dsh web` on a port the Host binds itself, wait for its signed entry URL and exchange the
  * one-time token for the session cookie every later request carries. A Host that exits first fails
  * at once with its output instead of waiting out the timeout.
  */
-export async function startDshWeb(dshBin: string, cwd: string, env: NodeJS.ProcessEnv, logs: string[]): Promise<DshWeb> {
+async function launchDshWeb(dshBin: string, cwd: string, env: NodeJS.ProcessEnv, logs: string[]): Promise<DshWeb> {
+  const from = logs.length;
   const child = spawn(process.execPath, [dshBin, "web", "--no-open", "--port", "0"], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout?.on("data", (chunk: Buffer) => logs.push(chunk.toString("utf8")));
   child.stderr?.on("data", (chunk: Buffer) => logs.push(chunk.toString("utf8")));
@@ -71,7 +96,7 @@ export async function startDshWeb(dshBin: string, cwd: string, env: NodeJS.Proce
       if (child.exitCode !== null || child.signalCode !== null) {
         throw new Error(`dsh web exited (${String(child.exitCode ?? child.signalCode)}) before printing its URL:\n${logs.join("").slice(-4_000)}`);
       }
-      const entry = parseDshWebEntry(logs.join(""));
+      const entry = parseDshWebEntry(logs.slice(from).join(""));
       if (entry !== undefined) {
         await authorizeDsh(entry.tokenUrl);
         return { child, ...entry };
