@@ -818,7 +818,7 @@
   background: transparent;
   font: calc(16px + var(--dsh-content-font-delta))/1.85 ui-serif, "Songti SC", "STSong", Georgia, serif;
 }
-/* 预览 and 源码 share one 42rem text column, so switching between them moves nothing sideways. */
+/* 预览 and 编辑 share one 42rem text column, so switching between them moves nothing sideways. */
 .oh-story-editor textarea[data-format="prose"] { padding: clamp(24px, 6%, 48px) max(clamp(24px, 6%, 48px), calc((100% - 42rem) / 2)) 64px; }
 .oh-story-editor textarea[data-format="structured"] {
   tab-size: 2;

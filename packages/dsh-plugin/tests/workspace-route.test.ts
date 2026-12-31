@@ -4,8 +4,9 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import type { Context } from "@deepseek-ai/cordis";
+import { Context } from "@deepseek-ai/cordis";
 import { FsError, type FileSystem, type FsDirEntry, type FsInfo, type FsPathInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
+import FsLocal from "@deepseek-ai/dsh-fs-local";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPreviewTokenSecret,
@@ -465,6 +466,46 @@ describe("workspace route security, media, scanning, and preflight", () => {
     // An error that is not DSH's RemoteError is not mistaken for a missing Session.
     const plain = createHarness(root, makeLocalFs(root), { lookup: () => Promise.reject(Object.assign(new Error("x"), { code: "session/not-found" })) });
     expect((await plain.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).status).toBe(503);
+  });
+
+  it("tells a refusal of the Session's sandbox from one of the file system", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-denied-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "正文"));
+    await writeFile(join(root, "正文", "第001章.md"), "# 一");
+    const answer = async (code: "FS_PERMISSION_DENIED" | "FS_SANDBOX_DENIED"): Promise<unknown> => {
+      const fs = makeLocalFs(root);
+      Object.assign(fs, { readBytes: () => Promise.reject(new FsError("no", code)) });
+      const response = await createHarness(root, fs).invokeApi("GET", `/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("正文/第001章.md")}`);
+      expect(response.status).toBe(403);
+      return JSON.parse(response.body.toString("utf8"));
+    };
+    // Reading an unreadable file is no matter of what DSH lets the Session change.
+    expect(await answer("FS_PERMISSION_DENIED")).toEqual({ code: "oh-story/permission-denied", message: expect.not.stringMatching(/DSH|权限模式/u) });
+    expect(await answer("FS_SANDBOX_DENIED")).toEqual({ code: "oh-story/sandbox-denied", message: expect.stringContaining("权限模式") });
+  });
+
+  it("writes a removed document back only while nothing is there, on DSH's own file system", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-create-")));
+    tempDirs.push(root);
+    const context = new Context();
+    await context.plugin(FsLocal, { cwd: root });
+    const harness = createHarness(root, context.get("fs") as FileSystem);
+    const path = `/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("正文/第一卷/第001章.md")}`;
+    const save = async (body: object) => harness.fetchRoutes.get("/api/oh-story/file")!.fetch(new Request(`http://127.0.0.1:3080${path}`, {
+      method: "POST", headers: { host: "127.0.0.1:3080", "content-type": "application/json" }, body: JSON.stringify(body)
+    }));
+    const file = join(root, "正文", "第一卷", "第001章.md");
+    const created = await save({ content: "我的稿子", create: true });
+    expect(created.status).toBe(200);
+    expect(await readFile(file, "utf8")).toBe("我的稿子");
+    // The version it answers with is the one the next save needs.
+    const { version } = await created.json() as { version: string };
+    expect((await save({ content: "接着写", baseVersion: version })).status).toBe(200);
+    const again = await save({ content: "另一份", create: true });
+    expect(again.status).toBe(412);
+    expect(await again.json()).toMatchObject({ code: "oh-story/stale-version" });
+    expect(await readFile(file, "utf8")).toBe("接着写");
   });
 
   it("keeps a file's byte-order mark and line endings across consecutive saves", async () => {

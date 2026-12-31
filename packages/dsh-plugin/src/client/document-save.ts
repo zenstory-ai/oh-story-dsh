@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DocumentBuffers, FilePayload } from "./document-buffers.js";
-import { reopenConflict, settleConflict } from "./document-conflict.js";
+import { draftOverDisk, reopenConflict, settleConflict } from "./document-conflict.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { failureDetail, json, WorkspaceRequestError } from "./request-error.js";
 import { endpoint } from "./workbench-ui.js";
 
-const SAVE_FAILED_MESSAGE = "没保存成功，你的改动还在，请再按一次保存。";
+/** Why a save failed and what helps. Pressing 保存 again is advised only where it can work, and a reload only after the text is copied. */
+function saveFailureMessage(reason: unknown): string {
+  const kept = "没保存成功，你的改动还在。";
+  if (!(reason instanceof WorkspaceRequestError)) return `${kept}连不上 DSH，请确认它还在运行，再按一次保存。`;
+  if (reason.status >= 500) return `${kept}DSH 没能写入文件，请再按一次保存。`;
+  if (reason.code === undefined) return `${kept}DSH 没有接受这次保存，请先复制你的改动，再刷新页面。`;
+  return `${kept}${reason.message}`;
+}
+
+const isRouteError = (reason: unknown, code: string): boolean => reason instanceof WorkspaceRequestError && reason.code === `oh-story/${code}`;
 
 /** Saving a draft, and settling it when the file changed underneath. */
 export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }: DocumentBuffers, { sessionId, selected, reload, rememberEditorPosition }: {
@@ -18,31 +27,47 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
   const [savedPathNotice, setSavedPathNotice] = useState<string>();
   const savedNoticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => { if (savedNoticeTimer.current !== undefined) globalThis.clearTimeout(savedNoticeTimer.current); }, []);
-  const write = useCallback(async (path: string, submitted: GameDocumentBuffer): Promise<string | undefined> => {
-    setBuffers((current) => {
-      const existing = current[path];
-      return existing === undefined ? current : { ...current, [path]: { ...existing, saving: true, error: undefined } };
-    });
-    try {
-      const file = await json<FilePayload>(await fetch(endpoint("file", sessionId, path), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content: submitted.content, baseVersion: submitted.version })
-      }));
-      rememberEditorPosition();
+  /** `create` writes the draft of a removed file back to its path, and only while nothing is there. */
+  const write = useCallback(async (path: string, submitted: GameDocumentBuffer, create = false): Promise<string | undefined> => {
+    const change = (update: (buffer: GameDocumentBuffer) => GameDocumentBuffer): void => {
       setBuffers((current) => {
-        const latest = current[path];
-        if (latest?.source !== "human" || latest.saving !== true) return current;
+        const existing = current[path];
+        return existing === undefined ? current : { ...current, [path]: update(existing) };
+      });
+    };
+    const url = endpoint("file", sessionId, path);
+    const post = async (guard: { readonly baseVersion: string } | { readonly create: true }): Promise<FilePayload> => json<FilePayload>(await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: submitted.content, ...guard })
+    }));
+    change((buffer) => ({ ...buffer, saving: true, error: undefined }));
+    try {
+      let file: FilePayload;
+      try {
+        file = await post(create ? { create: true } : { baseVersion: submitted.version });
+      } catch (reason) {
+        if (!isRouteError(reason, "stale-version")) throw reason;
+        const theirs = await json<FilePayload>(await fetch(url));
+        const beside = draftOverDisk(submitted, theirs);
+        if (beside.conflict !== undefined) {
+          change((buffer) => ({ ...draftOverDisk(buffer, theirs), saving: false }));
+          if (create) reload();
+          return undefined;
+        }
+        // The same text under a new version, so there is nothing to ask.
+        file = await post({ baseVersion: theirs.version });
+      }
+      rememberEditorPosition();
+      change((latest) => {
+        if (latest.source !== "human" || latest.saving !== true) return latest;
         const unchanged = latest.content === submitted.content;
         return {
-          ...current,
-          [path]: {
-            content: unchanged ? file.content : latest.content,
-            saved: file.content,
-            source: unchanged ? "disk" : "human",
-            version: file.version,
-            saving: false
-          }
+          content: unchanged ? file.content : latest.content,
+          saved: file.content,
+          source: unchanged ? "disk" : "human",
+          version: file.version,
+          saving: false
         };
       });
       if (savedNoticeTimer.current !== undefined) globalThis.clearTimeout(savedNoticeTimer.current);
@@ -53,41 +78,11 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
       reload();
       return submitted.content;
     } catch (reason) {
-      if (reason instanceof WorkspaceRequestError && reason.code === "oh-story/stale-version") {
-        try {
-          const theirs = await json<FilePayload>(await fetch(endpoint("file", sessionId, path)));
-          setBuffers((current) => {
-            const latest = current[path];
-            if (latest === undefined) return current;
-            return {
-              ...current,
-              [path]: {
-                ...latest,
-                saving: false,
-                conflict: {
-                  theirs: theirs.content,
-                  theirsVersion: theirs.version
-                }
-              }
-            };
-          });
-        } catch (refreshError) {
-          setBuffers((current) => {
-            const existing = current[path];
-            return existing === undefined ? current : {
-              ...current,
-              [path]: { ...existing, saving: false, error: SAVE_FAILED_MESSAGE, errorDetail: failureDetail(refreshError) }
-            };
-          });
-        }
+      if (isRouteError(reason, "not-found")) {
+        change((buffer) => ({ ...buffer, saving: false, missing: true, conflict: undefined }));
+        reload();
       } else {
-        setBuffers((current) => {
-          const existing = current[path];
-          return existing === undefined ? current : {
-            ...current,
-            [path]: { ...existing, saving: false, error: SAVE_FAILED_MESSAGE, errorDetail: failureDetail(reason) }
-          };
-        });
+        change((buffer) => ({ ...buffer, saving: false, error: saveFailureMessage(reason), errorDetail: failureDetail(reason) }));
       }
       return undefined;
     } finally {
@@ -106,6 +101,11 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
     saveLocks.current.set(path, save);
     return save;
   }, [write]);
+  /** Puts the draft of a removed document back at its path. */
+  const recreateDocument = useCallback((path: string): void => {
+    const buffer = buffersRef.current[path];
+    if (buffer?.missing === true && !saveLocks.current.has(path)) saveLocks.current.set(path, write(path, buffer, true));
+  }, [write]);
   const savePath = useCallback(async (path: string): Promise<void> => { await saveDocument(path); }, [saveDocument]);
   const changeSelected = (change: (buffer: GameDocumentBuffer) => GameDocumentBuffer): void => {
     if (selected === undefined) return;
@@ -116,5 +116,5 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
   };
   const resolveConflict = (keepLocal: boolean): void => { changeSelected((buffer) => settleConflict(buffer, keepLocal)); };
   const undoConflict = (): void => { changeSelected(reopenConflict); };
-  return { savePath, saveDocument, savedPathNotice, resolveConflict, undoConflict };
+  return { savePath, saveDocument, recreateDocument, savedPathNotice, resolveConflict, undoConflict };
 }

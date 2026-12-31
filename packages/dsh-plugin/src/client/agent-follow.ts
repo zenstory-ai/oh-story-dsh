@@ -2,6 +2,7 @@ import type { RunningToolCall } from "@deepseek-ai/dsh-client-ui-conversation/cl
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { DocumentBuffers } from "./document-buffers.js";
 import {
+  adjacentStoryChapters,
   creativeRelativePath,
   fileMutations,
   latestSettledMutation,
@@ -19,7 +20,7 @@ import {
 } from "./file-activity.js";
 import { isHumanDraft } from "./game-workspace-types.js";
 import { useStableCallback } from "./use-stable-callback.js";
-import type { WorkbenchActions, WorkbenchSlotProps, WorkbenchStore } from "./workbench-memory.js";
+import type { WorkbenchActions, WorkbenchMemory, WorkbenchSlotProps, WorkbenchStore } from "./workbench-memory.js";
 
 /** What the Session's Chat says about the Agent's file writes. */
 export interface AgentWrites {
@@ -67,16 +68,19 @@ export function useAgentActivity({ activities, settledMutation }: AgentWrites, c
 export type AgentActivity = ReturnType<typeof useAgentActivity>;
 
 /**
- * The reading mode a document opens in, 源码 while the Agent writes it, and the mode from before the
+ * The mode a document opens in, its text box while the Agent writes it, and the mode from before the
  * write once it ends. No Agent text streams into an unsaved draft, so its mode stays the creator's.
+ * A chapter opens the way the creator left the last one, and an empty document ready to be written.
  */
-export function useDocumentMode({ agent: { activityPaths }, workbench, selected, selectedMedia, draft, previewable, modeSelection, useStore, actions: { setEditorMode, setHeldMode } }: {
+export function useDocumentMode({ agent: { activityPaths }, workbench, selected, selectedMedia, draft, empty, previewable, modeSelection, useStore, actions: { setEditorMode, setHeldMode } }: {
   readonly agent: AgentActivity;
   readonly workbench: WorkbenchMode;
   readonly selected: string | undefined;
   readonly selectedMedia: boolean;
   /** The selected document has unsaved changes. */
   readonly draft: boolean;
+  /** The selected document was read and holds no text. */
+  readonly empty: boolean;
   readonly previewable: boolean;
   readonly modeSelection: RefObject<string | undefined>;
   readonly useStore: WorkbenchStore;
@@ -87,17 +91,33 @@ export function useDocumentMode({ agent: { activityPaths }, workbench, selected,
   const writing = selected !== undefined && !selectedMedia && !draft && activityPaths.has(selected);
   const defaultMode = workbench === "video" || workbench === "game" || selectedMedia || previewable ? "preview" : "source";
 
+  const chapter = selected !== undefined && adjacentStoryChapters([{ path: selected }], selected).index !== undefined;
+  /** How the creator last looked at a chapter in this workbench. */
+  const chapterMode = useRef<WorkbenchMemory["editorMode"]>(undefined);
+  /** The document that opened as a text box only because nothing is written in it yet. */
+  const openedEmpty = useRef<string>(undefined);
+  useEffect(() => { chapterMode.current = undefined; }, [workbench]);
+  useEffect(() => {
+    if (chapter && !writing && heldMode === undefined && modeSelection.current === selected && openedEmpty.current !== selected) chapterMode.current = editorMode;
+  });
+
   useEffect(() => {
     if (!writing) return;
-    if (heldMode?.path !== selected) setHeldMode({ path: selected, mode: modeSelection.current === selected ? editorMode : defaultMode });
+    if (heldMode?.path !== selected) setHeldMode({ path: selected, mode: modeSelection.current === selected && openedEmpty.current !== selected ? editorMode : defaultMode });
     setEditorMode("source");
   }, [writing, selected]);
 
   useEffect(() => {
     if (modeSelection.current === selected) return;
     modeSelection.current = selected;
-    setEditorMode(writing ? "source" : defaultMode);
-  }, [defaultMode, selected, writing]);
+    setEditorMode(writing || (chapter && chapterMode.current === "source") ? "source" : defaultMode);
+  }, [chapter, defaultMode, selected, writing]);
+
+  useEffect(() => {
+    const opens = empty && (workbench === "story" || workbench === "drama");
+    if (opens && openedEmpty.current !== selected) setEditorMode("source");
+    openedEmpty.current = opens ? selected : undefined;
+  }, [empty, selected, workbench]);
 
   useEffect(() => {
     if (heldMode === undefined) return;

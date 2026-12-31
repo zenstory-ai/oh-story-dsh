@@ -130,7 +130,7 @@ export function CreativeWorkbench({
   const navigation = useWorkbenchNavigation({ workspace, workbench, workbenchModes, selected, rememberEditorPosition, keepTabFocus, useStore, actions });
   const { expandPath, revealPath, modeSelection, initialWorkbenchFor } = navigation;
   useProductionIntents({ productionIntents, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions });
-  useDocumentMode({ agent, workbench, selected, selectedMedia, draft: isHumanDraft(buffer), previewable: format.previewable, modeSelection, useStore, actions });
+  useDocumentMode({ agent, workbench, selected, selectedMedia, draft: isHumanDraft(buffer), empty: buffer?.source === "disk" && buffer.saved.trim() === "", previewable: format.previewable, modeSelection, useStore, actions });
   useFallbackSelection({
     workspace, workspaceLoading, workbench, selected, buffers, activityPath,
     activeProjectRoot: workbench === "game" ? activeGame?.root : workbench === "video" ? activeVideo?.root : undefined,
@@ -154,7 +154,7 @@ export function CreativeWorkbench({
     revealPath(path);
   });
   useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, compactLayout, revealPath: choosePath, actions });
-  const { savePath, saveDocument, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
+  const { savePath, saveDocument, recreateDocument, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
   const studio = workbench === "game" || workbench === "video";
   const editing = workbench === "video" ? videoTab === "docs"
     : workbench === "game" ? gameTab === "design" && activeGame !== undefined
@@ -292,6 +292,7 @@ export function CreativeWorkbench({
       const existing = current[path];
       return existing === undefined || existing.source === "agent" ? current : { ...current, [path]: { ...existing, content: editedContent(existing.saved, content), source: "human", settled: undefined } };
     }); },
+    onRecreate: recreateDocument,
     onDiscard: (path) => { documents.setBuffers((current) => { const next = { ...current }; delete next[path]; return next; }); actions.setSelected(undefined); },
     onRememberPosition: rememberEditorPosition, onRetry: refresh
   };
@@ -318,7 +319,7 @@ export function CreativeWorkbench({
     && workbenchModes.includes(workbenchModeForPath(activityPath) ?? "story");
   const writingStrip = <AgentWritingStrip activity={agent.activity} activityPath={activityPath} onReturn={canReturn ? () => { openDramaDocument(activityPath); } : undefined} />;
   const headerHidden = dramaCanvasActive || selected === undefined || pending;
-  // 制作/文稿 and 预览/源码 switch the same area, so it is named by whichever of their tabs are on.
+  // 制作/文稿 and 预览/编辑 switch the same area, so it is named by whichever of their tabs are on.
   const panelTabs = [workbench === "drama" && (hasFiles || opening) && dramaPane, !headerHidden && modes.includes(editorMode) && editorMode]
     .flatMap((tab) => tab === false ? [] : [`${panelId}-${tab}`]);
   const notices = <>
@@ -483,6 +484,7 @@ export function CreativeWorkbench({
                 reading={reading}
                 resolveImageSrc={resolveImageSrc}
                 setBuffers={documents.setBuffers}
+                onRecreate={() => { recreateDocument(selected); }}
                 onDiscard={() => {
                   documents.setBuffers((current) => {
                     const next = { ...current };

@@ -126,7 +126,7 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(css("plugin.css"), ".oh-story-editor-path")).toMatch(/min-width: min\(\d+em, 100%\)/u);
   });
 
-  it("sets 预览 and 源码 in the same text column", () => {
+  it("sets 预览 and 编辑 in the same text column", () => {
     const sheet = css("plugin.css");
     expect(declarations(sheet, '.oh-story-editor textarea[data-format="prose"]')).toContain("max(clamp(24px, 6%, 48px), calc((100% - 42rem) / 2))");
     expect(declarations(css("workbench-documents.css"), ".oh-story-document-panel > .oh-story-markdown")).toContain("clamp(24px, 6%, 48px) 64px");

@@ -187,7 +187,7 @@ describe("the reading mode around a write", () => {
     await page.openFile(A);
     expect(page.tab("预览")).toBe("true");
     await page.stream(written);
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
     await page.finish(written, true);
     expect(page.tab("预览")).toBe("true");
     const article = page.find(".oh-story-editor .oh-story-markdown");
@@ -198,9 +198,9 @@ describe("the reading mode around a write", () => {
   it("gives a document opened by the write its own default", async () => {
     await open();
     await page.openFile(B);
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.stream(written);
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
     await page.finish(written, true);
     expect(page.memory()).toMatchObject({ selected: A, editorMode: "preview" });
   });
@@ -208,21 +208,21 @@ describe("the reading mode around a write", () => {
   it("stays in 源码 for a reader who was there", async () => {
     await open();
     await page.openFile(A);
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.stream(written);
     await page.finish(written, true);
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
   });
 
   it("stays the creator's in a document with unsaved changes, which no Agent text enters", async () => {
     await open();
     await page.openFile(A);
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.write("# 第一章\n\n我的改动\n");
     await page.click(".oh-story-editor-tabs button", "预览");
     await page.stream(written);
     expect(page.tab("预览")).toBe("true");
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.write("# 第一章\n\n我的改动，还在写\n");
     await page.finish(written, true);
     expect(document.activeElement).toBe(editor());
@@ -233,7 +233,7 @@ describe("the reading mode around a write", () => {
     await open();
     await page.openFile(A);
     await page.stream({ path: A, replaces: "没有这一段", content: "新" });
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
     await page.write("# 我来写\n");
     // Saved before the write ends, it is a draft no longer.
     await page.click(".oh-story-save");
@@ -249,8 +249,8 @@ describe("the reading mode around a write", () => {
     await page.openFile(A);
     await page.stream(written);
     await page.click(".oh-story-editor-tabs button", "预览");
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.finish(written, true);
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
   });
 });

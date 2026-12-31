@@ -16,7 +16,7 @@ export function readingModes({ previewable, buffer, media, showProduction }: {
   readonly previewable: boolean;
   readonly buffer: GameDocumentBuffer | undefined;
   readonly media: boolean;
-  /** Offer 生产 beside 预览 and 源码. */
+  /** Offer 生产 beside reading and editing. */
   readonly showProduction: boolean;
 }): readonly EditorMode[] {
   if (media || buffer?.missing === true) return [];
@@ -62,7 +62,7 @@ export function DocumentHeader({ hidden, workbench, selected, buffer, format: { 
           aria-selected={editorMode === mode}
           onKeyDown={(event) => { handleTabKey(event, modes, editorMode, onMode); }}
           onClick={() => { onMode(mode); }}
-        >{mode === "preview" ? "预览" : mode === "source" ? "源码" : "生产"}</button>)}
+        >{mode === "preview" ? "预览" : mode === "production" ? "生产" : markdown ? "编辑" : "源码"}</button>)}
       </div>}
       {selected !== undefined && <button type="button" className="oh-document-discuss" onClick={() => { onDiscuss(selected); }}>讨论</button>}
     </div>
@@ -79,6 +79,6 @@ export function DocumentNotices({ selected, buffer, onResolveConflict, onUndoCon
   if (selected === undefined || buffer === undefined) return null;
   return <>
     <ConflictNotice key={selected} title={documentTitle(selected)} buffer={buffer} onResolve={onResolveConflict} onUndo={onUndoConflict} />
-    {buffer.error !== undefined && buffer.missing !== true && <div className="oh-story-error" role="alert" title={buffer.errorDetail}>{buffer.error}</div>}
+    {buffer.error !== undefined && <div className="oh-story-error" role="alert" title={buffer.errorDetail}>{buffer.error}</div>}
   </>;
 }

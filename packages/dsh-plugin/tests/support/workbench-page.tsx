@@ -19,6 +19,10 @@ export interface PageWorld {
   /** How the workspace request answers: a delay never ends while `hang`. */
   workspace: "ok" | "hang" | { readonly status: number; readonly body?: unknown };
   readonly unreadable: Set<string>;
+  /** Added to a file's version, which is otherwise its length: the same text, written again. */
+  readonly stamps: Record<string, string>;
+  /** How every save fails, if it does. */
+  refuses?: "offline" | { readonly status: number; readonly body: unknown } | undefined;
   /** The messages sent to Chat. Without it the page has no Chat to send to. */
   readonly sent?: string[];
   /** DSH's Conversation and file menu; without them the page has neither. */
@@ -26,7 +30,7 @@ export interface PageWorld {
   readonly useContextMenu?: unknown;
 }
 
-export const pageWorld = (over: Partial<PageWorld> = {}): PageWorld => ({ cwd: "/books/demo", files: {}, games: [], videos: [], shadows: [], workspace: "ok", unreadable: new Set(), ...over });
+export const pageWorld = (over: Partial<PageWorld> = {}): PageWorld => ({ cwd: "/books/demo", files: {}, games: [], videos: [], shadows: [], workspace: "ok", unreadable: new Set(), stamps: {}, ...over });
 
 type Listener = () => void;
 function observable<T>(initial: T) {
@@ -55,25 +59,37 @@ function answer(world: PageWorld, url: URL, init?: RequestInit): Response | unde
   const reply = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const route = url.pathname.split("/").at(-1);
   const path = url.searchParams.get("path") ?? "";
+  const version = (name: string): string => `${String(world.files[name]?.length)}${world.stamps[name] ?? ""}`;
+  if (route === "file" && init?.method === "POST" && world.refuses !== undefined) {
+    if (world.refuses === "offline") throw new TypeError("Failed to fetch");
+    return reply(world.refuses.status, world.refuses.body);
+  }
   if (route === "workspace") {
     if (world.workspace === "hang") return undefined;
     if (world.workspace !== "ok") return world.workspace.body === undefined ? new Response("boom", { status: world.workspace.status }) : reply(world.workspace.status, world.workspace.body);
     return reply(200, {
       cwd: world.cwd, games: world.games, videos: world.videos, metadataErrors: [],
-      files: Object.entries(world.files).map(([name, content]) => ({ path: name, bytes: content.length, version: String(content.length), kind: "text" }))
+      files: Object.entries(world.files).map(([name, content]) => ({ path: name, bytes: content.length, version: version(name), kind: "text" }))
     });
   }
   if (route === "skill-shadows") return reply(200, { shadows: world.shadows, complete: true });
   const content = world.files[path];
+  if (route === "file" && content === undefined && init?.method === "POST") {
+    const save = JSON.parse(init.body as string) as { readonly content: string; readonly create?: boolean };
+    if (save.create === true) {
+      world.files[path] = save.content;
+      return reply(200, { path, content: save.content, bytes: save.content.length, version: version(path) });
+    }
+  }
   if (route !== "file" || content === undefined) return reply(404, { code: "oh-story/not-found", message: "没有这个文件。" });
   if (world.unreadable.has(path)) return new Response("boom", { status: 500 });
   if (init?.method === "POST") {
     const save = JSON.parse(init.body as string) as { readonly content: string; readonly baseVersion: string };
-    if (save.baseVersion !== String(content.length)) return reply(409, { code: "oh-story/stale-version", message: "文件已经改变。" });
+    if (save.baseVersion !== version(path)) return reply(409, { code: "oh-story/stale-version", message: "文件已经改变。" });
     world.files[path] = save.content;
-    return reply(200, { path, content: save.content, bytes: save.content.length, version: String(save.content.length) });
+    return reply(200, { path, content: save.content, bytes: save.content.length, version: version(path) });
   }
-  return reply(200, { path, content, bytes: content.length, version: String(content.length) });
+  return reply(200, { path, content, bytes: content.length, version: version(path) });
 }
 
 export interface Write {
