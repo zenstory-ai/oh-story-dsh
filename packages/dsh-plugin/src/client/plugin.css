@@ -1002,7 +1002,8 @@
 .oh-story-asset-card:hover,
 .oh-story-task-board > article:hover { box-shadow: var(--dsw-shadow-lv1); }
 .oh-story-shot-card:focus-visible,
-.oh-story-asset-card:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+.oh-story-asset-card:focus-visible,
+.oh-story-task-board > article:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 .oh-story-shot-card[data-selected],
 .oh-story-asset-card[data-selected] { border-color: var(--os-accent); background: color-mix(in srgb, var(--os-accent) 4%, var(--os-bg)); }
 .oh-story-media-preview { display: block; width: 100%; height: 168px; border-radius: var(--dsw-radius-sm); background: var(--os-sheet-frame); object-fit: contain; }

@@ -720,18 +720,58 @@ describe("where an order asks and answers", () => {
 describe("a job that waits for the creator's reply", () => {
   const waits: ProductionJob = { ...createPendingJob({ id: "JOB-1", targetId: "SHOT-EP001-001", orderedIds: ["SHOT-EP001-001"], kind: "image", prompt: "雨夜" }), status: "awaiting_confirmation" };
 
-  it("can be taken back on its card, and is not stopped with another reply", async () => {
+  const notice = (host: HTMLElement): string => host.querySelector('[role="status"]')?.textContent ?? "";
+
+  it("can be taken back on its card, without a promise about what the Agent does next", async () => {
     const onOpenChat = vi.fn();
-    const { host, button, click, jobs, send } = view({ section: "tasks", jobs: [waits], props: { sessionRunning: true, onOpenChat } });
-    expect(button("停止当前生成")).toBeUndefined();
+    const onCancelTurn = vi.fn(() => Promise.resolve());
+    const { host, button, click, jobs, send } = view({ section: "tasks", jobs: [waits], props: { onOpenChat, onCancelTurn } });
     await click("去对话回复");
     expect(onOpenChat).toHaveBeenCalledOnce();
+    button("取消")!.focus();
     await click("取消");
     expect(jobs()).toMatchObject([{ id: "JOB-1", status: "canceled" }]);
     expect(host.querySelector(".oh-story-tasks-badge")).toBeNull();
     expect(button("去对话回复")).toBeUndefined();
-    expect(host.querySelector('[role="status"]')?.textContent).toContain("没有生成，也没有扣费");
+    expect(notice(host)).toContain("已撤下「门外停步」。不要再回复确认，否则 AI 仍会开始生成。");
+    expect(notice(host)).not.toContain("扣费");
+    expect(onCancelTurn).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
+    // Tab goes on from the card, not from the top of the page.
+    expect(document.activeElement).toBe(host.querySelector('[data-job-id="JOB-1"]'));
+  });
+
+  it("stops the reply while there is one, which may act on a confirmation already", async () => {
+    const onCancelTurn = vi.fn(() => Promise.resolve());
+    const { host, button, click, jobs } = view({ section: "tasks", jobs: [waits], props: { sessionRunning: true, onCancelTurn } });
+    expect(button("取消")).toBeUndefined();
+    expect(button("停止当前生成")).toBeUndefined();
+    await click("停止回复并取消");
+    expect(onCancelTurn).toHaveBeenCalledOnce();
+    expect(jobs()).toMatchObject([{ id: "JOB-1", status: "canceled" }]);
+    expect(notice(host)).toContain("并请求停止当前回复。停止前已经开始的生成可能仍会计费");
+  });
+
+  it("keeps waiting when the reply could not be stopped", async () => {
+    const { host, click, jobs } = view({ section: "tasks", jobs: [waits], props: { sessionRunning: true, onCancelTurn: () => Promise.reject(new Error("连接断开")) } });
+    await click("停止回复并取消");
+    expect(jobs()).toMatchObject([{ id: "JOB-1", status: "awaiting_confirmation" }]);
+    expect(notice(host)).toContain("连接断开");
+  });
+
+  it("does not call a job canceled that was started before the reply stopped", async () => {
+    let stopped: () => void = () => undefined;
+    const { click, jobs, jobsAre } = view({ section: "tasks", jobs: [waits], props: { sessionRunning: true, onCancelTurn: () => new Promise((resolve) => { stopped = resolve; }) } });
+    await click("停止回复并取消");
+    jobsAre((current) => current.map((job) => ({ ...job, status: "running" })));
+    await act(async () => { stopped(); await Promise.resolve(); });
+    expect(jobs()).toMatchObject([{ id: "JOB-1", status: "running" }]);
+  });
+
+  it("points at a confirmation that may still be in the queue", async () => {
+    const { host, click } = view({ section: "tasks", jobs: [waits], queue: [{ id: "Q-1", preview: "确认，开始吧" }] });
+    await click("取消");
+    expect(notice(host)).toContain("对话里还有排队的消息，如果其中有对它的确认，请先移除。");
   });
 
   it("comes back when a run names it after all, so that its shot is not ordered twice", async () => {
@@ -787,6 +827,15 @@ describe("finding the text behind a card", () => {
     };
     expect(opened(missing)).toBe(`${episode}/图片提示词.md`);
     expect(opened(documents)).toBe(`${episode}/视频提示词.md`);
+  });
+
+  it("goes from 概况 to 设定, where the picture prompts are started, while they have no document", () => {
+    const written = Object.fromEntries(Object.entries({ ...documents, [`${episode}/视觉设定.md`]: "## 人物 · 江辰\n- 识别锚点：左眉尾旧疤" }).filter(([path]) => !path.endsWith("/图片提示词.md")));
+    const onNavigate = vi.fn();
+    const { host, button } = view({ section: "overview", props: { production: parseEpisodeProduction(written, episode), documents: written, onNavigate } });
+    act(() => { host.querySelector<HTMLElement>('[data-stage="prompts"]')!.click(); });
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(button("去写图片提示词")).toBeDefined();
   });
 });
 
