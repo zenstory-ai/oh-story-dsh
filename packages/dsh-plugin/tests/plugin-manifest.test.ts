@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as hostEntry from "../src/index.js";
+import { WELCOME_STARTERS } from "../src/client/welcome-guide.js";
 import { Config } from "../src/config.js";
 
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -84,7 +85,20 @@ describe("plugin display metadata", () => {
       expect(images).toHaveLength(1);
       expect((await stat(resolve(packageRoot, "docs", images[0]!))).size).toBeLessThan(256 * 1024);
       expect(document).not.toMatch(/https?:/u);
+      // The welcome card comes before the commands, and the page's own service settings are named.
+      for (const { title } of WELCOME_STARTERS) {
+        expect(document, title).toContain(title);
+        expect(document.indexOf(title), title).toBeLessThan(document.indexOf("/story"));
+      }
+      expect(document).toContain("图片、视频与配音服务");
     }
+  });
+
+  it("describes in the architecture the two views each studio has", async () => {
+    const architecture = await readFile(resolve(packageRoot, "../../docs/ARCHITECTURE.md"), "utf8");
+    expect(architecture).toContain("`预览 / 文稿`");
+    expect(architecture).toContain("`试玩 / 文稿`");
+    expect(architecture).not.toContain("创作画布");
   });
 
   it("declares a self-contained SVG icon within DSH's size limit", async () => {

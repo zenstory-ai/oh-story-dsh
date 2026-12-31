@@ -137,7 +137,7 @@ test("check mode reports drift and write mode repairs every generated site", asy
   try {
     const hosts = await loadHosts(root);
     const compat = hosts.lines.slice(1).map(compatManifestPath);
-    for (const path of ["dsh-hosts.json", "docs/RELEASING.md", ...SITES.map((site) => site.path), ...compat]) {
+    for (const path of ["dsh-hosts.json", "docs/RELEASING.md", "DESIGN.md", ...SITES.map((site) => site.path), ...compat]) {
       await cp(join(root, path), join(scratch, path), { recursive: true });
     }
     const pluginManifest = join(scratch, "packages/dsh-plugin/package.json");
@@ -175,7 +175,7 @@ test("check mode reports a missing type-check project and one for an undeclared 
   const scratch = await mkdtemp(join(tmpdir(), "dsh-hosts-compat-"));
   try {
     const hosts = await loadHosts(root);
-    for (const path of ["dsh-hosts.json", "docs/RELEASING.md", ...SITES.map((site) => site.path), ...hosts.lines.slice(1).map(compatManifestPath)]) {
+    for (const path of ["dsh-hosts.json", "docs/RELEASING.md", "DESIGN.md", ...SITES.map((site) => site.path), ...hosts.lines.slice(1).map(compatManifestPath)]) {
       await cp(join(root, path), join(scratch, path), { recursive: true });
     }
     // Declare one more line without its project, and leave a project for a line nobody declares.
