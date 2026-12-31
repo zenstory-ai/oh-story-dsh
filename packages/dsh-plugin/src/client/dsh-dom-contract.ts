@@ -59,6 +59,9 @@ export const COMPOSER_HEIGHT_VARIABLE = "--dsh-composer-height";
  * for itself and every descendant (the Chat aside layer reaches back across it).
  */
 export const CHAT_END_INSET_VARIABLE = "--dsh-chat-end-inset";
+/** How far DSH's 字号大小 is from its 14px default, and the size of a tool row's text that follows from it (`ui-theme/README.md`). */
+export const CONTENT_FONT_DELTA_VARIABLE = "--dsh-content-font-delta";
+export const SECONDARY_FONT_SIZE_VARIABLE = "--dsh-content-font-size-secondary";
 
 /**
  * The renderer's `<style>` for one `meta().stylesheets` entry: `data-plugin` names the package and
@@ -88,6 +91,8 @@ export const DSH_DOM_CONTRACT: readonly DshDomHook[] = [
   { literal: STEP_PROCESS_CONTENT, kind: "selector", source: sameFile("dsh-client-ui-chat/src/client/chat/ChatGroupSeat.tsx"), documented: false },
   { literal: COMPOSER_HEIGHT_VARIABLE, kind: "css-variable", source: sameFile("dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css"), documented: true },
   { literal: CHAT_END_INSET_VARIABLE, kind: "css-variable", source: sameFile("dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css"), documented: true },
+  { literal: CONTENT_FONT_DELTA_VARIABLE, kind: "css-variable", source: sameFile("dsh-client-ui-theme/src/styles/gradient-shadow-text.css"), documented: true },
+  { literal: SECONDARY_FONT_SIZE_VARIABLE, kind: "css-variable", source: sameFile("dsh-client-ui-theme/src/styles/gradient-shadow-text.css"), documented: true },
   { literal: MODULE_STYLE_PLUGIN_ATTRIBUTE, kind: "attribute", source: sameFile("dsh-client-ui-renderer/src/client/styles/document-styles.ts"), documented: true },
   { literal: MODULE_STYLE_PATH_ATTRIBUTE, kind: "attribute", source: sameFile("dsh-client-ui-renderer/src/client/styles/document-styles.ts"), documented: true },
   { literal: CHAT_FLOW_KEY, kind: "selector", smokeOnly: true, source: sameFile("dsh-client-ui-chat/src/client/chat/ChatNodeSeat.tsx"), documented: false },

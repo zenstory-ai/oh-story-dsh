@@ -1,33 +1,53 @@
-/* The row itself is DSH's DisclosureRow; these rules cover only what the cards put into it. */
-.oh-story-tool-summary { display: inline-flex; min-width: 0; gap: 8px; margin-left: 8px; }
-.oh-story-tool-summary strong { overflow: hidden; color: var(--dsw-alias-label-secondary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.oh-story-tool-summary em { flex: none; color: var(--dsw-alias-label-caption); font-style: normal; font-size: 12px; }
+/* The row itself is DSH's DisclosureRow; these rules give what the cards put into it the look of DSH's own tool rows. */
+.oh-story-tool-summary {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  font-size: var(--dsh-content-font-size-secondary);
+  line-height: calc(24px + var(--dsh-content-font-delta));
+}
+.oh-story-tool-summary > ::before {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 2px;
+  margin: 0 8px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-caption);
+  vertical-align: .3em;
+}
+.oh-story-tool-summary strong { overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.oh-story-tool-summary em { flex: none; font-style: normal; }
 .oh-story-tool-summary[data-stage="error"] em { color: var(--dsw-alias-state-error-primary); }
+.oh-story-tool-summary[data-stage="stopped"] em { color: var(--dsw-alias-state-warn-label); }
 .oh-story-tool-body { display: flex; flex-direction: column; }
+.oh-story-tool-body p { margin: 4px 0 4px 4px; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xs-13); }
 .oh-story-tool-body pre {
   max-height: 260px;
   overflow: auto;
   margin: 4px 0 4px 4px;
   padding: 12px 16px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 12px;
+  border: .5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-markdown-code-block);
   white-space: pre-wrap;
   font: var(--dsw-font-markdown-code-block-small);
 }
+/* DSH's own inspect button shows on hover; this one is the card's only action, so it stays in view. */
 .oh-story-tool-body button {
   align-self: flex-start;
   margin: 4px 0 2px 4px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: .5px solid var(--dsw-alias-border-l3);
   border-radius: 999px;
   corner-shape: round;
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-bg-base);
-  padding: 3px 9px;
+  padding: 2px 8px;
   cursor: pointer;
-  font: inherit;
-  font-size: 11px;
+  font: 11px/16px var(--dsw-font-family);
 }
-.oh-story-tool-body button:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.oh-story-tool-body button:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover-solid); }
 .oh-story-tool-body button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
