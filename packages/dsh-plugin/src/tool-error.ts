@@ -6,7 +6,8 @@ export type OhStoryToolErrorCode =
   | "OH_STORY_ROLE_INCOMPLETE"
   | "OH_STORY_PYTHON_UNAVAILABLE"
   | "OH_STORY_ADAPTER_CONFIG"
-  | "OH_STORY_MEDIA_SPAWN_FAILED";
+  | "OH_STORY_MEDIA_SPAWN_FAILED"
+  | "OH_STORY_MEDIA_NOT_STARTED";
 
 /**
  * A failure of a plugin tool that the model cannot fix by changing its arguments. DSH keeps the
