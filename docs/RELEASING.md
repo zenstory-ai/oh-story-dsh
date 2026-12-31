@@ -8,7 +8,7 @@ Releases. Official releases are cut only from `v<package-version>` tags.
 `.github/workflows/upstream-updates.yml` runs daily and opens one
 `upstream-update` issue per new release of a bundled Skill suite (any GitHub
 release ahead of the pinned manifest commit) or of DeepSeek Harness (any npm
-dist-tag outside the plugin's declared range). Each issue includes the sync
+dist-tag whose version is not a declared host line). Each issue includes the sync
 checklist. Closing an issue declines that version permanently without reopening
 it. Run `pnpm upstream:updates` locally for a dry run.
 
@@ -105,7 +105,7 @@ that requires investigation rather than overwriting published artifacts.
 Wait until npm serves the new version before announcing the release:
 
 ```bash
-VERSION=0.2.1
+VERSION=0.2.2
 npm view "@oh-story/dsh@$VERSION" version dist.integrity
 npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
 ```

@@ -40,14 +40,14 @@
 | **Interactive game** | [NovelToGame 0.10.1](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.1) · 5 Skills | `/novel-to-game quick`, `/game-build`, `/game-qa` |
 | **Video recap** | [video-recap-skills 1.2.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.2.0) · 2 Skills | `/video-recap`, `/video-reference` |
 
-> Latest release: **v0.2.1**, paired by default with DeepSeek Harness `0.4.0-rc.2` (npm `latest`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
+> Latest release: **v0.2.2**, paired by default with DeepSeek Harness `0.4.0-rc.2` (npm `latest`), requiring Node.js 24.22.3+ or 26.13.1+. See [CHANGELOG.md](CHANGELOG.md), [Releases](https://github.com/zenstory-ai/oh-story-dsh/releases), and [Upgrading](#what-do-i-do-after-upgrading) for release and migration notes.
 
 ## Installation
 
 Paired by default with DSH `0.4.0-rc.2` on **Node.js 24.22.3+ or 26.13.1+** (the command brings a temporary `pnpm`, so nothing else needs to be installed globally):
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add @oh-story/dsh@0.2.1 &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add @oh-story/dsh@0.2.2 &&
 npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
@@ -61,7 +61,7 @@ Use the **same DSH version** for both `plugin add` and `web` (`>=0.4.0-rc.2 <0.4
 <summary>Install the prebuilt tarball from GitHub Releases</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.1/oh-story-dsh-0.2.1.tgz &&
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.2/oh-story-dsh-0.2.2.tgz &&
 npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
@@ -107,7 +107,7 @@ Video Recap 1.2.0 is local-first; the basic workflow only requires **Python 3.10
 Bundled Skills load in any session preset that enables the skill tool (`Standard` or `PTC`; `Minimal` skips skills). To leave your default `web` profile untouched, install into a separate `story` profile:
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile story add @oh-story/dsh@0.2.1
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile story add @oh-story/dsh@0.2.2
 ```
 
 Then edit `~/.dsh/profiles/story/package.json` so DSH's Web UI loads before the plugin:
@@ -277,7 +277,7 @@ Yes — CI runs type, asset, unit, and build checks across macOS, Windows, and L
 
 ### What do I do after upgrading?
 
-Rerun the `plugin add` command under [Installation](#installation) with the latest `@oh-story/dsh@` version and restart DSH; bundled Skills and Roles update automatically. Migration notes for projects created with older versions are documented in [CHANGELOG.md](CHANGELOG.md).
+Rerun both commands under [Installation](#installation): the new `plugin add`, then start that same DSH version. Update the DSH and plugin versions together; bundled Skills and Roles update automatically. Migration notes for projects created with older versions are documented in [CHANGELOG.md](CHANGELOG.md).
 
 ## Acknowledgments
 

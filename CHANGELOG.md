@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-30
+
+升级时请把 DSH 换成 `0.4.0-rc.2`，再安装本版插件。这一版同步四套上游的新版本，并修复 DSH 的 Agent Mode 下派不出 Role 的问题。既有项目无需迁移。
+
 ### Changed
 
 - **默认配套 DSH `0.4.0-rc.2`（npm `latest`），支持范围收窄为 `>=0.4.0-rc.2 <0.4.1-0`**。更早的 DSH 不再能安装新版插件，请升级 DSH；`0.3.0-rc.4` 至 `0.4.0-rc.1` 也可以固定 `@oh-story/dsh@0.2.1`。Node.js 要求不变。DSH `0.4.1-alpha.1` 尚未支持，安装时会被 DSH 拒绝。
@@ -25,7 +29,6 @@
 - 编辑使用 Windows 换行的文稿时，保存后保留原来的换行格式，撤回改动会清除未保存标记。带 BOM 的文稿保存后仍保留 BOM。
 - 短剧设定里名字互相包含的人物（如「林夏」和「林夏宁」）不再配错设定图，两人各有自己的卡片；造型图（如「林夏婚纱」）显示造型自己的设定，不再显示人物的。
 - 视频质检新增的片头重播、正文缺少冷开场片段、长时间没有字幕、末句字幕疑似截断四项提示显示中文名称。
-
 - AI 更新文稿时，流式预览只读，保存快捷键和按钮不会再把未写完的内容覆盖到原文件。重写分镜期间保留手排镜头和选材。
 - 切换会话后，其他会话的未保存草稿仍会触发浏览器离页提示。打开更多会话时优先保留有草稿的会话。
 - 阅读预览并滚动后，切回源码打字不会再替换旧选区。短剧概况连续打开同一剧本的不同场次时，光标跟到对应场次。
@@ -779,7 +782,8 @@
 - 提供 13 个 Oh Story 小说 Skills、7 个专业 Roles 与 10 个 Drama Skills。
 - 提供文件树、Markdown/JSONL 编辑预览与官方 DSH Chat 同屏的三栏工作台。
 
-[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.36...v0.2.0
 [0.1.36]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.35...v0.1.36

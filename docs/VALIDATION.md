@@ -1,6 +1,17 @@
 # Validation
 
-The current release candidate is `@oh-story/dsh` 0.2.1 on DeepSeek Harness `0.3.0-rc.4` (default / `latest`), `0.3.0-rc.5` (`next`), and `0.4.0-alpha.1` (`alpha`).
+The current release candidate is `@oh-story/dsh` 0.2.2 on DeepSeek Harness `0.4.0-rc.2` (default / `latest` and `next`), the only declared line.
+
+## 0.2.2 release evidence
+
+Local release checks passed on 2026-12-30 with Node.js 25.9.0 and pnpm 11.7.0; CI repeats them on the supported Node.js line.
+
+- Every `pnpm verify` step passed: lint, type checks, `typecheck:hosts`, all four asset parity checks, the DSH boundary and host checks, the script suites, 540 unit tests across 53 files, and the build.
+- The packaged real-Chrome DSH Web run (`pnpm test:dsh`, `0.4.0-rc.2`) passed all **17/17** scenarios with the local model fixture. The new `agent-mode-tools` scenario runs the Role and production tools in Agent Mode (`ptc`) Sessions.
+- An isolated profile with `0.2.1` on DSH `0.3.0-rc.4` refused the 0.2.2 tarball and kept its installed plugin; running the same install with DSH `0.4.0-rc.2` upgraded it, and DSH Web started.
+- Pinned upstream assets: Oh Story `0.14.1` (`31cd89101807`), Drama Skills `0.14.4` (`11e51cd71b30`), NovelToGame `0.10.1` (`d87cec34e1a0`), and video-recap-skills `1.2.0` (`9f0a3c659149`).
+- The paid provider check (`pnpm test:dsh:real`) was not run for this release, although Roles now resolve their tools differently and all four suites changed.
+- `node scripts/release.mjs check --tag v0.2.2` passed.
 
 ## 0.2.1 release evidence
 
