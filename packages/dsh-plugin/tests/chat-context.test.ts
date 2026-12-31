@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fileMention, focusChatContext } from "../src/client/chat-context.js";
+import { fileMention, focusChatContext, onNextReference } from "../src/client/chat-context.js";
 
 const binding = { ctx: {} } as Parameters<typeof focusChatContext>[1];
 
@@ -52,6 +52,24 @@ describe("native Chat context", () => {
     const initialize = vi.fn(() => "applied" as const);
     expect(focusChatContext({ requestDraftInitialization: initialize, for: () => ({ focus: vi.fn() }) }, binding, "我想讨论", "@/a.md")).toBe(true);
     expect(initialize).toHaveBeenCalledOnce();
+  });
+
+  it("tells of the next reference once, and of none after it stops waiting", () => {
+    const listeners = new Set<() => void>();
+    let occurrences = [{ source: "reference", ref: "@/a.md" }];
+    const state = { getSnapshot: () => ({ occurrences }), subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
+    const input = { requestDraftInitialization: vi.fn(), for: () => ({ focus: vi.fn(), state }) } as unknown as Parameters<typeof onNextReference>[0];
+    const change = (next: typeof occurrences): void => { occurrences = next; for (const listener of [...listeners]) listener(); };
+    const added = vi.fn();
+    onNextReference(input, binding, added);
+    change([...occurrences]);
+    expect(added).not.toHaveBeenCalled();
+    // DSH's menu adds the same file again.
+    change([...occurrences, ...occurrences]);
+    change([...occurrences, ...occurrences]);
+    expect(added).toHaveBeenCalledOnce();
+    onNextReference(input, binding, added)();
+    expect(listeners.size).toBe(0);
   });
 
   it("spells a file the way DSH's own file reference does", () => {

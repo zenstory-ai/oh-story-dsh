@@ -214,6 +214,36 @@ describe("the reading mode around a write", () => {
     expect(page.tab("源码")).toBe("true");
   });
 
+  it("stays the creator's in a document with unsaved changes, which no Agent text enters", async () => {
+    await open();
+    await page.openFile(A);
+    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.write("# 第一章\n\n我的改动\n");
+    await page.click(".oh-story-editor-tabs button", "预览");
+    await page.stream(written);
+    expect(page.tab("预览")).toBe("true");
+    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.write("# 第一章\n\n我的改动，还在写\n");
+    await page.finish(written, true);
+    expect(document.activeElement).toBe(editor());
+    expect(editor().value).toBe("# 第一章\n\n我的改动，还在写\n");
+  });
+
+  it("keeps the text box of a creator who starts typing before any Agent text has arrived", async () => {
+    await open();
+    await page.openFile(A);
+    await page.stream({ path: A, replaces: "没有这一段", content: "新" });
+    expect(page.tab("源码")).toBe("true");
+    await page.write("# 我来写\n");
+    // Saved before the write ends, it is a draft no longer.
+    await page.click(".oh-story-save");
+    await page.settle();
+    expect(page.memory().buffers[A]).toMatchObject({ content: "# 我来写\n", source: "disk" });
+    await page.finish({ path: A, content: "# 我来写\n新\n" }, true);
+    expect(document.activeElement).toBe(editor());
+    expect(editor().value).toBe("# 我来写\n新\n");
+  });
+
   it("keeps the mode the reader picks during the write", async () => {
     await open();
     await page.openFile(A);

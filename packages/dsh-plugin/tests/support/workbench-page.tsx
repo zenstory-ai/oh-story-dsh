@@ -21,6 +21,9 @@ export interface PageWorld {
   readonly unreadable: Set<string>;
   /** The messages sent to Chat. Without it the page has no Chat to send to. */
   readonly sent?: string[];
+  /** DSH's Conversation and file menu; without them the page has neither. */
+  readonly conversation?: unknown;
+  readonly useContextMenu?: unknown;
 }
 
 export const pageWorld = (over: Partial<PageWorld> = {}): PageWorld => ({ cwd: "/books/demo", files: {}, games: [], videos: [], shadows: [], workspace: "ok", unreadable: new Set(), ...over });
@@ -109,7 +112,10 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
     effect: (callback: () => unknown) => callback(),
     inject: () => ({ dispose: () => Promise.resolve() }),
     remoteAccess: { whenAccess: (_action: string, callback: () => Iterable<unknown>) => { void [...callback()]; return () => undefined; } },
-    sessions: { binding: () => world.sent === undefined ? undefined : { ctx: { get: () => ({ send: (prompt: string) => { world.sent?.push(prompt); return Promise.resolve(); } }) } } },
+    sessions: { binding: () => {
+      if (world.conversation !== undefined) return { ctx: { get: () => world.conversation } };
+      return world.sent === undefined ? undefined : { ctx: { get: () => ({ send: (prompt: string) => { world.sent?.push(prompt); return Promise.resolve(); } }) } };
+    } },
     slots: {
       inject: (_name: string, callback: () => unknown) => callback(),
       register: (spec: Record<string, unknown>, render: (props: unknown) => ReactNode) => { registered.set(String(spec.name), { spec, render }); return () => undefined; }
@@ -144,7 +150,7 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
       action(next, ...args);
       if ((Object.keys(next) as (keyof WorkbenchMemory)[]).some((key) => !Object.is(next[key], store.get()[key]))) store.set(next);
     }]));
-    const props = { sessionId: "s1", useStore: selectorHook(store), actions, useChat: selectorHook(chat), useSession: selectorHook(sessionState), useSessions: selectorHook(sessions), useProjection, ...face };
+    const props = { sessionId: "s1", useStore: selectorHook(store), actions, useChat: selectorHook(chat), useSession: selectorHook(sessionState), useSessions: selectorHook(sessions), useProjection, useContextMenu: world.useContextMenu, ...face };
     const root = createRoot(host.lastElementChild!);
     return { store, root, node: slot.render(props) };
   };
@@ -162,6 +168,16 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
     world, settle, surface, find,
     memory: () => mounted.store.get(),
     click: async (selector: string, label?: string) => { await act(async () => { find(selector, label).click(); await sleep(0); }); },
+    /** Type over the whole text of the open document. */
+    write: async (text: string) => {
+      const box = find(".oh-story-editor textarea") as HTMLTextAreaElement;
+      await act(async () => {
+        box.focus();
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        await sleep(0);
+      });
+    },
     openFile: async (path: string) => { await act(async () => { find(`button[data-file-path="${path}"]`).click(); await sleep(60); }); },
     tab: (label: string) => find(".oh-story-editor-tabs button", label).getAttribute("aria-selected"),
     /** Text on screen: everything but what is folded under 详情. */

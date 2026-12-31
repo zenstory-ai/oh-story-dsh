@@ -16,6 +16,19 @@ export function fileMention(cwd: string, path: string): string | undefined {
   return /\s/u.test(absolute) ? `@"${absolute}"` : `@${absolute}`;
 }
 
+/** Calls `added` once the Composer holds more references than now; the returned function stops waiting for it. */
+export function onNextReference(input: ChatInput, binding: Binding, added: () => void): () => void {
+  const state = input.for(binding.ctx).state;
+  if (state === undefined) return () => undefined;
+  const before = state.getSnapshot().occurrences.length;
+  const stop = state.subscribe(() => {
+    if (state.getSnapshot().occurrences.length <= before) return;
+    stop();
+    added();
+  });
+  return stop;
+}
+
 /** Put the file in the Composer beside whatever is already written there; false when the Composer takes no reference now. */
 function addFileReference(composer: ReturnType<ChatInput["for"]>, mention: string): boolean {
   if (composer.state?.getSnapshot().occurrences.some((item) => item.source === "reference" && item.ref === mention) === true) return true;

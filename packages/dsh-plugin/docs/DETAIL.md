@@ -4,7 +4,7 @@ Once the plugin is on, open a folder that holds your work and a creative workben
 
 **Where to start**
 
-Type one of these commands in the conversation and say what you want to make:
+In a blank Session, pick 写小说 (novel), 编短剧 (short drama), 做互动游戏 (game), or 剪视频解说 (video recap) on the welcome card, finish the sentence it fills in, and send it. You can also just say what you want to make, or start with a command:
 
 - `/story`: a novel, from planning and outlines to serial chapters, review, and line editing.
 - `/short-drama`: a short drama, from script and storyboard to images, video, and the final cut.
@@ -19,8 +19,8 @@ The workbench updates while the Agent writes. You can edit and save there as wel
 
 **Costs and keys**
 
-Writing uses the model you selected in DSH. Images, video, speech, and music for a short drama, and cloud speech or transcription for a recap, need your own provider keys. Enter them under 制作详情 (production details); DSH stores them on this machine. Providers charge for these jobs, and each run asks for your confirmation first.
+Writing uses the model you selected in DSH. Images, video, speech, and music for a short drama, and cloud speech or transcription for a recap, need your own provider API keys. Enter them on this page under 图片、视频与配音服务 (image, video, and speech services); 制作详情 (production details) and 工作台设置 (workbench settings) open the same list. DSH stores the keys on this machine. Providers charge for these jobs, and each run asks for your confirmation first.
 
 **Settings**
 
-The settings on this page turn the guide in blank Sessions on or off and change the largest number of files listed and the largest file the workbench opens. Changes apply at once. When you turn the plugin off, its workbenches, Skills, and Roles disappear and your files stay as they are.
+The settings on this page turn the welcome card in blank Sessions on or off, connect the image, video, and speech services, and change the largest number of files listed and the largest file the workbench opens. Changes apply as soon as you save them. When you turn the plugin off, its workbenches, Skills, and Roles disappear and your files stay as they are.

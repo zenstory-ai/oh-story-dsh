@@ -34,7 +34,7 @@ function tree(files: readonly WorkspaceFile[], props: Props = {}): HTMLElement {
     return <WorkbenchFileTree
       fileGroups={fileGroups} navRef={navRef} workbench="story" hidden={false} collapsed={false} expanded={{}} onExpanded={vi.fn()}
       selected={undefined} activityPath={undefined} dirtyPaths={NONE} missingPaths={NONE} onSelect={onSelect}
-      sessionId="s1" useContextMenu={undefined} {...props}
+      sessionId="s1" useContextMenu={undefined} onMenu={vi.fn()} {...props}
     />;
   }
   const root = createRoot(host);
@@ -92,14 +92,18 @@ describe("project tree rows", () => {
   });
 
   it("offers DSH's menu on files and real folders only, and none without the service", () => {
-    const getTriggerProps = vi.fn<(target: { readonly kind: string; readonly value: { readonly sessionId: string; readonly path: string } }) => object>(() => ({ tabIndex: 0, onContextMenu: opened, onKeyDown: opened }));
     const opened = vi.fn();
+    const offered: { readonly kind: string; readonly value: { readonly sessionId: string; readonly path: string } }[] = [];
+    const getTriggerProps = (target: () => (typeof offered)[number]): object => {
+      offered.push(target());
+      return { tabIndex: 0, onContextMenu: opened, onKeyDown: opened };
+    };
     const files = ["正文.md", "正文/第一卷/第1章.md"].map(file);
     const bindings = { getTriggerProps };
     const host = tree(files, { expanded: { 正文: true, "正文/第一卷": true, 短篇: true }, missingPaths: new Set(["正文/第9章.md"]), useContextMenu: (() => bindings) as unknown as NonNullable<Props["useContextMenu"]> });
-    expect(getTriggerProps.mock.calls.map(([target]) => [target.kind, target.value.path])).toEqual(expect.arrayContaining([["file", "正文.md"], ["file", "正文/第一卷/第1章.md"], ["directory", "正文"], ["directory", "正文/第一卷"]]));
-    expect(getTriggerProps.mock.calls.some(([target]) => target.value.path === "短篇" || target.value.path === "正文/第9章.md")).toBe(false);
-    expect(getTriggerProps.mock.calls.every(([target]) => target.value.sessionId === "s1")).toBe(true);
+    expect(offered.map((target) => [target.kind, target.value.path])).toEqual(expect.arrayContaining([["file", "正文.md"], ["file", "正文/第一卷/第1章.md"], ["directory", "正文"], ["directory", "正文/第一卷"]]));
+    expect(offered.some((target) => target.value.path === "短篇" || target.value.path === "正文/第9章.md")).toBe(false);
+    expect(offered.every((target) => target.value.sessionId === "s1")).toBe(true);
     const row = host.querySelector<HTMLElement>('[data-file-path="正文/第一卷/第1章.md"]')!;
     act(() => { row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
     row.focus();

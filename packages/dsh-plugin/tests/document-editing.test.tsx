@@ -6,9 +6,16 @@ import { useAgentFollow } from "../src/client/agent-follow.js";
 import { diffParagraphs, reopenConflict, settleConflict } from "../src/client/document-conflict.js";
 import { documentFormat } from "../src/client/document-content.js";
 import { DocumentHeader, DocumentNotices, readingModes } from "../src/client/document-header.js";
+import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import type { GameDocumentBuffer } from "../src/client/game-workspace-types.js";
+import { VideoDocuments } from "../src/client/video-documents.js";
+import type { VideoProject } from "../src/client/video-workspace-model.js";
 
-beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom does not implement it.
+  HTMLElement.prototype.showPopover = () => undefined;
+});
 
 const roots: Root[] = [];
 afterEach(() => {
@@ -169,5 +176,43 @@ describe("document header", () => {
     act(() => { button(host, "讨论").click(); });
     expect(onDiscuss).toHaveBeenCalledExactlyOnceWith(path);
     expect([...host.querySelectorAll('[role="tab"]')].map((tab) => [tab.id, tab.getAttribute("aria-controls")])).toEqual([["panel-preview", "panel"], ["panel-source", "panel"]]);
+  });
+});
+
+describe("saving a video's narration", () => {
+  const narration = "video-recaps/recap/work/narration.json";
+  const text = (first: string): string => JSON.stringify([{ start: 0, end: 2, narration: first }, { start: 2, end: 4, narration: "第二段" }]);
+  const project: VideoProject = {
+    id: "recap", root: "video-recaps/recap", title: "雨夜来信", state: "working", stage: "narration", stageLabel: "解说", previews: [],
+    artifacts: [{ path: narration, version: "1", label: "解说稿", kind: "script" }]
+  };
+  const human: GameDocumentBuffer = { content: text("改过"), saved: text("旧"), version: "1", source: "human" };
+  const textareaRef = createRef<HTMLTextAreaElement>();
+  let show: (buffer: GameDocumentBuffer) => void;
+  function Documents() {
+    const [buffer, setBuffer] = useState(human);
+    show = setBuffer;
+    const editor: GameDocumentEditor = {
+      selected: narration, buffers: { [narration]: buffer }, mode: "source", textareaRef, errors: {},
+      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onUndoConflict: vi.fn(), onDiscuss: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
+    };
+    return <VideoDocuments project={project} editor={editor} onChat={vi.fn()} />;
+  }
+  const save = (host: HTMLElement): string | null | undefined => {
+    act(() => { button(host, "保存").focus(); });
+    act(() => { show({ ...human, saving: true }); });
+    expect(document.activeElement?.textContent).toBe("保存中…");
+    act(() => { show({ content: text("改过"), saved: text("改过"), version: "2", source: "disk" }); });
+    return document.activeElement?.getAttribute("aria-label");
+  };
+
+  it("hands the focus back to the segment being edited, never to 阅读文稿", () => {
+    const host = render(<Documents />);
+    act(() => { host.querySelector<HTMLTextAreaElement>('[data-row="1"]')!.focus(); });
+    expect(save(host)).toBe("第 2 段解说");
+  });
+
+  it("starts at the first segment when none was edited since the document opened", () => {
+    expect(save(render(<Documents />))).toBe("第 1 段解说");
   });
 });

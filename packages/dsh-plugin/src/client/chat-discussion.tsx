@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useStableCallback } from "./use-stable-callback.js";
 import { CloseIcon } from "./workbench-icons.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
@@ -21,6 +22,20 @@ export function useChatDiscussion(focusProductionChat: (prompt?: string, mention
       if (context !== undefined) void navigator.clipboard.writeText(context).then(() => { setCopyStatus("copied"); }).catch(() => { setCopyStatus("failed"); });
     }
   };
+}
+
+/**
+ * DSH's file menu puts a file into the Composer and focuses it, which shows nothing while the
+ * workbench hides Chat. Call the returned function as a menu opens: `show` runs once a file is added.
+ */
+export function useAddedReference(onNextReference: (added: () => void) => () => void, show: () => void): () => void {
+  const stop = useRef<() => void>(undefined);
+  const added = useStableCallback(show);
+  useEffect(() => () => { stop.current?.(); }, []);
+  return useStableCallback(() => {
+    stop.current?.();
+    stop.current = onNextReference(added);
+  });
 }
 
 export function ChatDiscussionFallback({ discussion: { context, copyStatus, dismiss, copy } }: { readonly discussion: ReturnType<typeof useChatDiscussion> }) {

@@ -4,7 +4,7 @@ import type { MediaRun } from "./background-work.js";
 import { useAgentActivity, useAgentFollow, useAgentFollowing, useDocumentMode, type AgentWrites } from "./agent-follow.js";
 import { AgentWritingStrip } from "./agent-writing-strip.js";
 import { fileMention } from "./chat-context.js";
-import { ChatDiscussionFallback, useChatDiscussion } from "./chat-discussion.js";
+import { ChatDiscussionFallback, useAddedReference, useChatDiscussion } from "./chat-discussion.js";
 import { useClientRuntime } from "./client-runtime.js";
 import { CREATIVE_STARTERS } from "./creative-starters.js";
 import { useDocumentBuffers, useDocumentLoading } from "./document-buffers.js";
@@ -54,7 +54,7 @@ import { useImageSrc } from "./workspace-images.js";
 export function CreativeWorkbench({
   sessionId, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, cwd, workbench, workbenchModes, error,
   workspaceLoading, reload, open, onOpenChange, layout, creativeProject,
-  sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
+  sendProductionPrompt, focusProductionChat, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
 }: {
   readonly sessionId: string;
   readonly agentWrites: AgentWrites;
@@ -75,7 +75,7 @@ export function CreativeWorkbench({
   readonly onOpenChange: (preference: WorkbenchPreference) => void;
   readonly layout: WorkbenchLayout;
   readonly creativeProject: boolean;
-} & Partial<Pick<WorkbenchSlotProps, "useContextMenu">> & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "cancelProduction" | "removeQueuedProduction">) {
+} & Partial<Pick<WorkbenchSlotProps, "useContextMenu">> & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "onNextReference" | "cancelProduction" | "removeQueuedProduction">) {
   const runtime = useClientRuntime();
   const { compact: compactLayout, drawer: treeDrawer } = layout;
   const skillShadows = useSkillShadows(sessionId, sessionRunning);
@@ -98,6 +98,11 @@ export function CreativeWorkbench({
   const { buffers, retryReadFile } = documents;
   const documentState = useDocumentPaneState(selected);
   const discussion = useChatDiscussion(focusProductionChat);
+  const awaitReference = useAddedReference(onNextReference, () => {
+    if (panes.chatVisible) return;
+    panes.selectCompactPane("chat");
+    discussion.discuss();
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [refreshStarted, setRefreshStarted] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -125,7 +130,7 @@ export function CreativeWorkbench({
   const navigation = useWorkbenchNavigation({ workspace, workbench, workbenchModes, selected, rememberEditorPosition, keepTabFocus, useStore, actions });
   const { expandPath, revealPath, modeSelection, initialWorkbenchFor } = navigation;
   useProductionIntents({ productionIntents, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions });
-  useDocumentMode({ agent, workbench, selected, selectedMedia, previewable: format.previewable, modeSelection, useStore, actions });
+  useDocumentMode({ agent, workbench, selected, selectedMedia, draft: isHumanDraft(buffer), previewable: format.previewable, modeSelection, useStore, actions });
   useFallbackSelection({
     workspace, workspaceLoading, workbench, selected, buffers, activityPath,
     activeProjectRoot: workbench === "game" ? activeGame?.root : workbench === "video" ? activeVideo?.root : undefined,
@@ -398,6 +403,7 @@ export function CreativeWorkbench({
         key={workbench}
         sessionId={sessionId}
         useContextMenu={useContextMenu}
+        onMenu={awaitReference}
         fileGroups={fileGroups}
         navRef={navRef}
         workbench={workbench}

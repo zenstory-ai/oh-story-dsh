@@ -91,7 +91,7 @@ function useRevealSelectedFile(navRef: RefObject<HTMLElement | null>, selected: 
 }
 
 /** The project tree of the story and drama workbenches. */
-export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, workbench, hidden, collapsed, expanded, onExpanded, selected, activityPath, dirtyPaths, missingPaths, onSelect, sessionId, useContextMenu }: {
+export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, workbench, hidden, collapsed, expanded, onExpanded, selected, activityPath, dirtyPaths, missingPaths, onSelect, sessionId, useContextMenu, onMenu }: {
   readonly fileGroups: FileGroups;
   readonly navRef: RefObject<HTMLElement | null>;
   readonly workbench: WorkbenchMode;
@@ -107,6 +107,8 @@ export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, 
   readonly onSelect: (path: string) => void;
   readonly sessionId: string;
   readonly useContextMenu: WorkbenchSlotProps["useContextMenu"] | undefined;
+  /** DSH's menu opens on a row. */
+  readonly onMenu: () => void;
 }) {
   const selectedGroup = selected === undefined ? undefined : groupForPath(selected);
   const toggleGroup = useStableCallback((key: string, open: boolean): void => {
@@ -115,7 +117,10 @@ export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, 
   const selectFile = useStableCallback(onSelect);
   const menu = useContextMenu?.();
   const rowMenu = useMemo<RowMenu | undefined>(() => menu === undefined ? undefined
-    : (kind, path) => menu.getTriggerProps({ kind, value: { sessionId: sessionId as SessionId, path } }), [menu, sessionId]);
+    : (kind, path) => menu.getTriggerProps(() => {
+      onMenu();
+      return { kind, value: { sessionId: sessionId as SessionId, path } };
+    }), [menu, onMenu, sessionId]);
   const rows: FileTreeRows = { selected, activityPath, dirtyPaths, missingPaths, rowMenu, onSelect: selectFile };
   const [searching, setSearching] = useState(false);
   /** Results stand in for the tree, which stays mounted for its open folders and its place. */

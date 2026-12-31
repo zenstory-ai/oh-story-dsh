@@ -66,12 +66,17 @@ export function useAgentActivity({ activities, settledMutation }: AgentWrites, c
 
 export type AgentActivity = ReturnType<typeof useAgentActivity>;
 
-/** The reading mode a document opens in, 源码 while the Agent writes it, and the mode from before the write once it ends. */
-export function useDocumentMode({ agent: { activityPaths }, workbench, selected, selectedMedia, previewable, modeSelection, useStore, actions: { setEditorMode, setHeldMode } }: {
+/**
+ * The reading mode a document opens in, 源码 while the Agent writes it, and the mode from before the
+ * write once it ends. No Agent text streams into an unsaved draft, so its mode stays the creator's.
+ */
+export function useDocumentMode({ agent: { activityPaths }, workbench, selected, selectedMedia, draft, previewable, modeSelection, useStore, actions: { setEditorMode, setHeldMode } }: {
   readonly agent: AgentActivity;
   readonly workbench: WorkbenchMode;
   readonly selected: string | undefined;
   readonly selectedMedia: boolean;
+  /** The selected document has unsaved changes. */
+  readonly draft: boolean;
   readonly previewable: boolean;
   readonly modeSelection: RefObject<string | undefined>;
   readonly useStore: WorkbenchStore;
@@ -79,7 +84,7 @@ export function useDocumentMode({ agent: { activityPaths }, workbench, selected,
 }): void {
   const editorMode = useStore((memory) => memory.editorMode);
   const heldMode = useStore((memory) => memory.heldMode);
-  const writing = selected !== undefined && !selectedMedia && activityPaths.has(selected);
+  const writing = selected !== undefined && !selectedMedia && !draft && activityPaths.has(selected);
   const defaultMode = workbench === "video" || workbench === "game" || selectedMedia || previewable ? "preview" : "source";
 
   useEffect(() => {
@@ -95,10 +100,13 @@ export function useDocumentMode({ agent: { activityPaths }, workbench, selected,
   }, [defaultMode, selected, writing]);
 
   useEffect(() => {
-    if (heldMode === undefined || activityPaths.has(heldMode.path)) return;
+    if (heldMode === undefined) return;
+    const shown = heldMode.path === selected;
+    // Someone who starts typing keeps the text box, also after the write.
+    if (activityPaths.has(heldMode.path) && !(shown && draft)) return;
     setHeldMode(undefined);
-    if (heldMode.path === selected) setEditorMode(heldMode.mode);
-  }, [activityPaths, heldMode, selected]);
+    if (shown && !draft) setEditorMode(heldMode.mode);
+  }, [activityPaths, draft, heldMode, selected]);
 }
 
 export interface AgentFollowing {
