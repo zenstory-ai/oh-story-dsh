@@ -789,3 +789,14 @@ describe("finding the text behind a card", () => {
     expect(opened(documents)).toBe(`${episode}/视频提示词.md`);
   });
 });
+
+describe("成片 before there are shots", () => {
+  it("says so and leads to 分镜, without a button that cannot be pressed", async () => {
+    const empty = parseEpisodeProduction({ [`${episode}/剧本.md`]: "## EP001-SC001 内 · 房间 · 夜\n她抬起头。" }, episode);
+    const { host, click } = view({ section: "sequence", props: { production: empty } });
+    expect(host.querySelector(".oh-story-create-empty h2")?.textContent).toBe("还没有镜头");
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "合成成片")).toBe(false);
+    await click("去分镜");
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("分镜");
+  });
+});

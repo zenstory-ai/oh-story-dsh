@@ -66,11 +66,16 @@
 /* One pane at a time: the switch floats at the first row's end, so that row keeps clear of it. */
 [data-oh-story-layout="compact"] .oh-game-mobile-switcher { display: flex; grid-column: 1 / -1; }
 [data-oh-story-layout="compact"] :is(.oh-story-chat-toggle, .oh-drama-chat-toggle, .oh-game-chat-toggle, .oh-video-chat-toggle, .oh-story-workspace-meta) { display: none; }
+[data-oh-story-layout="compact"] .oh-drama-workspace-views { display: none; }
 [data-oh-story-layout="compact"] .oh-toolbar-actions { margin-right: 112px; }
+[data-oh-story-layout="compact"] .oh-game-mobile-switcher[data-panes="3"] ~ .oh-drama-workspace-toolbar .oh-toolbar-actions { margin-right: 164px; }
 @container oh-toolbar (max-width: 540px) {
   [data-oh-story-layout="compact"] .oh-toolbar-lead:not(.oh-story-workspace-brand) { min-height: 32px; flex: 0 0 100%; }
   [data-oh-story-layout="compact"] .oh-toolbar-lead:not(.oh-story-workspace-brand) ~ .oh-toolbar-actions { margin-right: 0; }
   [data-oh-story-layout="compact"] .oh-toolbar-picker { flex: 1 1 48px; }
+  /* Without a project there is nothing to put on a second row. */
+  [data-oh-story-layout="compact"] .oh-drama-workspace-brand:has(+ .oh-toolbar-actions) { flex: none; }
+  [data-oh-story-layout="compact"] .oh-drama-workspace-brand + .oh-toolbar-actions { margin-right: 112px; }
 }
 [data-oh-story-layout="compact"] .oh-workbench-toolbar:not(.oh-story-workspace-toolbar) { flex-wrap: wrap; }
 

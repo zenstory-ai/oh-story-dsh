@@ -335,7 +335,7 @@ export function CreativeWorkbench({
   return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-refreshing={refreshStarted || undefined} data-workbench={workbench} data-drama-pane={dramaPane}>
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
     {panes.chatVisible && <ChatDiscussionFallback discussion={discussion} />}
-    <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} />
+    <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} drama={workbench === "drama" && (hasFiles || opening) ? { pane: dramaPane, onPane: selectDramaPane } : undefined} />
     <ColumnHandles columns={layout.columns} />
     {workbench === "game" && workspace === undefined && <StudioPending {...toolbar} workbench="game" id={studioId} chatOpen={panes.gameChatOpen} onChatOpen={panes.setGameChatVisible}>{notices}{pendingWork}</StudioPending>}
     {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label="游戏工作台" onCollapse={collapse}>

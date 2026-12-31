@@ -1496,6 +1496,7 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 .oh-story-canvas-help { max-width: 70%; font-size: 12px; }
 .oh-story-canvas-group-label { position: absolute; color: var(--os-fg2); font: 500 14px/1.5 var(--os-font); white-space: nowrap; pointer-events: none; }
 .oh-story-canvas article.oh-story-canvas-node { display: flex; overflow: visible; gap: 0; padding: 0; border-color: var(--os-border); border-radius: var(--dsw-radius-md); background: var(--os-bg); box-shadow: var(--dsw-shadow-lv1); cursor: default; transition: opacity .15s ease; }
+.oh-story-canvas[data-far] article.oh-story-canvas-node::after { position: absolute; top: 0; right: 0; left: 0; overflow: hidden; padding: 0 12px; border-radius: inherit; color: var(--os-fg); background: var(--os-bg); font: 500 56px/88px var(--os-font); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; content: attr(data-mark); }
 .oh-story-canvas article.oh-story-canvas-node[data-dimmed="true"],
 .oh-story-canvas svg g[data-dimmed="true"] { opacity: .25; }
 .oh-story-canvas article.oh-story-canvas-node[data-selected] { border-color: var(--os-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--os-accent) 12%, transparent), var(--dsw-shadow-lv1); }

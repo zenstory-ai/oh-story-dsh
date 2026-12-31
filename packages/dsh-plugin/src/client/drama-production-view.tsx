@@ -1859,6 +1859,13 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
       />
     : null;
 
+  if (props.sequence.length === 0 && assembledCut === undefined && timelineWidget === null) return <section className="oh-story-create-empty">
+    <span className="oh-story-create-icon" aria-hidden="true"><ClapperIcon size={22} /></span>
+    <h2>还没有镜头</h2>
+    <p>分镜写好后，镜头会按顺序排在这里，画面齐了就能合成成片。</p>
+    {props.onSectionChange !== undefined && <button type="button" className="oh-story-create-primary" onClick={() => { props.onSectionChange?.("shots"); }}>去分镜</button>}
+  </section>;
+
   return <section className="oh-story-sequence">
     {assembledCut !== undefined
       ? <div className="oh-story-sequence-cut" data-aspect={aspect} aria-label="已合成成片预览">
@@ -1882,7 +1889,7 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
           {timelineWidget}
         </div>
       : timelineWidget !== null && <div className="oh-story-sequence-cut oh-story-sequence-timeline-only">{timelineWidget}</div>}
-    <div className="oh-story-sequence-summary"><strong>{props.sequence.length} 个镜头</strong><span>{props.sequence.length === 0 ? "还没有镜头" : composing ? "成片任务进行中" : props.sequence.length < 2 ? "至少需要 2 个镜头才可合成成片" : issues.length === 0 ? "已可合成" : `还差 ${String(issues.length)} 个镜头的画面`}</span><button type="button" disabled={composing || issues.length > 0 || props.sequence.length < 2} title={composing ? "成片任务进行中" : props.sequence.length < 2 ? "至少需要 2 个镜头才可合成成片" : issues.length > 0 ? issues[0] : "按当前顺序合成成片"} onClick={props.onCompose}>合成成片</button></div>
+    <div className="oh-story-sequence-summary"><strong>{props.sequence.length} 个镜头</strong><span>{composing ? "成片任务进行中" : props.sequence.length < 2 ? "至少需要 2 个镜头才可合成成片" : issues.length === 0 ? "已可合成" : `还差 ${String(issues.length)} 个镜头的画面`}</span><button type="button" disabled={composing || issues.length > 0 || props.sequence.length < 2} title={composing ? "成片任务进行中" : props.sequence.length < 2 ? "至少需要 2 个镜头才可合成成片" : issues.length > 0 ? issues[0] : "按当前顺序合成成片"} onClick={props.onCompose}>合成成片</button></div>
     {props.orderNote?.("composition")}
     {issues.length > 0 && <ul className="oh-story-sequence-issues">{issues.slice(0, 3).map((issue) => <li key={issue}>{issue}</li>)}{issues.length > 3 && <li>另有 {issues.length - 3} 个镜头，见下方列表</li>}</ul>}
     <ol>{props.sequence.map((item, index) => {

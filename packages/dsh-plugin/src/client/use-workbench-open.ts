@@ -5,10 +5,12 @@ import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
 import {
   hasCreativeProject,
   readCreativeWorkbench,
+  readDramaChat,
   readWorkbenchPreference,
   resolveWorkbenchOpen,
   workbenchPreferenceStorage,
   writeCreativeWorkbench,
+  writeDramaChat,
   writeWorkbenchPreference,
   type WorkbenchPreference
 } from "./workbench-presence.js";
@@ -35,7 +37,7 @@ export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, use
     return { storedPreference: readWorkbenchPreference(storage, cwd), lastWorkbench: readCreativeWorkbench(storage, cwd) };
   }, [cwd]);
   const creativeProject = workspace === undefined ? lastWorkbench !== undefined : hasCreativeProject(workspace);
-  const { setWorkbench, setWorkbenchPreference } = actions;
+  const { setDramaChatOpen, setWorkbench, setWorkbenchPreference } = actions;
 
   // The columns reserved for a workspace that is still being read are those of the workbench last used there.
   const placed = useRef(!firstVisit);
@@ -44,6 +46,22 @@ export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, use
     placed.current = true;
     setWorkbench(lastWorkbench);
   }, [lastWorkbench, setWorkbench, workspace]);
+
+  // The drama workbench opens with 对话 as the creator left it in this workspace, after a reload too.
+  const dramaChatOpen = useStore((memory) => memory.dramaChatOpen);
+  const dramaChat = useRef({ restored: !firstVisit, known: dramaChatOpen });
+  useLayoutEffect(() => {
+    const chat = dramaChat.current;
+    if (cwd === undefined) return;
+    if (!chat.restored) {
+      chat.restored = true;
+      chat.known = readDramaChat(workbenchPreferenceStorage(), cwd) ?? dramaChatOpen;
+      if (chat.known !== dramaChatOpen) { setDramaChatOpen(chat.known); return; }
+    }
+    if (chat.known === dramaChatOpen) return;
+    chat.known = dramaChatOpen;
+    writeDramaChat(workbenchPreferenceStorage(), cwd, dramaChatOpen);
+  }, [cwd, dramaChatOpen, setDramaChatOpen]);
 
   useEffect(() => {
     if (workspace === undefined) return;

@@ -87,6 +87,8 @@ describe("workbench stylesheet contracts", () => {
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher \{[^}]*position: absolute/u);
     const layout = css("workbench-layout.css");
     expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
+    // Its 制作/文稿 is the one in the switch.
+    expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-drama-workspace-views')).toContain("display: none");
     expect(declarations(layout, '[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] [data-oh-story-chat-flow]')).toMatch(/padding-top: \d+px/u);
   });
 

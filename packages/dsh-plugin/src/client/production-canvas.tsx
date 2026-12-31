@@ -2,7 +2,7 @@ import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type Mouse
 import type { DramaDocumentTarget, DramaEpisodeProduction } from "./drama-production.js";
 import type { OrderNoteFor } from "./drama-service-note.js";
 import { jobUnfinished, PRODUCTION_STATUS_LABELS, type CanvasPoint, type ProductionJob, type ProductionMediaVersion } from "./production-runtime.js";
-import { initialReadableViewport, type CanvasViewport } from "./canvas-viewport.js";
+import { FAR_ZOOM, initialReadableViewport, type CanvasViewport } from "./canvas-viewport.js";
 import { productionCanvasEdges, productionCanvasNodes, type ProductionCanvasNode } from "./production-canvas-model.js";
 import { nodeRects, useInfiniteCanvas } from "./use-infinite-canvas.js";
 import { CloseIcon, MinusIcon, PlusIcon } from "./workbench-icons.js";
@@ -182,7 +182,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
       onPointerDown={canvas.startPan}
       onKeyDown={canvas.onViewportKeyDown}
     >
-      <div className="oh-story-canvas" style={{ transform: `translate(${String(canvas.viewport.x)}px, ${String(canvas.viewport.y)}px) scale(${String(canvas.viewport.zoom)})` }}>
+      <div className="oh-story-canvas" data-far={canvas.viewport.zoom < FAR_ZOOM || undefined} style={{ transform: `translate(${String(canvas.viewport.x)}px, ${String(canvas.viewport.y)}px) scale(${String(canvas.viewport.zoom)})` }}>
         <CanvasGroupLabels nodes={nodes} />
         <svg aria-hidden="true">{edges.map((edge) => {
           const from = nodes.find((node) => node.id === edge.from);
@@ -283,6 +283,7 @@ function CanvasNodeCard(props: {
     aria-label={`${kindLabel(props.node.kind)} ${props.node.title}，${String(props.relations)} 条关系`}
     title={`来源条目：${props.node.id}`}
     data-node-type={props.node.kind}
+    data-mark={props.node.mark}
     data-selected={props.selected || undefined}
     data-dragging={props.dragging || undefined}
     data-dimmed={props.dimmed ? "true" : undefined}
