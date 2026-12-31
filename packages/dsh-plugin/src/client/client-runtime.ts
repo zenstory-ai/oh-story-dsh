@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { JobsLink } from "./background-work.js";
 import { WelcomeGuideController } from "./welcome-guide.js";
 import { workbenchPreferenceStorage } from "./workbench-presence.js";
 import { createWorkbenchModesStore } from "./workbench-settings.js";
@@ -103,13 +104,15 @@ export interface ClientRuntime {
   readonly workbenchModes: ReturnType<typeof createWorkbenchModesStore>;
   readonly welcome: WelcomeGuideController;
   readonly heroWelcome: HeroWelcomeRegistry;
+  readonly jobs: JobsLink;
 }
 
 export function createClientRuntime(): ClientRuntime {
   return {
     workbenchModes: createWorkbenchModesStore(workbenchPreferenceStorage()),
     welcome: new WelcomeGuideController(),
-    heroWelcome: new HeroWelcomeRegistry()
+    heroWelcome: new HeroWelcomeRegistry(),
+    jobs: new JobsLink()
   };
 }
 

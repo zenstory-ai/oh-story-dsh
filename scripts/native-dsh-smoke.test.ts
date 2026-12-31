@@ -15,7 +15,19 @@ import {
   type BrowserScope,
   type ScopeFactory
 } from "./native-dsh-smoke/harness.js";
-import { agentMutationPrompt } from "./native-dsh-smoke/fixtures.js";
+import {
+  agentMutationPrompt,
+  backgroundRoles,
+  backgroundRolesPrompt,
+  mediaJobNoticeReply,
+  mediaJobs,
+  mediaJobWaitingReply,
+  roleChildPrompt,
+  roleChildReply,
+  roleParentReply,
+  roleSmokePrompt,
+  roleWaitingReply
+} from "./native-dsh-smoke/fixtures.js";
 import { messagesText, startMockDeepSeek } from "./native-dsh-smoke/mock-deepseek.js";
 
 test("parseDshWebEntry reads the port DSH bound for --port 0 from its signed entry line", () => {
@@ -203,6 +215,45 @@ test("a scenario abandoned to its tripwire finishes its late model calls before 
   } finally {
     await mock.close();
     await rm(artifacts, { recursive: true, force: true });
+  }
+});
+
+test("the fixture model ends the turn on a started Role or media job and answers from the later notice", async () => {
+  const mock = await startMockDeepSeek();
+  type Message = { readonly role: string; readonly content: unknown };
+  const ask = async (messages: readonly Message[]): Promise<{ readonly status: number; readonly body: string }> => {
+    const response = await fetch(`${mock.baseURL}/v1/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }) });
+    return { status: response.status, body: await response.text() };
+  };
+  const user = (text: string): Message => ({ role: "user", content: [{ type: "text", text }] });
+  const result = (text: string): Message => ({ role: "user", content: [{ type: "tool_result", tool_use_id: "call", content: [{ type: "text", text }] }] });
+  const assistant: Message = { role: "assistant", content: [{ type: "text", text: "…" }] };
+  try {
+    const role = [user(roleSmokePrompt), assistant];
+    // Without a started Role, or with a report that lacks the Role's words, the run fails instead of going on.
+    assert.equal((await ask([...role, result("ROLE_CHILD_RESULT")])).status, 422);
+    const started = [...role, result("Started Role narrative-writer as agent-1.")];
+    assert.match((await ask(started)).body, new RegExp(roleWaitingReply, "u"));
+    assert.match((await ask([...role, result("{ kind: 'started', name: 'agent-1' }")])).body, new RegExp(roleWaitingReply, "u"));
+    assert.equal((await ask([...started, assistant, user("Background subagent agent-1 was stopped before it finished.")])).status, 422);
+    assert.match((await ask([...started, assistant, user(`Background subagent agent-1 finished.\n${roleChildReply}`)])).body, new RegExp(roleParentReply, "u"));
+    const together = (await ask([user(backgroundRolesPrompt)])).body;
+    assert.equal(together.match(/"type":"tool_use"/gu)?.length, backgroundRoles.length);
+    assert.match(together, /"index":2/u);
+    const media = [user(mediaJobs[0]!.prompt), assistant];
+    assert.equal((await ask([...media, result("video-recap/tts.py exited with 0.")])).status, 422);
+    const running = [...media, result("started background job job-1.")];
+    assert.match((await ask(running)).body, new RegExp(mediaJobWaitingReply, "u"));
+    assert.match((await ask([...running, assistant, user("background job job-1 (oh-story-media: tts.py) finished [status: killed]")])).body, new RegExp(mediaJobNoticeReply, "u"));
+    // A held Role parks in its closing answer, not in its tool calls.
+    mock.hold("role");
+    const child = ask([user(backgroundRoles[0].prompt)]);
+    await mock.waitForHeld("role");
+    mock.release("role");
+    assert.match((await child).body, /message_stop/u);
+    assert.equal((await ask([user(roleChildPrompt)])).status, 422);
+  } finally {
+    await mock.close();
   }
 });
 

@@ -4,7 +4,7 @@ import { createScope, type ScopeKey } from "@deepseek-ai/dsh-scope";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { SubagentActivationSpec, SubagentResult, SubagentRuntime } from "@deepseek-ai/dsh-subagent";
 import { PERSONA_PREFIX_SECTION, type SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
-import ToolsService, { defineTool, type ToolDefinition, type ToolRunContext } from "@deepseek-ai/dsh-tools";
+import ToolsService, { defineTool, type ToolDefinition, type ToolExecution, type ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OH_STORY_REFERENCE_TOOL_NAME } from "../src/reference-tool.js";
@@ -36,6 +36,8 @@ class Host {
   readonly web = new AgentToolRegistry();
   readonly startActivation = vi.fn<Start>();
   readonly agents: Agent[] = [];
+  readonly cancel = vi.fn<(id: string) => void>();
+  rootOf = (agent: Agent): Agent => agent;
   maxDepth = 1;
   subagentRoute: { readonly provider: string; readonly model: string } | undefined;
   parent!: Agent;
@@ -43,7 +45,7 @@ class Host {
   private readonly preset: ScopeKey = {};
   private presetContext!: Context;
 
-  static async start(options: { readonly subagents?: boolean; readonly presetTools?: readonly string[] } = {}): Promise<Host> {
+  static async start(options: { readonly subagents?: boolean; readonly presetTools?: readonly string[]; readonly persistent?: boolean } = {}): Promise<Host> {
     const host = new Host();
     hosts.push(host);
     await host.root.plugin({
@@ -58,10 +60,12 @@ class Host {
           }
         } as unknown as SystemPrompt);
         context.provide("agents", { list: () => host.agents } as unknown as Context["agents"]);
+        if (options.persistent === true) context.provide("sessionPersistence" as never, {} as never);
         context.provide("subagentModelSelection" as never, { defaultRoute: () => host.subagentRoute } as never);
         if (options.subagents !== false) context.provide("subagents", {
           getProvider: (name: string) => name === "spawn" ? { name } : undefined,
           resolveMaxDepth: () => host.maxDepth,
+          rootOf: (agent: Agent) => host.rootOf(agent),
           startActivation: host.startActivation
         } as unknown as SubagentRuntime);
       }
@@ -85,6 +89,7 @@ class Host {
   agent(id: string, label: string | undefined): Agent {
     const agent = {
       id,
+      cancel: () => { this.cancel(id); },
       session: {
         id,
         header: label === undefined ? {} : { origin: "subagent", parentSession: "parent" },
@@ -111,6 +116,11 @@ class Host {
     return EVERY_TOOL.filter((name) => this.root.tools.getRegistration(name, agent) !== undefined);
   }
 
+  /** Whether DSH's guards let this Agent write to `path`. */
+  mayWrite(agent: Agent, path: string): boolean {
+    return this.root.tools.checkGuards({ agent, name: "write", arguments: { file_path: path } } as unknown as ToolExecution) === undefined;
+  }
+
   personas(): string[] {
     return this.sections.filter((section) => section.name === PERSONA_PREFIX_SECTION).map((section) => /OH_STORY_DSH_ROLE:([\w-]+)/u.exec(section.text)?.[1] ?? "");
   }
@@ -123,7 +133,7 @@ class Host {
   answer(result: Promise<SubagentResult>, dispose = vi.fn(async () => {})): typeof dispose {
     this.startActivation.mockImplementation(async (spec) => {
       await this.created(this.agent(spec.childId!, spec.label));
-      return { childId: spec.childId, result, dispose };
+      return { childId: spec.childId, name: "agent-1", result, dispose };
     });
     return dispose;
   }
@@ -150,7 +160,7 @@ describe("oh_story_role Cordis Context contract", () => {
     await host.loadPlugin();
     const dispose = host.answer(completed("受限角色结果"));
     await expect(run(host.tool, host.parent)).resolves.toMatchObject({
-      role: "story-architect", runId: expect.any(String), content: [{ type: "text", text: "受限角色结果" }]
+      kind: "finished", role: "story-architect", runId: expect.any(String), content: [{ type: "text", text: "受限角色结果" }]
     });
     const spec = host.startActivation.mock.calls[0]![0];
     expect(spec).toMatchObject({ provider: "spawn", label: "oh-story:story-architect", delivery: "caller", maxDepth: 1, prompt: [{ type: "text", text: "检查故事架构" }] });
@@ -159,6 +169,41 @@ describe("oh_story_role Cordis Context contract", () => {
     expect(host.personas()).toEqual(["story-architect"]);
     expect(host.offered(host.agents.at(-1)!)).toEqual(["read", "glob", "grep", "write", "edit", "apply_patch", OH_STORY_REFERENCE_TOOL_NAME]);
     expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the Role where DSH could not deliver its result later", async () => {
+    const unsaved = await Host.start();
+    await unsaved.loadPlugin();
+    unsaved.answer(completed("ok"));
+    await expect(run(unsaved.tool, unsaved.parent)).resolves.toMatchObject({ kind: "finished" });
+    const host = await Host.start({ persistent: true });
+    await host.loadPlugin();
+    host.answer(completed("ok"));
+    await expect(run(host.tool, host.parent)).resolves.toEqual({ kind: "started", role: "story-architect", runId: expect.any(String), name: "agent-1" });
+    // A subagent can finish before its own Role does.
+    const child = host.agent("child", "ordinary task");
+    host.rootOf = () => host.parent;
+    await expect(run(host.tool, child)).resolves.toMatchObject({ kind: "finished" });
+    host.rootOf = () => { throw new Error("no active activation"); };
+    await expect(run(host.tool, child)).resolves.toMatchObject({ kind: "finished" });
+    expect(host.startActivation.mock.calls.map(([spec]) => spec.delivery)).toEqual(["parent", "caller", "caller"]);
+  });
+
+  it("stops a background Role whose call was canceled while it was starting", async () => {
+    const host = await Host.start({ persistent: true });
+    await host.loadPlugin();
+    const controller = new AbortController();
+    const dispose = host.answer(new Promise(() => {}));
+    const start = host.startActivation.getMockImplementation()!;
+    host.startActivation.mockImplementation(async (spec) => { const activation = await start(spec); controller.abort(); return activation; });
+    await expect(run(host.tool, host.parent, "story-architect", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("gives the browser the Role's Session apart from the model's text", async () => {
+    const { output } = await createOhStoryRoleTool();
+    expect(output.presentationMeta!({}, { kind: "started", role: "story-architect", runId: "child", name: "agent-1" })).toEqual({ kind: "started", runId: "child", name: "agent-1" });
+    expect(output.presentationMeta!({}, { kind: "finished", role: "story-architect", runId: "child", content: [] })).toEqual({ kind: "finished", runId: "child" });
   });
 
   it("offers the reference tool to Roles that cite it and to no other Agent", async () => {
@@ -208,10 +253,10 @@ describe("oh_story_role Cordis Context contract", () => {
     expect(dispose).toHaveBeenCalledOnce();
   });
 
-  it("rejects a managed backend that never initializes the reserved Role child", async () => {
-    const host = await Host.start();
+  it.each([true, false])("rejects a managed backend that never initializes the reserved Role child (persistent: %s)", async (persistent) => {
+    const host = await Host.start({ persistent });
     const dispose = vi.fn(async () => {});
-    host.startActivation.mockImplementation(async (spec) => ({ childId: spec.childId, result: completed(""), dispose }));
+    host.startActivation.mockImplementation(async (spec) => ({ childId: spec.childId, name: "agent-1", result: completed(""), dispose }));
     await expect(run(await createOhStoryRoleTool(), host.parent)).rejects.toMatchObject({
       message: "DSH did not initialize the Oh Story Role child before publication.", code: "OH_STORY_ROLE_START_FAILED"
     });
@@ -228,32 +273,51 @@ describe("oh_story_role Cordis Context contract", () => {
     expect(host.offered(other)).toEqual([...FILE_TOOLS, OH_STORY_ROLE_TOOL_NAME]);
   });
 
-  it("releases running Roles when the plugin unloads and restores them when it loads again", async () => {
+  it("keeps running Roles restricted while the plugin reloads, and restores their persona and reference tool", async () => {
     const host = await Host.start();
     const plugin = await host.loadPlugin();
-    const child = await host.created(host.agent("running-role", "oh-story:story-explorer"));
-    const restricted = host.offered(child);
+    const explorer = await host.created(host.agent("running-explorer", "oh-story:story-explorer"));
+    const extractor = await host.created(host.agent("running-extractor", "oh-story:chapter-extractor"));
     await plugin.dispose();
     expect(host.personas()).toEqual([]);
-    expect(host.offered(child)).toEqual(FILE_TOOLS);
+    expect(host.offered(explorer)).toEqual(["read", "glob", "grep"]);
+    expect(host.mayWrite(extractor, "拆文库/书/_analysis_cache/输入-RAW-0001-0003.md")).toBe(true);
+    expect(host.mayWrite(extractor, "正文/第001章.md")).toBe(false);
 
-    // One unreadable Session does not keep the others from being restored.
-    const broken = host.agent("broken", "oh-story:story-explorer");
-    broken.session.readEvents = () => Promise.reject(new Error("unreadable"));
-    host.agents.unshift(host.agents.pop()!);
     await host.loadPlugin();
-    expect(host.personas()).toEqual(["story-explorer"]);
-    expect(host.offered(child)).toEqual(restricted);
+    expect(host.personas().sort()).toEqual(["chapter-extractor", "story-explorer"]);
+    expect(host.offered(explorer)).toEqual(["read", "glob", "grep", OH_STORY_REFERENCE_TOOL_NAME]);
+    expect(host.offered(extractor)).toEqual(["read", "glob", "grep", "write", "edit", "apply_patch"]);
+    expect(host.mayWrite(extractor, "正文/第001章.md")).toBe(false);
+    expect(host.cancel).not.toHaveBeenCalled();
   });
 
-  it("does not wire a Role whose log is still being read when the plugin unloads", async () => {
+  it("stops a running child whose Role it cannot restore after a reload", async () => {
+    const host = await Host.start();
+    const unreadable = host.agent("unreadable", "oh-story:story-explorer");
+    unreadable.session.readEvents = () => Promise.reject(new Error("unreadable"));
+    host.agent("unknown-role", "oh-story:retired-role");
+    host.agent("running-role", "oh-story:story-explorer");
+    host.agent("unrelated-child", "ordinary task");
+    await host.loadPlugin();
+    expect(host.cancel.mock.calls.flat().sort()).toEqual(["unknown-role", "unreadable"]);
+    expect(host.personas()).toEqual(["story-explorer"]);
+  });
+
+  it("refuses to create or resume a child whose Role it cannot identify", async () => {
+    const host = await Host.start();
+    await host.loadPlugin();
+    await expect(host.created(host.agent("unknown-role", "oh-story:retired-role"))).rejects.toMatchObject({ code: "OH_STORY_ROLE_START_FAILED" });
+  });
+
+  it("refuses a Role whose log is still being read when the plugin unloads", async () => {
     const host = await Host.start();
     const plugin = await host.loadPlugin();
     const child = host.agent("late-role", "oh-story:story-explorer");
     const events = await child.session.readEvents();
     let release!: () => void;
     child.session.readEvents = () => new Promise((accept) => { release = () => { accept(events); }; });
-    const creating = host.created(child);
+    const creating = expect(host.created(child)).rejects.toMatchObject({ code: "OH_STORY_ROLE_START_FAILED" });
     await vi.waitFor(() => { expect(release).toBeTypeOf("function"); });
     const unloading = plugin.dispose();
     release();

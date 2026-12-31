@@ -17,6 +17,7 @@ import {
   WORKBENCH_SESSION_SLOT,
   captureDemoFrame,
   captureDramaEvidence,
+  clearComposer,
   openFolder,
   prepareDemoSurface,
   resizeTo,
@@ -137,7 +138,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     throw new Error("Continuing from canvas remounted native Chat or overwrote its existing draft.");
   }
   await captureDramaEvidence(page, "02-chat-expanded");
-  await dramaComposer.fill("");
+  await clearComposer(dramaComposer);
 
   await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();
   const dramaTree = page.getByRole("navigation", { name: "短剧项目文件" });
@@ -551,7 +552,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     // The partial result is reconciled while the Turn still runs; the finished-Turn notice needs it ended.
     mock.release("production");
     await waitForCompletedTurn(origin, s.dramaSession, beforeBatch, world.turnTimeout);
-    await batchTask.getByText("DSH Turn 已结束，已发现 1/22 项成果；请刷新核对剩余输出。", { exact: true })
+    await batchTask.getByText("这次生成已经结束，已发现 1/22 项成果；请刷新核对剩余输出。", { exact: true })
       .waitFor({ state: "visible", timeout: 15_000 });
 
     // Fill all videos; the explicitly selected delivery IMG must still win

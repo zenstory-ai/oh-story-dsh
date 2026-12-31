@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { mediaVersionMatchesJob } from "../src/client/production-media-runs.js";
 import {
   activeProductionJobId,
   compositionInFlight,
   createPendingJob,
   mediaTargetFromPath,
-  mediaVersionMatchesJob,
   outputsForJob,
   productionQueueFromInbox,
   queuedItemForJob,
@@ -345,7 +345,7 @@ describe("paid-job reconciliation regressions", () => {
     const stale = {
       ...createPendingJob({ id: "paid-2", targetId: "SHOT-001", kind: "video", prompt: "p", expectedOutputs: 2 }),
       status: "dispatched_unknown" as const,
-      error: "DSH Turn 已结束，尚未发现关联成果。"
+      error: "这次生成已经结束，还没有发现成果。"
     };
     const versions: ProductionMediaVersion[] = [{
       id: "v1", targetId: "SHOT-001", kind: "video", url: "/oh-story/media", path: "剧集/EP001/制作成果/paid-2-001.mp4"

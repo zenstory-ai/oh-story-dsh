@@ -26,6 +26,25 @@ export async function waitForCompletedTurn(origin: string, sessionId: string, af
   throw new Error(`DSH Agent turn did not complete within ${String(timeout / 1_000)} seconds.`);
 }
 
+/** Wait until the events after `afterSeq` satisfy `ready`, for work that reports in a turn nobody prompted. */
+export async function waitForEvents(origin: string, sessionId: string, afterSeq: number, ready: (events: readonly HistoryEvent[]) => boolean, what: string, timeout: number): Promise<readonly HistoryEvent[]> {
+  const deadline = Date.now() + timeout;
+  while (true) {
+    const events = (await sessionEvents(origin, sessionId)).filter((event) => event.seq > afterSeq);
+    if (ready(events)) return events;
+    if (Date.now() >= deadline) throw new Error(`${what} did not happen within ${String(timeout / 1_000)} seconds: ${JSON.stringify(events.slice(-12).map((event) => ({ seq: event.seq, type: event.type, data: event.data })))}`);
+    await new Promise((accept) => setTimeout(accept, 100));
+  }
+}
+
+/** The text of the messages DSH itself delivered to the Agent from one kind of source, oldest first. */
+export function noticesFrom(events: readonly HistoryEvent[], kind: string): readonly string[] {
+  return events.filter((event) => event.type === "user/message")
+    .map((event) => event.data as { readonly source?: { readonly kind?: string }; readonly content?: readonly { readonly text?: string }[] })
+    .filter((message) => message.source?.kind === kind)
+    .map((message) => (message.content ?? []).map((block) => block.text ?? "").join("\n"));
+}
+
 /** The newest event sequence number of a Session, so a later wait reads only the next turn. */
 export async function latestSeq(origin: string, sessionId: string): Promise<number> {
   return (await sessionEvents(origin, sessionId)).at(-1)?.seq ?? -1;

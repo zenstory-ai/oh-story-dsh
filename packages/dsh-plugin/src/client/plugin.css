@@ -247,6 +247,10 @@
   padding-inline-end: 0;
 }
 
+/* DSH places these strips by the width of the whole Conversation. Beside the workbench they would
+   lie across the Chat text and take its clicks. */
+[data-oh-story-width-handle] { display: none; }
+
 /* Keep the final Chat flow above the overlapping official Composer. */
 [data-oh-story-scroller][data-oh-story-open]
   > [data-oh-story-session-slot] > :not(.oh-story-split-surface) {
@@ -1075,6 +1079,9 @@
 .oh-story-production-summary { color: var(--os-muted); font-size: 12px; white-space: nowrap; }
 .oh-story-production-notice { justify-content: space-between; margin: 8px 12px 0; padding: 7px 10px; border: 1px solid var(--os-border); border-radius: var(--dsw-radius-sm, 8px); color: var(--os-fg2); background: var(--os-l1); font-size: 12.5px; }
 .oh-story-production-notice button { display: inline-flex; min-width: 24px; flex: none; height: 24px; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--os-fg2); }
+/* Focus scrolls the question into view, below the sticky production bar. */
+.oh-story-production-notice .oh-confirm-inline { flex: none; }
+.oh-story-production-notice .oh-confirm-inline button { padding: 0 10px; scroll-margin-top: 64px; }
 .oh-story-shot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-items: start; gap: 12px; }
 .oh-story-shot-card,
 .oh-story-asset-card,

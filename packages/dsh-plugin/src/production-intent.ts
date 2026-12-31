@@ -59,6 +59,8 @@ export type ValidatedProductionIntent =
 export interface ProductionIntentEntry {
   readonly seq: number;
   readonly intent: ValidatedProductionIntent;
+  /** The job was registered before this Session was forked, so a run of the original Session may be generating it. */
+  readonly inherited?: true;
 }
 
 declare module "@deepseek-ai/dsh-session-projection/types" {

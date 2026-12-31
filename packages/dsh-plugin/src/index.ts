@@ -12,6 +12,8 @@ import { DRAMA_PYTHON, hostCommandProbe, mediaPython } from "./host-python.js";
 import { registerOhStoryHooks } from "./native-hooks.js";
 import { registerOhStoryRoleTool } from "./role-tool.js";
 import { registerOhStoryProductionTool } from "./production-tool.js";
+import { registerBackgroundWorkProjection } from "./background-work-projection.js";
+import { registerLostWorkNotice } from "./lost-work.js";
 import { registerOhStoryMediaRunTool } from "./media-run-tool.js";
 import { registerWorkspaceRoute } from "./workspace-route.js";
 
@@ -42,6 +44,8 @@ export async function apply(context: Context, config: Config): Promise<void> {
   registerOhStoryHooks(context);
   registerOhStoryProductionTool(context);
   registerOhStoryMediaRunTool(context, adapterConfig);
+  registerBackgroundWorkProjection(context);
+  registerLostWorkNotice(context);
   registerWorkspaceRoute(context, {
     maxBytes: () => config.editorMaxBytes.get(),
     fileLimit: () => config.workspaceFileLimit.get(),

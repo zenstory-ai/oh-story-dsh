@@ -11,6 +11,7 @@ import {
   WORKBENCH_SESSION_SLOT,
   assertActiveWorkbench,
   captureDemoFrame,
+  clearComposer,
   compactSwitchContract,
   compactSwitchHolds,
   prepareDemoSurface,
@@ -252,7 +253,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   const retainedVideoContext = page.getByRole("complementary", { name: "带到 Chat 的讨论内容", exact: true });
   await retainedVideoContext.waitFor({ state: "visible", timeout: 10_000 });
   await retainedVideoContext.getByRole("button", { name: "关闭讨论内容", exact: true }).click();
-  await videoComposer.fill("");
+  await clearComposer(videoComposer);
   await videoChatToggle.click();
 
   await recapPlayer.evaluate((element) => {
@@ -355,7 +356,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (await videoComposer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value : element.textContent) !== "窄屏视频对话草稿") {
     throw new Error("500px 制作/对话 switching lost the video Composer draft.");
   }
-  await videoComposer.fill("");
+  await clearComposer(videoComposer);
   await compactVideoStudioTab.press("Enter");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   if (await recapPlayer.getAttribute("data-video-native-smoke") !== "compact-preserved") throw new Error("Compact Video Studio/Chat switching remounted the video player.");

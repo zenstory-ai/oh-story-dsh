@@ -12,6 +12,7 @@ type Dispose = () => void;
 /** The part of a DSH client Context `apply` uses, with one switchable access answer. */
 function clientContext() {
   const registered = new Set<string>();
+  const optional = new Map<string, (child: Context) => void>();
   let allowed = false;
   let mount: () => Iterable<Dispose> = () => [];
   let mounted: Dispose[] = [];
@@ -19,7 +20,10 @@ function clientContext() {
   const context = {
     on: () => () => undefined,
     effect: (callback: () => Dispose) => callback(),
-    inject: () => ({ dispose: () => Promise.resolve() }),
+    inject: (services: readonly string[], callback: (child: Context) => void) => {
+      optional.set(services.join(), callback);
+      return { dispose: () => Promise.resolve() };
+    },
     remoteAccess: { whenAccess },
     slots: {
       inject: (_name: string, callback: () => Dispose | Dispose[]) => {
@@ -34,7 +38,7 @@ function clientContext() {
     }
   } as unknown as Context;
   return {
-    context, whenAccess,
+    context, whenAccess, optional,
     registered: () => [...registered].sort(),
     answer: (next: boolean) => {
       if (next === allowed) return;
@@ -52,7 +56,7 @@ const config: ClientConfig = {
   workspaceFileLimit: synced(10_000),
   dramaAdapterConfig: synced(undefined)
 };
-const toolCards = ["tool.call.toolview:oh_story_production", "tool.call.toolview:oh_story_role"];
+const toolCards = ["tool.call.toolview:oh_story_media_run", "tool.call.toolview:oh_story_production", "tool.call.toolview:oh_story_role"];
 
 describe("browser entry", () => {
   it("gives a shared-Session viewer the tool cards, and only the owner the workbench and its settings", () => {
@@ -68,5 +72,14 @@ describe("browser entry", () => {
     ]);
     page.answer(false);
     expect(page.registered()).toEqual(toolCards);
+  });
+
+  it("uses DSH's job service when there is one, and loads without it", () => {
+    const page = clientContext();
+    apply(page.context, config);
+    expect(inject).not.toContain("jobs");
+    const connected: Dispose[] = [];
+    page.optional.get("jobs")!({ jobs: {}, effect: (callback: () => Dispose) => { connected.push(callback()); } } as unknown as Context);
+    expect(connected).toEqual([expect.any(Function)]);
   });
 });

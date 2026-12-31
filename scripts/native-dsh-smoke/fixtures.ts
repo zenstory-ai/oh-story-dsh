@@ -82,10 +82,28 @@ export const researchChildRequiredTools = requiredTools("story-researcher");
 export const roleChildPrompt = `ROLE_CHILD_SMOKE：必须先调用 oh_story_bundled_reference 读取 ${roleReference}，再用 read 读取项目里的 ${roleProjectFile}，再回复指定验证文本。`;
 export const roleChildReply = "ROLE_CHILD_RESULT：narrative-writer 子 Agent 已读取打包参考与项目正文并完成。";
 export const roleParentReply = "ROLE_PARENT_RESULT：已收到 narrative-writer 子 Agent 结果。";
+/** The main Agent's answer to a call that only started its Role: it ends the turn. */
+export const roleWaitingReply = "ROLE_PARENT_WAITING：角色已在后台启动，等它的消息。";
 export const researchSmokePrompt = "RESEARCH_RUNTIME_SMOKE：必须调用 oh_story_role 的 story-researcher，并返回子角色结果。";
 export const researchChildPrompt = "RESEARCH_CHILD_SMOKE：不用联网，直接回复指定验证文本。";
 export const researchChildReply = "RESEARCH_CHILD_RESULT：story-researcher 子 Agent 已就绪。";
 export const researchParentReply = "RESEARCH_PARENT_RESULT：已收到 story-researcher 子 Agent 结果。";
+export const backgroundRolesPrompt = "BACKGROUND_ROLES_SMOKE：必须在同一步内用 oh_story_role 同时启动三个角色。";
+export const backgroundRoles = [
+  { role: "story-architect", prompt: "BACKGROUND_ROLE_CHILD_A：直接回复指定验证文本。", reply: "BACKGROUND_ROLE_RESULT_A" },
+  { role: "character-designer", prompt: "BACKGROUND_ROLE_CHILD_B：直接回复指定验证文本。", reply: "BACKGROUND_ROLE_RESULT_B" },
+  { role: "consistency-checker", prompt: "BACKGROUND_ROLE_CHILD_C：直接回复指定验证文本。", reply: "BACKGROUND_ROLE_RESULT_C" }
+] as const;
+/** Two runs of the bundled `tts.py` against a voice provider on this machine; the names keep them apart. */
+export const mediaJobs = ["finish", "kill"].map((name) => ({
+  name,
+  prompt: `MEDIA_JOB_SMOKE_${name.toUpperCase()}：必须用 oh_story_media_run 生成配音。`,
+  outDir: `voice-smoke/${name}`,
+  args: ["--segments", "voice-smoke/segments.json", "--out-dir", `voice-smoke/${name}`, "--engine", "indextts", "--voice", "smoke"]
+}));
+export const mediaJobSegments = [{ id: "n1", text: "后台任务烟测" }];
+export const mediaJobWaitingReply = "MEDIA_JOB_WAITING：配音已在后台运行，等它的通知。";
+export const mediaJobNoticeReply = "MEDIA_JOB_NOTICE：已收到配音任务的结束通知。";
 export const productionIntentSmokePrompt = "PRODUCTION_INTENT_SMOKE：必须调用 oh_story_production，聚焦 EP001 的 SHOT-EP001-008 生产目标。";
 export const productionIntentReply = "PRODUCTION_INTENT_RESULT：生产目标聚焦意图已发送。";
 export const productionIntentArgs = { action: "focus_target", episode: "剧集/EP001", targetId: "SHOT-EP001-008", section: "shots" } as const;

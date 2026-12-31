@@ -19,7 +19,7 @@ The workbench updates while the Agent writes. You can edit and save there as wel
 
 **Costs and keys**
 
-Writing uses the model you selected in DSH. Images, video, speech, and music for a short drama, and cloud speech or transcription for a recap, need your own provider keys. Enter them under 制作详情 (production details); DSH stores them on this machine. Providers charge for these jobs, and each run asks for your confirmation first.
+Writing uses the model you selected in DSH. Images, video, speech, and music for a short drama, and cloud speech or transcription for a recap, need your own provider keys. Enter them under 制作详情 (production details); DSH stores them on this machine. Providers charge for these jobs, and each run asks for your confirmation first, except in full-access mode.
 
 **Settings**
 
