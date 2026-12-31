@@ -56,6 +56,12 @@ export interface DshWeb {
   readonly tokenUrl: string;
 }
 
+/** The plugins `dsh web` reported as not running, with DSH's reason. */
+export function inactiveDshEntries(output: string): readonly string[] {
+  const [, report] = /^dsh: warning: \d+ (?:entry|entries) did not activate\n([\s\S]*)/mu.exec(output) ?? [];
+  return report === undefined ? [] : [...report.matchAll(/^\S+ \(@?[\w./-]+\): .+$/gmu)].map(([line]) => line);
+}
+
 /**
  * Start `dsh web` on a port the Host binds itself, wait for its signed entry URL and exchange the
  * one-time token for the session cookie every later request carries. A Host that exits first fails
@@ -73,6 +79,9 @@ export async function startDshWeb(dshBin: string, cwd: string, env: NodeJS.Proce
       }
       const entry = parseDshWebEntry(logs.join(""));
       if (entry !== undefined) {
+        // DSH still serves without them, and what they do then fails far from the cause.
+        const inactive = inactiveDshEntries(logs.join(""));
+        if (inactive.length > 0) throw new Error(`dsh web started without some of its plugins:\n${inactive.join("\n")}`);
         await authorizeDsh(entry.tokenUrl);
         return { child, ...entry };
       }
@@ -109,6 +118,24 @@ async function authorizeDsh(tokenUrl: string): Promise<void> {
 }
 
 /**
+ * Companion packages a DSH version is tested with when its own ranges have since picked up releases
+ * that break it. The Cordis packages below release together and do not work in a mix, so all of them
+ * are named. DSH 0.4.1-alpha.1 accepts their `alpha.2` (2026-12-31), with which its `approval` plugin
+ * fails at startup: DSH then refuses every call that needs the creator's consent.
+ */
+const COMPANION_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "0.4.1-alpha.1": {
+    "@deepseek-ai/cordis": "4.3.1-alpha.1",
+    "@deepseek-ai/cordis-plugin-group": "1.3.1-alpha.1",
+    "@deepseek-ai/cordis-plugin-include": "1.3.1-alpha.1",
+    "@deepseek-ai/cordis-plugin-loader": "1.3.1-alpha.1",
+    "@deepseek-ai/cordis-plugin-timer": "1.4.1-alpha.1",
+    "@deepseek-ai/cosmokit": "1.11.1-alpha.1",
+    "@deepseek-ai/schemastery": "3.21.1-alpha.1"
+  }
+};
+
+/**
  * The temporary install's workspace file. pnpm 11's default 24-hour `minimumReleaseAge` stays on
  * (the repository's cooldown policy, notes/testing/2026-11-21); only the DeepSeek Harness packages
  * under test are exempt, because a host line is tested the day it is published. Leaving
@@ -116,13 +143,15 @@ async function authorizeDsh(tokenUrl: string): Promise<void> {
  * back to an older matching version instead of failing. The packed plugin is not installed here:
  * `dsh plugin add` takes it as a local tarball.
  */
-export function dshInstallWorkspace(): string {
+export function dshInstallWorkspace(version: string): string {
+  const pinned = COMPANION_PINS[version];
   return [
     "packages:", "  - .", "nodeLinker: hoisted",
     "minimumReleaseAgeExclude:", "  - '@deepseek-ai/*'",
     "allowBuilds:",
     "  '@deepseek-ai/dsh-subprocess-local': true", "  '@google/genai': false", "  koffi: true",
-    "  node-addon-require-builtin: false", "  node-pty: true", "  protobufjs: false", ""
+    "  node-addon-require-builtin: false", "  node-pty: true", "  protobufjs: false",
+    ...pinned === undefined ? [] : ["overrides:", ...Object.entries(pinned).map(([name, range]) => `  '${name}': ${range}`)], ""
   ].join("\n");
 }
 
@@ -134,7 +163,7 @@ export function dshInstallWorkspace(): string {
 export async function installDsh(repositoryRoot: string, installation: string, version: string): Promise<string> {
   await mkdir(installation, { recursive: true });
   await writeFile(join(installation, "package.json"), `${JSON.stringify({ private: true, dependencies: { "@deepseek-ai/dsh": version } }, null, 2)}\n`);
-  await writeFile(join(installation, "pnpm-workspace.yaml"), dshInstallWorkspace());
+  await writeFile(join(installation, "pnpm-workspace.yaml"), dshInstallWorkspace(version));
   try { runPnpm(repositoryRoot, ["--dir", installation, "install", "--offline"]); }
   catch (error) {
     const reason = (error instanceof Error ? error.message : String(error)).split("\n").find((line) => /ERR_PNPM|ERR!/u.test(line)) ?? "offline resolution failed";
