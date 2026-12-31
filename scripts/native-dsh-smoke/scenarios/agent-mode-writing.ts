@@ -4,7 +4,12 @@ import { join } from "node:path";
 
 import { dshFetch, rpc } from "../../native-dsh-helpers.js";
 import { latestSeq, prepareSession, promptSession, waitForCompletedTurn } from "../api.js";
-import { approveUntilDone, selectSession, waitForValue } from "../browser.js";
+import {
+  approveUntilDone,
+  selectSession,
+  waitForValue,
+  documentEditor
+} from "../browser.js";
 import { agentMutationContent, agentMutationPath, agentMutationPrompt, storyPrompt } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
 import { fixtureModel, type SmokeWorld } from "../world.js";
@@ -29,7 +34,7 @@ export const agentModeWritingScenario = browserScenario<SmokeWorld>("agent-mode-
     .then(() => waitForCompletedTurn(origin, sessionId, before, world.turnTimeout));
   turn.catch(() => undefined);
   await mock.waitForHeld("write");
-  const editor = page.getByRole("textbox", { name: agentMutationPath });
+  const editor = documentEditor(page, agentMutationPath);
   await waitForValue(() => editor.inputValue({ timeout: 1_000 }).catch(() => ""),
     (value) => value.length > 0 && value.length < agentMutationContent.length && agentMutationContent.startsWith(value),
     "Editor did not show the chapter while its Agent Mode program was still streaming", 20_000);

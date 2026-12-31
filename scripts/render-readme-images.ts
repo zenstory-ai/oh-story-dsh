@@ -14,7 +14,7 @@ import { ONBOARDING_OVERLAY } from "../packages/dsh-plugin/src/client/dsh-dom-co
 import { defaultLine, loadHosts } from "./dsh-hosts.js";
 import { rpc } from "./native-dsh-helpers.js";
 import { prepareSession } from "./native-dsh-smoke/api.js";
-import { openFolder, selectFile, selectSession, selectWorkbenchMode, settleLayout } from "./native-dsh-smoke/browser.js";
+import { documentPreview, openFolder, selectFile, selectSession, selectWorkbenchMode, settleLayout } from "./native-dsh-smoke/browser.js";
 import { chapterPath, repositoryRoot, storyProjectName } from "./native-dsh-smoke/fixtures.js";
 import { createWorld, type SmokeWorld, type Workspace } from "./native-dsh-smoke/world.js";
 import { showcaseUpstream } from "./readme-showcase/artwork.js";
@@ -59,7 +59,7 @@ async function openChapter(page: Page): Promise<void> {
   const chapter = page.locator(`button[data-file-path=${JSON.stringify(chapterPath)}]`);
   if (!await chapter.isVisible()) await openFolder(page, "正文");
   await selectFile(page, chapterPath);
-  await page.getByRole("article", { name: `${chapterPath} 渲染预览` }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, chapterPath).waitFor({ state: "visible", timeout: 10_000 });
 }
 
 /** Zoom the canvas until its columns span the stage, then bring the top row into view. */

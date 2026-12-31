@@ -1,9 +1,11 @@
 /** The novel workbench: streamed Agent writes, follow-the-agent, editor drafts, saves and conflicts. */
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Request } from "@playwright/test";
 
 import { dshFetch, sessionEvents } from "../../native-dsh-helpers.js";
 import { SESSION_SLOT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
+import { documentTitle } from "../../../packages/dsh-plugin/src/client/file-tree.js";
 import { latestSeq, promptSession, waitForCompletedTurn } from "../api.js";
 import {
   assertElementFocused,
@@ -19,7 +21,10 @@ import {
   approveUntilDone,
   visibleWorkbenchModesInMenu,
   waitForValue,
-  workbenchSwitcher
+  workbenchSwitcher,
+  documentEditor,
+  documentPreview,
+  panelToggle
 } from "../browser.js";
 import {
   agentMutationContent,
@@ -84,7 +89,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
       .then(() => waitForCompletedTurn(origin, s.storySession, beforeMutation, world.turnTimeout));
     mutationTurn.catch(() => undefined);
     await mock.waitForHeld("write");
-    const streamedEditor = page.getByRole("textbox", { name: agentMutationPath });
+    const streamedEditor = documentEditor(page, agentMutationPath);
     const streamedValue = await waitForValue(() => streamedEditor.inputValue({ timeout: 1_000 }).catch(() => ""),
       (value) => value.length > 0 && value.length < agentMutationContent.length && agentMutationContent.startsWith(value),
       "Editor did not expose the Agent write while its arguments were still streaming", 20_000);
@@ -150,7 +155,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
 
     await selectFile(page, chapterPath);
     await page.getByRole("tab", { name: "源码", exact: true }).click();
-    const protectedEditor = page.getByRole("textbox", { name: chapterPath });
+    const protectedEditor = documentEditor(page, chapterPath);
     const protectedDraft = `${chapter.content}\n<!-- focused human draft -->\n`;
     await protectedEditor.fill(protectedDraft);
     await protectedEditor.focus();
@@ -220,8 +225,17 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   if (await page.getByRole("button", { name: "已保存", exact: true }).count() !== 0) throw new Error("Editor header still renders a redundant saved button.");
   if (await page.locator(".oh-story-meta").count() !== 0) throw new Error("Workbench still renders the redundant project meta row.");
   await selectFile(page, chapterPath);
-  await page.getByRole("article", { name: `${chapterPath} 渲染预览` }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, chapterPath).waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "story", 1);
+  await page.locator(`button[data-file-path=${JSON.stringify(chapterPath)}]`).click({ button: "right" });
+  const addToChat = page.getByRole("menuitem", { name: /^(?:添加到对话|Add to chat)$/u });
+  await addToChat.waitFor({ state: "visible", timeout: 10_000 });
+  await page.keyboard.press("Escape");
+  await addToChat.waitFor({ state: "detached", timeout: 10_000 });
+  await page.getByRole("button", { name: "搜索章节或文稿", exact: true }).click();
+  await page.keyboard.type("1");
+  await page.getByRole("status").filter({ hasText: /^\d+ 个结果$/u }).waitFor({ state: "visible", timeout: 10_000 });
+  await page.keyboard.press("Escape");
   const sourceTab = page.getByRole("tab", { name: "源码", exact: true });
   await previewTab.focus();
   await previewTab.press("End");
@@ -229,7 +243,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await sourceTab.press("Home");
   await assertTabFocused(previewTab, "Editor tabs did not support Home-key navigation.");
   await sourceTab.click();
-  const chapterEditor = page.getByRole("textbox", { name: chapterPath });
+  const chapterEditor = documentEditor(page, chapterPath);
   await chapterEditor.waitFor({ state: "visible", timeout: 10_000 });
   const editorPosition = await chapterEditor.evaluate((node) => {
     const element = node as HTMLTextAreaElement;
@@ -251,7 +265,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   }
   // Reading on in 预览 moves 源码 along, and coming back lands on the same paragraph.
   await previewTab.click();
-  const chapterPreview = page.getByRole("article", { name: `${chapterPath} 渲染预览` });
+  const chapterPreview = documentPreview(page, chapterPath);
   await chapterPreview.evaluate(async (element) => {
     element.scrollTop = 900;
     await new Promise((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); });
@@ -285,7 +299,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await page.locator('.oh-story-split-surface[data-workbench="drama"]').waitFor({ state: "visible" });
   if (!await warnsBeforeUnload()) throw new Error("Switching Sessions left an unsaved draft without an unload warning.");
   await selectSession(page, s.storyWorkspace.title, storySessionTitle);
-  const restoredDraft = page.getByRole("textbox", { name: chapterPath });
+  const restoredDraft = documentEditor(page, chapterPath);
   await restoredDraft.waitFor({ state: "visible", timeout: 10_000 });
   if (await restoredDraft.inputValue() !== draftChapter) {
     throw new Error("Switching DSH Sessions discarded the unsaved editor draft.");
@@ -298,12 +312,17 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     response.request().method() === "POST"
     && response.url() === browserChapterUrl
   ));
-  await saveButton.click();
+  let browserSaves = 0;
+  const countSave = (request: Request): void => { if (request.method() === "POST" && request.url() === browserChapterUrl) browserSaves += 1; };
+  page.on("request", countSave);
+  await restoredDraft.press("ControlOrMeta+s");
   const browserSaveResponse = await saveRequest;
   if (!browserSaveResponse.ok()) {
     throw new Error(`Browser editor save returned HTTP ${String(browserSaveResponse.status())}.`);
   }
   await saveButton.waitFor({ state: "hidden", timeout: 10_000 });
+  page.off("request", countSave);
+  if (browserSaves !== 1) throw new Error(`One press of the save shortcut sent ${String(browserSaves)} save requests.`);
   if (await warnsBeforeUnload()) throw new Error("The unload warning remained active after saving the last draft.");
   const savedResponse = await dshFetch(chapterUrl);
   const savedChapter = await savedResponse.json() as { readonly content?: string; readonly version?: string };
@@ -321,7 +340,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await selectFile(page, "大纲/细纲_第001章.md");
   await selectFile(page, chapterPath);
   await page.getByRole("tab", { name: "源码", exact: true }).click();
-  const conflictEditor = page.getByRole("textbox", { name: chapterPath });
+  const conflictEditor = documentEditor(page, chapterPath);
   await conflictEditor.waitFor({ state: "visible", timeout: 10_000 });
   if (await conflictEditor.inputValue() !== chapter.content) throw new Error("Editor did not reconcile the authoritative restored file.");
   await conflictEditor.fill(`${chapter.content}\n<!-- local conflict draft -->\n`);
@@ -337,16 +356,19 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   const external = await externalResponse.json() as { readonly version?: string };
   if (!externalResponse.ok || external.version === undefined) throw new Error("Could not stage the external browser conflict.");
   await page.getByTitle("刷新").click();
-  const conflictAlert = page.getByRole("alert").filter({ hasText: chapterPath });
+  const conflictAlert = page.getByRole("alert").filter({ hasText: `「${documentTitle(chapterPath)}」刚被改过` });
   await conflictAlert.waitFor({ state: "visible", timeout: 10_000 });
   await selectFile(page, "大纲/细纲_第001章.md");
   if (await page.getByRole("alert").count() !== 0) throw new Error("A file conflict leaked into a different editor tab.");
   await selectFile(page, chapterPath);
   await conflictAlert.waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("button", { name: "载入磁盘版本", exact: true }).click();
-  await page.getByRole("button", { name: "确认覆盖本地草稿", exact: true }).click();
   await page.getByRole("tab", { name: "源码", exact: true }).click();
-  if (await page.getByRole("textbox", { name: chapterPath }).inputValue() !== externalChapter) {
+  const conflictDraft = await conflictEditor.inputValue();
+  await page.getByRole("button", { name: "用新版本", exact: true }).click();
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
+  if (await conflictEditor.inputValue() !== conflictDraft) throw new Error("Taking back 用新版本 did not restore the draft.");
+  await page.getByRole("button", { name: "用新版本", exact: true }).click();
+  if (await documentEditor(page, chapterPath).inputValue() !== externalChapter) {
     throw new Error("Conflict resolution did not load the authoritative disk version.");
   }
   const conflictRestore = await dshFetch(chapterUrl, {
@@ -358,37 +380,37 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await previewTab.click();
   await openGroup(page, "大纲");
   await selectFile(page, "大纲/细纲_第001章.md");
-  const outline = page.getByRole("article", { name: "大纲/细纲_第001章.md 渲染预览" });
+  const outline = documentPreview(page, "大纲/细纲_第001章.md");
   await outline.waitFor({ state: "visible", timeout: 10_000 });
   if (await outline.locator("h1, h2, h3").count() === 0 || await outline.locator("li").count() === 0) throw new Error("Markdown preview did not render the real outline structure.");
   await captureDemoFrame(page, "story", 2);
   await openGroup(page, "设定");
   await openFolder(page, "角色");
   await selectFile(page, "设定/角色/江晨.md");
-  await page.getByRole("article", { name: "设定/角色/江晨.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "设定/角色/江晨.md").waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "story", 3);
   await openGroup(page, "追踪");
   await selectFile(page, "追踪/_tracking-state.json");
-  await page.getByRole("textbox", { name: "追踪/_tracking-state.json" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentEditor(page, "追踪/_tracking-state.json").waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "story", 4);
 
   // Unified Novel toolbar: directory toggle and collapsible native Chat toggle.
-  const hideDir = page.getByRole("button", { name: "收起项目目录", exact: true });
+  const hideDir = panelToggle(page, "目录", true);
   await hideDir.waitFor({ state: "visible", timeout: 10_000 });
   await hideDir.click();
   await storyTree.waitFor({ state: "hidden", timeout: 10_000 });
-  const showDir = page.getByRole("button", { name: "展开项目目录", exact: true });
+  const showDir = panelToggle(page, "目录", false);
   await showDir.click();
   await storyTree.waitFor({ state: "visible", timeout: 10_000 });
 
-  const hideChat = page.getByRole("button", { name: "收起原生 Chat", exact: true });
+  const hideChat = panelToggle(page, "对话", true);
   await hideChat.waitFor({ state: "visible", timeout: 10_000 });
   if ((await hideDir.textContent())?.trim() !== "目录" || (await hideChat.textContent())?.trim() !== "对话") {
     throw new Error("Unified Novel toolbar did not render symmetrical 目录 / 对话 labels.");
   }
   await hideChat.click();
   await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-chat") === "closed");
-  const showChat = page.getByRole("button", { name: "展开原生 Chat", exact: true });
+  const showChat = panelToggle(page, "对话", false);
   await showChat.click();
   await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-chat") === "open");
 });

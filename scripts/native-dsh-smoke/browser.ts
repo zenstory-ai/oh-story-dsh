@@ -15,6 +15,7 @@ import {
   STEP_PROCESS_CONTENT,
   owned
 } from "../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
+import { documentTitle } from "../../packages/dsh-plugin/src/client/file-tree.js";
 
 /** ChatFlow may wrap rows in its slot; nested process rows do not belong to the main tail. */
 export const CHAT_FLOW_ROW_SELECTOR = `:is(${CHAT_FLOW_KEY}, ${CHAT_RUNNING}):not(${STEP_PROCESS_CONTENT} *)`;
@@ -187,6 +188,20 @@ export async function selectFile(page: Page, path: string): Promise<void> {
   await button.click();
 }
 
+/** A document's rendered text; like every control that opens it, named by the title the creator sees. */
+export function documentPreview(scope: Page | Locator, path: string): Locator {
+  return scope.getByRole("article", { name: `${documentTitle(path)} 渲染预览`, exact: true });
+}
+
+export function documentEditor(scope: Page | Locator, path: string): Locator {
+  return scope.getByRole("textbox", { name: documentTitle(path), exact: true });
+}
+
+/** The toolbar's 目录 or 对话 button while its panel is open or closed; the compact 对话 switch has no such state. */
+export function panelToggle(scope: Page | Locator, name: "目录" | "对话", expanded: boolean): Locator {
+  return scope.getByRole("button", { name, exact: true, expanded });
+}
+
 export async function workspaceInSidebar(page: Page, workspaceTitle: string): Promise<Locator> {
   const workspaceRow = page.getByRole("treeitem").filter({ hasText: workspaceTitle }).first();
   const open = page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first();
@@ -266,7 +281,7 @@ export async function assertChatAnchorContract(
 }
 
 export function workbenchSwitcher(scope: Page | Locator): Locator {
-  return scope.getByRole("button", { name: "创作工作台", exact: true }).first();
+  return scope.getByRole("button", { name: /^创作工作台：/u }).first();
 }
 
 export async function selectWorkbenchMode(scope: Page | Locator, label: "小说" | "短剧" | "游戏" | "视频"): Promise<void> {
