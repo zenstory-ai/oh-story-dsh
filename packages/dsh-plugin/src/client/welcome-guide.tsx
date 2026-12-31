@@ -155,7 +155,12 @@ function useStarter({ onStartPrompt, onDraftCleared }: Pick<StarterProps, "onSta
   return { feedback, start, hint: t(onStartPrompt === undefined ? "shell.welcome.copy" : "shell.welcome.fill") };
 }
 
-function ImportRow({ looseChapters, starter: { feedback, start, hint } }: { readonly looseChapters: number; readonly starter: ReturnType<typeof useStarter> }) {
+function ImportRow({ looseChapters, starter: { feedback, start, hint }, quiet = false }: {
+  readonly looseChapters: number;
+  readonly starter: ReturnType<typeof useStarter>;
+  /** One line until it is pressed; what taking over costs is said before the message goes out all the same. */
+  readonly quiet?: boolean;
+}) {
   const i18n = useI18n();
   const { t, text } = i18n;
   const found = looseChapters > 0;
@@ -166,13 +171,14 @@ function ImportRow({ looseChapters, starter: { feedback, start, hint } }: { read
       onClick={() => { start("import", found ? importChaptersStarter(i18n, looseChapters) : t(IMPORT_STARTER)); }}
     >{t(found ? "shell.takeOver" : "shell.welcome.import.action")}</button></WorkbenchTooltip>
     {feedback?.id === "import" && <span data-feedback role="status">{text(feedback.status)}</span>}
+    {found && (!quiet || feedback?.id === "import") && <small>{t("shell.takeOver.cost")}</small>}
   </div>;
 }
 
 /** The way in for loose chapters where the creator has closed the welcome card. */
 export function LooseChaptersOffer({ looseChapters, ...composer }: StarterProps) {
   const starter = useStarter(composer);
-  return <div className="oh-story-welcome-offer"><ImportRow looseChapters={looseChapters} starter={starter} /></div>;
+  return <div className="oh-story-welcome-offer"><ImportRow looseChapters={looseChapters} starter={starter} quiet /></div>;
 }
 
 /** The four directions, and a way in for a creator who already has a manuscript. */
@@ -233,13 +239,15 @@ export function WelcomeGuide({
   readonly looseChapters?: number | undefined;
   readonly onToggleCompact?: ((compact: boolean) => void) | undefined;
 } = {}) {
-  const { t, text } = useI18n();
+  const i18n = useI18n();
+  const { t, text } = i18n;
   if (compact) {
     return <section className="oh-story-welcome" data-compact="true" aria-label={t("shell.welcome")}>
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
           <h2><ZenStoryMark size={18} /><span>{t("shell.welcome.title")}</span></h2>
           {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">{t(filledHint(compactPrompt))}</span>}
+          {looseChapters > 0 && compactPrompt === importChaptersStarter(i18n, looseChapters) && <span className="oh-story-welcome-compact-status">{t("shell.takeOver.cost")}</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
           {onToggleCompact !== undefined && <button

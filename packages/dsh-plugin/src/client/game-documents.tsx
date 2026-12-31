@@ -108,11 +108,13 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
       {selected === undefined ? <div className="oh-game-design-empty"><strong>{t("game.documents.empty.title")}</strong><p>{t("game.documents.empty.text")}</p><button type="button" onClick={() => { onChat(t("game.documents.empty.prompt")); }}>{t("game.documents.empty.action")}</button></div>
         : buffer === undefined ? <DocumentPending error={readError} onRetry={retryRead} />
           : <>
-            {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
-            <ConflictNotice key={selected} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
             {buffer.missing === true ? <MissingDraft key={selected} title={title} buffer={buffer} onRecreate={editor.onRecreate === undefined ? undefined : () => { editor.onRecreate?.(selected); }} onDiscard={() => { editor.onDiscard(selected); }} />
               : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={selected} value={editorText(buffer.content)} spellCheck={selected.endsWith(".md")} onChange={(event) => { editor.onEdit(selected, event.target.value); }} onBlur={editor.onRememberPosition} onScroll={editor.onRememberPosition} onSelect={editor.onRememberPosition} />
                 : selected.toLocaleLowerCase().endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} /> : <pre className="oh-game-source" aria-label={t("shared.document.source", { title })}>{buffer.content}</pre>}
+            <div className="oh-game-document-notices">
+              {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
+              <ConflictNotice key={selected} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
+            </div>
           </>}
     </section>
   </div>;

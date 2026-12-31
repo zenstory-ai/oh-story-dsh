@@ -33,6 +33,11 @@ function narrationRows(content: string): NarrationRow[] {
   } catch { return []; }
 }
 
+/** The lines of a script as the editor shows them, one paragraph each, for 对比两版. */
+const spokenWords = (rows: readonly NarrationRow[]): string => rows.map((row) => row.narration.replace(/\s+/gu, " ")).join("\n");
+const narrationWords = (content: string): string => spokenWords(narrationRows(content));
+const timelineWords = (content: string): string => spokenWords(timelineRows(content).rows);
+
 const LABELS: Readonly<Record<string, PlainKey>> = {
   viewer_promise: "video.plan.viewerPromise", dramatic_question: "video.plan.dramaticQuestion", pov: "video.plan.pov",
   narrative_spine: "video.plan.spine", spine: "video.plan.spine", emotional_start: "video.plan.emotionStart", emotional_end: "video.plan.emotionEnd",
@@ -270,8 +275,6 @@ export function VideoDocuments({
             {unvoiced.length > 0 || (timeline && justSaved === true && project.previews.some((asset) => asset.role === "final"))
               ? <div className="oh-video-action-notice" role="status"><div><strong>{t("video.documents.oldVoice")}</strong><span>{t("video.documents.oldVoice.detail")}</span></div><button type="button" disabled={running} onClick={() => { onChat(videoRevoicePrompt(i18n, project, unvoiced.map((row) => ({ index: row.index, text: row.narration, reading: row.reading })))); }}>{t("video.documents.revoice")}</button></div>
               : timeline && source && !raw && <p className="oh-video-notice">{t("video.documents.textOnly")}</p>}
-            {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
-            <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
             {buffer.missing === true ? <MissingDraft key={path} title={title} buffer={buffer} onRecreate={editor.onRecreate === undefined ? undefined : () => { editor.onRecreate?.(path); }} onDiscard={() => { editor.onDiscard(path); }} />
               : rows.length > 0 ? <div ref={rowList} className="oh-video-script-document">{rows.map((row) => <section key={row.key} onFocus={() => { setLastRow(row.key); }}><header><strong>{t("video.documents.segment", { number: row.index + 1 })}</strong>{unvoiced.includes(row) && <small>{t("video.documents.segment.oldVoice")}</small>}<span>{rowTime(row)}</span></header>{source ? <textarea readOnly={streaming} aria-label={t("video.documents.segment.narration", { number: row.index + 1 })} data-row={row.index} data-document={row === documentRow ? path : undefined} rows={2} placeholder={t("video.documents.segment.empty")} value={row.narration} onChange={(event) => { const updated = editLine(row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>{t("video.documents.segment.empty")}</small> : row.narration}</p>}</section>)}</div>
                 : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={path} value={editorText(buffer.content)} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
@@ -279,6 +282,10 @@ export function VideoDocuments({
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
                       : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={t("shared.document.source", { title })}>{buffer.content}</pre>
                         : <div className="oh-game-design-empty"><p>{t("video.documents.unstructured")}</p><button type="button" onClick={() => { editor.onMode("source"); }}>{t("shared.document.viewSource")}</button></div>}
+            <div className="oh-game-document-notices">
+              {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
+              <ConflictNotice key={path} title={title} buffer={buffer} words={raw ? undefined : narration ? narrationWords : timeline ? timelineWords : undefined} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
+            </div>
           </>}
     </section>
   </div>;

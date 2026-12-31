@@ -56,7 +56,13 @@
 
 /* A version question or its answer, between the header and the text. */
 .oh-story-editor > .oh-notice,
-.oh-game-document-body > .oh-notice { flex: none; margin: 8px 12px; }
+.oh-game-document-notices > .oh-notice { flex: none; margin: 8px 12px; }
+/* The page scrolls under these: a question or a failed save stays in view, and nothing above it moves when it comes up. */
+.oh-game-document-notices { position: sticky; z-index: 2; bottom: 0; display: flex; flex: none; flex-direction: column; margin-top: auto; background: var(--os-bg); }
+.oh-game-document-body:has(> .oh-game-document-notices > *) { scroll-padding-bottom: 96px; }
+.oh-game-document-notices button { scroll-margin-bottom: -96px; }
+.oh-notice:has(> .oh-notice-message:focus) { outline: 2px solid var(--dsw-alias-state-business-primary); }
+.oh-notice-message:focus { outline: 0; }
 /* The text fills its column, and the caret shows the focus as in the novel editor; a ring would cross the notice. */
 .oh-game-document-body > textarea:focus-visible { outline: 0; }
 .oh-notice:has(> .oh-conflict-actions) > .oh-notice-message { flex-basis: 220px; }

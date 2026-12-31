@@ -31,7 +31,7 @@
 }
 .oh-story-welcome[data-compact="true"] .oh-story-welcome-header { margin-bottom: 0; gap: 6px 10px; }
 .oh-story-welcome[data-compact="true"] h2 { font-size: 14px; }
-.oh-story-welcome-compact-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.oh-story-welcome-compact-copy { display: flex; flex: 1 1 260px; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .oh-story-welcome-compact-status { color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .oh-story-welcome-compact-actions { display: flex; flex: none; align-items: center; gap: 6px; }
 .oh-story-welcome-expand {

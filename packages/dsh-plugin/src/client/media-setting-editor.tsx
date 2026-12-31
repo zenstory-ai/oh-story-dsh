@@ -48,6 +48,11 @@ async function changeMediaSetting(change: { readonly action: "save"; readonly na
   if (result.settings[change.name] === undefined) throw new Error("Media setting status missing");
 }
 
+/** Whether a form in this panel holds typed text that is not saved: a click beside the panel must not throw it away. */
+export function holdsUnsavedSetting(panel: Element | null): boolean {
+  return [...panel?.querySelectorAll<HTMLInputElement>(".oh-media-editor input") ?? []].some((input) => input.value.trim() !== "");
+}
+
 /**
  * One service's fields. A value goes from its input straight to the Host: it is never React state,
  * a saved one is never read back, and the inputs start empty.

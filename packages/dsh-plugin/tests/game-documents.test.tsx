@@ -122,6 +122,8 @@ describe("GameDocuments", () => {
     const notice = /<div class="oh-notice">.*?<\/div><\/div>/u.exec(html)?.[0] ?? "";
     expect(notice).toMatch(/^[^「]*「我们想做的游戏」刚被改过，可能是 AI 写的。用哪一版？.*用新版本.*留我的版本.*对比两版/u);
     expect(notice).not.toMatch(/磁盘|game-adaptations/u);
+    // Where the page scrolls under it.
+    expect(html).toContain(`<div class="oh-game-document-notices">${notice}`);
   });
 
   it("keeps all missing dirty drafts reachable in nav and select, shows saved pill, dirty save button and loading state", () => {

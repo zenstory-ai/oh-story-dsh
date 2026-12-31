@@ -29,7 +29,7 @@ import { generationServiceMissing, ServiceNote, type GenerationModality, type Or
 import { documentTitle } from "./file-tree.js";
 import { DRAMA_MEDIA_SERVICES, readyServices } from "./media-service-catalog.js";
 import { MediaServiceList, MediaServicesHelp } from "./media-services.js";
-import { useMediaSettingsRefresh } from "./media-setting-editor.js";
+import { holdsUnsavedSetting, useMediaSettingsRefresh } from "./media-setting-editor.js";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon } from "./workbench-icons.js";
 import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 
@@ -628,7 +628,7 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
     const onPointerDown = (event: PointerEvent) => {
-      if (statusRef.current !== null && event.target instanceof Node && !statusRef.current.contains(event.target)) {
+      if (statusRef.current !== null && event.target instanceof Node && !statusRef.current.contains(event.target) && !holdsUnsavedSetting(statusRef.current)) {
         setOpen(false);
       }
     };

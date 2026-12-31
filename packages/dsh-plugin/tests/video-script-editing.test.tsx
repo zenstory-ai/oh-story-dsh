@@ -141,6 +141,38 @@ describe("改稿 in a timeline.json project", () => {
     expect((JSON.parse(draft) as typeof disk).audio.narration.map((line) => line.text)).toEqual(["新开头", "里面，留着一个人的声音。", "一修，就是半辈子"]);
   });
 
+  it("asks which version to keep in view of the line, and compares the lines' words", () => {
+    show(projectWith(SAVED));
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
+    const box = document.activeElement as HTMLTextAreaElement;
+    type(box, "一修，就是半辈子");
+    const body = host.querySelector(".oh-game-document-body")!;
+    // The line stands at the lower edge, where the question comes up.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [top, bottom] = this === box ? [650, 690] : this.classList.contains("oh-notice") ? [644, 692] : [0, 700];
+      return { top, bottom, left: 0, right: 700 } as DOMRect;
+    });
+    act(() => { change((buffer) => draftOverDisk(buffer, { content: JSON.stringify(document3("AI 改的这句"), null, 1), version: "2" })); });
+    const question = [...host.querySelectorAll('[role="alert"]')].find((item) => item.textContent?.endsWith("用哪一版？"))!;
+    expect(question.closest(".oh-game-document-notices")?.parentElement).toBe(body);
+    expect(document.activeElement).toBe(box);
+    expect(body.scrollTop).toBeGreaterThanOrEqual(690 - 644);
+
+    press("对比两版");
+    const compared = (): (string | null)[] => [...host.querySelectorAll('[role="region"][aria-label="两版对比"] p')].map((row) => row.textContent);
+    expect(compared()).toEqual(["1 段相同", "我的一修，就是半辈子", "新版AI 改的这句"]);
+    // Beside the JSON itself, the JSON is what is compared.
+    press("高级：JSON");
+    expect(compared().join()).toContain('"text": "AI 改的这句"');
+  });
+
+  it("says in view of the line why it was not saved", () => {
+    show(projectWith(SAVED));
+    press("文稿");
+    act(() => { change((buffer) => ({ ...buffer, content: SAVED.replace("30年", "半辈子"), source: "human", error: "没保存成功" })); });
+    expect(host.querySelector('.oh-game-document-notices > [role="alert"]')?.textContent).toBe("没保存成功");
+  });
+
   it("changes the same line in the plan of a long film, and nothing else there", () => {
     const film = (text: string, spoken: string, first = "开头") => JSON.stringify({
       recap: { items: [{ id: "n1", type: "narr", text: "开头" }, { id: "n2", type: "orig", text: "原声" }, { id: "n2", type: "narr", text, spoken_text: spoken, shots: [[1.50, 2]] }] },

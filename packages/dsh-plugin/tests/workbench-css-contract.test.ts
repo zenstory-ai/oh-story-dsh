@@ -561,6 +561,14 @@ describe("workbench stylesheet contracts", () => {
     }
   });
 
+  it("keeps a studio's question about a document in view while the page scrolls under it", () => {
+    expect(declarations(css("plugin.css"), ".oh-game-document-body")).toContain("overflow: auto");
+    const rule = declarations(css("workbench-documents.css"), ".oh-game-document-notices");
+    expect(rule).toContain("position: sticky");
+    expect(rule).toContain("bottom: 0");
+    expect(rule).toContain("background: var(--os-bg)");
+  });
+
   it("bundles every sheet after the base one", () => {
     const files = readdirSync(new URL("../src/client/", import.meta.url)).filter((name) => name.endsWith(".css"));
     expect([...WORKBENCH_SHEETS].sort()).toEqual(files.sort());
