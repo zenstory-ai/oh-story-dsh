@@ -118,11 +118,11 @@ export const narrowNewSessionScenario = browserScenario<SmokeWorld>("narrow-new-
   await selectWorkbenchMode(page, "短剧");
   await page.getByRole("tablist", { name: "短剧生产视图" }).waitFor({ state: "visible", timeout: 10_000 });
   await resizeTo(page, { width: 500, height: 900 });
-  // DSH's own 新建会话 stays in the current workspace. At this width it lies in the sidebar drawer.
+  // DSH's own 新建会话 stays in the current workspace. At this width it lies in the sidebar drawer,
+  // which first slides away and has an 打开侧边栏 of its own beside the one in the header.
   const create = page.getByRole("button", { name: /^(?:New session|新建会话)$/u }).filter({ visible: true }).first();
-  const drawer = page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first();
-  await drawer.waitFor({ state: "visible", timeout: 10_000 });
-  await drawer.click();
+  await create.waitFor({ state: "hidden", timeout: 10_000 });
+  await page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).filter({ visible: true }).first().click();
   await create.click();
   await waitForOtherSession(page, s.dramaSession);
 

@@ -242,6 +242,11 @@ describe("Chat beside a DSH sidebar", () => {
     unsaved.resize(505);
     expect(unsaved.shown()).toBe("studio");
 
+    // Looking at a record that has no 预览 is not editing it.
+    const record = workbench("story", { selected: "追踪/_tracking-state.json", editorMode: "source" });
+    record.resize(505);
+    expect(record.shown()).toBe("chat");
+
     // Chat was the pane of an earlier narrow layout.
     const returned = workbench("story", { selected: "正文/第001章.md", editorMode: "source", storyPane: "chat" });
     returned.resize(505, "window");
