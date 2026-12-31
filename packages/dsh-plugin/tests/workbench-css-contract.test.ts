@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHAT_END_INSET_VARIABLE } from "../src/client/dsh-dom-contract.js";
+import { missingThemeTokens } from "./support/theme-tokens.js";
 
 const source = (name: string): string => readFileSync(new URL(`../src/client/${name}`, import.meta.url), "utf8");
 /** The stylesheet without comments and with whitespace collapsed, so selectors compare as written. */
@@ -429,5 +430,10 @@ describe("workbench stylesheet contracts", () => {
     const rule = /@media \(prefers-reduced-motion: reduce\) \{([^{}]*)\{([^{}]*)\}/u.exec(sheets);
     for (const root of [".oh-story-split-surface", ".oh-story-welcome", ".oh-story-plugin-config", "*::before", "*::after", "*::backdrop", ".oh-tooltip"]) expect(rule?.[1]).toContain(root);
     expect(rule?.[2]).toContain("animation: none !important; transition: none !important;");
+  });
+
+  it("reads only style tokens the default line's DSH theme defines", async () => {
+    // scripts/typecheck-hosts.ts runs the same check against every other line.
+    expect(await missingThemeTokens(resolve(import.meta.dirname, ".."))).toEqual([]);
   });
 });

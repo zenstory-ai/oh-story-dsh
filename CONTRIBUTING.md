@@ -78,7 +78,7 @@ pnpm assets:check
 
 ## CI 分层
 
-- `CI / Quality gate`：在 Ubuntu 上运行完整的固定门禁 `pnpm verify`，其中包括对每条宿主线的类型矩阵 `pnpm typecheck:hosts`；该矩阵同时读取每条线实际安装的 `write`、`edit`、`apply_patch`、`str_replace_editor` 与 `skill` 工具参数 schema，插件钩子读取的参数名（`tool-arguments.ts`）在任一条线缺失即失败。
+- `CI / Quality gate`：在 Ubuntu 上运行完整的固定门禁 `pnpm verify`，其中包括对每条宿主线的类型矩阵 `pnpm typecheck:hosts`；该矩阵同时读取每条线实际安装的 `write`、`edit`、`apply_patch`、`str_replace_editor` 与 `skill` 工具参数 schema，插件钩子读取的参数名（`tool-arguments.ts`）在任一条线缺失即失败；插件样式用到的 `--dsw-*`、`--dsh-*` 与 `--ds-*` 变量同样逐条线对照主题包。
 - `CI / Portability`：在 macOS 26 Intel 与 Windows 上运行类型检查、资产校验、单测与构建，验证跨平台路径处理。为保持分支保护规则名称不变，macOS 检查项仍叫 `Portability (macos-latest)`，实际 runner 指定为 `macos-26-intel`（并非 GitHub 的 Arm64 `macos-latest` 镜像）。
 - `CI / Packaged DSH Web integration`：打出 tarball 装入官方 DSH Web，并用 Chrome 验证能力目录、工作区安全边界与工作台界面。
 - `Real Provider`：手动触发的官方接口兼容性检查，凭据预检与实测分属两个独立 Job。配置 `DEEPSEEK_API_KEY` 时实测 Job 执行，未配置时跳过；汇总区分 `EXECUTED_AND_PASSED`、`EXECUTED_AND_FAILED`、`SKIPPED_NO_CREDENTIAL`、`PREFLIGHT_FAILED` 与 `PROVIDER_JOB_NOT_COMPLETED` 五种状态，只有 `EXECUTED_AND_PASSED` 会让工作流通过，其余状态一律判为失败。
