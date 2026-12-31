@@ -953,7 +953,9 @@ describe("production sequence view", () => {
       onRefresh={() => undefined}
     />);
     expect(tasksHtml).toContain("<h2>本次会话暂无进行中的生成任务</h2>");
+    expect(tasksHtml).toContain("已生成的画面在分镜和设定里");
     expect(tasksHtml).toContain(">去分镜生成</button>");
-    expect(tasksHtml).not.toContain("还没有生成记录");
+    expect(tasksHtml).toContain(">生成任务</button>");
+    expect(tasksHtml).not.toContain("生成记录");
   });
 });

@@ -22,9 +22,10 @@ export interface CanvasRect extends CanvasPoint {
 
 export const MIN_CANVAS_ZOOM = .01;
 export const MAX_CANVAS_ZOOM = 3;
-export const DEFAULT_CANVAS_VIEWPORT: CanvasViewport = { x: 0, y: 0, zoom: .65 };
+/** Node text is 13px, so this is about the smallest zoom that still draws it at 11px. */
+export const READABLE_ZOOM = .85;
+export const DEFAULT_CANVAS_VIEWPORT: CanvasViewport = { x: 0, y: 0, zoom: READABLE_ZOOM };
 const FIT_PADDING = 40;
-const READABLE_ZOOM = .65;
 
 export function clampZoom(zoom: number): number {
   return Math.min(MAX_CANVAS_ZOOM, Math.max(MIN_CANVAS_ZOOM, zoom));
@@ -86,12 +87,11 @@ export function initialReadableViewport(nodes: readonly CanvasRect[], size: Canv
   const left = Math.min(...nodes.map((node) => node.x));
   const top = Math.min(...nodes.map((node) => node.y));
   const right = Math.max(...nodes.map((node) => node.x + node.width));
-  // Keep the full horizontal cluster inside narrower viewports (e.g. when a host rightbar is open)
-  // instead of clipping the leftmost/rightmost cards at READABLE_ZOOM.
-  const horizontalFitZoom = clampZoom(Math.min(1, (size.width - FIT_PADDING * 2) / Math.max(1, right - left)));
-  const zoom = Math.min(Math.max(READABLE_ZOOM, fitted.zoom), horizontalFitZoom);
+  const zoom = Math.max(READABLE_ZOOM, fitted.zoom);
+  const width = (right - left) * zoom;
   return {
-    x: size.width / 2 - (left + (right - left) / 2) * zoom,
+    // A cluster wider than the pane starts at its first card; the rest is one drag away.
+    x: Math.max(FIT_PADDING, (size.width - width) / 2) - left * zoom,
     y: FIT_PADDING - top * zoom,
     zoom
   };

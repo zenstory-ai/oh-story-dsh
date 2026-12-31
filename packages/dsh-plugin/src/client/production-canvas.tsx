@@ -1,6 +1,7 @@
 import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { DramaDocumentTarget, DramaEpisodeProduction } from "./drama-production.js";
-import type { CanvasPoint, ProductionJob, ProductionMediaVersion } from "./production-runtime.js";
+import type { ServiceNoteFor } from "./drama-service-note.js";
+import { jobUnfinished, PRODUCTION_STATUS_LABELS, type CanvasPoint, type ProductionJob, type ProductionMediaVersion } from "./production-runtime.js";
 import { initialReadableViewport, type CanvasViewport } from "./canvas-viewport.js";
 import { productionCanvasEdges, productionCanvasNodes, type ProductionCanvasNode } from "./production-canvas-model.js";
 import { nodeRects, useInfiniteCanvas } from "./use-infinite-canvas.js";
@@ -46,7 +47,7 @@ export type CanvasNodeFilter = "all" | "pending" | "ready";
 
 const CANVAS_FILTERS: ReadonlyArray<{ readonly value: CanvasNodeFilter; readonly label: string }> = [
   { value: "all", label: "全部" },
-  { value: "pending", label: "待准备" },
+  { value: "pending", label: "还没有画面" },
   { value: "ready", label: "已生成" }
 ];
 
@@ -79,7 +80,8 @@ export interface ProductionCanvasProps {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   readonly initialFilter?: CanvasNodeFilter | undefined;
   readonly onSelectionsChange?: ((value: Record<string, string>) => void) | undefined;
-  readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string) => void | Promise<void>) | undefined;
+  readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string, proceed?: boolean) => void | Promise<void>) | undefined;
+  readonly serviceNote?: ServiceNoteFor | undefined;
   readonly onWriteImagePrompts?: ((node: ProductionCanvasNode) => void | Promise<void>) | undefined;
   readonly onOpenMedia?: ((path: string) => void) | undefined;
   readonly onContinueInChat?: ((targetId: string) => void) | undefined;
@@ -208,10 +210,11 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
           ))}
           selections={selections}
           onSelectionsChange={props.onSelectionsChange}
-          onPrepare={props.onPrepare === undefined ? undefined : (targetId, kind, prompt) => {
+          onPrepare={props.onPrepare === undefined ? undefined : (targetId, kind, prompt, proceed) => {
             props.onSelect(node.id);
-            return props.onPrepare?.(targetId, kind, prompt);
+            return props.onPrepare?.(targetId, kind, prompt, proceed);
           }}
+          serviceNote={props.serviceNote}
           onWriteImagePrompts={props.onWriteImagePrompts === undefined ? undefined : (target) => {
             props.onSelect(target.id);
             return props.onWriteImagePrompts?.(target);
@@ -249,6 +252,7 @@ function CanvasNodeCard(props: {
   readonly selections: Readonly<Record<string, string>>;
   readonly onSelectionsChange?: ((value: Record<string, string>) => void) | undefined;
   readonly onPrepare?: ProductionCanvasProps["onPrepare"];
+  readonly serviceNote?: ServiceNoteFor | undefined;
   readonly onWriteImagePrompts?: ProductionCanvasProps["onWriteImagePrompts"];
   readonly onContinueInChat?: ProductionCanvasProps["onContinueInChat"];
   readonly onOpenMedia?: ProductionCanvasProps["onOpenMedia"];
@@ -260,6 +264,8 @@ function CanvasNodeCard(props: {
   const hasImageVersion = props.versions.some((version) => !isAudioMediaVersion(version) && version.kind === "image");
   const hasVideoVersion = props.versions.some((version) => !isAudioMediaVersion(version) && version.kind === "video");
   const canWriteImagePrompts = props.node.needsImagePrompt === true && (props.onWriteImagePrompts !== undefined || props.onContinueInChat !== undefined);
+  const videoTargetId = props.node.videoTargetId ?? props.node.groupId ?? props.node.motionId ?? props.node.id;
+  const status = canvasNodeStatus(props.node, selectedVersion, props.job);
   return <article
     className="oh-story-canvas-node"
     tabIndex={0}
@@ -284,11 +290,11 @@ function CanvasNodeCard(props: {
     <header className="oh-story-canvas-node-head" title={`${String(props.relations)} 条关系`}><div><small>{props.node.eyebrow}</small><strong>{props.node.title}</strong></div></header>
     {props.node.kind !== "story" && <div className="oh-story-canvas-node-media">
       {selectedVersion === undefined
-        ? <div className="oh-story-canvas-node-placeholder" aria-hidden="true">{props.node.kind === "shot" ? "待准备画面" : "待准备素材"}</div>
+        ? <div className="oh-story-canvas-node-placeholder">还没有画面</div>
         : <MediaPreview version={selectedVersion} interactive />}
     </div>}
     <div className="oh-story-canvas-node-copy">{props.node.description !== undefined && <p>{props.node.description}</p>}</div>
-    <div className="oh-story-canvas-node-meta"><span className="oh-story-status-chip" data-status={canvasNodeStatusTone(props.node, selectedVersion, props.job)}><i aria-hidden />{canvasNodeStatus(props.node, selectedVersion, props.job)}</span>{props.versions.length > 0 && <span>{props.versions.length} 个版本</span>}</div>
+    <div className="oh-story-canvas-node-meta">{status !== undefined && <span className="oh-story-status-chip" data-status={canvasNodeStatusTone(props.node, selectedVersion, props.job)}><i aria-hidden />{status}</span>}{props.versions.length > 0 && <span>{props.versions.length} 个版本</span>}</div>
     {props.versions.length > 1 && <div className="oh-story-canvas-node-versions" aria-label={`${props.node.title} 成果版本`} onPointerDown={stopPointer}>{props.versions.map((version, index) => <button
       type="button"
       key={version.id}
@@ -306,9 +312,11 @@ function CanvasNodeCard(props: {
             else props.onContinueInChat?.(props.node.id);
           }}>去写图片提示词</button>
         : props.node.prompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.id, "image", props.node.prompt!); }}>{props.node.kind === "shot" ? (hasImageVersion ? "重新生成关键帧" : "生成关键帧") : (hasImageVersion ? "重新生成" : "生成素材")}</button>}
-      {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.videoTargetId ?? props.node.groupId ?? props.node.motionId ?? props.node.id, "video", props.node.videoPrompt!); }}>{hasVideoVersion ? "重新生成视频" : "生成视频"}</button>}
+      {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!); }}>{hasVideoVersion ? "重新生成视频" : "生成视频"}</button>}
       {selectedVersion?.path !== undefined && props.onOpenMedia !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); props.onOpenMedia?.(selectedVersion.path!); }}>打开文件</button>}
     </footer>
+    {props.node.prompt !== undefined && props.serviceNote?.(`image:${props.node.id}`, () => { void props.onPrepare?.(props.node.id, "image", props.node.prompt!, true); })}
+    {props.node.videoPrompt !== undefined && props.serviceNote?.(`video:${videoTargetId}`, () => { void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!, true); })}
   </article>;
 }
 
@@ -338,29 +346,22 @@ export function canvasNodeStatusTone(
   if (job !== undefined) {
     if (job.status === "failed") return "error";
     if (job.status === "dispatched_unknown" || job.status === "canceled") return "warning";
-    if (job.status === "awaiting_confirmation" || job.status === "pending" || job.status === "running") return "working";
+    if (jobUnfinished(job)) return "working";
   }
   if (version !== undefined) return "ready";
   if (node.needsImagePrompt === true) return "warning";
   return "idle";
 }
 
-export function canvasNodeStatus(node: ProductionCanvasNode, version: DramaMediaVersion | undefined, job?: ProductionJob): string {
-  if (job !== undefined) {
-    if (job.status === "awaiting_confirmation") return "等待确认";
-    if (job.status === "pending") return "等待生成";
-    if (job.status === "running") return "正在生成";
-    if (job.status === "dispatched_unknown") return "成果待核对";
-    if (job.status === "failed") return "生成失败，请查看记录";
-    if (job.status === "canceled") return "已停止生成";
-  }
+/** Undefined for a card without a picture or a job: its placeholder already says so. */
+export function canvasNodeStatus(node: ProductionCanvasNode, version: DramaMediaVersion | undefined, job?: ProductionJob): string | undefined {
+  if (job !== undefined && job.status !== "succeeded") return PRODUCTION_STATUS_LABELS[job.status];
   if (version !== undefined) {
     if (isAudioMediaVersion(version)) return "已有音频";
     return version.kind === "video" ? "已有视频" : "已有画面";
   }
   if (node.kind === "story") return "来自剧本";
-  if (node.needsImagePrompt === true) return "待写图片提示词";
-  return node.kind === "shot" ? "等待画面" : "等待素材";
+  return node.needsImagePrompt === true ? "待写图片提示词" : undefined;
 }
 
 function readableNodes(nodes: readonly ProductionCanvasNode[]): ProductionCanvasNode[] {

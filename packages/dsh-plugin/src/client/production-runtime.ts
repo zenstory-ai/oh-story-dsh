@@ -1,8 +1,28 @@
+import type { PreparationEnded } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
 import { endedEarly, mediaRunning, runForJob } from "./production-media-runs.js";
 
 export type ProductionJobKind = "image" | "video" | "composition";
-export type ProductionJobStatus = "awaiting_confirmation" | "pending" | "running" | "dispatched_unknown" | "succeeded" | "failed" | "canceled";
+export type ProductionJobStatus = "preparing" | "awaiting_confirmation" | "pending" | "running" | "dispatched_unknown" | "succeeded" | "failed" | "canceled";
+
+/** One name per state, wherever a job is shown. */
+export const PRODUCTION_STATUS_LABELS: Readonly<Record<ProductionJobStatus, string>> = {
+  preparing: "正在准备参数",
+  awaiting_confirmation: "等你确认",
+  pending: "排队中",
+  running: "生成中",
+  dispatched_unknown: "结果待核对",
+  succeeded: "已完成",
+  failed: "失败",
+  canceled: "已取消"
+};
+
+const UNFINISHED: ReadonlySet<ProductionJobStatus> = new Set(["preparing", "awaiting_confirmation", "pending", "running"]);
+
+/** Whether the job still waits for the queue, the creator or the generation itself. */
+export function jobUnfinished(job: ProductionJob): boolean {
+  return UNFINISHED.has(job.status);
+}
 
 export interface ProductionMediaVersion {
   readonly id: string;
@@ -99,6 +119,17 @@ export function createPendingJob(input: {
     outputPath: input.outputPath,
     supersededOutputIds: input.supersededOutputIds
   };
+}
+
+/** The creator can confirm only once the turn that prepares the job has shown its parameters. */
+export function endPreparation(jobs: readonly ProductionJob[], { jobId, outcome }: PreparationEnded): ProductionJob[] {
+  return jobs.map((job): ProductionJob => {
+    if (job.id !== jobId || job.status !== "preparing") return job;
+    if (outcome === "shown") return { ...job, status: "awaiting_confirmation" };
+    return outcome === "stopped"
+      ? { ...job, status: "canceled" }
+      : { ...job, status: "failed", error: "参数还没准备好，这一轮就中断了。可以在对话里让它继续，或重新点一次生成。" };
+  });
 }
 
 export function selectedVersionForTarget(
@@ -240,8 +271,8 @@ export function sequenceSourceEligible(shotId: string, version: ProductionMediaV
 export function queuedItemForJob(jobId: string, queue: readonly ProductionQueueEntry[]): ProductionQueueEntry | undefined {
   if (jobId.trim() === "") return undefined;
   const escaped = jobId.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  // The prompts label the id as 「任务 ID：<id>」 / 「批次任务 ID：<id>」. Anchor on that label so an
-  // id merely quoted inside another job's output paths cannot mark this job as queued.
+  // The prompts label the id as 「任务 ID：<id>」. Anchor on that label so an id merely quoted inside
+  // another job's output paths cannot mark this job as queued.
   const labelled = new RegExp(`任务\\s*ID\\s*[：:]\\s*${escaped}(?:[\\s.,;、。]|$)`, "u");
   return queue.find((item) => labelled.test(item.preview));
 }
@@ -253,8 +284,7 @@ export function activeProductionJobId(
 ): string | undefined {
   if (!sessionRunning) return undefined;
   return [...jobs].reverse().find((job) => (
-    (job.status === "awaiting_confirmation" || job.status === "pending" || job.status === "running")
-    && queuedItemForJob(job.id, queue) === undefined
+    jobUnfinished(job) && queuedItemForJob(job.id, queue) === undefined
   ))?.id;
 }
 
@@ -305,7 +335,7 @@ export function reconcileProductionJobs(
     if (stoppedShort !== undefined && !queued && (job.status === "running" || job.status === "dispatched_unknown")) {
       return { ...job, status: "dispatched_unknown", completedOutputs: outputs.length, error: stoppedShort };
     }
-    if (job.status === "awaiting_confirmation" && outputs.length === 0) return job;
+    if ((job.status === "preparing" || job.status === "awaiting_confirmation") && outputs.length === 0) return job;
     if (job.status === "running" && queued) return { ...job, status: "pending", progress: 0 };
     if (job.status === "pending" && sessionRunning && !queued && job === latestPending) {
       return { ...job, status: "running", progress: Math.max(10, job.progress), error: undefined };
@@ -319,10 +349,10 @@ export function reconcileProductionJobs(
         // Assembly is local ffmpeg, so nothing was billed: a missing cut usually means edit_tool
         // check blocked the render, and those findings — not a billing warning — are what to show.
         error: outputs.length > 0
-          ? `这次生成已经结束，已发现 ${String(outputs.length)}/${String(job.expectedOutputs)} 项成果；请刷新核对剩余输出。`
+          ? `这一轮已结束，找到 ${String(outputs.length)}/${String(job.expectedOutputs)} 个生成结果。先刷新看看，避免重复扣费。`
           : job.kind === "composition"
             ? "成片还没有生成：请在对话里查看原因（未写采用镜头的理由、画幅或帧率不一致等），修正后再合成。"
-            : "这次生成已经结束，还没有发现成果。供应商可能已经接单，请先刷新核对，避免重复计费。"
+            : "这一轮已结束，还没找到生成结果。先刷新看看，避免重复扣费。"
       };
     }
     if (outputs.length > 0) {

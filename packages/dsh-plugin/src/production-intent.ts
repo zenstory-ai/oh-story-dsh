@@ -55,10 +55,17 @@ export type ValidatedProductionIntent =
       readonly prompt?: string | undefined;
     };
 
-/** One intent still in effect, at the Session event that settled its call. */
+/** The turn that was asked to prepare this job ended: its parameters are in Chat, or it was cut short. */
+export interface PreparationEnded {
+  readonly action: "preparation_ended";
+  readonly jobId: string;
+  readonly outcome: "shown" | "stopped" | "failed";
+}
+
+/** One intent still in effect, at the Session event that settled it. */
 export interface ProductionIntentEntry {
   readonly seq: number;
-  readonly intent: ValidatedProductionIntent;
+  readonly intent: ValidatedProductionIntent | PreparationEnded;
 }
 
 declare module "@deepseek-ai/dsh-session-projection/types" {
