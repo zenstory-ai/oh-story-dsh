@@ -654,7 +654,10 @@ export function summarizeVideoProject(
     }
   });
 
+  // A folder named in Chinese carries the name the creator asked for. The titles the Agent writes into
+  // its documents come and go while it works, and would rename the project under way.
   const title = text(project?.title)
+    ?? (/\p{Script=Han}/u.test(id) ? id : undefined)
     ?? markdownHeading(metadata.storyboard)
     ?? markdownHeading(metadata.script)
     ?? text(timelineMeta?.title)
