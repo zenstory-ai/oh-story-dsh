@@ -141,6 +141,18 @@ export function endPreparation(jobs: readonly ProductionJob[], { jobId, outcome 
 }
 
 /**
+ * The jobs after the creator stopped one. That ends the turn, not a run which may belong to the job: when
+ * one failed or was lost sight of, the job may still be charged, so it does not count as canceled.
+ */
+export function cancelJob(jobs: readonly ProductionJob[], jobId: string, mediaRuns: readonly MediaRun[]): ProductionJob[] {
+  return jobs.map((job): ProductionJob => {
+    if (job.id !== jobId) return job;
+    const error = endedEarly(job, jobs, mediaRuns);
+    return error === undefined ? { ...job, status: "canceled", progress: 0 } : { ...job, status: "dispatched_unknown", error };
+  });
+}
+
+/**
  * The jobs after the Agent registered one it is about to run. A job ordered in the workbench keeps its
  * target and kind: the Agent names a batch in its own words, which would lose track of what is in it.
  */
@@ -345,7 +357,14 @@ export function reconcileProductionJobs(
   const settleCompositions = (list: readonly ProductionJob[]): ProductionJob[] => list
     .filter((job) => job.kind === "composition" && job.status === "running")
     .reduce((current, running) => settleSupersededCompositions(current, running), [...list]);
-  const reconciled = settleCompositions(jobs).map((job): ProductionJob => {
+  // The turn that prepared a job may have been cut short, and the Agent asked to go on later. A run that
+  // names the job then proves that it was started after all, also when nobody registered it.
+  const resumed = (job: ProductionJob): ProductionJob => (
+    (job.status === "canceled" || job.status === "failed")
+    && (generatingRun(job, jobs, mediaRuns) !== undefined || endedEarly(job, jobs, mediaRuns) !== undefined)
+      ? { ...job, status: "running", error: undefined }
+      : job);
+  const reconciled = settleCompositions(jobs).map(resumed).map((job): ProductionJob => {
     const queued = queuedItemForJob(job.id, queue) !== undefined;
     // A terminal job is never revived by a result that arrived later. This matters most for
     // `outputPath`: a shared deliverable name carries no job identity, so without this guard
@@ -366,7 +385,7 @@ export function reconcileProductionJobs(
       };
     }
     // A media run outlives the turn that started it, so while one is live the turn's end settles nothing.
-    if (job.status !== "failed" && generatingRun(job, jobs, mediaRuns) !== undefined) {
+    if (generatingRun(job, jobs, mediaRuns) !== undefined) {
       return { ...job, status: "running", progress: Math.max(10, progressOf(job, outputs.length)), completedOutputs: outputs.length, error: undefined };
     }
     // During a turn a run that names no job may be an earlier one, and this job's own is still to come.

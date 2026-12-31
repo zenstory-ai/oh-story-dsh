@@ -33,7 +33,7 @@ import { isAudioMediaVersion, ProductionCanvas, type DramaMediaVersion } from ".
 import { agreedToRepeat, OrderQuestion, type OrderAnswers } from "./order-question.js";
 import { checkOrder, generatingRun, namesJob, orderQuestion, type UnseenJob } from "./production-media-runs.js";
 import { nativeBatchPrompt, nativeCompositionPrompt, nativeMusicProductionPrompt, nativeProductionPrompt, nativeVisualImagePromptRequest } from "./production-prompts.js";
-import { activeProductionJobId, compositionInFlight, createPendingJob, jobUnfinished, mediaBelongsToEpisode, PRODUCTION_STATUS_LABELS, queuedItemForJob, reconcileProductionJobs, reconcileSequence, referencesForTarget, reorderSequence, sequenceIssues, sequenceSourceEligible, selectedVersionForTarget, type CanvasPoint, type ProductionJob, type ProductionMediaVersion, type ProductionQueueEntry, type ProductionSequenceItem } from "./production-runtime.js";
+import { activeProductionJobId, cancelJob, compositionInFlight, createPendingJob, jobUnfinished, mediaBelongsToEpisode, PRODUCTION_STATUS_LABELS, queuedItemForJob, reconcileProductionJobs, reconcileSequence, referencesForTarget, reorderSequence, sequenceIssues, sequenceSourceEligible, selectedVersionForTarget, type CanvasPoint, type ProductionJob, type ProductionMediaVersion, type ProductionQueueEntry, type ProductionSequenceItem } from "./production-runtime.js";
 
 export type { DramaMediaVersion };
 
@@ -1004,8 +1004,8 @@ export function DramaProductionView(props: Props) {
     catch (error) { commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: error instanceof Error ? error.message : String(error) } : item)); }
   };
 
-  const cancelJob = async (job: ProductionJob) => {
-    try { await props.onCancelTurn(); commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "canceled", progress: 0 } : item)); setNotice("已请求停止当前生成；队列中的其他任务会保留。"); }
+  const cancelTurn = async (job: ProductionJob) => {
+    try { await props.onCancelTurn(); commitJobs(cancelJob(jobsRef.current, job.id, mediaRunsRef.current)); setNotice("已请求停止当前生成；队列中的其他任务会保留。"); }
     catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
   };
   const stopMediaRun = async (runId: string) => {
@@ -1097,7 +1097,7 @@ export function DramaProductionView(props: Props) {
     {props.section === "overview" && <OverviewBoard {...props} />}
     {props.section === "shots" && <ShotBoard {...props} submittingIds={submittingIds} serviceNote={serviceNote} onCreateJob={createJob} onBatch={createBatch} />}
     {props.section === "assets" && <AssetBoard {...props} submittingIds={submittingIds} serviceNote={serviceNote} onCreateJob={createJob} onWriteImagePrompts={writeImagePromptsForVisual} onPrepareMusic={prepareMusic} />}
-    {props.section === "tasks" && <TaskBoard production={props.production} jobs={props.jobs} queue={props.queue} sessionRunning={props.sessionRunning} mediaRuns={mediaRuns} onStopMediaRun={stopMediaRun} onCancel={cancelJob} onRemoveQueued={removeQueuedJob} onRefresh={props.onRefresh} onContinueInChat={props.onContinueInChat} onSectionChange={props.onSectionChange} />}
+    {props.section === "tasks" && <TaskBoard production={props.production} jobs={props.jobs} queue={props.queue} sessionRunning={props.sessionRunning} mediaRuns={mediaRuns} onStopMediaRun={stopMediaRun} onCancel={cancelTurn} onRemoveQueued={removeQueuedJob} onRefresh={props.onRefresh} onContinueInChat={props.onContinueInChat} onSectionChange={props.onSectionChange} />}
     {props.section === "sequence" && <SequenceBoard {...props} versions={visualVersions} production={props.production} episodeDirectory={props.production.episodeDirectory} onCompose={composeSequence} />}
     {props.section === "canvas" && (canvasAvailable
       ? <ProductionCanvas key={props.production.episodeDirectory} updatingPaths={props.updatingPaths} production={props.production} documents={props.documents} selectedId={props.selectedId} canvas={props.canvas} viewport={props.viewport} versions={props.versions} jobs={props.jobs.map((job) => queuedItemForJob(job.id, props.queue) === undefined ? job : { ...job, status: "pending" as const })} selections={props.selections} onSelectionsChange={props.onSelectionsChange} onPrepare={createJob} serviceNote={serviceNote} onWriteImagePrompts={(node) => writeImagePromptsForVisual({ id: node.id, title: node.title, path: node.target?.path })} onOpenMedia={props.onOpenMedia} onContinueInChat={props.onContinueInChat === undefined ? undefined : (targetId) => { props.onContinueInChat?.(targetId); }} onSelect={props.onSelect} onNavigate={props.onNavigate} onCanvasChange={props.onCanvasChange} onViewportChange={props.onViewportChange} />
