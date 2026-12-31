@@ -1,11 +1,12 @@
 /** Work that outlives the turn that started it: three Roles at once, and media runs as DSH background jobs. */
 import { createServer } from "node:http";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
 
 import { dshFetch, rpc, type HistoryEvent } from "../../native-dsh-helpers.js";
 import { latestSeq, noticesFrom, prepareSession, promptSession, waitForCompletedTurn, waitForEvents } from "../api.js";
-import { approveUntilDone, selectSession } from "../browser.js";
+import { approveUntilDone, expandTurnProcesses, selectSession } from "../browser.js";
 import {
   backgroundRoles,
   backgroundRolesPrompt,
@@ -14,7 +15,7 @@ import {
   mediaJobSegments,
   storyPrompt
 } from "../fixtures.js";
-import { apiScenario, browserScenario } from "../harness.js";
+import { browserScenario } from "../harness.js";
 import { fixtureModel, type SmokeWorld } from "../world.js";
 
 const appliesTo = (world: SmokeWorld): true | string => world.useRealDeepSeek ? "scripts the model, so it runs against the local DeepSeek only" : true;
@@ -28,10 +29,24 @@ async function createSession(world: SmokeWorld, title: string): Promise<string> 
 
 const answers = (events: readonly HistoryEvent[]): string => JSON.stringify(events.filter((event) => event.type === "assistant/message"));
 
-export const backgroundRolesScenario = apiScenario<SmokeWorld>("background-roles", async (world) => {
+/** The plugin's tool cards in the Chat, by the subject and state each one shows. */
+async function expectCards(page: Page, cards: readonly string[], timeout: number): Promise<void> {
+  await expect(async () => {
+    // DSH folds the calls of a finished turn.
+    await expandTurnProcesses(page);
+    const shown = await page.locator(".oh-story-tool-summary").allTextContents();
+    expect(shown.sort()).toEqual([...cards].sort());
+  }).toPass({ timeout });
+}
+
+export const backgroundRolesScenario = browserScenario<SmokeWorld>("background-roles", async (world, scope) => {
   const { origin } = world;
   const mock = fixtureModel(world);
-  const sessionId = await createSession(world, "后台角色 甲");
+  const { storyWorkspace } = await world.sessions();
+  const title = "后台角色 甲";
+  const sessionId = await createSession(world, title);
+  const page = await scope.open();
+  await selectSession(page, storyWorkspace.title, title);
   const before = await latestSeq(origin, sessionId);
   const earlierRequests = mock.requests.filter((kind) => kind === "background-role-child").length;
   mock.hold("role");
@@ -40,6 +55,16 @@ export const backgroundRolesScenario = apiScenario<SmokeWorld>("background-roles
   // None may finish yet, so three requests mean three Roles running at the same time.
   await mock.waitForRequests("background-role-child", earlierRequests + backgroundRoles.length);
   if (noticesFrom(started, "subagent-settled").length > 0) throw new Error("A Role reported before it had finished.");
+  await expectCards(page, backgroundRoles.map(({ role }) => `${role}运行中`), world.turnTimeout);
+  // The Session is idle and only the Roles work: a file written now still reaches the open workbench.
+  const written = join(world.storyRoot, "设定", "后台写入.md");
+  const listed = page.waitForResponse(async (response) => response.url().includes("/api/oh-story/workspace?") && response.ok() && (await response.text().catch(() => "")).includes("设定/后台写入.md"), { timeout: 15_000 });
+  await mkdir(join(world.storyRoot, "设定"), { recursive: true });
+  try {
+    await Promise.all([listed, writeFile(written, "后台任务烟测\n")]);
+  } finally {
+    await rm(written, { force: true });
+  }
   mock.release("role");
   // Roles that finish close together may be reported in one turn or in several.
   const events = await waitForEvents(origin, sessionId, started.at(-1)!.seq,
@@ -49,6 +74,7 @@ export const backgroundRolesScenario = apiScenario<SmokeWorld>("background-roles
   if (notices.length !== backgroundRoles.length || !backgroundRoles.every((role) => notices.filter((notice) => notice.includes(role.reply)).length === 1)) {
     throw new Error(`Each Role must report exactly once: ${JSON.stringify(notices)}`);
   }
+  await expectCards(page, backgroundRoles.map(({ role }) => `${role}完成`), world.turnTimeout);
 }, { appliesTo });
 
 /** 0.2 seconds of a quiet 8 kHz square wave: something `tts.py` accepts as speech. */
@@ -148,10 +174,13 @@ export const backgroundMediaScenario = browserScenario<SmokeWorld>("background-m
       if (jobId === undefined) throw new Error(`The media run did not start a background job: ${JSON.stringify(started.map((event) => event.type))}`);
       // The turn is over and the provider has not answered: the run lives on without it.
       await until(() => provider.received() === index + 1 && provider.open() === 1, "The media script's request to its provider", world.turnTimeout);
+      const ended = ["配音完成", "配音已停止（可能已计费）"];
+      await expectCards(page, [...ended.slice(0, index), "配音运行中"], world.turnTimeout);
       if (media.name === "kill") await rpc(origin, "job/kill", { request: { sessionId, jobId } });
       else provider.answer();
 
       const reported = await waitForCompletedTurn(origin, sessionId, started.at(-1)!.seq, world.turnTimeout);
+      await expectCards(page, ended.slice(0, index + 1), world.turnTimeout);
       const notices = noticesFrom(reported, "tool-jobs");
       const status = media.name === "kill" ? "[status: killed" : "[status: completed, exit code: 0]";
       if (notices.length !== 1 || !notices[0]!.includes(jobId) || !notices[0]!.includes(status) || !answers(reported).includes(mediaJobNoticeReply)) {
@@ -162,6 +191,10 @@ export const backgroundMediaScenario = browserScenario<SmokeWorld>("background-m
       await until(() => provider.open() === 0, "The end of the media script", world.turnTimeout);
       if (provider.received() !== index + 1) throw new Error("A media run reached its provider more than once.");
     }
+    // The cards read how the runs ended from the Session, not from what this page happened to see.
+    await page.reload();
+    await selectSession(page, storyWorkspace.title, title);
+    await expectCards(page, ["配音完成", "配音已停止（可能已计费）"], world.turnTimeout);
   } finally {
     await provider.close();
     await setEndpoint(world, { action: "remove" });
