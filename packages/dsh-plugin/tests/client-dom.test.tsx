@@ -22,7 +22,7 @@ import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
 import { timelineNarrationRange, VideoDocuments, type VideoEditTarget } from "../src/client/video-documents.js";
 import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
-import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ClapperIcon, CloseIcon, MinusIcon, PanelRightIcon, PlusIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
+import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, MinusIcon, PanelRightIcon, PlayIcon, PlusIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
 import { WorkbenchSelect } from "../src/client/workbench-select.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
@@ -109,31 +109,19 @@ describe("DSH DOM ledger helpers", () => {
     expect(html).toContain("data-oh-story-mode-tabs");
   });
 
-  it("renders crisp 1.5px stroke currentColor SVG chrome icons without raw Unicode glyphs", () => {
-    for (const icon of [
-      <RefreshIcon key="refresh" />,
-      <CloseIcon key="close" />,
-      <SettingsIcon key="settings" />,
-      <SidebarIcon key="sidebar" />,
-      <PanelRightIcon key="panel-right" />,
-      <BookSparkIcon key="book-spark" />,
-      <ClapperIcon key="clapper" />,
-      <ChevronDownIcon key="chevron" />,
-      <ChevronRightIcon key="chevron-right" />,
-      <ArrowLeftIcon key="arrow-left" />,
-      <ArrowRightIcon key="arrow-right" />,
-      <PlusIcon key="plus" />,
-      <MinusIcon key="minus" />,
-      <CheckIcon key="check" />
-    ]) {
-      const html = renderToStaticMarkup(icon);
-      expect(html).toContain("<svg");
-      expect(html).toContain('stroke="currentColor"');
-      expect(html).toContain('stroke-width="1.5"');
-      expect(html).toContain('stroke-linecap="round"');
-      expect(html).toContain('stroke-linejoin="round"');
-      expect(html).toContain('fill="none"');
-      expect(html).toContain('aria-hidden="true"');
+  it("draws 16px chrome icons in DSH's two stroke weights, never as raw Unicode glyphs", () => {
+    const strokes: readonly (readonly [string, readonly React.ReactElement[]])[] = [
+      ["1.3", [<RefreshIcon key="refresh" />, <SettingsIcon key="settings" />, <SidebarIcon key="sidebar" />, <PanelRightIcon key="panel-right" />, <ArrowLeftIcon key="arrow-left" />, <ArrowRightIcon key="arrow-right" />, <PlusIcon key="plus" />, <MinusIcon key="minus" />, <PlayIcon key="play" />, <FullscreenIcon key="fullscreen" />, <ExitFullscreenIcon key="exit-fullscreen" />]],
+      ["1", [<CloseIcon key="close" />, <ChevronDownIcon key="chevron-down" size={16} />, <ChevronUpIcon key="chevron-up" size={16} />, <ChevronRightIcon key="chevron-right" size={16} />, <CheckIcon key="check" size={16} />]]
+    ];
+    for (const [stroke, icons] of strokes) {
+      for (const icon of icons) {
+        const html = renderToStaticMarkup(icon);
+        expect(html).toContain(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="oh-icon"`);
+      }
+    }
+    for (const emblem of [<BookSparkIcon key="book-spark" />, <ClapperIcon key="clapper" />]) {
+      expect(renderToStaticMarkup(emblem)).toMatch(/^<svg[^>]*stroke="currentColor"[^>]*aria-hidden="true"/u);
     }
     const panelRightHtml = renderToStaticMarkup(<PanelRightIcon />);
     expect(panelRightHtml).toContain('d="M9.75 2.75v10.5"');

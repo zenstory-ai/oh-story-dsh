@@ -7,6 +7,7 @@ import type { GameDocumentEditor } from "./game-documents.js";
 import type { GameWorkspaceFile } from "./game-workspace-types.js";
 import { VideoDetails } from "./video-details.js";
 import { VideoDocuments, type VideoEditTarget } from "./video-documents.js";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
@@ -52,63 +53,6 @@ const CHECK_STATUS_LABEL: Readonly<Record<VideoCheckItemStatus, string>> = {
   fail: "失败",
   skip: "跳过"
 };
-
-function RefreshIcon() {
-  return (
-    <svg width={15} height={15} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M13.5 8a5.5 5.5 0 1 1-1.45-3.73" />
-      <path d="M13.5 2.75v2.75h-2.75" />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg width={15} height={15} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 4l8 8" />
-      <path d="M12 4l-8 8" />
-    </svg>
-  );
-}
-
-function FullscreenIcon() {
-  return (
-    <svg width={15} height={15} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5.75 2.5H3.5a1 1 0 0 0-1 1v2.25" />
-      <path d="M10.25 2.5h2.25a1 1 0 0 1 1 1v2.25" />
-      <path d="M13.5 10.25v2.25a1 1 0 0 1-1 1h-2.25" />
-      <path d="M2.5 10.25v2.25a1 1 0 0 0 1 1h2.25" />
-    </svg>
-  );
-}
-
-function ExitFullscreenIcon() {
-  return (
-    <svg width={15} height={15} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5.75 2.5v2.25a1 1 0 0 1-1 1H2.5" />
-      <path d="M10.25 2.5v2.25a1 1 0 0 0 1 1h2.25" />
-      <path d="M10.25 13.5v-2.25a1 1 0 0 1 1-1h2.25" />
-      <path d="M5.75 13.5v-2.25a1 1 0 0 0-1-1H2.5" />
-    </svg>
-  );
-}
-
-function ChevronIcon({ open }: { readonly open: boolean }) {
-  return (
-    <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={open ? "M4.5 10L8 6.5L11.5 10" : "M4.5 6.5L8 10L11.5 6.5"} />
-    </svg>
-  );
-}
-
-function PanelRightIcon() {
-  return (
-    <svg width={15} height={15} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2.25" y="2.75" width="11.5" height="10.5" rx="2" />
-      <path d="M9.75 2.75v10.5" />
-    </svg>
-  );
-}
 
 function PlayStageIcon() {
   return (
@@ -625,7 +569,7 @@ export function VideoQualityCheckPanel({
         {qualityCheck.status === "pass" ? "通过" : qualityCheck.status === "warn" ? `需复核${qualityCheck.reviewHints.length > 0 ? ` · ${String(qualityCheck.reviewHints.length)}` : ""}` : "失败"}
       </span>
       <span className="oh-video-qc-summary">{qualityCheck.summary}</span>
-      <span className="oh-video-qc-chevron" aria-hidden="true"><ChevronIcon open={open} /></span>
+      <span className="oh-video-qc-chevron" aria-hidden="true">{open ? <ChevronUpIcon /> : <ChevronDownIcon />}</span>
     </button>
     {open && <div className="oh-video-qc-body">
       {qualityCheck.checks.length > 0 && <ul className="oh-video-qc-checks">

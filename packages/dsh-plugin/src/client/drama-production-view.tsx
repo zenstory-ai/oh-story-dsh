@@ -19,7 +19,7 @@ import {
 } from "./drama-production.js";
 import type { MediaSettingState } from "../media-credentials.js";
 import { MediaSettingEditor, MediaSettingsHelp, useMediaSettingsRefresh } from "./media-setting-editor.js";
-import { CheckIcon, ChevronRightIcon, ClapperIcon } from "./workbench-icons.js";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon } from "./workbench-icons.js";
 import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 
 export { targetDisplayName };
@@ -726,7 +726,7 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
           <strong>制作详情</strong>
           <span>{typeof preflight === "object" && total > 0 ? `媒体配置 ${String(configured)}/${String(total)}` : "媒体配置与诊断"}</span>
         </div>
-        <button type="button" className="oh-story-details-close" aria-label="关闭制作详情" onClick={() => { setOpen(false); triggerRef.current?.focus(); }}><CloseNoticeIcon /></button>
+        <button type="button" className="oh-story-details-close" aria-label="关闭制作详情" onClick={() => { setOpen(false); triggerRef.current?.focus(); }}><CloseIcon /></button>
       </header>
       <div className="oh-story-details-body">
         {preflight === "failed" && <section className="oh-story-status-panel" aria-label="制作环境检查失败"><p>暂时无法检查制作能力。你仍可整理分镜和素材，生成前请重新检查。</p><button type="button" onClick={() => { setPreflight(undefined); setAttempt((value) => value + 1); }}>重新检查</button></section>}
@@ -992,7 +992,7 @@ export function DramaProductionView(props: Props) {
         />
       </div>
     </div>
-    {notice !== undefined && <div className="oh-story-production-notice" role="status"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => { setNotice(undefined); }}><CloseNoticeIcon /></button></div>}
+    {notice !== undefined && <div className="oh-story-production-notice" role="status"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => { setNotice(undefined); }}><CloseIcon /></button></div>}
     {props.updatingPaths?.map((path) => <div key={path} className="oh-story-production-notice" role="status">
       正在更新《{path.split("/").at(-1)}》，请等更新完成后再跳转到这份文稿。
     </div>)}
@@ -1782,24 +1782,6 @@ function SequenceTimeline({ timeline, totalDuration, currentTime, activeCutIndex
       </div>
     </div>
   </div>;
-}
-
-function ChevronUpIcon() {
-  return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4.5 10L8 6.5L11.5 10" />
-  </svg>;
-}
-
-function ChevronDownIcon() {
-  return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4.5 6.5L8 10L11.5 6.5" />
-  </svg>;
-}
-
-function CloseNoticeIcon() {
-  return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" />
-  </svg>;
 }
 
 /** Scroll the card an Agent focus_target selected into view; without it the tab switches but the card stays off-screen. */

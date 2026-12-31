@@ -114,7 +114,7 @@ describe("workbench settings form", () => {
     expect(triggerMarkup).toContain('aria-label="工作台设置"');
     expect(triggerMarkup).toContain('title="工作台设置"');
     expect(triggerMarkup).toContain("<svg");
-    expect(triggerMarkup).toContain('stroke-width="1.5"');
+    expect(triggerMarkup).toContain('stroke-width="1.3"');
     expect(triggerMarkup).not.toContain("⚙");
 
     const markup = renderToStaticMarkup(<WorkbenchSettingsPanel modes={["story", "drama"]} onChange={vi.fn()} onClose={vi.fn()} />);

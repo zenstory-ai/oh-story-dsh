@@ -5,24 +5,29 @@ export interface WorkbenchIconProps {
   readonly className?: string | undefined;
 }
 
-function IconBase({ size = 15, className, children }: WorkbenchIconProps & { readonly children: ReactNode }) {
+/** DSH's two stroke weights: medium for toolbar artwork, regular for close, carets and checks. */
+const MEDIUM_STROKE = 1.3;
+const REGULAR_STROKE = 1;
+
+/** `oh-icon` keeps the stroke at its drawn width at every icon size (workbench-controls.css). */
+function IconBase({ size = 16, stroke = MEDIUM_STROKE, className, children }: WorkbenchIconProps & { readonly stroke?: number; readonly children: ReactNode }) {
   return <svg
     width={size}
     height={size}
     viewBox="0 0 16 16"
     fill="none"
     stroke="currentColor"
-    strokeWidth={1.5}
+    strokeWidth={stroke}
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
-    className={className}
+    className={className === undefined ? "oh-icon" : `oh-icon ${className}`}
   >
     {children}
   </svg>;
 }
 
-/** Circular reload arrow matching DSH's 1.5px linear toolbar iconography. */
+/** Circular reload arrow. */
 export function RefreshIcon(props: WorkbenchIconProps) {
   return <IconBase {...props}>
     <path d="M13.25 8a5.25 5.25 0 1 1-0.75-2.72" />
@@ -32,12 +37,12 @@ export function RefreshIcon(props: WorkbenchIconProps) {
 
 /** Clean cross for dismissing panels, notices, and collapsing the workbench. */
 export function CloseIcon(props: WorkbenchIconProps) {
-  return <IconBase {...props}>
+  return <IconBase stroke={REGULAR_STROKE} {...props}>
     <path d="M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5" />
   </IconBase>;
 }
 
-/** Six-lobe settings cog aligned to DSH's 16x16 1.5px icon grid. */
+/** Six-lobe settings cog. */
 export function SettingsIcon(props: WorkbenchIconProps) {
   return <IconBase {...props}>
     <path d="M8.15 1.33h-.3a1.33 1.33 0 0 0-1.33 1.33v.12a1.33 1.33 0 0 1-.67 1.15l-.29.17a1.33 1.33 0 0 1-1.33 0l-.1-.05a1.33 1.33 0 0 0-1.82.49l-.15.25a1.33 1.33 0 0 0 .49 1.82l.1.07a1.33 1.33 0 0 1 .67 1.15v.34a1.33 1.33 0 0 1-.67 1.16l-.1.06a1.33 1.33 0 0 0-.49 1.82l.15.25a1.33 1.33 0 0 0 1.82.49l.1-.05a1.33 1.33 0 0 1 1.33 0l.29.17a1.33 1.33 0 0 1 .67 1.15v.12a1.33 1.33 0 0 0 1.33 1.33h.3a1.33 1.33 0 0 0 1.33-1.33v-.12a1.33 1.33 0 0 1 .67-1.15l.29-.17a1.33 1.33 0 0 1 1.33 0l.1.05a1.33 1.33 0 0 0 1.82-.49l.15-.26a1.33 1.33 0 0 0-.49-1.82l-.1-.05a1.33 1.33 0 0 1-.67-1.16v-.33a1.33 1.33 0 0 1 .67-1.16l.1-.06a1.33 1.33 0 0 0 .49-1.82l-.15-.25a1.33 1.33 0 0 0-1.82-.49l-.1.05a1.33 1.33 0 0 1-1.33 0l-.29-.17a1.33 1.33 0 0 1-.67-1.15v-.12a1.33 1.33 0 0 0-1.33-1.33Z" />
@@ -105,14 +110,21 @@ export function GameSparkIcon({ size = 24, className }: WorkbenchIconProps) {
 
 /** Subtle downward chevron for dropdown triggers. */
 export function ChevronDownIcon({ size = 14, className }: WorkbenchIconProps) {
-  return <IconBase size={size} className={className}>
+  return <IconBase size={size} stroke={REGULAR_STROKE} className={className}>
     <path d="M4.25 6.25L8 10l3.75-3.75" />
+  </IconBase>;
+}
+
+/** Upward chevron for the move-earlier control. */
+export function ChevronUpIcon({ size = 14, className }: WorkbenchIconProps) {
+  return <IconBase size={size} stroke={REGULAR_STROKE} className={className}>
+    <path d="M4.25 9.75L8 6l3.75 3.75" />
   </IconBase>;
 }
 
 /** Rightward chevron for drill-in rows and collapsed disclosures. */
 export function ChevronRightIcon({ size = 14, className }: WorkbenchIconProps) {
-  return <IconBase size={size} className={className}>
+  return <IconBase size={size} stroke={REGULAR_STROKE} className={className}>
     <path d="M6.25 4.25L10 8l-3.75 3.75" />
   </IconBase>;
 }
@@ -145,6 +157,33 @@ export function MinusIcon(props: WorkbenchIconProps) {
   </IconBase>;
 }
 
+/** Solid play triangle for a node that plays. */
+export function PlayIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path fill="currentColor" d="M5.75 4v8l6.5-4-6.5-4Z" />
+  </IconBase>;
+}
+
+/** Enter fullscreen. */
+export function FullscreenIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M5.75 2.5H3.5a1 1 0 0 0-1 1v2.25" />
+    <path d="M10.25 2.5h2.25a1 1 0 0 1 1 1v2.25" />
+    <path d="M13.5 10.25v2.25a1 1 0 0 1-1 1h-2.25" />
+    <path d="M2.5 10.25v2.25a1 1 0 0 0 1 1h2.25" />
+  </IconBase>;
+}
+
+/** Leave fullscreen. */
+export function ExitFullscreenIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M5.75 2.5v2.25a1 1 0 0 1-1 1H2.5" />
+    <path d="M10.25 2.5v2.25a1 1 0 0 0 1 1h2.25" />
+    <path d="M10.25 13.5v-2.25a1 1 0 0 1 1-1h2.25" />
+    <path d="M5.75 13.5v-2.25a1 1 0 0 0-1-1H2.5" />
+  </IconBase>;
+}
+
 /** Minimal 24px 1.5px linear clapperboard emblem for the Drama empty states. */
 export function ClapperIcon({ size = 24, className }: WorkbenchIconProps) {
   return <svg
@@ -167,7 +206,7 @@ export function ClapperIcon({ size = 24, className }: WorkbenchIconProps) {
 
 /** Clean checkmark for active menu and listbox options. */
 export function CheckIcon({ size = 14, className }: WorkbenchIconProps) {
-  return <IconBase size={size} className={className}>
+  return <IconBase size={size} stroke={REGULAR_STROKE} className={className}>
     <path d="M3.5 8.5l3 3 6-6.5" />
   </IconBase>;
 }

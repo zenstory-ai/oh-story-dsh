@@ -766,7 +766,7 @@ describe("VideoDetails dialog guard, self-healing selection & qualityCheck break
     expect(chatPos).toBeGreaterThan(detailsPos);
     expect(refreshPos).toBeGreaterThan(chatPos);
     expect(collapsePos).toBeGreaterThan(refreshPos);
-    expect(actionsSlice).toMatch(/class="oh-video-chat-toggle"[^>]*aria-label="展开原生 Chat"[^>]*title="展开对话栏"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1\.5"[^>]*>.*<\/svg><span>对话<\/span>/u);
+    expect(actionsSlice).toMatch(/class="oh-video-chat-toggle"[^>]*aria-label="展开原生 Chat"[^>]*title="展开对话栏"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1(?:\.3)?"[^>]*>.*<\/svg><span>对话<\/span>/u);
   });
 });
 
@@ -937,7 +937,7 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
     expect(originalHtml).not.toContain("<span>解说");
   });
 
-  it("renders crisp 1.5px stroke inline SVG chrome icons instead of raw Unicode glyphs while preserving accessibility labels", () => {
+  it("renders inline SVG chrome icons instead of raw Unicode glyphs while preserving accessibility labels", () => {
     const html = renderToStaticMarkup(<VideoStudio
       sessionId="s1"
       projects={[timelineProject]}
@@ -961,10 +961,10 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
     for (const glyph of ["↻", "×", "⛶", "✕", "▴", "▾", "▷"]) {
       expect(html).not.toContain(glyph);
     }
-    expect(html).toMatch(/class="oh-video-refresh"[^>]*aria-label="刷新视频项目"[^>]*title="刷新视频项目"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
-    expect(html).toMatch(/class="oh-workbench-collapse"[^>]*title="收起创作工作台"[^>]*aria-label="收起创作工作台"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
-    expect(html).toMatch(/class="oh-video-fullscreen-toggle"[^>]*aria-label="全屏预览"[^>]*aria-pressed="false"[^>]*title="全屏预览"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
-    expect(html).toMatch(/aria-label="收起解说稿"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-video-refresh"[^>]*aria-label="刷新视频项目"[^>]*title="刷新视频项目"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-workbench-collapse"[^>]*title="收起创作工作台"[^>]*aria-label="收起创作工作台"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-video-fullscreen-toggle"[^>]*aria-label="全屏预览"[^>]*aria-pressed="false"[^>]*title="全屏预览"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/aria-label="收起解说稿"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
   });
 
   it("renders calm human-first VideoDetails with sticky header sibling, project summary, and collapsed advanced sections when previews exist", () => {

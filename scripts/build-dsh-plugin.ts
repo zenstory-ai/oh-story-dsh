@@ -46,6 +46,7 @@ const workbenchCssFiles = [
   resolve(packageRoot, "src/client/plugin.css"),
   resolve(packageRoot, "src/client/game-canvas.css"),
   resolve(packageRoot, "src/client/video-studio.css"),
+  resolve(packageRoot, "src/client/workbench-controls.css"),
   resolve(packageRoot, "src/client/tool-card.css")
 ];
 const rawWorkbenchCss = (await Promise.all(workbenchCssFiles.map((file) => readFile(file, "utf8")))).join("\n");
