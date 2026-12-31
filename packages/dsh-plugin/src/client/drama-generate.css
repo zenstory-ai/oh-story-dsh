@@ -21,6 +21,7 @@
 .oh-story-production-actions { flex-wrap: wrap; }
 .oh-story-production .oh-story-production-actions > button { flex: none; white-space: nowrap; }
 .oh-story-production-actions > .oh-drama-service-note { order: -1; margin: 0; padding-block: 0; }
+.oh-story-production > .oh-drama-service-note { margin: 8px 12px 0; }
 .oh-story-canvas-node > .oh-drama-service-note { margin: 0 8px 8px; padding: 6px; }
 .oh-story-production .oh-story-canvas-node > .oh-drama-service-note > button { padding-inline: 6px; }
 
