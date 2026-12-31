@@ -24,9 +24,9 @@ const preflight = {
 const realFetch = globalThis.fetch;
 let page: WorkbenchPage;
 let sent: string[];
-async function open(files: Readonly<Record<string, string>>): Promise<void> {
+async function open(files: Readonly<Record<string, string>>, media: readonly string[] = []): Promise<void> {
   sent = [];
-  page = await openPage(pageWorld({ files: Object.fromEntries(Object.entries(files).map(([name, text]) => [`${EPISODE}/${name}.md`, text])), sent, dramaPreflight: preflight }), (ms) => vi.advanceTimersByTimeAsync(ms));
+  page = await openPage(pageWorld({ files: Object.fromEntries([...Object.entries(files).map(([name, text]) => [`${EPISODE}/${name}.md`, text]), ...media.map((path) => [`${EPISODE}/制作成果/${path}`, "media"])]), sent, dramaPreflight: preflight }), (ms) => vi.advanceTimersByTimeAsync(ms));
   await page.settle();
   await page.settle();
 }
@@ -67,7 +67,7 @@ const watch = async (): Promise<string[]> => {
   }
   return seen;
 };
-const ABSENT = /未开始|待写|还没有「|还没有可展示|还没有(?:关键帧|视频)?提示词|去写图片提示词|未解析|不存在/u;
+const ABSENT = /未开始|待写|还没有「|还没有可展示|还没有(?:关键帧|视频)?提示词|去写图片提示词|未解析|不存在|：还没有画面|去分镜生成|0 个镜头/u;
 
 describe("an episode document that the Agent adds while the production view is open", () => {
   it("leaves the view, its open panel and a half-typed key in place", async () => {
@@ -129,7 +129,7 @@ describe("an episode document that the Agent adds while the production view is o
   it.each([
     ["分镜", { 剧本: screenplay, 视觉设定: settings, 视频提示词: videoPrompts }, storyboard, ["概况", "分镜", "成片"]],
     ["图片提示词", { 剧本: screenplay, 视觉设定: settings, 分镜: storyboard, 视频提示词: videoPrompts }, imagePrompts, ["概况", "设定", "画布"]],
-    ["视频提示词", { 剧本: screenplay, 视觉设定: settings, 图片提示词: imagePrompts, 分镜: storyboard }, videoPrompts, ["概况", "分镜"]]
+    ["视频提示词", { 剧本: screenplay, 视觉设定: settings, 图片提示词: imagePrompts, 分镜: storyboard }, videoPrompts, ["概况", "分镜", "成片"]]
   ] as const)("says that 「%s」 cannot be read, and nowhere that it is missing", async (name, files, text, sections) => {
     await open(files);
     page.world.unreadable.add(`${EPISODE}/${name}.md`);
@@ -144,6 +144,30 @@ describe("an episode document that the Agent adds while the production view is o
     await page.click(".oh-story-production-notice button", "重新读取文稿");
     await read();
     expect(production().textContent).not.toContain("暂时读不到");
+  });
+
+  it("does not call a shot without a picture in 成片 whose clip is on disk", async () => {
+    await open({ 剧本: screenplay, 视觉设定: settings, 图片提示词: imagePrompts, 分镜: storyboard }, ["视频/MOTION-EP001-001-v1.mp4"]);
+    await tab("成片");
+    await arrive("视频提示词", videoPrompts);
+    const seen = await watch();
+    const first = seen.findIndex((text) => text.includes("正在读取…"));
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(seen.slice(first).filter((text) => ABSENT.test(text) || text.includes("还没有画面"))).toEqual([]);
+    expect(seen.at(-1)).toContain("视频 V1");
+  });
+
+  it("counts no shots beside a finished cut while 「分镜」 cannot be read", async () => {
+    await open({ 剧本: screenplay, 视觉设定: settings, 图片提示词: imagePrompts, 视频提示词: videoPrompts }, ["成片/成片.mp4"]);
+    await tab("成片");
+    page.world.unreadable.add(`${EPISODE}/分镜.md`);
+    await arrive("分镜", storyboard);
+    await read();
+    expect(page.find(".oh-story-sequence-summary").textContent).toBe("暂时读不到合成成片");
+    page.world.unreadable.clear();
+    await page.click(".oh-story-production-notice button", "重新读取文稿");
+    await read();
+    expect(page.find(".oh-story-sequence-summary strong").textContent).toBe("1 个镜头");
   });
 
   it("orders nothing that would be read from it, and says why", async () => {
