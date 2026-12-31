@@ -17,7 +17,10 @@
 [data-oh-story-tree="closed"] .oh-story-tree { display: none; }
 [data-oh-story-tree="drawer"] .oh-story-tree { z-index: 11; grid-column: 1 / 3; justify-self: start; width: min(240px, 78%); box-shadow: var(--dsw-elevation-prominent); }
 
-/* The sticky 文稿/对话 (制作/对话) pill sits over the top of the transcript; start the first line below it. */
+/* Beside a Chat that fills the surface the switch is a row of its own; the first line starts below it. */
+[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] .oh-game-mobile-switcher { top: 0; height: 44px; justify-self: stretch; justify-content: flex-start; margin: 0; padding: 0 12px; border-bottom: 1px solid var(--os-border); border-radius: 0; background: var(--os-bg); box-shadow: none; }
+[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] .oh-game-mobile-switcher button { display: inline-flex; height: 28px; align-items: center; gap: 4px; padding: 0 10px 0 6px; color: var(--os-fg); }
+[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] .oh-game-mobile-switcher button:hover { background: var(--os-surface-hover); }
 [data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] [data-oh-story-chat-flow] { padding-top: 52px; }
 
 .oh-workbench-resize { position: sticky; z-index: 13; top: 0; grid-column: 3; grid-row: 1 / -1; align-self: start; justify-self: start; width: 8px; height: var(--oh-story-scroll-height, 100%); margin-left: -4px; cursor: col-resize; touch-action: none; }

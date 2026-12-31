@@ -20,6 +20,7 @@ import { gameCreativeDocuments } from "./game-canvas-model.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { GameStudio } from "./game-studio.js";
 import { editedContent, isHumanDraft } from "./game-workspace-types.js";
+import { useLastOpened, type OpenedWork } from "./last-opened.js";
 import { selectedPassage } from "./passage.js";
 import { useProductionIntents } from "./production-intents.js";
 import type { ProductionQueueEntry } from "./production-runtime.js";
@@ -53,11 +54,14 @@ import { useImageSrc } from "./workspace-images.js";
  * effects write the selection in one commit, and the last write wins.
  */
 export function CreativeWorkbench({
-  sessionId, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, cwd, workbench, workbenchModes, error,
+  sessionId, firstVisit, lastOpened, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, cwd, workbench, workbenchModes, error,
   workspaceLoading, reload, open, onOpenChange, layout, creativeProject,
   sendProductionPrompt, focusProductionChat, appendToChat, onChatSent, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
 }: {
   readonly sessionId: string;
+  readonly firstVisit: boolean;
+  /** What this Session showed before the page was loaded. */
+  readonly lastOpened: OpenedWork | undefined;
   readonly agentWrites: AgentWrites;
   readonly sessionRunning: boolean;
   readonly mediaRuns: readonly MediaRun[];
@@ -84,6 +88,7 @@ export function CreativeWorkbench({
   const navRef = useRef<HTMLElement>(null);
   const selected = useStore((memory) => memory.selected);
   const editorMode = useStore((memory) => memory.editorMode);
+  const productionIntentSeq = useStore((memory) => memory.productionIntentSeq);
   const expanded = useStore((memory) => memory.expanded);
   const gameTab = useStore((memory) => memory.gameTab);
   const gameProjectId = useStore((memory) => memory.gameProjectId);
@@ -130,12 +135,21 @@ export function CreativeWorkbench({
   const { rememberEditorPosition } = reading;
   const navigation = useWorkbenchNavigation({ workspace, workbench, workbenchModes, selected, rememberEditorPosition, keepTabFocus, useStore, actions });
   const { expandPath, revealPath, modeSelection, initialWorkbenchFor } = navigation;
-  useProductionIntents({ productionIntents, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions });
+  useProductionIntents({ productionIntents, followedSeq: lastOpened?.intentSeq ?? -1, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions });
   useDocumentMode({ agent, workbench, selected, selectedMedia, draft: isHumanDraft(buffer), empty: buffer?.source === "disk" && buffer.saved.trim() === "", previewable: format.previewable, modeSelection, useStore, actions });
   useFallbackSelection({
     workspace, workspaceLoading, workbench, selected, buffers, activityPath,
     activeProjectRoot: workbench === "game" ? activeGame?.root : workbench === "video" ? activeVideo?.root : undefined,
     useStore, actions
+  });
+  useLastOpened({
+    sessionId, workspace, firstVisit, session: lastOpened, writing: activityPath !== undefined, workbenchModes, navigation, actions,
+    shown: {
+      workbench,
+      path: selectedFile !== undefined && (workbench === "game" ? gameTab === "design" : workbench === "video" ? videoTab === "docs" : !dramaCanvasActive) ? selected : undefined,
+      project: workbench === "game" ? activeGame?.id : workbench === "video" ? activeVideo?.id : workbench === "drama" ? episode.episodeDirectory : undefined,
+      intentSeq: productionIntentSeq
+    }
   });
   const preloadPaths = useMemo(() => {
     if (workbench === "game") return gameDocuments.map((file) => file.path);

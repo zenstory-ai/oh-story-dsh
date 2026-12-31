@@ -7,6 +7,7 @@ import {
   WORKBENCH_SESSION_SLOT,
   assertChatAnchorContract,
   assertTabFocused,
+  compactWayBack,
   openFolder,
   openGroup,
   resizeTo,
@@ -154,7 +155,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`500px Chat mode did not give the native conversation the compact surface: ${JSON.stringify({ compactScroller, compactChatBoxes, compactEditorWhileChatOpen, compactTreeWhileChatOpen, pageOverflow })}`);
   }
   await assertChatAnchorContract(page, chatLocator, scrollerLocator, composerLocator, "compact");
-  await dramaCompactSwitch.getByRole("button", { name: "制作", exact: true }).click();
+  await compactWayBack(dramaCompactSwitch).click();
   await page.locator(".oh-story-editor").waitFor({ state: "visible", timeout: 10_000 });
   await panelToggle(page, "目录", false).click();
   const compactFileTextWidth = await page.locator(`button[data-file-path=${JSON.stringify(compactPath)}]`).evaluate((element) => {

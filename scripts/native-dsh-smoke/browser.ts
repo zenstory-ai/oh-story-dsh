@@ -109,6 +109,7 @@ export async function prepareDemoSurface(page: Page): Promise<void> {
  * The narrow-layout 制作/对话 switch is a group of two pressed-state toggles. The studio toggle
  * controls a plugin element; the conversation toggle controls nothing by id, because DSH's Chat
  * is not the plugin's to relabel — and the plugin leaves DSH's Chat root without tab semantics.
+ * Beside Chat only the way back is left (`compactWayBack`).
  */
 export async function compactSwitchContract(page: Page, studio: Locator, chat: Locator): Promise<Record<string, unknown>> {
   const controlled = await studio.getAttribute("aria-controls");
@@ -125,6 +126,11 @@ export async function compactSwitchContract(page: Page, studio: Locator, chat: L
     looks: [await look(studio), await look(chat)],
     chatRootUntouched: await page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)[role="tabpanel"]`).count() === 0
   };
+}
+
+/** The one button of the narrow switch while Chat fills the surface: 回到文稿 or 回到制作. */
+export function compactWayBack(group: Locator): Locator {
+  return group.getByRole("button", { name: /^回到(?:文稿|制作)$/u });
 }
 
 export function compactSwitchHolds(contract: Record<string, unknown>): boolean {

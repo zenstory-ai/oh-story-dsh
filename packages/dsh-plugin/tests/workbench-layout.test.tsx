@@ -233,6 +233,15 @@ describe("Chat beside a DSH sidebar", () => {
     typing.resize(505);
     expect(typing.shown()).toBe("studio");
 
+    // Pressing DSH's sidebar button takes the focus out of the text first.
+    typing.target.querySelector("textarea")!.blur();
+    const editing = workbench("story", { selected: "正文/第001章.md", editorMode: "source" });
+    editing.resize(505);
+    expect(editing.shown()).toBe("studio");
+    const unsaved = workbench("story", { selected: "正文/第001章.md", buffers: { "正文/第001章.md": { content: "雨停了", saved: "雨", version: "1", source: "human" } } });
+    unsaved.resize(505);
+    expect(unsaved.shown()).toBe("studio");
+
     const alone = workbench("drama", { dramaChatOpen: false });
     alone.resize(505);
     expect(alone.shown()).toBe("studio");
@@ -271,11 +280,30 @@ describe("narrow drama", () => {
     expect(host.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("窄屏短剧工作台");
     expect([...host.querySelectorAll("button")].map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([["制作", "true"], ["对话", "false"]]);
 
+    host.querySelectorAll("button")[1]!.click();
+    expect(onPane).toHaveBeenLastCalledWith("chat");
+
     const page = workbench("drama", { dramaChatOpen: false }, 505);
     act(() => { page.panes().selectCompactPane("chat"); });
     expect(page.shown()).toBe("chat");
     act(() => { page.panes().selectCompactPane("studio"); });
     expect(page.shown()).toBe("studio");
+  });
+
+  it.each([["story", "回到文稿"], ["drama", "回到制作"], ["game", "回到制作"], ["video", "回到制作"]] as const)("offers only the way back beside Chat in %s, and keeps the keyboard on it", (mode, back) => {
+    const host = mount(null);
+    const root = createRoot(host.appendChild(document.createElement("div")));
+    roots.push(root);
+    const onPane = vi.fn();
+    const show = (pane: "studio" | "chat") => { act(() => { root.render(<CompactPaneSwitch workbench={mode} compactPane={pane} studioId="studio" onPane={onPane} />); }); };
+    show("studio");
+    const chat = host.querySelectorAll("button")[1]!;
+    chat.focus();
+    show("chat");
+    expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toEqual([back]);
+    expect(document.activeElement?.textContent).toBe(back);
+    host.querySelector("button")!.click();
+    expect(onPane).toHaveBeenLastCalledWith("studio");
   });
 
   it("closes the tree column without leaving it over the document when it no longer fits", () => {

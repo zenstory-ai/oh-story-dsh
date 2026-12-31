@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { composerSeatOf, findSessionSlot, OWNED, topChatFlowOf, widthHandlesOf } from "./dsh-dom-contract.js";
 import { creativeRelativePath, workbenchModeForPath, type FileMutationActivity, type WorkbenchMode } from "./file-activity.js";
+import { isHumanDraft } from "./game-workspace-types.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { ColumnLayout, WorkbenchColumns } from "./workbench-columns.js";
 import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
@@ -123,6 +124,10 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
     })) return false;
     return !hasMissingStoryBuffer;
   }, [activities, hasMissingStoryBuffer, opening, workbench, workspace?.cwd, workspace?.files]);
+  /** Text being changed stays on screen when a DSH sidebar takes the room; opening one moves the focus out of it. */
+  const editing = useStore((memory) => memory.editorMode === "source" || (memory.selected !== undefined && isHumanDraft(memory.buffers[memory.selected])));
+  const latestEditing = useRef(editing);
+  latestEditing.current = editing;
   const [fit, setFit] = useState<Pick<ColumnLayout, "compact" | "drawer">>({ compact: false, drawer: false });
   /** The last fit published on this scrollport; opening the workbench in a narrow place is not a change. */
   const published = useRef<{ readonly scroller: Element; readonly compact: boolean }>(undefined);
@@ -177,7 +182,7 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
       if (before === undefined) return;
       if (compact && !before.compact) {
         const bySidebar = performance.now() - windowResizedAt.current > WINDOW_RESIZE_SETTLES_MS;
-        if (bySidebar && chatOpen && studioPane === "studio" && !typingInWorkbench(host.ownerDocument)) {
+        if (bySidebar && chatOpen && studioPane === "studio" && !latestEditing.current && !typingInWorkbench(host.ownerDocument)) {
           showedChatFor.current = workbench;
           showCompactPane(actions, workbench, "chat");
         }

@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { WorkbenchActions, WorkbenchMemory, WorkbenchStore } from "./workbench-memory.js";
 import { onEscape } from "./workbench-ui.js";
@@ -10,6 +10,40 @@ export function compactPaneOf(memory: WorkbenchMemory, workbench: WorkbenchMode)
 
 export function showCompactPane(actions: WorkbenchActions, workbench: WorkbenchMode, pane: "studio" | "chat"): void {
   ({ story: actions.setStoryPane, drama: actions.setDramaCompactPane, game: actions.setGamePane, video: actions.setVideoPane })[workbench](pane);
+}
+
+/**
+ * A blank Session has nothing but its Composer to start with: shows Chat in every workbench and at
+ * every width, and puts the cursor there. Only once, so putting Chat away stays the creator's choice.
+ */
+export function useBlankSessionChat({ blank, firstVisit, open, seated, focusChat, actions }: {
+  readonly blank: boolean;
+  /** This page has no memory of the Session yet. */
+  readonly firstVisit: boolean;
+  readonly open: boolean;
+  /** The workbench has its place beside DSH's Chat. */
+  readonly seated: boolean;
+  readonly focusChat: () => void;
+  readonly actions: WorkbenchActions;
+}): void {
+  const pending = useRef(firstVisit);
+  const focusing = useRef(false);
+  useLayoutEffect(() => {
+    if (!pending.current || !blank || !open) return;
+    pending.current = false;
+    focusing.current = true;
+    for (const show of [actions.setStoryChatOpen, actions.setDramaChatOpen, actions.setGameChatOpen, actions.setVideoChatOpen]) show(true);
+    for (const workbench of ["story", "drama", "game", "video"] as const) showCompactPane(actions, workbench, "chat");
+  }, [actions, blank, open]);
+  useEffect(() => {
+    if (!focusing.current || !seated) return;
+    // The Composer cannot take the cursor before its column has been laid out.
+    const frame = globalThis.requestAnimationFrame(() => {
+      focusing.current = false;
+      if (document.activeElement?.matches("input, textarea, [contenteditable]") !== true) focusChat();
+    });
+    return () => { globalThis.cancelAnimationFrame(frame); };
+  }, [blank, focusChat, open, seated]);
 }
 
 /** Which of the directory, the studio and the conversation each workbench shows, and how that changes. */

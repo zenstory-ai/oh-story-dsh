@@ -6,12 +6,15 @@ import { childWorking, isLiveRun, useMediaRuns } from "./background-work.js";
 import { useClientRuntime } from "./client-runtime.js";
 import { CreativeWorkbench } from "./creative-workbench.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
+import { sessionLastOpened } from "./last-opened.js";
 import { productionQueueFromInbox } from "./production-runtime.js";
 import { useWorkbenchOpen } from "./use-workbench-open.js";
 import { useWorkspace } from "./use-workspace.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
 import { useWorkbenchLayout, useWorkbenchSeat } from "./workbench-layout.js";
 import { useWorkbenchMemoryCache, type WorkbenchSlotProps } from "./workbench-memory.js";
+import { useBlankSessionChat } from "./workbench-panes.js";
+import { workbenchPreferenceStorage } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 
 const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
@@ -73,7 +76,8 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   // A subagent's Session has no workbench, whatever its folder holds.
   const subagent = useSessions((sessions) => sessions.byId[sessionId]?.origin === "subagent");
   const headerCwd = useSession((snapshot) => snapshot.cwd);
-  const { open, creativeProject, cwd, choose } = useWorkbenchOpen({ workspace, sessionCwd: subagent ? undefined : headerCwd, error, firstVisit, useStore, actions });
+  const [lastOpened] = useState(() => firstVisit ? sessionLastOpened(workbenchPreferenceStorage(), sessionId) : undefined);
+  const { open, creativeProject, cwd, choose } = useWorkbenchOpen({ workspace, sessionCwd: subagent ? undefined : headerCwd, error, firstVisit, sessionWorkbench: lastOpened?.workbench, useStore, actions });
   const modesStore = runtime.workbenchModes;
   const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(cwd, notify), [modesStore, cwd]);
   const getModes = useCallback(() => modesStore.get(cwd), [modesStore, cwd]);
@@ -106,11 +110,14 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   }, [choose, creativeProject, error, open, reload, sessionId, workbenchToggle, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { workbenchToggle.delete(sessionId); }, [sessionId, workbenchToggle]);
   const { marker, target } = useWorkbenchSeat(sessionId);
+  useBlankSessionChat({ blank: sessionBlank, firstVisit, open, seated: target !== undefined, focusChat: focusProductionChat, actions });
   const layout = useWorkbenchLayout({ target, open, workbench, workspace, opening: workspace === undefined && error === undefined, activities: agentWrites.activities, columns: runtime.columns, useStore, actions });
   return <>
     <span ref={marker} className="oh-story-bridge-marker" aria-hidden />
     {target === undefined ? null : createPortal(<CreativeWorkbench
       sessionId={sessionId}
+      firstVisit={firstVisit}
+      lastOpened={lastOpened}
       agentWrites={agentWrites}
       sessionRunning={sessionRunning}
       mediaRuns={mediaRuns}

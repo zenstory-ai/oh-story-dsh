@@ -41,7 +41,7 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3)");
     // The switcher renders aria-pressed (workbench-toolbars.tsx), so no rule may key it on aria-selected again.
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher button\[aria-selected/u);
-    expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
+    expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed onClick/u);
   });
 
   it("stacks game preview banners above the status bar without widening the shell", () => {
@@ -87,7 +87,11 @@ describe("workbench stylesheet contracts", () => {
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher \{[^}]*position: absolute/u);
     const layout = css("workbench-layout.css");
     expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
-    expect(declarations(layout, '[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] [data-oh-story-chat-flow]')).toMatch(/padding-top: \d+px/u);
+    // Beside Chat it is an opaque row across the whole width, so no line shows half behind it.
+    const chat = '[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"]';
+    const row = declarations(layout, `${chat} .oh-game-mobile-switcher`);
+    expect(row).toMatch(/top: 0; height: 44px; justify-self: stretch;.* margin: 0;.* background: var\(--os-bg\)/u);
+    expect(Number(/padding-top: (\d+)px/u.exec(declarations(layout, `${chat} [data-oh-story-chat-flow]`))?.[1])).toBeGreaterThan(44);
   });
 
   it("leaves the Chat transcript scrollable in every game and video layout", () => {

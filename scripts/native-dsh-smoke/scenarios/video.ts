@@ -14,6 +14,7 @@ import {
   clearComposer,
   compactSwitchContract,
   compactSwitchHolds,
+  compactWayBack,
   prepareDemoSurface,
   resizeTo,
   selectSession,
@@ -341,7 +342,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   await compactVideoChatTab.press("Enter");
   await videoComposer.waitFor({ state: "visible", timeout: 10_000 });
   await videoComposer.fill("窄屏视频对话草稿");
-  await compactVideoStudioTab.press("Enter");
+  await compactWayBack(compactVideoTabs).press("Enter");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   await compactVideoChatTab.press("Enter");
   // 对话 keeps the switch pinned while the transcript scrolls, and the first line starts below it.
@@ -363,7 +364,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
     throw new Error("500px 制作/对话 switching lost the video Composer draft.");
   }
   await clearComposer(videoComposer);
-  await compactVideoStudioTab.press("Enter");
+  await compactWayBack(compactVideoTabs).press("Enter");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   if (await recapPlayer.getAttribute("data-video-native-smoke") !== "compact-preserved") throw new Error("Compact Video Studio/Chat switching remounted the video player.");
   await resizeTo(page, { width: 1_440, height: 900 });

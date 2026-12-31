@@ -631,7 +631,7 @@ describe("one name for each job state", () => {
     const modes = ["drama"] as const;
     const useStore = ((select: (state: { productionIntentSeq: number }) => unknown) => select({ productionIntentSeq: 0 })) as never;
     function Probe() {
-      useProductionIntents({ productionIntents, workspace, workbenchModes: modes, initialWorkbenchFor: none, expandPath: () => undefined, useStore, actions });
+      useProductionIntents({ productionIntents, followedSeq: -1, workspace, workbenchModes: modes, initialWorkbenchFor: none, expandPath: () => undefined, useStore, actions });
       return null;
     }
     const root = createRoot(document.createElement("div"));
