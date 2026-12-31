@@ -857,7 +857,10 @@ export function batchProductionCandidates(
 
 export function DramaProductionView(props: Props) {
   const [notice, setNotice] = useState<string>();
-  const [asked, setAsked] = useState<AskedOrder>();
+  /** An order that goes on after its documents were saved can ask while the question of a later order is open. */
+  const [questions, setQuestions] = useState<readonly AskedOrder[]>([]);
+  const asked = questions.find((item) => item.episode === props.production.episodeDirectory);
+  const answered = (question: AskedOrder): void => { setQuestions((open) => open.filter((item) => item !== question)); };
   const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(() => new Set());
   /** The same, but up to date within one event, before the buttons are drawn as locked. */
   const lockedRef = useRef(submittingIds);
@@ -908,9 +911,10 @@ export function DramaProductionView(props: Props) {
     setNotice(sent);
     await new Promise((resolve) => { setTimeout(resolve, DOUBLE_CLICK_MS); });
   };
-  /** A new order replaces the one that waits for an answer. */
-  const withdrawQuestions = (): void => {
-    setAsked(undefined);
+  /** A newly pressed order replaces the ones that wait for an answer. One that goes on after an answer leaves them open. */
+  const withdrawQuestions = (answers: OrderAnswers): void => {
+    if (Object.keys(answers).length > 0) return;
+    setQuestions([]);
     setMissingService(undefined);
   };
   const placedNow = (): Placed => ({ section: props.section, trigger: document.activeElement });
@@ -943,7 +947,7 @@ export function DramaProductionView(props: Props) {
   });
   const ask = (order: Order, answers: OrderAnswers, doubt: OrderDoubt): void => {
     setNotice(undefined);
-    setAsked({ ...doubt, order, answers, episode: props.production.episodeDirectory });
+    setQuestions((open) => [...open, { ...doubt, order, answers, episode: props.production.episodeDirectory }]);
   };
   /**
    * Whether everything the Agent reads for an order is on disk; asks to save it otherwise. Asked again right
@@ -958,7 +962,6 @@ export function DramaProductionView(props: Props) {
   };
   /** Saves what an order is read from and goes on with it. When a document cannot be saved, nothing goes out. */
   const saveAndOrder = async (order: Order, answers: OrderAnswers, paths: readonly string[]): Promise<void> => {
-    setAsked(undefined);
     const saved: Record<string, string> = { ...answers.saved };
     let failed: string | undefined;
     await trackSubmitting(keysOf(order), async () => {
@@ -978,7 +981,7 @@ export function DramaProductionView(props: Props) {
     subject={away?.subject}
     trigger={missingService.order.trigger}
     onConnect={() => { setMissingService(undefined); setDetailsRequest((count) => count + 1); }}
-    onProceed={() => { orderAgain(missingService.order, { ...missingService.answers, withoutService: true }); }}
+    onProceed={() => { setMissingService(undefined); orderAgain(missingService.order, { ...missingService.answers, withoutService: true }); }}
     onCancel={() => { setMissingService(undefined); }}
   />;
   const serviceNote: ServiceNoteFor = (key) => missingService !== undefined && keysOf(missingService.order)[0] === key && missingService.order.section === props.section && missingServiceNote();
@@ -1024,7 +1027,7 @@ export function DramaProductionView(props: Props) {
 
   const createJob = async (targetId: string, kind: "image" | "video", prompt: string, answers: OrderAnswers = {}, { section, trigger }: Placed = placedNow()) => {
     if (isLocked(`${kind}:${targetId}`)) return;
-    withdrawQuestions();
+    withdrawQuestions(answers);
     const order: Order = { section, trigger, kind, target: { id: targetId, prompt } };
     const name = `「${targetDisplayName(props.production, targetId)}」`;
     if (prompt.trim() === "") { setNotice(`${name}还没有提示词。`); return; }
@@ -1062,7 +1065,7 @@ export function DramaProductionView(props: Props) {
   const prepareMusic = async (music: DramaMusicPrompt, answers: OrderAnswers = {}, { section, trigger }: Placed = placedNow()) => {
     const order: GenerationOrder = { section, trigger, kind: "music", music };
     if (isLocked(keysOf(order)[0])) return;
-    withdrawQuestions();
+    withdrawQuestions(answers);
     if (!onDisk(order, answers)) return;
     await submitGeneration(order, answers, async () => {
       if (!onDisk(order, answers)) return;
@@ -1076,7 +1079,7 @@ export function DramaProductionView(props: Props) {
 
   const createBatch = async (kind: "image" | "video", answers: OrderAnswers = {}, { section, trigger }: Placed = placedNow(), { leftOut, over }: BatchLimits = { leftOut: [], over: jobsRef.current.flatMap((job) => jobUnfinished(job) ? [] : [job.id]) }) => {
     if (isLocked(`batch:${kind}`)) return;
-    withdrawQuestions();
+    withdrawQuestions(answers);
     const all = batchProductionCandidates(props.production, kind);
     if (all.length === 0) { setNotice(kind === "image" ? "还没有关键帧提示词。" : "还没有视频提示词。"); return; }
     /** Another button is ordering it now, or did while the creator was being asked about this batch, and that order was not called off. */
@@ -1134,7 +1137,7 @@ export function DramaProductionView(props: Props) {
   };
   const composeSequence = (answers: OrderAnswers = {}, { section, trigger }: Placed = placedNow()) => {
     if (isLocked("composition")) return;
-    withdrawQuestions();
+    withdrawQuestions(answers);
     const issues = sequenceIssues(props.sequence, visualVersions, props.production.episodeDirectory);
     if (issues[0] !== undefined) { setNotice(sequenceIssueText(issues[0], props.sequence, props.production)); return; }
     if (!onDisk({ section, trigger, kind: "composition" }, answers)) return;
@@ -1189,21 +1192,21 @@ export function DramaProductionView(props: Props) {
       </div>
     </div>
     {notice !== undefined && <div className="oh-story-production-notice" role="status"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => { setNotice(undefined); }}><CloseIcon /></button></div>}
-    {asked?.episode === props.production.episodeDirectory && ("unsaved" in asked
+    {asked !== undefined && ("unsaved" in asked
       ? <OrderQuestion
         label="先保存文稿"
         text={`${asked.unsaved.map((path) => `「${documentTitle(path)}」`).join("、")}还有没保存的改动，AI 只会用保存过的内容。要先保存再继续吗？`}
         confirmLabel="保存并继续"
-        onConfirm={() => { void saveAndOrder(asked.order, asked.answers, asked.unsaved); }}
-        onCancel={() => { setAsked(undefined); }}
+        onConfirm={() => { answered(asked); void saveAndOrder(asked.order, asked.answers, asked.unsaved); }}
+        onCancel={() => { answered(asked); }}
       />
       : <OrderQuestion
         label="确认重新生成"
         text={orderQuestion(asked.subject, asked.unseen)}
         confirmLabel="仍要重新生成"
         danger
-        onConfirm={() => { orderAgain(asked.order, { ...asked.answers, repeating: asked.unseen.map(({ id }) => id) }); }}
-        onCancel={() => { setAsked(undefined); }}
+        onConfirm={() => { answered(asked); orderAgain(asked.order, { ...asked.answers, repeating: asked.unseen.map(({ id }) => id) }); }}
+        onCancel={() => { answered(asked); }}
       />)}
     {missingService !== undefined && missingService.order.section !== props.section && missingServiceNote({ subject: subjectOf(missingService.order) })}
     {props.updatingPaths?.map((path) => <div key={path} className="oh-story-production-notice" role="status">
