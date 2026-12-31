@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-- 短剧按供应商展开必需和可选配置，视频解说在运行环境展开配音与转写配置。密码框输入 Key，文本框输入模型名、地址等选项，重新编辑时一律留空。界面说明同名配置跨项目共享，DeepSeek 对话模型本身不生成媒体。
+- 界面按服务商列出用途和状态，点「编辑」再填 API 密钥、模型、音色和 API 地址。同一份清单（`media-service-catalog.ts`）用于短剧和视频的「制作详情」、插件页与「工作台设置」；后两处点开才检查，因为检查会启动 Python。变量名只在悬停提示和折叠的说明、诊断里出现。一个字段有新旧两个变量名时只显示一项，保存写入脚本优先读取的那个，移除时清掉所有已保存的旧名。密码框输入 Key，文本框输入模型名、地址等选项，重新编辑时一律留空；填写的值只在输入框里，不进入 React 状态。界面说明同名配置跨项目共享，DeepSeek 对话模型本身不生成媒体。
 - 通过 DSH `connection.fetch.register` 挂载 `POST /api/oh-story/media-settings`。宿主 `0.3.0-rc.4` 的 `ConnectionFetchMethod` 只允许 GET、HEAD、POST。请求用 JSON 的 `action` 区分保存和移除。Host 只接受内置短剧适配器和视频解说列出的名称，拒绝空值、控制字符和超过 4096 个字符的值。服务错误不带原始异常返回或写入路由日志。
 - `media-credentials.ts` 通过 `ctx.get("credentials")` 调用 DSH 的凭据服务。按名称保存的引用优先于启动环境，移除后恢复下层来源。宿主缺少该服务时只读环境变量。读取失败时停止操作，避免切换到其他账号。界面和 Host 都遵守每个引用的写权限。预检只向浏览器报告配置状态、来源、是否为密钥及是否可写，不回传值或掩码预览。服务地址由 Host 校验，短剧要求 HTTPS，配音和转写允许 HTTP(S)，均拒绝含登录信息的地址。写入成功和 `credentials/reference-updated` 事件均使两类预检缓存失效。
 - 沿用[媒体脚本工具与审批](2026-12-13-media-keys-through-plugin-tool.md)。`oh_story_media_run` 每次执行重新解析脚本所需的设置，通过 DSH 子进程的显式环境传入。配音和转写使用各自的名称清单，包括 `TTS_MODEL`、`FISH_MODEL`、`FISH_TTS_MODEL` 和 `ASR_MODEL`。输出遮蔽密钥值，保留非密钥模型名等诊断信息。
@@ -30,4 +30,4 @@ Status: implemented
 
 - `media-credentials.test.ts`、`workspace-route.test.ts` 覆盖白名单、值校验、来源优先级、缓存刷新、无服务回退和不泄露值。
 - `drama-adapters.test.ts`、`media-run-tool.test.ts` 核对各脚本的设置范围、真实子进程接收的环境与密钥脱敏。
-- `production-view.test.tsx`、`video-environment.test.tsx` 检查界面来源、输入类型、编辑与刷新。打包冒烟 `media-settings` 在隔离的 DSH Web 中保存和移除假 Key，检查两类预检和页面均无明文。
+- `media-services.test.tsx` 核对清单与白名单一致，检查来源、输入类型、保存、移除、出错保留和跨面板刷新，并确认折叠时不出现变量名。打包冒烟 `media-settings` 在隔离的 DSH Web 中保存和移除假 Key，检查两类预检和页面均无明文。

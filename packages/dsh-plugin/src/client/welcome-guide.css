@@ -1,0 +1,14 @@
+/* The welcome card's four starters and the line that takes its place once closed. */
+
+.oh-story-welcome { container-type: inline-size; }
+.oh-story-welcome-starters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.oh-story-welcome-starter { padding: 10px; }
+.oh-story-welcome-starter span { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+@container (max-width: 460px) {
+  .oh-story-welcome-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 300px) {
+  .oh-story-welcome-starters { grid-template-columns: minmax(0, 1fr); }
+}
+
+.oh-story-welcome-closed { box-sizing: border-box; order: -1; flex-shrink: 0; width: min(640px, calc(100% - 32px)); margin: 12px auto 0; }

@@ -1,8 +1,12 @@
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ClientConfig } from "../config.js";
+import { CREATIVE_STARTERS } from "./creative-starters.js";
+import type { WorkbenchMode } from "./file-activity.js";
+import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon } from "./workbench-icons.js";
 import { WorkbenchLimits } from "./workbench-limits.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { ZenStoryMark } from "./zenstory-mark.js";
 import {
   readWelcomeGuidePreference,
@@ -100,7 +104,7 @@ export class WelcomeGuideController {
       return error === undefined;
     }
     if (this.snapshot.hostValue === false) {
-      this.update({ error: "当前宿主配置已固定关闭欢迎引导。" });
+      this.update({ error: "DSH 的配置文件已固定关闭欢迎引导。" });
       return false;
     }
     writeWelcomeGuidePreference(this.getStorage(), enabled);
@@ -110,17 +114,16 @@ export class WelcomeGuideController {
 }
 
 export interface WelcomeStarterCard {
-  readonly id: "story" | "drama" | "game" | "video";
+  readonly id: WorkbenchMode;
   readonly title: string;
   readonly subtitle: string;
-  readonly prompt: string;
 }
 
 export const WELCOME_STARTERS: readonly WelcomeStarterCard[] = [
-  { id: "story", title: "写小说", subtitle: "从设定、大纲到长短篇正文连载", prompt: "/story" },
-  { id: "drama", title: "编短剧", subtitle: "写剧本、拆视觉分镜并生成素材成片", prompt: "/short-drama" },
-  { id: "game", title: "做互动游戏", subtitle: "把故事改编为可试玩的互动小说游戏", prompt: "/novel-to-game quick" },
-  { id: "video", title: "剪视频解说", subtitle: "梳理原片故事主线、配解说与字幕成片", prompt: "/video-recap" }
+  { id: "story", title: "写小说", subtitle: "从设定写到正文" },
+  { id: "drama", title: "编短剧", subtitle: "从剧本做到成片" },
+  { id: "game", title: "做互动游戏", subtitle: "把故事改成游戏" },
+  { id: "video", title: "剪视频解说", subtitle: "给原片配上解说" }
 ];
 
 function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prompt: string) => boolean) | undefined }) {
@@ -135,8 +138,9 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
   };
 
   const handleSelect = (card: WelcomeStarterCard): void => {
+    const prompt = CREATIVE_STARTERS[card.id];
     if (onStartPrompt !== undefined) {
-      const filled = onStartPrompt(card.prompt);
+      const filled = onStartPrompt(prompt);
       if (filled) {
         flash(card.id, "已填入输入框");
         return;
@@ -146,12 +150,12 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
     }
     const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
     if (clipboard !== undefined && typeof clipboard.writeText === "function") {
-      void clipboard.writeText(card.prompt)
+      void clipboard.writeText(prompt)
         .then(() => { flash(card.id, "已复制，粘贴到输入框即可"); })
-        .catch(() => { flash(card.id, `请输入 ${card.prompt}`); });
+        .catch(() => { flash(card.id, `请输入：${prompt}`); });
       return;
     }
-    flash(card.id, `请输入 ${card.prompt}`);
+    flash(card.id, `请输入：${prompt}`);
   };
 
   return <div className="oh-story-welcome-starters" role="group" aria-label="快速开始创作">
@@ -169,6 +173,12 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
       </button>
     ))}
   </div>;
+}
+
+function DismissButton({ dismissing, onDismiss }: { readonly dismissing: boolean; readonly onDismiss: () => void }) {
+  return <WorkbenchTooltip label={dismissing ? "关闭中…" : "不再显示欢迎引导"}>
+    <button type="button" className="oh-story-welcome-dismiss" aria-label="不再显示欢迎引导" disabled={dismissing} onClick={onDismiss}><CloseIcon /></button>
+  </WorkbenchTooltip>;
 }
 
 /** How to reach the workbench from a DSH that has no creative work open yet. */
@@ -194,7 +204,7 @@ export function WelcomeGuide({
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
           <h2><ZenStoryMark size={18} /><span>Oh Story 创作工作台</span></h2>
-          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入输入框，按回车或补充想法即可开始</span>}
+          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入输入框，接着写完这句话再发送</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
           {onToggleCompact !== undefined && <button
@@ -202,14 +212,7 @@ export function WelcomeGuide({
             className="oh-story-welcome-expand"
             onClick={() => { onToggleCompact(false); }}
           >展开引导</button>}
-          {onDismiss !== undefined && <button
-            type="button"
-            className="oh-story-welcome-dismiss"
-            aria-label="关闭欢迎引导"
-            title={dismissing ? "关闭中…" : "关闭欢迎引导"}
-            disabled={dismissing}
-            onClick={onDismiss}
-          ><CloseIcon /></button>}
+          {onDismiss !== undefined && <DismissButton dismissing={dismissing} onDismiss={onDismiss} />}
         </div>
       </div>
       {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
@@ -218,28 +221,21 @@ export function WelcomeGuide({
   return <section className="oh-story-welcome" aria-label="Oh Story 使用引导">
     <div className="oh-story-welcome-header">
       <h2><ZenStoryMark size={20} /><span>Oh Story 创作工作台</span></h2>
-      {onDismiss !== undefined && <button
-        type="button"
-        className="oh-story-welcome-dismiss"
-        aria-label="关闭欢迎引导"
-        title={dismissing ? "关闭中…" : "关闭欢迎引导"}
-        disabled={dismissing}
-        onClick={onDismiss}
-      ><CloseIcon /></button>}
+      {onDismiss !== undefined && <DismissButton dismissing={dismissing} onDismiss={onDismiss} />}
     </div>
     {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
-    <p>选一个方向开始，或直接说说想写什么。打开已有作品时，工作台会自动展开。</p>
+    <p>选一个方向开始，或直接说说想写什么。用默认的会话模式就可以。</p>
     <WelcomeStarterGrid onStartPrompt={onStartPrompt} />
     <details className="oh-story-welcome-details">
-      <summary>使用说明与会话模式</summary>
+      <summary>使用说明</summary>
       <ol>
-        <li>直接开写：不选文件夹也能开始，作品会自动保存在 DSH 默认工作区（Default workspace）。</li>
-        <li>打开已有作品：点左侧「工作区（Workspaces）」旁的「添加工作区」，选中你的作品目录即可自动展开对应工作台。</li>
-        <li>配置模型：输入框右下角显示模型名即可开始对话；只浏览和编辑已有稿件无需 API Key。</li>
-        <li>重新打开引导：关闭后可在「插件（Plugins）→ Oh Story 创作工作台（Oh Story creative workbenches）」或配置项 <code>welcomeGuide</code> 里再打开。</li>
+        <li>直接开写：不选文件夹也能开始，作品会自动保存在 DSH 的默认工作区。</li>
+        <li>打开已有作品：点左侧「工作区」旁的「添加工作区」，选中作品所在的文件夹，工作台会自动展开。</li>
+        <li>配置模型：输入框右下角显示模型名，就可以开始对话；只浏览和编辑已有稿件，不需要 API 密钥。</li>
+        <li>会话模式：如果你启用了聊天模式，它不能读写文件，写不了作品。</li>
+        <li>重新打开引导：关闭后可在「插件 → Oh Story 创作工作台」里再打开。</li>
       </ol>
     </details>
-    <p className="oh-story-welcome-note">请用默认的 Standard 模式；Minimal 模式不加载插件技能。</p>
   </section>;
 }
 
@@ -261,8 +257,8 @@ export function OhStoryPluginConfig({
     <div className="oh-story-plugin-config-row">
       <div className="oh-story-plugin-config-copy">
         <strong>空白会话欢迎引导</strong>
-        <span>{lockedByHost
-          ? <>当前宿主配置已固定关闭欢迎引导（<code>welcomeGuide: false</code>）。</>
+        <span title={lockedByHost ? "welcomeGuide: false" : undefined}>{lockedByHost
+          ? "DSH 的配置文件已固定关闭欢迎引导，这里不能修改。"
           : "在还没有作品文件的空白会话里显示入门引导。关闭后空白会话不再显示引导卡，已有作品目录仍照常打开创作工作台。"}</span>
       </div>
       <button
@@ -277,5 +273,6 @@ export function OhStoryPluginConfig({
     </div>
     {snapshot.error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{snapshot.error}</p>}
     {controller.configForm !== undefined && <WorkbenchLimits form={controller.configForm} />}
+    <MediaServicesEntry />
   </div>;
 }

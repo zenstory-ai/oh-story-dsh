@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
+import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon, SettingsIcon } from "./workbench-icons.js";
 import { visibleWorkbenchModes, WORKBENCH_MODES } from "./workbench-settings.js";
 
@@ -27,7 +28,8 @@ export function WorkbenchSettingsForm({ modes, onChange }: SettingsProps) {
     </fieldset>
     <section aria-label="模型与 API 配置说明">
       <h3>模型与 API</h3>
-      <p>对话模型在 DSH 设置里管理；图片、视频、配音的服务在短剧或视频的「制作详情」里填写。</p>
+      <p>对话模型在 DSH 设置里管理。</p>
+      <MediaServicesEntry />
     </section>
   </>;
 }

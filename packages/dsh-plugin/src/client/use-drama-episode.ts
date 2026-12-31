@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { CREATIVE_STARTERS } from "./creative-starters.js";
 import type { DocumentBuffers } from "./document-buffers.js";
 import {
   creatorDocumentPaths,
@@ -110,6 +111,6 @@ export function dramaDiscussionPrompt({ episodeDirectory, episodeProduction, epi
     title = resolved !== targetId || episodeProduction.targets.has(targetId) ? resolved : undefined;
   }
   return title === undefined
-    ? episodeDirectory === undefined ? "我想先讨论这部短剧的第一集，从故事和角色开始。" : undefined
+    ? episodeDirectory === undefined ? CREATIVE_STARTERS.drama : undefined
     : `我想继续调整 ${episodeDirectory?.split("/").at(-1) ?? "本集"} 的「${title}」。请先和我讨论思路，不生成任何素材。`;
 }

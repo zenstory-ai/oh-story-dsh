@@ -373,21 +373,15 @@ describe("production sequence view", () => {
     expect(html).toContain('id="oh-story-production-details" class="oh-story-production-details" role="region"');
     expect(html).toContain('class="oh-story-details-head"');
     expect(html).toContain('class="oh-story-details-body"');
-    expect(html).toContain("已填密钥 · 需设置默认模型");
-    expect(html).toContain('<small data-host-only="">本机已配置</small>');
-    expect(html).not.toContain("<small>已配置</small>");
+    expect(html).toContain("OpenAI 图片");
+    expect(html).toContain("API 密钥已配置 · 还缺模型");
     // Raw developer internals are tucked inside collapsed-by-default developer diagnostics.
     expect(html).toContain('<details class="oh-story-dev-diagnostics"><summary>环境与开发诊断</summary>');
     expect(html).not.toContain('<details class="oh-story-dev-diagnostics" open');
     expect(html).toContain("需指定模型或设置 OPENAI_IMAGE_MODEL");
     expect(html).toContain("Agent 的 shell 看不到 ARK_API_KEY");
     expect(html).toContain("oh_story_media_run");
-    expect(html).toContain("配置 OpenAI Image");
-    expect(html).toContain('aria-label="编辑 OPENAI_API_KEY"');
-    expect(html).toContain('aria-label="设置 OPENAI_IMAGE_MODEL"');
-    expect(html).toContain("已保存到 DSH");
-    expect(html).toContain("环境变量");
-    expect(html).toContain("未设置时需在任务参数显式指定模型");
+    expect(html).toContain('aria-label="编辑 OpenAI 图片"');
     expect(html).toContain('id="oh-story-production-environment"');
     expect(html).toContain('id="oh-story-production-diagnostics"');
   });

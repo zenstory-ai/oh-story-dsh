@@ -82,4 +82,13 @@ describe("browser entry", () => {
     page.optional.get("jobs")!({ jobs: {}, effect: (callback: () => Dispose) => { connected.push(callback()); } } as unknown as Context);
     expect(connected).toEqual([expect.any(Function)]);
   });
+
+  it("uses DSH's notifications when it mounts them, and loads without them", () => {
+    const page = clientContext();
+    apply(page.context, config);
+    expect(inject).not.toContain("contextMenus");
+    const connected: Dispose[] = [];
+    page.optional.get("contextMenus")!({ contextMenus: {}, effect: (callback: () => Dispose) => { connected.push(callback()); } } as unknown as Context);
+    expect(connected).toEqual([expect.any(Function)]);
+  });
 });

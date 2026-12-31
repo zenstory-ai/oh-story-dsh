@@ -6,7 +6,7 @@ import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ClientRuntimeContext, createClientRuntime, type ClientRuntime } from "../src/client/client-runtime.js";
+import { ClientRuntimeContext, createClientRuntime, type ClientRuntime, type DshNotifications } from "../src/client/client-runtime.js";
 import {
   COMPOSER_SEAT,
   CONVERSATION_CONTENT,
@@ -15,6 +15,7 @@ import {
   isMainConversation,
   moduleStylesheet
 } from "../src/client/dsh-dom-contract.js";
+import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
 import { DramaProductionView, SequenceBoard } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
@@ -273,7 +274,7 @@ describe("audit regression behaviors in DOM", () => {
     const starter = content.querySelector<HTMLButtonElement>(".oh-story-welcome-starter[data-mode='story']");
     expect(starter).not.toBeNull();
     act(() => { starter!.click(); });
-    expect(focusChat).toHaveBeenCalledWith("/story");
+    expect(focusChat).toHaveBeenCalledWith(CREATIVE_STARTERS.story);
     const compactWelcome = content.querySelector<HTMLElement>(".oh-story-welcome");
     expect(compactWelcome?.getAttribute("data-compact")).toBe("true");
     expect(compactWelcome?.textContent).toContain("已填入输入框");
@@ -286,6 +287,83 @@ describe("audit regression behaviors in DOM", () => {
     composer.value = "/";
     act(() => { composer.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(content.querySelector(".oh-story-welcome")?.getAttribute("data-compact")).toBe("true");
+  });
+
+  describe("closing the welcome guide", () => {
+    /** A settings form whose writes DSH delivers back, as in the browser. */
+    function writableWelcome(runtime: ClientRuntime) {
+      const writes: boolean[] = [];
+      let accepts = true;
+      let value = true;
+      let changed = (): void => undefined;
+      runtime.welcome.connectHost({ get: () => value, subscribe: (listener) => { changed = listener; return () => undefined; } });
+      runtime.welcome.connectForm({
+        getSnapshot: () => ({ status: "ready", value: {}, base: {}, user: {}, revision: 1, writable: true }),
+        subscribe: () => () => undefined,
+        set: (_field: string, next: unknown) => {
+          if (!accepts) return Promise.resolve(false);
+          value = next === true;
+          writes.push(value);
+          changed();
+          return Promise.resolve(true);
+        }
+      });
+      runtime.heroWelcome.set("s", { suppress: false, focusChat: undefined });
+      return { writes, refuse: () => { accepts = false; }, accept: () => { accepts = true; } };
+    }
+    const close = (content: HTMLElement) => act(async () => { content.querySelector<HTMLButtonElement>('button[aria-label="不再显示欢迎引导"]')!.click(); });
+
+    it("offers 撤销 in DSH's notification, and leaves the setting on after it", async () => {
+      const runtime = createClientRuntime();
+      const setting = writableWelcome(runtime);
+      const notify = vi.fn<DshNotifications["notify"]>();
+      runtime.notifications.connect({ notify });
+      const content = conversation("s", runtime);
+      await close(content);
+      expect(setting.writes).toEqual([false]);
+      expect(content.querySelector(".oh-story-welcome")).toBeNull();
+      expect(content.textContent).toBe("chat");
+      const [text, success, action] = notify.mock.calls[0]!;
+      expect(text).toBe("已关闭欢迎引导，可在「插件 → Oh Story 创作工作台」重新打开。");
+      expect(success).toBe(true);
+      expect(action.label).toBe("撤销");
+      await act(() => action.run());
+      expect(setting.writes).toEqual([false, true]);
+      expect(content.querySelector(".oh-story-welcome")).not.toBeNull();
+
+      // DSH shows the action's own failure text when it rejects.
+      await close(content);
+      setting.refuse();
+      await act(async () => { await expect(notify.mock.calls[1]![2].run()).rejects.toThrow(); });
+    });
+
+    it("says it in the card's place without that service, and keeps the line until 撤销 works", async () => {
+      const runtime = createClientRuntime();
+      const setting = writableWelcome(runtime);
+      runtime.notifications.connect({ notify: () => undefined })();
+      const content = conversation("s", runtime);
+      await close(content);
+      const line = () => content.querySelector(".oh-story-welcome-closed");
+      expect(line()?.textContent).toContain("已关闭欢迎引导");
+      const undo = () => act(async () => { [...line()!.querySelectorAll("button")].find((button) => button.textContent === "撤销")!.click(); });
+      setting.refuse();
+      await undo();
+      expect(line()?.textContent).toContain("未能保存欢迎引导设置");
+      setting.accept();
+      await undo();
+      expect(line()).toBeNull();
+      expect(content.querySelector(".oh-story-welcome")).not.toBeNull();
+      expect(setting.writes).toEqual([false, true]);
+    });
+
+    it("says nothing when DSH refused to close it", async () => {
+      const runtime = createClientRuntime();
+      writableWelcome(runtime).refuse();
+      const content = conversation("s", runtime);
+      await close(content);
+      expect(content.querySelector(".oh-story-welcome")?.textContent).toContain("未能保存欢迎引导设置");
+      expect(content.querySelector(".oh-story-welcome-closed")).toBeNull();
+    });
   });
 
   it("syncs VideoStudio narration sidebar in place when narrationVersion updates without remounting <video>", () => {

@@ -224,12 +224,7 @@ export function VideoDetails({
           </li>)}
         </ul>}
       </section>}
-      <VideoEnvironment
-        sessionId={sessionId}
-        layout="details"
-        calmDiagnostics={hasPreviews}
-        diagnosticsDefaultOpen={project === undefined}
-      />
+      <VideoEnvironment calmDiagnostics={hasPreviews} />
       {project !== undefined && artifacts.length > 0 && <details className="oh-video-details-card oh-video-details-records">
         <summary>
           <span>高级制作记录（JSON）</span>

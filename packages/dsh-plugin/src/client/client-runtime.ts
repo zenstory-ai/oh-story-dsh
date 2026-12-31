@@ -99,12 +99,41 @@ export class SessionMemoryCache<T> {
   }
 }
 
+interface NotificationAction {
+  readonly label: string;
+  /** A rejection makes DSH show `failureLabel`. */
+  readonly run: () => Promise<void>;
+  readonly failureLabel: string;
+}
+
+/** The one method used of DSH's `contextMenus` service, which shows its notifications on every supported line. */
+export interface DshNotifications {
+  notify(text: string, success: boolean, action: NotificationAction): void;
+}
+
+/** DSH's notifications for this plugin instance; absent where DSH does not mount them. */
+export class NotificationsLink {
+  private service: DshNotifications | undefined;
+
+  connect(service: DshNotifications): () => void {
+    this.service = service;
+    return () => { this.service = undefined; };
+  }
+
+  /** False when DSH cannot show it, so the caller says it in the page. */
+  show(text: string, action: NotificationAction): boolean {
+    this.service?.notify(text, true, action);
+    return this.service !== undefined;
+  }
+}
+
 /** Every piece of client state that outlives one render, created once per `apply`. */
 export interface ClientRuntime {
   readonly workbenchModes: ReturnType<typeof createWorkbenchModesStore>;
   readonly welcome: WelcomeGuideController;
   readonly heroWelcome: HeroWelcomeRegistry;
   readonly jobs: JobsLink;
+  readonly notifications: NotificationsLink;
 }
 
 export function createClientRuntime(): ClientRuntime {
@@ -112,7 +141,8 @@ export function createClientRuntime(): ClientRuntime {
     workbenchModes: createWorkbenchModesStore(workbenchPreferenceStorage()),
     welcome: new WelcomeGuideController(),
     heroWelcome: new HeroWelcomeRegistry(),
-    jobs: new JobsLink()
+    jobs: new JobsLink(),
+    notifications: new NotificationsLink()
   };
 }
 
