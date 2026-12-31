@@ -67,6 +67,18 @@ describe("对话 beside the drama workbench", () => {
     await page.click(".oh-drama-chat-toggle");
     expect(localStorage.getItem(dramaChatKey("/books/demo"))).toBe("closed");
   });
+
+  it("stays closed for the workspace when a blank Session on 小说 comes to 短剧 only after its first message", async () => {
+    localStorage.setItem(dramaChatKey("/books/demo"), "closed");
+    page = await openPage(pageWorld({ files: { "正文/第001章.md": "# 雨夜", [storyboard]: "## SHOT-EP001-001 · 门外停步" } }), (ms) => vi.advanceTimersByTimeAsync(ms), { blank: true });
+    await page.settle();
+    expect(page.memory()).toMatchObject({ workbench: "story", dramaChatOpen: true });
+    await page.session({ blank: false });
+    await page.click(".oh-workbench-switcher-trigger");
+    await page.click('[role="menuitemradio"]', "短剧");
+    expect(chatOpen()).toBe("true");
+    expect(localStorage.getItem(dramaChatKey("/books/demo"))).toBe("closed");
+  });
 });
 
 describe("the narrow drama switch", () => {

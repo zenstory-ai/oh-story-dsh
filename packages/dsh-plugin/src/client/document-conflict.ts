@@ -1,8 +1,13 @@
 import { keptDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { mergeTimelineLines } from "./timeline-lines.js";
 
-/** A draft beside the text now on disk. It is only a question when that is not the text the draft started from: a file can come back, or be written again, unchanged. Rewritten lines of a film go into the new version, unless one was rewritten there too. */
+/**
+ * A draft beside the text now on disk. It is only a question when that is neither the draft itself, saved although
+ * the answer got lost, nor the text the draft started from: a file can come back, or be written again, unchanged.
+ * Rewritten lines of a film go into the new version, unless one was rewritten there too.
+ */
 export function draftOverDisk(draft: GameDocumentBuffer, disk: { readonly content: string; readonly version: string }): GameDocumentBuffer {
+  if (draft.content === disk.content) return { content: disk.content, saved: disk.content, source: "disk", version: disk.version };
   const kept = { ...draft, missing: false, error: undefined, conflict: undefined };
   if (draft.version === disk.version) return kept;
   if (draft.saved === disk.content) return { ...kept, version: disk.version };

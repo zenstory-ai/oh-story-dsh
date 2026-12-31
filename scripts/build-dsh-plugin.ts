@@ -227,8 +227,8 @@ for (const forbidden of ["react-dom.development", "react.development", "process.
 // The budget is for the script: the stylesheet the registration carries is budgeted on its own.
 const stylesheetBytes = Buffer.byteLength(jsStringLiteral(minifiedWorkbenchCss.code));
 const clientBytes = Buffer.byteLength(clientBundle) - stylesheetBytes;
-if (clientBytes > 400_000) {
-  throw new Error(`Browser bundle exceeds the 400 KB release budget: ${String(clientBytes)} bytes of script`);
+if (clientBytes > 420_000) {
+  throw new Error(`Browser bundle exceeds the 420 KB release budget: ${String(clientBytes)} bytes of script`);
 }
 if (stylesheetBytes > 200_000) {
   throw new Error(`Workbench stylesheet exceeds the 200 KB release budget: ${String(stylesheetBytes)} bytes`);

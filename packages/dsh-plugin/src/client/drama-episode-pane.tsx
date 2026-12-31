@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ComponentProps } from "react";
+import { useCallback, useMemo, useRef, type ComponentProps } from "react";
 import type { CanvasViewport } from "./canvas-viewport.js";
 import type { DocumentBuffers } from "./document-buffers.js";
 import { DramaProductionView } from "./drama-production-view.js";
@@ -61,13 +61,21 @@ export function DramaEpisodePane({ sessionId, episode, production, buffers, useS
     const buffer = buffers[path];
     return buffer !== undefined && isHumanDraft(buffer) ? [[path, buffer.content] as const] : [];
   })), [buffers, episodeReadPaths]);
+  // The view holds what the creator types and what an order waits for, so a document the Agent adds later must not take it away.
+  const opened = useRef(false);
+  if (pendingDocuments.length === 0) opened.current = true;
+  const unreadPaths = useMemo(
+    () => episodeReadPaths.filter((path) => episodeDocuments[path] === undefined && !(cutListError !== undefined && path.endsWith("/剪辑单.md"))),
+    [cutListError, episodeDocuments, episodeReadPaths]
+  );
   return <WorkbenchErrorBoundary label="短剧生产视图">
-    {pendingDocuments.length > 0
+    {!opened.current
       ? <EpisodePending error={episodeLoadFailure} onRefresh={onRefresh} />
       : <DramaProductionView
         sessionId={sessionId}
         production={production}
         documents={episodeDocuments}
+        unreadPaths={unreadPaths}
         updatingPaths={episodeReadPaths.filter((path) => buffers[path]?.source === "agent")}
         unsaved={unsaved}
         onSaveDocument={onSaveDocument}

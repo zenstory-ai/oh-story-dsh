@@ -149,11 +149,12 @@ export function useFallbackSelection({ workspace, workspaceLoading, workbench, s
   }, [activeProjectRoot, activityPath, buffers, gameTab, selected, videoTab, workbench, workspace, workspaceLoading]);
 }
 
-/** Opens a workspace file that the creator clicks in DSH's Chat in the workbench instead. */
-export function useOfficialFileLinks({ surfaceRef, enabled, workspace, compactLayout, revealPath, actions }: {
+/** Opens a workspace file that the creator clicks in DSH's Chat in the workbench instead, unless its workbench is hidden. */
+export function useOfficialFileLinks({ surfaceRef, enabled, workspace, workbenchModes, compactLayout, revealPath, actions }: {
   readonly surfaceRef: RefObject<HTMLElement | null>;
   readonly enabled: boolean;
   readonly workspace: WorkspacePayload | undefined;
+  readonly workbenchModes: readonly WorkbenchMode[];
   readonly compactLayout: boolean;
   readonly revealPath: (path: string) => void;
   readonly actions: WorkbenchActions;
@@ -173,10 +174,11 @@ export function useOfficialFileLinks({ surfaceRef, enabled, workspace, compactLa
       for (const candidate of candidates) {
         const path = creativeRelativePath(candidate?.trim().replace(/^(?:Open|打开)\s+/u, ""), workspace.cwd, projects);
         if (path === undefined || !knownPaths.has(path)) continue;
+        const mode = workbenchModeForPath(path);
+        if (!workbenchModes.includes(mode ?? "story")) return;
         event.preventDefault();
         event.stopPropagation();
         revealPath(path);
-        const mode = workbenchModeForPath(path);
         // Chat has the whole surface, so the document would open out of sight.
         if (compactLayout && mode !== undefined) showCompactPane(actions, mode, "studio");
         if (mode === "drama") { actions.setDramaPane("documents"); actions.setDramaFilesOpen(true); actions.setDramaEpisode(episodeDirectoryForPath(path)); }
@@ -185,5 +187,5 @@ export function useOfficialFileLinks({ surfaceRef, enabled, workspace, compactLa
     };
     sessionSurface.addEventListener("click", followOfficialFileLink, true);
     return () => { sessionSurface.removeEventListener("click", followOfficialFileLink, true); };
-  }, [actions, compactLayout, enabled, revealPath, surfaceRef, workspace]);
+  }, [actions, compactLayout, enabled, revealPath, surfaceRef, workbenchModes, workspace]);
 }

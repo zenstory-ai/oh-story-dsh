@@ -3,7 +3,7 @@ import type { DramaAdapterModality } from "../drama-adapters.js";
 import type { DramaPreflight } from "./drama-production-view.js";
 import { GENERATION_SERVICE_NAME } from "./production-prompts.js";
 import { useStableCallback } from "./use-stable-callback.js";
-import { endpoint, onEscape } from "./workbench-ui.js";
+import { endpoint, isWalkingTabs, onEscape } from "./workbench-ui.js";
 
 export type GenerationModality = Exclude<DramaAdapterModality, "tts">;
 
@@ -42,7 +42,7 @@ export function ServiceNote({ modality, subject, trigger, onConnect, onProceed, 
   // The pressed button was disabled while the check ran, which dropped the keyboard focus.
   useEffect(() => {
     before.current = document.activeElement;
-    ref.current?.focus({ preventScroll: true });
+    if (!isWalkingTabs()) ref.current?.focus({ preventScroll: true });
   }, []);
   const cancel = useStableCallback(() => {
     // Safari does not focus a button on a click, which leaves the body.

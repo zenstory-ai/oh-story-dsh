@@ -172,7 +172,7 @@ export function CreativeWorkbench({
     else following.pause();
     revealPath(path);
   });
-  useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, compactLayout, revealPath: choosePath, actions });
+  useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, workbenchModes, compactLayout, revealPath: choosePath, actions });
   const { savePath, saveDocument, recreateDocument, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
   const studio = workbench === "game" || workbench === "video";
   const editing = workbench === "video" ? videoTab === "docs"

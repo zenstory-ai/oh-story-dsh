@@ -115,6 +115,15 @@ describe("a whole manuscript as plain text", () => {
       .toBe("第一章 雨\n\n1.\n\n　　他说：走。\n第二行链接\n\n\n\n信上写着七\n\n甲\n乙\n\n3. 丙\n4. 丁");
   });
 
+  it("keeps the indent of the first paragraph and takes a spaced scene break for one", () => {
+    expect(plainManuscript("\n　　他说。\n\n　　她没动。\n\n")).toBe("　　他说。\n\n　　她没动。");
+    for (const line of ["* * *", "*  *  *", "- - -", "_ _ _ _", " ***"]) {
+      expect(plainManuscript(`（未完待续）\n${line}\n下一节`), line).toBe("（未完待续）\n\n\n\n下一节");
+      expect(plainManuscript(`- 甲\n${line}\n下一节`), line).toBe("甲\n\n\n\n下一节");
+    }
+    expect(plainManuscript("* 甲\n* 乙")).toBe("甲\n乙");
+  });
+
   it("copies what is on screen, unsaved words included, and says so", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });

@@ -835,7 +835,8 @@ async function assertNoSymlinkSegments(realm: WorkspaceRealm, relativePath: stri
   }
 }
 
-async function creativeTarget(realm: WorkspaceRealm, path: string, kind: "text" | "media" = "text", signal?: AbortSignal): Promise<FsTarget> {
+/** `create` is for writing back a file that is gone, whose project may be gone with it. */
+async function creativeTarget(realm: WorkspaceRealm, path: string, kind: "text" | "media" = "text", signal?: AbortSignal, create = false): Promise<FsTarget> {
   assertCreativePath(path, kind);
   await assertNoSymlinkSegments(realm, path, signal);
   const creativeRootPath = creativeRootDirectory(path);
@@ -851,6 +852,8 @@ async function creativeTarget(realm: WorkspaceRealm, path: string, kind: "text" 
   // The listing leaves out 我的小说/设定集/, so its files are not open to a request either.
   const folder = unprovenDramaProject(path);
   if (folder !== undefined && !isDramaProject(await realm.fs.listDir(await realm.fs.resolve(folder, resolveOpts), signal).catch(() => []))) {
+    // Written back all the same, the file would be in no listing.
+    if (create) throw new WorkspaceHttpError(409, "drama-project-gone", `原来的短剧项目「${folder}」已经不在了，没法放回原来的位置。请先点「复制草稿」，把文字留下来。`);
     throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径不在创作工作台中。");
   }
   return target;
@@ -1699,7 +1702,7 @@ async function handleApiFetch(
       // `create` writes back a file that is gone; one that came back meanwhile answers as a changed file does.
       const create = input.create === true;
       if (!create && (typeof input.baseVersion !== "string" || input.baseVersion === "")) throw new WorkspaceHttpError(400, "bad-request", "baseVersion 必须是有效版本。");
-      const target = await creativeTarget(realm, path, "text", signal);
+      const target = await creativeTarget(realm, path, "text", signal, create);
       const content = input.content.startsWith(BYTE_ORDER_MARK) ? input.content.slice(1) : input.content;
       const text = (create ? "" : await byteOrderMark(realm.fs, target, maxBytes, signal)) + content;
       const bytes = Buffer.byteLength(text);

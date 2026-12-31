@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -599,6 +599,14 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(again.status).toBe(412);
     expect(await again.json()).toMatchObject({ code: "oh-story/stale-version" });
     expect(await readFile(file, "utf8")).toBe("接着写");
+
+    // The folder that would prove the project is gone too, so the file would come back where nothing lists it.
+    const lost = await harness.fetchRoutes.get("/api/oh-story/file")!.fetch(new Request(`http://127.0.0.1:3080/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("替嫁夜/设定集/人物.md")}`, {
+      method: "POST", headers: { host: "127.0.0.1:3080", "content-type": "application/json" }, body: JSON.stringify({ content: "沈栀", create: true })
+    }));
+    expect(lost.status).toBe(409);
+    expect(await lost.json()).toEqual({ code: "oh-story/drama-project-gone", message: expect.stringMatching(/「替嫁夜」已经不在了.*「复制草稿」/u) });
+    await expect(access(join(root, "替嫁夜"))).rejects.toThrow();
   });
 
   it("keeps a file's byte-order mark and line endings across consecutive saves", async () => {

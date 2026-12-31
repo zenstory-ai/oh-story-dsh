@@ -28,13 +28,15 @@ function chineseNumber(text: string): number {
 
 /** The numeral of 第十二章, 卷一风起 and 番外二, and one that opens a name as in 一、初见. */
 const NUMBERED = new RegExp(`(?<=第\\s*)[${NUMERAL}]+(?=\\s*[章回节卷集部幕篇话])|(?<=^(?:卷|番外)\\s*)[${NUMERAL}]+|^[${NUMERAL}]+(?=[\\s、.．:：_-]|$)`, "gu");
-/** 上, 中 or 下 naming a part: 第十章（上）, 上卷, or the end of a chapter's name such as 第十章 决战下.md. */
-const PART = /(?<=[（(【[]\s*)[上中下](?=[卷部篇册集]?\s*[）)】\]])|^[上中下](?=[卷部篇册集])|(?<=^第.*)[上中下](?=[卷部篇册集]?(?:\.[^.]+)?$)/gu;
+const ENDING_WORD = "(?:尾声|后记|终章|大?结局)";
+/** 上, 中 or 下 naming a part: 第十章（上）, 上卷, 大结局上, or the end of a chapter's name such as 第十章 决战下.md. */
+const PART = new RegExp(`(?<=^${ENDING_WORD})[上中下](?=[卷部篇册集]?(?!\\p{Script=Han}))|(?<=[（(【[]\\s*)[上中下](?=[卷部篇册集]?\\s*[）)】\\]])|^[上中下](?=[卷部篇册集])|(?<=^第.*)[上中下](?=[卷部篇册集]?(?:\\.[^.]+)?$)`, "gu");
 const PART_RANK: Readonly<Record<string, string>> = { 上: "1", 中: "2", 下: "3" };
 const FRONT_MATTER_NAME = "(?:序[章幕言]?|楔子|引子|前言)(?!\\p{Script=Han})";
 const FRONT_MATTER = new RegExp(`^${FRONT_MATTER_NAME}`, "u");
 
-const ENDING_NAME = "(?:尾声|后记|终章|大?结局)(?!\\p{Script=Han})";
+/** 大结局上 is one too; 大结局之前 is not. */
+const ENDING_NAME = `${ENDING_WORD}(?=(?:[上中下][卷部篇册集]?)?(?!\\p{Script=Han}))`;
 const ENDING = new RegExp(`^${ENDING_NAME}`, "u");
 
 /** `place` is 0 before the chapters, 1 among them and 2 after them. */
