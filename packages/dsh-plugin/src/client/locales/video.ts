@@ -398,7 +398,7 @@ export const en = {
   "video.documents.segment": "Segment {number}",
   "video.documents.segment.narration": "Narration of segment {number}",
   "video.documents.segment.empty": "This segment has no narration",
-  "video.documents.unstructured": "This document has nothing to lay out yet. View the source, or discuss it in the chat.",
+  "video.documents.unstructured": "This document has nothing to lay out yet. View the source, or discuss it in Chat.",
 
   "video.plan.content": "Creative content",
   "video.plan.emotionArc": "Emotional arc",

@@ -124,6 +124,11 @@ describe("the shell in English", () => {
     const surface = shown.surface()!;
     expect(chinese(surface, novelWords)).toEqual([]);
     expect(surface.textContent).toContain("Chapter 1 of 2");
+    const header = document.body.appendChild(document.createElement("div"));
+    const headerRoot = createRoot(header);
+    roots.push(headerRoot);
+    act(() => { headerRoot.render(shown.headerButton()); });
+    expect([header.textContent, header.querySelector("button")?.getAttribute("aria-label")]).toEqual(["Workbench", "Close the workbench"]);
     expect([...surface.querySelectorAll(".oh-story-tree summary")].map((row) => row.firstChild?.textContent)).toEqual(["Short story", "追踪", "正文"]);
     await shown.click('.oh-story-tree [aria-label="Find by file name"]');
     const field = shown.find('input[type="search"]') as HTMLInputElement;

@@ -39,6 +39,14 @@ describe("dictionaries", () => {
     }
   });
 
+  it("tells the button that confirms from the one that asked", () => {
+    for (const texts of [zh, en]) {
+      expect(texts["media.edit.remove.confirm"]).not.toBe(texts["media.edit.remove"]);
+      expect(texts["shared.draft.discardConfirm"]).not.toBe(texts["shared.draft.discard"]);
+      expect(texts["drama.jobs.stopRun.confirm"]).not.toBe(texts["drama.jobs.stopRun"]);
+    }
+  });
+
   it("keeps Chinese out of the English texts, except the names of project files and folders", () => {
     const folders = new RegExp([...STORY_DIRECTORIES, ...DRAMA_DIRECTORIES].join("|"), "gu");
     for (const key of texts) {

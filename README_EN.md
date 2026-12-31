@@ -31,7 +31,7 @@
 
 ## What it is
 
-`oh-story-dsh` is an open-source community plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) that adds four creation workbenches to DSH Web: **Novel, Short Drama, Interactive Game, and Video Recap**. Agents, sessions, model settings, and tool approvals remain native to DSH, and every project lives as plain files in your local workspace.
+`oh-story-dsh` is an open-source community plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) that adds four creation workbenches to DSH Web: **Novel, Short Drama, Interactive Game, and Video Recap**. Agents, sessions, model settings, and tool approvals remain native to DSH, and every project lives as plain files in your local workspace. The interface follows the language set in DSH under **Settings → General → Language**: Chinese when DSH is in Chinese, English in any other language. Project file and folder names and your own content are not translated.
 
 | Workbench | Bundled skill suite (pinned per release) | Main entry points |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 
 DeepSeek writes the screenplay, storyboard, and prompts; `short-drama-produce` calls external vendor APIs for images, video, speech, and music (requires Python 3.9+ locally, plus `ffmpeg`/`ffprobe` for final-cut assembly). You can finish all five documents and generate keyframe images without a video key.
 
-Open **Production details** (制作详情) in the drama or video workbench, **Workbench settings** (工作台设置), or **Plugins → Oh Story creative workbenches**, press **编辑** (edit) beside a service, fill in its API key, model, voice, or API address, and save. **DSH stores these settings on the host and shares them across projects.** A key saved under the same name in **Settings → Models** (such as `OPENAI_API_KEY`) works automatically. Changes affect every workbench and model using that name. Saved settings override launch environment variables immediately. Removing a saved setting restores the environment fallback without restarting DSH. The workbench displays only status and source. Use trusted endpoints because provider requests may send your key there. Drama endpoints require HTTPS. To use a key from outside the project with an endpoint defined in the project’s `.env`, save a trusted endpoint in the workbench or explicitly export it before starting DSH.
+Open **Production details** in the drama or video workbench, **Workbench settings**, or **Plugins → Oh Story creative workbenches**, press **Edit** beside a service, fill in its API key, model, voice, or API address, and save. **DSH stores these settings on the host and shares them across projects.** A key saved under the same name in **Settings → Models** (such as `OPENAI_API_KEY`) works automatically. Changes affect every workbench and model using that name. Saved settings override launch environment variables immediately. Removing a saved setting restores the environment fallback without restarting DSH. The workbench displays only status and source. Use trusted endpoints because provider requests may send your key there. Drama endpoints require HTTPS. To use a key from outside the project with an endpoint defined in the project’s `.env`, save a trusted endpoint in the workbench or explicitly export it before starting DSH.
 
 | Modality | Vendor | Required variables | Optional variables |
 | --- | --- | --- | --- |
@@ -149,7 +149,7 @@ File tree, Markdown editor, and native Chat work side by side: the editor follow
 
 ![Short-drama canvas: how scenes, plates, and shots connect](docs/images/drama-canvas.webp)
 
-Each episode maintains up to five Markdown files as needed: `剧本.md` (screenplay), `视觉设定.md` (visual settings), `分镜.md` (storyboard), `图片提示词.md` (image prompts), and `视频提示词.md` (video prompts). **Overview** shows how far the episode has come, **Storyboard** generates keyframes and video shot by shot, and **Cut** lines up picture, dialogue, and audio on three tracks. The **Canvas** links scenes, character and location plates, and shots in one view, so you can send any shot into Chat to iterate. **Production details** flags duplicate IDs and broken cross-file references by line number; paid image, video, speech, and music runs wait for your confirmation in Chat, and `/short-drama-edit` renders the final cut from `剪辑单.md` into `剧集/<EP>/制作成果/成片/`.
+Each episode maintains up to five Markdown files as needed: `剧本.md` (screenplay), `视觉设定.md` (visual settings), `分镜.md` (storyboard), `图片提示词.md` (image prompts), and `视频提示词.md` (video prompts). **Overview** shows how far the episode has come, **Storyboard** generates keyframes and video shot by shot, and **Final cut** lines up picture, dialogue, and audio on three tracks. The **Canvas** links scenes, character and location plates, and shots in one view, so you can send any shot into Chat to iterate. **Production details** flags duplicate IDs and broken cross-file references by line number; paid image, video, speech, and music runs wait for your confirmation in Chat, and `/short-drama-edit` renders the final cut from `剪辑单.md` into `剧集/<EP>/制作成果/成片/`.
 
 ### Interactive-game workbench
 
@@ -173,8 +173,8 @@ Built around `video-recaps/<project>/` with **Preview / Documents** views. The t
 
 Click **Add workspace** beside **Workspaces** in the left sidebar, choose your project folder, and start a session:
 
-- **Existing creative folder**: the matching workbench opens automatically. Click its name to switch between `小说 / 短剧 / 游戏 / 视频`. For a very long serial, raise the workspace file limit (`工作区文件上限`, default 10,000, up to 30,000) or the file size limit (`单个文件大小上限`) under **Plugins → `@oh-story/dsh`**; changes apply at once. A Session that uses a remote execution host cannot open the workbench yet.
-- **Loose chapter files**: chapters lying directly in the folder (such as `第一章.txt`) do not open a workbench by themselves. The welcome card says how many it found; choose `让 AI 接管`, review the sentence it fills in, and send it. The Agent copies them to where the workbench lists them and keeps the originals.
+- **Existing creative folder**: the matching workbench opens automatically. Click its name to switch between `Novel / Short drama / Game / Video`. For a very long serial, raise the **Workspace file limit** (default 10,000, up to 30,000) or the **File size limit** under **Plugins → `@oh-story/dsh`**; changes apply at once. A Session that uses a remote execution host cannot open the workbench yet.
+- **Loose chapter files**: chapters lying directly in the folder (such as `第一章.txt`) do not open a workbench by themselves. The welcome card says how many it found; choose `Let the AI take over`, review the sentence it fills in, and send it. The Agent copies them to where the workbench lists them and keeps the originals.
 - **Empty folder**: pick a skill-enabled preset (the default works: `Standard` in DSH `0.4.0`, `Agent Mode` in `0.4.1`) then choose a direction on the welcome card of a blank Session, finish the sentence it fills in, and send it; you can also send `/story`, `/short-drama`, `/novel-to-game quick`, or `/video-recap` directly. The workbench opens as soon as the first project file is written. Dismiss the welcome card inline (with undo) or toggle it under **Plugins → Oh Story creative workbenches** (`welcomeGuide: false` in `cordis.patch.yml`).
 
 Copy and adapt any starter prompt below:

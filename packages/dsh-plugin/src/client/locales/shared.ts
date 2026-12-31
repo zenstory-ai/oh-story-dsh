@@ -214,8 +214,8 @@ export const en = {
   "shared.starter.game": "I want to turn a story into a game. The story is: ",
   "shared.starter.video": "I want to make a video recap. The source video is: ",
   "shared.starter.import": "I want to import my book and keep writing it. The manuscript is in: ",
-  "shared.starter.importChapters": "Import my book: the manuscript is the chapter files in this folder ({count} found by file name). Take in prologues, side stories and the like as well. Keep the original files, bring the text into the workbench's folders unchanged, then sort out the settings and the outline.",
-  "shared.starter.importChapters.one": "Import my book: the manuscript is the chapter file in this folder ({count} found by file name). Take in prologues, side stories and the like as well. Keep the original file, bring the text into the workbench's folders unchanged, then sort out the settings and the outline.",
+  "shared.starter.importChapters": "Import my book: the manuscript is the chapter files in this folder ({count} found by file name). Take in prologues, side stories and the like as well. Keep the original files, bring the text into the workbench's folders unchanged, then sort out the story settings and the outline.",
+  "shared.starter.importChapters.one": "Import my book: the manuscript is the chapter file in this folder ({count} found by file name). Take in prologues, side stories and the like as well. Keep the original file, bring the text into the workbench's folders unchanged, then sort out the story settings and the outline.",
 
   "shared.media.sourceAudio": "Original audio",
   "shared.media.voiceover": "Voice-over",

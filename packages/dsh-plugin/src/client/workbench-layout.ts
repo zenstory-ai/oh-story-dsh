@@ -77,6 +77,8 @@ const SCROLLER_LAYOUT_DATASET = [
   "ohStoryLayout", "ohStoryWorkbench", "ohPanes", "ohStoryTree"
 ] as const;
 
+/** The narrow layout's 制作/文稿/对话, which floats over the end of the toolbar's first row. */
+const PANE_SWITCH = ".oh-game-mobile-switcher";
 const PINNED_TOOLBAR = ":is(.oh-story-workspace-toolbar, .oh-drama-workspace-toolbar)";
 
 function typingInWorkbench(doc: Document): boolean {
@@ -222,6 +224,10 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
       scroller.dataset.ohStoryLayout = compact ? "compact" : width < (workbench === "game" || workbench === "video" ? 960 : 900) ? "medium" : "wide";
       scroller.dataset.ohPanes = compact ? studioPane : chatOpen ? "both" : "studio";
       const treeOpen = drawer ? treeDrawerOpen && !storyEmpty : treeColumn;
+      // Beside Chat the switch is a row of its own, and there is no toolbar to keep clear of it.
+      const switchWidth = compact && studioPane === "studio" ? scroller.querySelector(PANE_SWITCH)?.getBoundingClientRect().width ?? 0 : 0;
+      if (switchWidth > 0) scroller.style.setProperty("--oh-pane-switch-width", `${String(Math.ceil(switchWidth))}px`);
+      else scroller.style.removeProperty("--oh-pane-switch-width");
       scroller.dataset.ohStoryTree = !treeOpen ? "closed" : drawer ? "drawer" : "column";
       setFit((current) => current.compact === compact && current.drawer === drawer ? current : { compact, drawer });
       followFit(scroller, compact, chatOpen);
@@ -240,7 +246,7 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
       const seat = composerSeatOf(scroller);
       tag(seat, OWNED.composer);
       for (const handle of widthHandlesOf(scroller)) tag(handle, OWNED.widthHandle);
-      for (const pane of [seat, flow, scroller.querySelector(PINNED_TOOLBAR)]) {
+      for (const pane of [seat, flow, scroller.querySelector(PINNED_TOOLBAR), scroller.querySelector(PANE_SWITCH)]) {
         if (pane === null || observed.has(pane)) continue;
         observed.add(pane);
         observer.observe(pane);
@@ -283,6 +289,7 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
       }
       scroller.style.removeProperty("--oh-story-scroll-height");
       scroller.style.removeProperty("--oh-workbench-toolbar-height");
+      scroller.style.removeProperty("--oh-pane-switch-width");
       scroller.style.removeProperty("--oh-story-composer-height");
       scroller.style.removeProperty("--oh-story-files-width");
       scroller.style.removeProperty("--oh-story-chat-width");

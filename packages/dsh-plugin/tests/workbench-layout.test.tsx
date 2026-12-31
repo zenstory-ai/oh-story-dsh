@@ -169,7 +169,7 @@ function workbench(mode: WorkbenchMode, initial: Partial<WorkbenchMemory> = {}, 
   content.setAttribute("data-conversation-content", "");
   content.innerHTML = '<div></div><i data-width-handle="left"></i><i data-width-handle="right"></i>';
   const scroller = content.firstElementChild as HTMLElement;
-  scroller.innerHTML = '<div><button title="打开 剧集/EP001/剧本.md"></button><div class="oh-story-split-surface"><textarea></textarea></div></div>';
+  scroller.innerHTML = '<div><button title="打开 剧集/EP001/剧本.md"></button><div class="oh-story-split-surface"><div class="oh-game-mobile-switcher"></div><textarea></textarea></div></div>';
   let width = startWidth;
   Object.defineProperty(scroller, "clientWidth", { get: () => width });
   const target = scroller.firstElementChild as HTMLElement;
@@ -333,5 +333,31 @@ describe("narrow drama", () => {
     expect(page.tree()).toBe("drawer");
     page.resize(1153);
     expect(page.tree()).toBe("column");
+  });
+});
+
+describe("the pane switch over the toolbar", () => {
+  it("publishes its width, which the toolbar keeps clear of, as it changes with the language", () => {
+    const page = workbench("drama", {}, 600);
+    const pane = page.scroller.querySelector(".oh-game-mobile-switcher")!;
+    const room = (): string => page.scroller.style.getPropertyValue("--oh-pane-switch-width");
+    // Beside no layout engine the switch has no width; the stylesheet has a default for that.
+    expect(room()).toBe("");
+    let width = 154;
+    pane.getBoundingClientRect = () => ({ width, height: 32 }) as DOMRect;
+    page.resize(600);
+    expect(room()).toBe("154px");
+    width = 215.4;
+    page.resize(600);
+    expect(room()).toBe("216px");
+    // Side by side there is no switch, and where Chat fills the surface it is a row of its own.
+    page.resize(1153);
+    expect(room()).toBe("");
+    page.resize(600);
+    act(() => { page.panes().selectCompactPane("chat"); });
+    expect(page.shown()).toBe("chat");
+    expect(room()).toBe("");
+    page.close();
+    expect(room()).toBe("");
   });
 });

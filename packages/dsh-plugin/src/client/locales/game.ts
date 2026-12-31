@@ -145,7 +145,7 @@ export const en = {
   "game.link.world": "Where you explore",
 
   "game.canvas": "Infinite game canvas",
-  "game.canvas.help": "Drag empty space to move · Scroll to zoom · Double-click to open a document",
+  "game.canvas.help": "Drag empty space to pan · Scroll to zoom · Double-click to open a document",
   "game.canvas.empty.title": "Your work will appear here",
   "game.canvas.empty.text": "Once you have worked out the game in Chat, its documents will be laid out on the canvas.",
   "game.canvas.empty.action": "Start planning",

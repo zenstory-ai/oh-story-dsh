@@ -41,7 +41,7 @@ const PROJECT_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /** Names of products, formats and keys, the same in every language. */
-const NAMES = /\b(?:AI|API|ASS|CLI|Chat|Codex|Ctrl|DSH|DeepSeek|Esc|Gemini|HTTPS?|ID|IndexTTS|JSONL?|Key[A-Z]|MiniMax|Oh Story|OpenAI|Python|SRT|Seedance|TTS|URL|ffmpeg|ffprobe|macOS|px)\b/gu;
+const NAMES = /\b(?:AI|API|ASS|CLI|CUT|Chat|Codex|Ctrl|DSH|DeepSeek|Esc|Gemini|HTTPS?|ID|IndexTTS|JSONL?|Key[A-Z]|MiniMax(?: (?:H3|Music|Speech))?|Oh Story|OpenAI(?: Image)?|Python|Role|SRT|Seedance|TTS|URL|ffmpeg|ffprobe|macOS|px)\b/gu;
 
 const CHINESE = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
 const LETTERS = /\p{L}{2,}/u;
@@ -51,9 +51,11 @@ const PROSE = /^\P{L}*\p{Lu}(?:\p{Ll}|\s+\p{Ll}{2})|(?<![\p{L}\p{N}_-])\p{L}{2,}
 /** Attributes and properties whose value is shown or read aloud. */
 const DISPLAY_NAMES: ReadonlySet<string> = new Set([
   "actionLabel", "alt", "aria-description", "aria-label", "aria-roledescription", "aria-valuetext", "ariaLabel", "confirmLabel", "description",
-  "eyebrow", "failureLabel", "groupLabel", "helpText", "hint", "label", "message", "note", "notice", "placeholder", "purpose", "subtitle",
-  "text", "title"
+  "eyebrow", "failureLabel", "groupLabel", "helpText", "hint", "innerText", "label", "message", "note", "notice", "placeholder", "purpose",
+  "subtitle", "text", "textContent", "title", "tooltip"
 ]);
+/** The properties of a Host answer that hold nothing but text for the interface. */
+const HOST_DISPLAY_NAMES: ReadonlySet<string> = new Set(["label", "note"]);
 /** Functions whose argument is shown: the setters of a notice, and DSH's notifications. */
 const DISPLAY_FUNCTIONS = /^(?:set\w*Notice|flash|notify)$/u;
 /** Code, keys and preformatted text show the same characters in every language. */
@@ -67,11 +69,21 @@ const PARSING_FUNCTIONS: ReadonlySet<string> = new Set(["RegExp", "firstField", 
 /** Calls on a list that leave its items to be shown. */
 const LIST_METHODS: ReadonlySet<string> = new Set(["concat", "filter", "join"]);
 
-type TextNode = ts.StringLiteralLike | ts.TemplateExpression | ts.JsxText;
+type TextNode = ts.StringLiteralLike | ts.TemplateExpression | ts.JsxText | ts.Identifier;
+
+/** JSX shows `&#20445;` as 保; an entity with a name stands for a sign. */
+function decoded(text: string): string {
+  return text.replace(/&(?:#(\d+)|#x([\da-f]+)|[a-z]\w*);/giu, (_, decimal?: string, hex?: string) => {
+    const code = decimal === undefined ? Number.parseInt(hex ?? "", 16) : Number(decimal);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+  });
+}
 
 function textOf(node: ts.Node): string | undefined {
-  if (ts.isStringLiteralLike(node)) return node.text;
-  if (ts.isJsxText(node)) return node.text.trim().replace(/\s+/gu, " ");
+  if (ts.isStringLiteralLike(node)) return ts.isJsxAttribute(node.parent) ? decoded(node.text) : node.text;
+  if (ts.isJsxText(node)) return decoded(node.text).trim().replace(/\s+/gu, " ");
+  // A Chinese name in code is a word somebody may show, such as a key of an object that is listed.
+  if (ts.isIdentifier(node)) return CHINESE.test(node.text) && (ts.isPropertyAssignment(node.parent) || ts.isShorthandPropertyAssignment(node.parent)) ? node.text : undefined;
   if (ts.isTemplateExpression(node)) return [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join("{}");
   return undefined;
 }
@@ -119,15 +131,51 @@ function isParsed(node: TextNode): boolean {
     : ts.isIdentifier(parent.expression) && PARSING_FUNCTIONS.has(parent.expression.text);
 }
 
+/** The name of a property as it is written, without quotes. */
+const nameOf = (name: ts.Node): string => name.getText().replace(/^["']|["']$/gu, "");
+
 /** Whether the literal is shown where it stands: as a JSX child, or as the value or argument of a name that says so. */
-function displayed(node: TextNode): boolean {
+function displayed(node: ts.Node): boolean {
   if (ts.isJsxText(node)) return true;
   const { parent, child } = shownThrough(node);
   if (ts.isJsxExpression(parent)) return !ts.isJsxAttribute(parent.parent) || DISPLAY_NAMES.has(parent.parent.name.getText());
   if (ts.isJsxAttribute(parent)) return DISPLAY_NAMES.has(parent.name.getText());
-  if (ts.isPropertyAssignment(parent)) return parent.initializer === child && DISPLAY_NAMES.has(parent.name.getText().replace(/^["']|["']$/gu, ""));
+  if (ts.isPropertyAssignment(parent)) return parent.initializer === child && DISPLAY_NAMES.has(nameOf(parent.name));
+  if (ts.isBinaryExpression(parent)) {
+    return parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === child
+      && ts.isPropertyAccessExpression(parent.left) && DISPLAY_NAMES.has(parent.left.name.text);
+  }
   if (!ts.isCallExpression(parent) || parent.expression === child) return false;
+  if (ts.isPropertyAccessExpression(parent.expression) && parent.expression.name.text === "setAttribute") {
+    const [name] = parent.arguments;
+    return name !== child && name !== undefined && ts.isStringLiteralLike(name) && DISPLAY_NAMES.has(name.text);
+  }
   return DISPLAY_FUNCTIONS.test(ts.isPropertyAccessExpression(parent.expression) ? parent.expression.name.text : parent.expression.getText());
+}
+
+/** Whether the literal is in a list, or is a key of an object, whose items this file shows through `.map`. */
+function listed(node: TextNode): boolean {
+  const { parent, child } = user(node);
+  const isKey = (ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent)) && parent.name === child;
+  if (!isKey && !ts.isArrayLiteralExpression(parent)) return false;
+  const holder = user(isKey ? parent.parent : parent);
+  const variable = ts.isVariableDeclaration(holder.parent) && ts.isIdentifier(holder.parent.name) ? holder.parent.name.text : undefined;
+  const isHolder = (list: ts.Node): boolean => list === holder.child || (variable !== undefined && ts.isIdentifier(list) && list.text === variable);
+  const isItems = (list: ts.Node): boolean => !isKey ? isHolder(list)
+    : ts.isCallExpression(list) && /^Object\.(?:keys|entries)$/u.test(list.expression.getText()) && list.arguments.some(isHolder);
+  const shows = (part: ts.Node, item: string): boolean => (ts.isIdentifier(part) && part.text === item && displayed(part))
+    || (ts.forEachChild(part, (inner) => shows(inner, item)) ?? false);
+  const search = (part: ts.Node): boolean => {
+    if (ts.isCallExpression(part) && ts.isPropertyAccessExpression(part.expression) && part.expression.name.text === "map" && isItems(part.expression.expression)) {
+      const [callback] = part.arguments;
+      let name: ts.BindingName | undefined = callback !== undefined && ts.isArrowFunction(callback) ? callback.parameters[0]?.name : undefined;
+      // `Object.entries` gives pairs.
+      if (name !== undefined && ts.isArrayBindingPattern(name)) name = name.elements.find(ts.isBindingElement)?.name;
+      if (callback !== undefined && name !== undefined && ts.isIdentifier(name) && shows(callback, name.text)) return true;
+    }
+    return ts.forEachChild(part, search) ?? false;
+  };
+  return search(node.getSourceFile());
 }
 
 /** Prose that no reader gets: a name, a module, CSS classes, or a message to developers. */
@@ -149,17 +197,27 @@ function isProjectPath(node: TextNode, text: string): boolean {
   if (!text.split("/").every((segment) => !CHINESE.test(segment) || PROJECT_NAMES.has(segment.replace(/\.[a-z0-9{}]+$/u, "")))) return false;
   if (/[/.]/u.test(text)) return true;
   const { parent, child } = user(node);
-  return ts.isArrayLiteralExpression(parent) || ts.isElementAccessExpression(parent) || (ts.isPropertyAssignment(parent) && parent.name === child);
+  return ts.isArrayLiteralExpression(parent) || ts.isElementAccessExpression(parent)
+    || ((ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent)) && parent.name === child);
 }
 
-/** Whether an enclosing object gives this text in both languages: the literal is in its `zh`. */
-function isHostText(node: ts.Node): boolean {
+/** Which language of an enclosing `{ en, zh }` the literal is in. */
+function hostLanguage(node: ts.Node): "en" | "zh" | undefined {
   for (let current: ts.Node = node; !ts.isSourceFile(current.parent); current = current.parent) {
     const { parent } = current;
-    if (!ts.isPropertyAssignment(parent) || parent.initializer !== current || parent.name.getText() !== "zh") continue;
-    return ts.isObjectLiteralExpression(parent.parent) && parent.parent.properties.some((property) => property.name?.getText() === "en");
+    if (!ts.isPropertyAssignment(parent) || parent.initializer !== current) continue;
+    const language = nameOf(parent.name);
+    if (language !== "en" && language !== "zh") continue;
+    return ["en", "zh"].every((name) => parent.parent.properties.some((property) => property.name?.getText() === name)) ? language : undefined;
   }
-  return false;
+  return undefined;
+}
+
+/** English in Host code that the interface shows as it is: the whole value of a label, or the Chinese of a pair. */
+function isOneLanguage(node: TextNode, words: string): boolean {
+  const { parent, child } = user(node);
+  if (!ts.isPropertyAssignment(parent) || parent.initializer !== child || !LETTERS.test(words)) return false;
+  return hostLanguage(node) === "zh" || HOST_DISPLAY_NAMES.has(nameOf(parent.name));
 }
 
 /** The reason of a `not-ui:` comment before the literal, or before the part of its statement it is in. */
@@ -194,13 +252,14 @@ export function uiTextProblems(path: string, code: string): UiTextReport {
   const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const wrong = (node: TextNode, text: string): boolean => {
     if (CHINESE.test(text)) {
-      if (!client && isHostText(node)) return false;
+      if (!client && hostLanguage(node) === "zh") return false;
       if (isParsed(node)) return false;
-      return displayed(node) || !isProjectPath(node, text);
+      return displayed(node) || !isProjectPath(node, text) || listed(node);
     }
     // In any other language, text has to be told from code: by where it stands or by how it reads.
-    if (!client || text in zh || verbatim(node) || isParsed(node)) return false;
     const words = text.replaceAll("{}", "").replace(NAMES, "");
+    if (!client) return isOneLanguage(node, words);
+    if (text in zh || verbatim(node) || isParsed(node)) return false;
     return displayed(node) ? LETTERS.test(words) : PROSE.test(words) && !isInternal(node);
   };
   const visit = (node: ts.Node): void => {
@@ -245,6 +304,7 @@ export function unusedKeys(keys: readonly string[], sources: readonly string[]):
 /**
  * What two dictionaries disagree on: a key that only one of them has, a text without words, and a
  * placeholder that is missing or unknown in English. Chinese decides the keys and the placeholders.
+ * A Chinese text made of English words is one that was never translated.
  */
 export function dictionaryProblems(chinese: Readonly<Record<string, string>>, english: Readonly<Record<string, string>>): readonly string[] {
   const placeholders = (text: string): string => [...new Set([...text.matchAll(/\{\w+\}/gu)].map(([slot]) => slot))].sort().join(" ");
@@ -252,6 +312,7 @@ export function dictionaryProblems(chinese: Readonly<Record<string, string>>, en
     const [zhText, enText] = [chinese[key], english[key]];
     if (zhText === undefined || zhText.trim() === "") return [`${key} has no Chinese text`];
     if (enText === undefined || enText.trim() === "") return [`${key} has no English text`];
+    if (!CHINESE.test(zhText) && LETTERS.test(zhText.replace(/\{\w+\}/gu, "").replace(NAMES, ""))) return [`${key} has English words as its Chinese text`];
     return placeholders(zhText) === placeholders(enText) ? []
       : [`${key} has the placeholders "${placeholders(zhText)}" in Chinese and "${placeholders(enText)}" in English`];
   });

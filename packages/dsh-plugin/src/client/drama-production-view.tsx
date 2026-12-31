@@ -1124,39 +1124,42 @@ export function DramaProductionView(props: Props) {
   const activeJobs = props.jobs.filter(jobUnfinished).length;
   const canvasAvailable = productionCanvasAvailable(props.production, props.documents);
   return <div ref={productionRef} className="oh-story-production">
-    <div className="oh-story-production-bar">
-      <div className="oh-story-production-tabs" role="tablist" aria-label={t("drama.view")}>
-        {PRIMARY_SECTIONS.map((item) => <button
-          type="button"
-          role="tab"
-          data-section={item}
-          data-secondary={item === "canvas" || undefined}
-          tabIndex={props.section === item || (props.section === "tasks" && item === "overview") ? 0 : -1}
-          aria-selected={props.section === item}
-          key={item}
-          onKeyDown={(event) => { handleTabKey(event, PRIMARY_SECTIONS, item, props.onSectionChange); }}
-          onClick={() => { props.onSectionChange(item); }}
-        >{t(SECTION_LABELS[item])}</button>)}
+    <div className="oh-story-production-head">
+      <div className="oh-story-production-bar">
+        <div className="oh-story-production-tabs" role="tablist" aria-label={t("drama.view")}>
+          {PRIMARY_SECTIONS.map((item) => <button
+            type="button"
+            role="tab"
+            data-section={item}
+            data-secondary={item === "canvas" || undefined}
+            tabIndex={props.section === item || (props.section === "tasks" && item === "overview") ? 0 : -1}
+            aria-selected={props.section === item}
+            key={item}
+            onKeyDown={(event) => { handleTabKey(event, PRIMARY_SECTIONS, item, props.onSectionChange); }}
+            onClick={() => { props.onSectionChange(item); }}
+          >{t(SECTION_LABELS[item])}</button>)}
+        </div>
+        <div className="oh-story-production-meta">
+          <button
+            type="button"
+            className="oh-story-tasks-trigger"
+            aria-pressed={props.section === "tasks"}
+            onClick={() => { props.onSectionChange("tasks"); }}
+          >{t("drama.jobs")}{activeJobs > 0 && <span className="oh-story-tasks-badge" aria-label={plural("drama.jobs.active", activeJobs)}>{activeJobs}</span>}</button>
+          <ProductionStatus
+            inline
+            sessionId={props.sessionId}
+            diagnostics={props.production.diagnostics}
+            updatingPaths={props.updatingPaths}
+            hasGeneratedMedia={props.versions.length > 0}
+            onNavigate={props.onNavigate}
+            openRequest={detailsRequest}
+          />
+        </div>
       </div>
-      <div className="oh-story-production-meta">
-        <button
-          type="button"
-          className="oh-story-tasks-trigger"
-          aria-pressed={props.section === "tasks"}
-          onClick={() => { props.onSectionChange("tasks"); }}
-        >{t("drama.jobs")}{activeJobs > 0 && <span className="oh-story-tasks-badge" aria-label={plural("drama.jobs.active", activeJobs)}>{activeJobs}</span>}</button>
-        <ProductionStatus
-          inline
-          sessionId={props.sessionId}
-          diagnostics={props.production.diagnostics}
-          updatingPaths={props.updatingPaths}
-          hasGeneratedMedia={props.versions.length > 0}
-          onNavigate={props.onNavigate}
-          openRequest={detailsRequest}
-        />
-      </div>
+      {/* The answer to a press: in view here even when the button is far down the section. */}
+      {notice !== undefined && <div className="oh-story-production-notice" role="status"><span>{text(notice)}</span><button type="button" aria-label={t("shared.notice.close")} onClick={() => { setNotice(undefined); }}><CloseIcon /></button></div>}
     </div>
-    {notice !== undefined && <div className="oh-story-production-notice" role="status" data-reply><span>{text(notice)}</span><button type="button" aria-label={t("shared.notice.close")} onClick={() => { setNotice(undefined); }}><CloseIcon /></button></div>}
     {!askedBeside && question}
     {missingService !== undefined && missingService.order.section !== props.section && missingServiceNote(true)}
     {props.updatingPaths?.map((path) => <div key={path} className="oh-story-production-notice" role="status">

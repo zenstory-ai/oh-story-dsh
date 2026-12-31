@@ -12,6 +12,23 @@ test("Chinese text in the browser half is a problem, wherever it is shown from",
   assert.deepEqual(uiTextProblems("client/x.ts", 'const a = 1;\nconst b = "保存";').problems, [{ line: 2, text: "保存" }]);
 });
 
+test("a folder's name is a label where a list of them is shown", () => {
+  const list = (shown: string, names = '["设定", "分镜"]'): readonly string[] => found("client/x.tsx", `const TABS = ${names} as const; const a = <nav>{${shown}}</nav>;`);
+  assert.deepEqual(list("TABS.map((name) => <button key={name}>{name}</button>)"), ["设定", "分镜"]);
+  assert.deepEqual(list("TABS.map((name) => <button key={name} aria-label={`${name}…`} />)"), ["设定", "分镜"]);
+  assert.deepEqual(list('["正文"].map((name) => <b>{name}</b>)', "[]"), ["正文"]);
+  assert.deepEqual(list("Object.keys(TABS).map((name) => <b>{name}</b>)", '{ "设定": 1, 分镜: 2 }'), ["设定", "分镜"]);
+  assert.deepEqual(list("Object.entries(TABS).map(([name, count]) => <b>{name}{count}</b>)", "{ 设定: 1 }"), ["设定"]);
+  // Not where only a key or a path is made of it.
+  assert.deepEqual(list("TABS.map((name) => <Files key={name} path={`${root}/${name}`} />)"), []);
+  assert.deepEqual(list("Object.entries(TABS).map(([name, key]) => <b key={name}>{t(key)}</b>)", "{ 设定: \"shell.a\" }"), []);
+});
+
+test("Chinese is found as the name of a property and as JSX entities", () => {
+  assert.deepEqual(found("client/x.ts", "const a = { 没有保存: 1 }; const b = { 没有打开 }; const c = { 设定: 1 };"), ["没有保存", "没有打开"]);
+  assert.deepEqual(found("client/x.tsx", 'const a = <b title="&#20445;存">&#27809;&#x6709;&nbsp;</b>; const c = <i>&nbsp;&times;</i>;'), ["保存", "没有"]);
+});
+
 test("project names, parsing and types are not text for a person", () => {
   assert.deepEqual(found("client/x.ts", `
     const path = \`\${episode}/制作成果/成片.mp4\`;
@@ -43,6 +60,7 @@ test("English written into the source is a problem in every form it is shown fro
     ['<N action={{ label: "Retry", onAction: f }}/>', "Retry"],
     ['<N action={{ label: "retry", onAction: f }}/>', "retry"],
     ['<S options={[{ value: "a", label: "All" }]}/>', "All"],
+    ['<Tip tooltip="unsaved"/>', "unsaved"],
     ['<OrderQuestion text="Really delete"/>', "Really delete"],
     ['<OrderQuestion groupLabel="order" failureLabel={"failed"}/>', "order", "failed"],
     ['<p>{open ? shown(x) : pick("Nothing yet")}</p>', "Nothing yet"]
@@ -54,6 +72,7 @@ test("English written into the source is a problem in every form it is shown fro
     ['const STATES: Record<State, string> = { running: "Running", lost: "Lost" };', "Running", "Lost"],
     ['const label = open ? "Close" : x; function f(title = "Untitled") { return "Not saved"; }', "Close", "Untitled", "Not saved"],
     ['const label = `${n} files left`; const a = "A file";', "{} files left", "A file"],
+    ['el.textContent = "saved"; el.setAttribute("aria-label", "gone"); el.setAttribute("data-state", "open"); el.className = "wide";', "saved", "gone"],
     ['throw new UiError("Gone"); const command = { label: () => "Save" };', "Gone", "Save"]
   ] as const) for (const path of ["client/x.tsx", "client/x.ts"]) assert.deepEqual(found(path, code), texts, code);
 });
@@ -71,13 +90,13 @@ test("identifiers, keys, class names, names and messages to developers are not E
     throw new Error("Media setting update failed"); throw new TypeError("Not a path"); console.warn("Could not read it");
     const labels = { "Not Found": 1 }; labels["Not Found"]; const name = "MiniMax"; type A = "Not Found"; switch (a) { case "Not Found": break; }
   `), []);
-  // The Host half has no dictionary; there text is an { en, zh } pair, and the type of what takes it says so.
-  assert.deepEqual(found("route.ts", 'const a = { label: "Overview" };'), []);
 });
 
 test("Host text comes in both languages", () => {
   assert.deepEqual(found("route.ts", 'throw new WorkspaceHttpError(404, "not-found", { en: "Gone.", zh: `${path} 不在了${late ? "，刚删的" : ""}。` });'), []);
   assert.deepEqual(found("route.ts", 'throw new WorkspaceHttpError(404, "not-found", "文件不存在。"); const a = { zh: "只有中文" };'), ["文件不存在。", "只有中文"]);
+  assert.deepEqual(found("route.ts", 'const a = { label: "Default image model", note: `${n} files` }; const b = { label: { en: "Gone", zh: "Gone" } };'), ["Default image model", "{} files", "Gone"]);
+  assert.deepEqual(found("route.ts", 'const a = { label: "MiniMax Speech", note: "", name: "Not text" }; const b = { label: { en: "AI", zh: "AI" }, title: "A tool\'s own" };'), []);
   // The browser half has the dictionaries for that.
   assert.deepEqual(found("client/x.ts", 'const a = { en: "Gone", zh: "不在了" };'), ["Gone", "不在了"]);
   assert.deepEqual(found("native-hooks.ts", 'const a = "请先保存";'), []);
@@ -113,6 +132,9 @@ test("a key counts as used through its own name or, for one thing, through the c
 });
 
 test("both languages have every text, with the same placeholders", () => {
+  assert.deepEqual(dictionaryProblems({ "a.b": "Not saved", "a.c": "{name} files", "a.d": "MiniMax", "a.e": "CUT {n}" }, { "a.b": "Not saved", "a.c": "{name} files", "a.d": "MiniMax", "a.e": "CUT {n}" }), [
+    "a.b has English words as its Chinese text", "a.c has English words as its Chinese text"
+  ]);
   assert.deepEqual(dictionaryProblems({ "a.b": "{title} 有 {count} 个", "a.c": "保存" }, { "a.b": "{count} in {title}, {count}", "a.c": "Save" }), []);
   assert.deepEqual(dictionaryProblems({ "a.b": "保存", "a.c": "{n} 个", "a.d": "删除", "a.e": " " }, { "a.b": "", "a.c": "{count} files", "a.e": "Edit", "a.f": "Old" }), [
     "a.b has no English text",

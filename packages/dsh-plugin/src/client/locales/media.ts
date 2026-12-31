@@ -116,7 +116,7 @@ export const en = {
   "media.edit.form": "{name} settings",
   "media.edit.fromEnvironment": "From an environment variable",
   "media.edit.remove": "Remove",
-  "media.edit.remove.confirm": "Remove",
+  "media.edit.remove.confirm": "Yes, remove",
   "media.edit.replace": "Already set. Type to replace it",
   "media.edit.example": "For example {example}",
   "media.edit.managed": "Managed by DSH. It cannot be changed here.",

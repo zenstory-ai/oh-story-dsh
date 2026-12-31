@@ -197,6 +197,8 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
   };
   return {
     world, settle, surface, find,
+    /** The plugin's button in DSH's Session header, which the test puts on the page itself. */
+    headerButton: (): ReactNode => registered.get("conversation.session.header.utilities")?.render({ sessionId: "s1" }),
     memory: () => mounted.store.get(),
     click: async (selector: string, label?: string) => { await act(async () => { find(selector, label).click(); await sleep(0); }); },
     /** Type over the whole text of the open document. */

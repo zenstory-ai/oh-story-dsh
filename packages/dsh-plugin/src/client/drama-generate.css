@@ -29,9 +29,7 @@
 .oh-story-canvas-node > .oh-drama-service-note { margin: 0 8px 8px; padding: 6px; }
 .oh-story-production .oh-story-canvas-node > .oh-drama-service-note > button { padding-inline: 6px; }
 
-/* What an order waits for is scrolled into view, below the sticky production bar. The answer to a
-   press stays in view there too: the button may stand far below the start of the section. */
+/* What an order waits for is scrolled into view, below the sticky production bar and its second row. */
 .oh-story-production > .oh-notice { margin: 8px 12px 0; }
 .oh-story-production :is(.oh-notice, .oh-drama-service-note),
-.oh-story-production .oh-notice > button { scroll-margin-block: 64px 16px; }
-.oh-story-production-notice[data-reply] { position: sticky; z-index: 11; top: 48px; }
+.oh-story-production .oh-notice > button { scroll-margin-block: 92px 16px; }

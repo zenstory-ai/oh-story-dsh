@@ -126,12 +126,23 @@ describe("workbench stylesheet contracts", () => {
     expect(clipped).toEqual(['[data-oh-story-scroller]:is([data-oh-story-workbench="story"], [data-oh-story-workbench="drama"])[data-oh-panes="studio"]']);
   });
 
-  it("folds toolbar buttons to icons before a toolbar takes a second row", () => {
+  it("folds toolbar buttons to icons before a toolbar takes a second row, and then cuts none of them off", () => {
     const sheet = css("workbench-layout.css");
     expect(sheet).toContain("@container oh-toolbar (max-width: 640px) { .oh-toolbar-fold > span { display: none; }");
+    // Novel has no picker to give way, and its buttons always fit.
     expect(declarations(sheet, ".oh-workbench-toolbar")).not.toContain("flex-wrap");
-    expect(sheet).toContain('[data-oh-story-layout="compact"] .oh-workbench-toolbar:not(.oh-story-workspace-toolbar) { flex-wrap: wrap; }');
-    expect(declarations(sheet, ".oh-toolbar-picker")).toContain("min-width: 48px");
+    expect(declarations(sheet, ".oh-workbench-toolbar:not(.oh-story-workspace-toolbar)")).toContain("flex-wrap: wrap");
+    // A row breaks where the picker would fall below this basis, or below its name when that is shorter.
+    expect(declarations(sheet, ".oh-toolbar-picker")).toMatch(/min-width: 48px; max-width: max-content; flex: 1 1 72px/u);
+    expect(declarations(css("plugin.css"), ".oh-story-production-bar")).toContain("flex-wrap: wrap");
+    expect(css("plugin.css")).not.toMatch(/\.oh-story-production-bar \{[^}]*nowrap/u);
+  });
+
+  it("keeps the toolbar clear of the narrow layout's switch by the width the switch has", () => {
+    const sheet = css("workbench-layout.css");
+    const narrow = sheet.slice(sheet.indexOf('[data-oh-story-layout="compact"] .oh-game-mobile-switcher {'), sheet.indexOf(".oh-workbench-header-toggle {"));
+    const room = [...narrow.matchAll(/(?:margin|padding)-right: ([^;]+);/gu)].map((match) => match[1]);
+    expect(room.filter((value) => value !== "0")).toEqual(Array.from({ length: 3 }, () => "calc(var(--oh-pane-switch-width, 154px) + 8px)"));
   });
 
   it("keeps the retained discussion inside the Chat column, above the Composer", () => {

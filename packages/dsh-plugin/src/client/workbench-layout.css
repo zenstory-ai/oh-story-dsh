@@ -33,12 +33,15 @@
 .oh-workbench-resize:focus-visible { outline: none; }
 .oh-workbench-resize:focus-visible::after { background: var(--os-accent); opacity: 1; }
 
-/* One row: as it narrows the project picker shortens, the stage steps aside, and 目录, 对话 and 制作详情 keep their icon. */
+/* One row: as it narrows the project picker shortens, the stage steps aside, and 目录, 对话 and 制作详情 keep their icon.
+   Where that leaves the picker less than 72px and less than its name, the end of the row goes below. */
 .oh-workbench-toolbar { position: relative; z-index: 12; display: flex; box-sizing: border-box; min-height: 46px; flex: none; align-items: center; gap: 5px; padding: 7px 8px; border-bottom: 1px solid var(--os-border); container: oh-toolbar / inline-size; }
 :is([data-workbench="story"], [data-workbench="drama"]) > .oh-workbench-toolbar { position: sticky; }
 .oh-toolbar-lead { display: flex; flex: none; align-items: center; gap: 4px; }
-.oh-toolbar-picker { display: flex; min-width: 48px; max-width: 300px; flex: 0 1 auto; align-items: center; gap: 7px; }
+.oh-workbench-toolbar:not(.oh-story-workspace-toolbar) { flex-wrap: wrap; }
+.oh-toolbar-picker { display: flex; min-width: 48px; max-width: max-content; flex: 1 1 72px; align-items: center; gap: 7px; }
 .oh-toolbar-picker .oh-select { min-width: 0; max-width: 100%; flex: 0 1 auto; }
+.oh-toolbar-picker .oh-select-label { max-width: 240px; }
 .oh-workbench-toolbar > [role="tablist"] { flex: none; }
 .oh-toolbar-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
 .oh-toolbar-fold { position: relative; }
@@ -68,24 +71,23 @@
   .oh-story-production :is(.oh-story-tasks-trigger, .oh-story-status-pill) { padding-inline: 6px; font-size: 12px; }
 }
 
-/* One pane at a time: the switch floats at the first row's end, so that row keeps clear of it. */
+/* One pane at a time: the switch floats at the first row's end, so that row keeps clear of it. The bridge measures
+   the switch, whose labels are longer in some languages; without its width there is room for the Chinese ones. */
 [data-oh-story-layout="compact"] .oh-game-mobile-switcher { display: flex; grid-column: 1 / -1; }
+[data-oh-story-layout="compact"] .oh-game-mobile-switcher button { flex: none; padding: 0 5px; }
 [data-oh-story-layout="compact"] :is(.oh-story-chat-toggle, .oh-drama-chat-toggle, .oh-game-chat-toggle, .oh-video-chat-toggle, .oh-story-workspace-meta) { display: none; }
 [data-oh-story-layout="compact"] .oh-drama-workspace-views { display: none; }
-[data-oh-story-layout="compact"] .oh-toolbar-actions { margin-right: 112px; }
-@container oh-toolbar (width > 540px) {
-  /* Drama's switch holds 文稿 too. */
-  [data-oh-story-layout="compact"] .oh-game-mobile-switcher[data-panes="3"] ~ .oh-drama-workspace-toolbar .oh-toolbar-actions { margin-right: 164px; }
-}
-@container oh-toolbar (max-width: 540px) {
-  [data-oh-story-layout="compact"] .oh-toolbar-lead:not(.oh-story-workspace-brand) { min-height: 32px; flex: 0 0 100%; }
+[data-oh-story-layout="compact"] .oh-toolbar-actions { margin-right: calc(var(--oh-pane-switch-width, 154px) + 8px); }
+@container oh-toolbar (max-width: 640px) {
+  [data-oh-story-layout="compact"] .oh-toolbar-lead:not(.oh-story-workspace-brand) { box-sizing: border-box; min-height: 32px; flex: 0 0 100%; padding-right: calc(var(--oh-pane-switch-width, 154px) + 8px); }
   [data-oh-story-layout="compact"] .oh-toolbar-lead:not(.oh-story-workspace-brand) ~ .oh-toolbar-actions { margin-right: 0; }
-  [data-oh-story-layout="compact"] .oh-toolbar-picker { flex: 1 1 48px; }
   /* Without a project there is nothing to put on a second row. */
-  [data-oh-story-layout="compact"] .oh-drama-workspace-brand:has(+ .oh-toolbar-actions) { flex: none; }
-  [data-oh-story-layout="compact"] .oh-drama-workspace-brand:has(+ .oh-toolbar-actions) + .oh-toolbar-actions { margin-right: 112px; }
+  [data-oh-story-layout="compact"] .oh-drama-workspace-brand:has(+ .oh-toolbar-actions) { flex: none; padding-right: 0; }
+  [data-oh-story-layout="compact"] .oh-drama-workspace-brand:has(+ .oh-toolbar-actions) + .oh-toolbar-actions { margin-right: calc(var(--oh-pane-switch-width, 154px) + 8px); }
 }
-[data-oh-story-layout="compact"] .oh-workbench-toolbar:not(.oh-story-workspace-toolbar) { flex-wrap: wrap; }
+/* A phone's width leaves the workbench's name less than it needs in some languages; the settings stay in view. */
+[data-oh-story-layout="compact"] :is(.oh-toolbar-lead, .oh-toolbar-lead .oh-workbench-switcher, .oh-toolbar-lead .oh-workbench-switcher-trigger) { min-width: 0; flex-shrink: 1; }
+[data-oh-story-layout="compact"] .oh-toolbar-lead .oh-workbench-switcher-trigger > span { overflow: hidden; text-overflow: ellipsis; line-height: normal; }
 
 /* DSH's small ghost button, with the session panel toggle's pressed fill. */
 .oh-workbench-header-toggle { display: inline-flex; box-sizing: border-box; height: 28px; flex: none; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; border: 0; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; font: 12px/18px var(--dsw-font-family); white-space: nowrap; }
