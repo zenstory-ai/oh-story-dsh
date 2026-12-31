@@ -7,6 +7,7 @@ import { useClientRuntime } from "./client-runtime.js";
 import { CreativeWorkbench } from "./creative-workbench.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
 import { sessionLastOpened } from "./last-opened.js";
+import { keepUnsavedSetting } from "./media-setting-editor.js";
 import { productionQueueFromInbox } from "./production-runtime.js";
 import { useWorkbenchOpen } from "./use-workbench-open.js";
 import { useWorkspace } from "./use-workspace.js";
@@ -14,7 +15,7 @@ import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
 import { useWorkbenchLayout, useWorkbenchSeat } from "./workbench-layout.js";
 import { useWorkbenchMemoryCache, type WorkbenchSlotProps } from "./workbench-memory.js";
 import { useBlankSessionChat } from "./workbench-panes.js";
-import { workbenchPreferenceStorage } from "./workbench-presence.js";
+import { workbenchPreferenceStorage, type WorkbenchPreference } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 
 const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
@@ -103,17 +104,21 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     });
   }, [agentWorking, creativeProject, heroWelcome, onDraftCleared, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { heroWelcome.delete(sessionId); }, [heroWelcome, sessionId]);
+  const { marker, target } = useWorkbenchSeat(sessionId);
+  /** Closing takes 制作详情 off the page, which may hold a key that was typed and not saved. */
+  const change = useCallback((preference: WorkbenchPreference): void => {
+    if (preference !== "closed" || !keepUnsavedSetting(target ?? null)) choose(preference);
+  }, [choose, target]);
   const { workbenchToggle } = runtime;
   useLayoutEffect(() => {
     // Without creative work there is nothing to open, unless the workspace could not be read. A
     // Session that cannot have a workbench explains itself inside it; any other failure is retried
     // from the button.
     workbenchToggle.set(sessionId, open || creativeProject || error !== undefined
-      ? { open, unread: workspace === undefined && error !== undefined && error.unavailable === undefined, busy: workspaceLoading, retry: reload, choose }
+      ? { open, unread: workspace === undefined && error !== undefined && error.unavailable === undefined, busy: workspaceLoading, retry: reload, choose: change }
       : undefined);
-  }, [choose, creativeProject, error, open, reload, sessionId, workbenchToggle, workspace, workspaceLoading]);
+  }, [change, creativeProject, error, open, reload, sessionId, workbenchToggle, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { workbenchToggle.delete(sessionId); }, [sessionId, workbenchToggle]);
-  const { marker, target } = useWorkbenchSeat(sessionId);
   const layout = useWorkbenchLayout({ target, open, workbench, workspace, opening: workspace === undefined && error === undefined, activities: agentWrites.activities, columns: runtime.columns, useStore, actions });
   useBlankSessionChat({ blank: sessionBlank, unseen: firstVisit && lastOpened === undefined, open, seated: target !== undefined, columns: runtime.columns, focusChat: focusProductionChat, actions });
   return <>
@@ -137,7 +142,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       workspaceLoading={workspaceLoading}
       reload={reload}
       open={open}
-      onOpenChange={choose}
+      onOpenChange={change}
       layout={layout}
       creativeProject={creativeProject}
       sendProductionPrompt={sendProductionPrompt}

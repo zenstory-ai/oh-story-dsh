@@ -95,12 +95,17 @@ const PLAIN_TITLE = new RegExp(`^[ \\t\u3000]*(?:第[ \\t]*[0-9０-９${NUMERAL}
  * chapter keeps its length when it becomes a `.md`.
  */
 export function countWords(text: string, path: string): number {
+  return Array.from(countedText(text, path).replace(/[\s\u0085]/gu, "")).length;
+}
+
+/** What `countWords` counts: the text without YAML front matter and the title line. */
+export function countedText(text: string, path: string): string {
   let body = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
   const front = /^---\n([\s\S]*?)\n(?:---|\.\.\.)(?:\n|$)/u.exec(body);
   if (front !== null && /^[A-Za-z_\u3400-\u9FFF][^:\n]{0,80}:/mu.test(front[1]!)) body = body.slice(front[0].length);
   body = body.replace(/^(?:[ \t\u3000]*\n)*/u, "").replace(/^[ \t]{0,3}#{1,6}[ \t]+\S.*/u, "");
   if (/\.txt$/iu.test(path)) body = body.replace(PLAIN_TITLE, "");
-  return Array.from(body.replace(/[\s\u0085]/gu, "")).length;
+  return body;
 }
 
 /** The part of a novel path inside its book: `正文/第1章.md` of `青云志/正文/第1章.md`. */

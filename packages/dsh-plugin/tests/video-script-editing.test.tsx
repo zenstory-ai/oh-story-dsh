@@ -168,12 +168,13 @@ describe("改稿 in a timeline.json project", () => {
   // The text box ends where the notice begins, 48px higher than before.
   it.each([
     ["shows the last line again in a text box that gives the notice room", 740, 140],
+    ["shows a new last line that already stood a little below the edge", 755, 155],
     ["leaves a text box alone whose line is still in view", 600, 100],
     ["leaves a text box alone whose line had been scrolled away", 900, 100]
   ])("%s", (_name, lineEnd, scrolled) => {
     const buffer: GameDocumentBuffer = { content: "我写的", saved: "原来的", version: "1", source: "human" };
     const draw = (now: GameDocumentBuffer): void => { act(() => { root.render(<section>
-      <textarea defaultValue="我写的" />
+      <textarea defaultValue="我写的" style={{ lineHeight: "20px" }} />
       <StudioNotices title="策划案" buffer={now} onResolve={vi.fn()} onUndo={vi.fn()} />
     </section>); }); };
     draw(buffer);

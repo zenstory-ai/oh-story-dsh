@@ -20,11 +20,13 @@ export function StudioNotices(props: Parameters<typeof ConflictNotice>[0]) {
     const down = textHeight(box, box.selectionEnd);
     const below = down - box.scrollTop - box.clientHeight;
     const margin = Number.parseFloat(getComputedStyle(box).paddingBottom) || 0;
-    // Further down than the room the box gave up: the creator had scrolled away from the line.
-    if (below > margin && below <= margin + height) box.scrollTop += below;
+    // Further down than the room the box gave up: the creator had scrolled away from the line. A new last line
+    // may have stood a little below the edge already.
+    const line = Number.parseFloat(getComputedStyle(box).lineHeight) || 0;
+    if (below > margin && below <= margin + height + line) box.scrollTop += below;
     const edges = box.getBoundingClientRect();
-    const line = Math.min(edges.bottom, edges.top + down - box.scrollTop);
-    if (line > top && edges.top < bottom) page.scrollTop += line - top + 16;
+    const end = Math.min(edges.bottom, edges.top + down - box.scrollTop);
+    if (end > top && edges.top < bottom) page.scrollTop += end - top + 16;
   }, [asking, error]);
   return <div ref={notices} className="oh-game-document-notices">
     {error !== undefined && <div className="oh-story-error" role="alert">{text(error)}</div>}

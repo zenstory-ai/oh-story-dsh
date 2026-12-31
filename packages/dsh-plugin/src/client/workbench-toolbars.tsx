@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { countWords } from "../manuscript.js";
+import { countedText, countWords } from "../manuscript.js";
 import { episodeLabels } from "./drama-production.js";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
 import { useI18n } from "./i18n.js";
@@ -19,7 +19,7 @@ function StoryWords({ manuscript, path = "", book: counted }: { readonly manuscr
   const { language, t, plural } = useI18n();
   const words = useMemo(() => manuscript === undefined ? undefined : countWords(manuscript, path), [manuscript, path]);
   // The one count is of characters, as in the Skills. Who writes in English thinks in words.
-  const english = useMemo(() => manuscript?.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/gu)?.length ?? 0, [manuscript]);
+  const english = useMemo(() => manuscript === undefined ? 0 : countedText(manuscript, path).match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/gu)?.length ?? 0, [manuscript, path]);
   // A total of chapters none of which could be read would be 0, as if the book had been emptied.
   const book = counted === undefined || counted.unread === counted.chapters ? undefined : counted;
   if (words === undefined && book === undefined) return null;

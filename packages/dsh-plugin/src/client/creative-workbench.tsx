@@ -227,7 +227,7 @@ export function CreativeWorkbench({
 
   /** These steps close 制作详情, which may hold a key that was typed and not saved. */
   const keepsSetting = (): boolean => keepUnsavedSetting(surfaceRef.current);
-  const collapse = (): void => { if (!keepsSetting()) onOpenChange("closed"); };
+  const collapse = (): void => { onOpenChange("closed"); };
   const openSettings = (): void => { setSettingsOpen(true); };
   const changeWorkbenchModes = (modes: readonly WorkbenchMode[]): void => {
     runtime.workbenchModes.set(cwd, modes);
