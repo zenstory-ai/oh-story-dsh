@@ -719,7 +719,14 @@ describe("video-recap bundled provider", () => {
       // Redoing edited lines must not record, and charge for, the lines that did not change.
       expect(skill?.content).not.toContain("tts.py again with its earlier arguments");
       expect(skill?.content).toContain("Copy only those rows, id included, into work/tmp/revoice.json");
-      expect(skill?.content).toContain("--measure-only --update-timeline --sync-subtitles in the shell, which records nothing");
+      expect(skill?.content).toContain("--measure-only --update-timeline in the shell, which records nothing");
+      // --sync-subtitles would join the clause cues plan.py cut, on every line of the film.
+      expect(skill?.content).toContain("With a recap section, plan.py build (with its --probe) then lays out picture and subtitles again");
+      expect(skill?.content).toContain("plan.py voice and build do not notice an edited line that still has its old recording");
+      expect(skill?.content).toContain("So before every plan.py build, whatever it is for, look for lines, other than those just voiced, whose text differs from the subtitles in their time span");
+      expect(skill?.content).toContain("the same in both places");
+      expect(skill?.content).toContain("Give a row without an id n<its position from 1> in the timeline");
+      expect(skill?.content).toContain("a fresh take of them needs a new --cache-dir");
       expect(skill?.content).toContain("first tell the user how many lines that is and wait for consent");
     }
   });

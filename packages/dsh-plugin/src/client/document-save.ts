@@ -36,16 +36,16 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
       });
     };
     const url = endpoint("file", sessionId, path);
-    const post = async (guard: { readonly baseVersion: string } | { readonly create: true }): Promise<FilePayload> => json<FilePayload>(await fetch(url, {
+    const post = async (content: string, guard: { readonly baseVersion: string } | { readonly create: true }): Promise<FilePayload> => json<FilePayload>(await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: submitted.content, ...guard })
+      body: JSON.stringify({ content, ...guard })
     }));
     change((buffer) => ({ ...buffer, saving: true, error: undefined }));
     try {
       let file: FilePayload;
       try {
-        file = await post(create ? { create: true } : { baseVersion: submitted.version });
+        file = await post(submitted.content, create ? { create: true } : { baseVersion: submitted.version });
       } catch (reason) {
         if (!isRouteError(reason, "stale-version")) throw reason;
         const theirs = await json<FilePayload>(await fetch(url));
@@ -55,20 +55,15 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
           if (create) reload();
           return undefined;
         }
-        // The same text under a new version, so there is nothing to ask.
-        file = await post({ baseVersion: theirs.version });
+        // The same text under a new version, or one the draft's lines went into, so there is nothing to ask.
+        file = await post(beside.content, { baseVersion: theirs.version });
       }
       rememberEditorPosition();
       change((latest) => {
         if (latest.source !== "human" || latest.saving !== true) return latest;
-        const unchanged = latest.content === submitted.content;
-        return {
-          content: unchanged ? file.content : latest.content,
-          saved: file.content,
-          source: unchanged ? "disk" : "human",
-          version: file.version,
-          saving: false
-        };
+        if (latest.content === submitted.content) return { content: file.content, saved: file.content, source: "disk", version: file.version, saving: false };
+        // What was typed meanwhile started from the submitted text.
+        return { ...draftOverDisk({ ...latest, saved: submitted.content }, file), saving: false, settled: undefined };
       });
       if (savedNoticeTimer.current !== undefined) globalThis.clearTimeout(savedNoticeTimer.current);
       setSavedPathNotice(path);
@@ -76,7 +71,7 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
         setSavedPathNotice((current) => current === path ? undefined : current);
       }, 1800);
       reload();
-      return submitted.content;
+      return file.content;
     } catch (reason) {
       if (isRouteError(reason, "not-found")) {
         change((buffer) => ({ ...buffer, saving: false, missing: true, conflict: undefined }));

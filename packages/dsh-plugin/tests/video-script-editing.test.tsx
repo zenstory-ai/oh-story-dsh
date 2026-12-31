@@ -2,9 +2,10 @@
 import { act, createRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { draftOverDisk } from "../src/client/document-conflict.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import type { GameDocumentBuffer } from "../src/client/game-workspace-types.js";
-import { editTimelineLine } from "../src/client/video-documents.js";
+import { editTimelineLine } from "../src/client/timeline-lines.js";
 import { VideoStudio, type VideoProject, type VideoStudioProps } from "../src/client/video-studio.js";
 import { videoRevoicePrompt } from "../src/client/video-workspace-model.js";
 import { summarizeVideoProject } from "../src/video-project.js";
@@ -56,6 +57,7 @@ const type = (box: HTMLTextAreaElement, text: string): void => {
 describe("改稿 in a timeline.json project", () => {
   const onContinueInChat = vi.fn();
   let draft = "";
+  let change: (update: (buffer: GameDocumentBuffer) => GameDocumentBuffer) => void = () => undefined;
   /** The studio with the workbench's editor around it. */
   function Page({ project, over }: { readonly project: VideoProject; readonly over: Partial<VideoStudioProps> }) {
     const [tab, setTab] = useState<"preview" | "canvas" | "docs">("preview");
@@ -63,6 +65,7 @@ describe("改稿 in a timeline.json project", () => {
     const [selected, setSelected] = useState<string>();
     const [buffer, setBuffer] = useState<GameDocumentBuffer>({ content: SAVED, saved: SAVED, version: String(SAVED.length), source: "disk" });
     draft = buffer.content;
+    change = setBuffer;
     const editor: GameDocumentEditor = {
       selected, mode, buffers: { [TIMELINE]: buffer }, textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
       onSelect: setSelected, onMode: setMode, onEdit: (_path, content) => { setBuffer({ ...buffer, content, source: "human" }); },
@@ -100,6 +103,53 @@ describe("改稿 in a timeline.json project", () => {
     press("预览");
     expect(host.querySelector('.oh-video-script-panel [data-segment-id="n2"]')?.textContent).toContain("配音还是旧的");
     expect(host.querySelector('.oh-video-script-panel [data-segment-id="n1"]')?.textContent).not.toContain("配音还是旧的");
+  });
+
+  it("empties a line that has a reading of its own, and brings the reading back with new words", () => {
+    show(projectWith(SAVED));
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
+    const box = document.activeElement as HTMLTextAreaElement;
+    type(box, "");
+    expect(box.value).toBe("");
+    type(box, "半辈子");
+    expect(draft).toBe(SAVED.replace('"text": "一修，就是30年",', '"text": "半辈子",'));
+    type(box, "");
+    press("保存");
+    expect(box.value).toBe("");
+    // Saved without words of its own, the line shows its reading; that can be emptied as well.
+    const spoken = '{"audio":{"narration":[{"at":0,"text":"","spoken_text":"三十年"}]}}';
+    const emptied = editTimelineLine(spoken, 0, "", spoken)!;
+    expect(JSON.parse(emptied).audio.narration[0]).toEqual({ at: 0, text: "", spoken_text: "" });
+    expect(editTimelineLine(emptied, 0, "三十年", spoken)).toBe(spoken);
+  });
+
+  it("leaves the cursor in its line when the AI adds one in front", () => {
+    show(projectWith(SAVED));
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
+    const box = document.activeElement as HTMLTextAreaElement;
+    type(box, "一修，就是半");
+    const disk = document3("一修，就是30年");
+    disk.audio.narration.unshift({ id: "n0", at: 0, file: "media/vo/n0.wav", text: "新开头", duration: 1, gain: 1 });
+    act(() => { change((buffer) => draftOverDisk(buffer, { content: JSON.stringify(disk), version: "2" })); });
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("一修，就是半");
+    expect(box.getAttribute("aria-label")).toBe("第 3 段解说");
+    // 保存 and 讨论 go by the same box.
+    expect([...host.querySelectorAll("[data-document]")]).toEqual([box]);
+    type(box, "一修，就是半辈子");
+    expect((JSON.parse(draft) as typeof disk).audio.narration.map((line) => line.text)).toEqual(["新开头", "里面，留着一个人的声音。", "一修，就是半辈子"]);
+  });
+
+  it("changes the same line in the plan of a long film, and nothing else there", () => {
+    const film = (text: string, spoken: string, first = "开头") => JSON.stringify({
+      recap: { items: [{ id: "n1", type: "narr", text: "开头" }, { id: "n2", type: "orig", text: "原声" }, { id: "n2", type: "narr", text, spoken_text: spoken, shots: [[1.50, 2]] }] },
+      audio: { narration: [{ id: "n1", at: 0, text: first }, { id: "n2", at: 3, text, spoken_text: spoken }] }
+    }, null, 1);
+    const saved = film("30年", "三十年").replace("1.5,", "1.50,");
+    const edited = editTimelineLine(saved, 1, "半辈子", saved)!;
+    expect(edited).toBe(film("半辈子", "三十年").replace("1.5,", "1.50,"));
+    expect(editTimelineLine(edited, 1, "30年", saved)).toBe(saved);
+    expect(editTimelineLine(film("同", "同"), 1, "改", film("同", "同"))).toBe(film("改", "改"));
   });
 
   it("keeps the JSON one press away", () => {
