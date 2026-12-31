@@ -1,4 +1,5 @@
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
+import type { IJobs } from "@deepseek-ai/dsh-api-job-controller/client";
 import type {} from "@deepseek-ai/dsh-api-remote-access/client";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
@@ -10,6 +11,7 @@ import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
+import type { ToolCallViewProps } from "@deepseek-ai/dsh-client-ui-tool/client";
 import type { PropsRenderSlots, PropsRuntime, PropsStore } from "@deepseek-ai/dsh-client-ui-slots";
 import { Component, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type UIEvent } from "react";
 import { createPortal } from "react-dom";
@@ -58,6 +60,7 @@ import {
 } from "./drama-production.js";
 import { DramaProductionView } from "./drama-production-view.js";
 import type { CanvasViewport } from "./canvas-viewport.js";
+import { childWorking, isLiveRun, useLiveRefresh, useMediaRuns, type MediaRun } from "./background-work.js";
 import { createPendingJob, type
   CanvasPoint,
   mediaTargetFromPath,
@@ -98,7 +101,7 @@ import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { ClientRuntimeContext, createClientRuntime, FileReadOrder, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
-import { ProductionToolView, RoleToolView } from "./tool-cards.js";
+import { MediaRunToolView, ProductionToolView, RoleToolView } from "./tool-cards.js";
 import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
 
 
@@ -486,15 +489,13 @@ function useWorkspace(sessionId: string, live: boolean): {
   }, [sessionId, version]);
   // Writes by Role subagents, background jobs and scripts happen outside this Session's own tool
   // calls, so nothing here settles until the whole run ends (a Role can write for ten minutes).
-  // While the Session runs, re-list the workspace quietly so new files reach the tree.
-  useEffect(() => {
-    if (!live) return;
-    const timer = globalThis.setInterval(() => {
-      if (inFlight.current !== undefined || globalThis.document.visibilityState === "hidden") return;
-      setVersion((value) => value + 1);
-    }, LIVE_WORKSPACE_REFRESH_MS);
-    return () => { globalThis.clearInterval(timer); };
-  }, [live]);
+  // While the Session or its background work runs, re-list the workspace quietly so new files reach
+  // the tree.
+  const refreshLive = useCallback((ended: boolean) => {
+    if (!ended && (inFlight.current !== undefined || globalThis.document.visibilityState === "hidden")) return;
+    setVersion((value) => value + 1);
+  }, []);
+  useLiveRefresh(live, LIVE_WORKSPACE_REFRESH_MS, refreshLive);
   useEffect(() => {
     let lastFocusRefresh = 0;
     const refreshQuietly = (): void => {
@@ -841,6 +842,8 @@ function CreativeWorkbench({
   settledMutationTurn,
   liveTurn,
   sessionRunning,
+  mediaRuns,
+  stopMediaRun,
   productionQueue,
   productionIntents,
   sendProductionPrompt,
@@ -869,6 +872,8 @@ function CreativeWorkbench({
   /** The Session's last Turn while it is open. */
   readonly liveTurn: number | undefined;
   readonly sessionRunning: boolean;
+  readonly mediaRuns: readonly MediaRun[];
+  readonly stopMediaRun: (jobId: string) => Promise<boolean>;
   readonly productionQueue: readonly ProductionQueueEntry[];
   readonly productionIntents: readonly ProductionIntentEntry[];
   readonly workspace: WorkspacePayload | undefined;
@@ -1975,6 +1980,8 @@ function CreativeWorkbench({
         cutListError={cutListError}
         documentError={episodeLoadFailure}
         sessionRunning={sessionRunning}
+        mediaRuns={mediaRuns}
+        onStopMediaRun={stopMediaRun}
         queue={productionQueue}
         section={productionSection}
         selectedId={productionSelectedId}
@@ -2400,7 +2407,10 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     queue ?? inboxRows,
     new Set(pendingSubmissions?.filter((item) => item.placement === "transcript").map((item) => item.requestId))
   ), [queue, inboxRows, pendingSubmissions]);
-  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning);
+  const mediaRuns = useMediaRuns(runtime.jobs, sessionId, useProjection("ohStoryBackground"));
+  const roleWorking = useSessions((sessions) => childWorking(sessions, sessionId));
+  const stopMediaRun = useCallback((jobId: string) => runtime.jobs.stop(sessionId, jobId), [runtime.jobs, sessionId]);
+  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning || roleWorking || mediaRuns.some(isLiveRun));
   const modesStore = runtime.workbenchModes;
   const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(workspace?.cwd, notify), [modesStore, workspace?.cwd]);
   const getModes = useCallback(() => modesStore.get(workspace?.cwd), [modesStore, workspace?.cwd]);
@@ -2665,6 +2675,8 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       settledMutationTurn={settledMutationTurn}
       liveTurn={liveTurn}
       sessionRunning={sessionRunning}
+      mediaRuns={mediaRuns}
+      stopMediaRun={stopMediaRun}
       productionQueue={productionQueue}
       productionIntents={productionIntents}
       workspace={workspace}
@@ -2710,6 +2722,10 @@ export function apply(context: ClientContext, config: ClientConfig): void {
   context.on("connection/reset", () => { reconnect.emit(); });
   const controller = runtime.welcome;
   context.effect(() => controller.connectHost(config.welcomeGuide));
+  context.inject(["jobs"], (child) => {
+    // One Context type serves both sides here, and there `jobs` is the Host's registry.
+    child.effect(() => runtime.jobs.connect(child.jobs as unknown as IJobs));
+  });
   const withRuntime = (node: ReactNode): ReactNode => <ClientRuntimeContext.Provider value={runtime}>
     <ReconnectSignalContext.Provider value={reconnect}>
       <WorkbenchMemoryContext.Provider value={memory}>{node}</WorkbenchMemoryContext.Provider>
@@ -2768,6 +2784,10 @@ export function apply(context: ClientContext, config: ClientConfig): void {
     name: "tool.call.toolview",
     key: "oh_story_role"
   }, RoleToolView));
+  context.slots.inject("tool.call.toolview", () => context.slots.register({
+    name: "tool.call.toolview",
+    key: "oh_story_media_run"
+  }, (props: ToolCallViewProps) => withRuntime(<MediaRunToolView {...props} />)));
   context.slots.inject("tool.call.toolview", () => context.slots.register({
     name: "tool.call.toolview",
     key: OH_STORY_PRODUCTION_TOOL_NAME

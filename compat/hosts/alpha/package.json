@@ -7,6 +7,7 @@
     "@deepseek-ai/cordis": "4.3.1-alpha.1",
     "@deepseek-ai/dsh-agent": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-agent-loop": "0.4.1-alpha.1",
+    "@deepseek-ai/dsh-api-job-controller": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-api-remote-access": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-api-session-controller": "0.4.1-alpha.1",
     "@deepseek-ai/dsh-api-workspace-files": "0.4.1-alpha.1",

@@ -3,8 +3,10 @@ import { PartialArguments } from "@deepseek-ai/dsh-util-values";
 import type { DisclosureRowProps } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ToolCallViewProps } from "@deepseek-ai/dsh-client-ui-tool/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import { ProductionToolView, RoleToolView } from "../src/client/tool-cards.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { BackgroundWork } from "../src/background-work.js";
+import { ClientRuntimeContext, createClientRuntime } from "../src/client/client-runtime.js";
+import { MediaRunToolView, ProductionToolView, RoleToolView } from "../src/client/tool-cards.js";
 
 // DSH's shell provides this module in the browser; its package root has no component in Node.
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
@@ -13,14 +15,25 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
   )
 }));
 
+/** What DSH's standard hooks answer. */
+let work: BackgroundWork | undefined;
+let sessions: object;
+beforeEach(() => {
+  work = { media: [], roles: {} };
+  sessions = { ids: [], byId: {} };
+});
+
 function card(View: typeof RoleToolView, call: Partial<ToolCallViewProps> & { readonly phase: ToolCallViewProps["phase"] }, args: PartialArguments, expanded = false): HTMLElement {
   const props = {
     ...call,
     block: { args, ...call.block },
+    sessionId: "s1",
+    useProjection: (_key: string, select: (value: BackgroundWork | undefined) => unknown = (value) => value) => select(work),
+    useSessions: (select: (state: object) => unknown) => select(sessions),
     useDisclosure: () => ({ expanded, toggle: vi.fn(), setExpanded: vi.fn() })
   } as unknown as ToolCallViewProps;
   const host = document.createElement("div");
-  host.innerHTML = renderToStaticMarkup(<View {...props} />);
+  host.innerHTML = renderToStaticMarkup(<ClientRuntimeContext.Provider value={createClientRuntime()}><View {...props} /></ClientRuntimeContext.Provider>);
   return host.querySelector("section")!;
 }
 const summary = (element: HTMLElement): string => [...element.querySelectorAll("strong, em")].map((node) => node.textContent).join(" | ");
@@ -62,5 +75,60 @@ describe("tool cards", () => {
       expect(summary(card(ProductionToolView, { phase: "start" }, PartialArguments.fromObject({ action, episode: "剧集/EP001" })))).toBe(`剧集/EP001 · ${label} | 执行中`);
     }
     expect(summary(card(ProductionToolView, result(false), PartialArguments.EMPTY))).toBe("已应用");
+  });
+});
+
+/** A settled call as DSH stores it: `meta` is ours, `text` is what the model read. */
+const settled = (text: string, meta?: object) => ({ phase: "result", block: { isError: false, content: [{ type: "text", text }], meta } }) as unknown as { readonly phase: "result" };
+
+describe("cards of work that outlives its call", () => {
+  it("follows a background Role to its real end", () => {
+    const args = PartialArguments.fromObject({ role: "narrative-writer" });
+    const started = settled("The Role is working", { kind: "started", runId: "child", name: "agent-1" });
+    const shown = (): string => summary(card(RoleToolView, started, args));
+    expect(shown()).toBe("narrative-writer | 已在后台启动");
+    expect(card(RoleToolView, started, args).dataset.running).toBe("false");
+    sessions = { ids: ["child"], byId: { child: { running: true } } };
+    expect(shown()).toBe("narrative-writer | 运行中");
+    expect(card(RoleToolView, started, args).dataset.running).toBe("true");
+    sessions = { ids: ["child"], byId: { child: { running: false } } };
+    for (const [outcome, label] of [["finished", "完成"], ["failed", "失败"], ["stopped", "已停止"]] as const) {
+      work = { media: [], roles: { child: outcome, other: "finished" } };
+      expect(shown()).toBe(`narrative-writer | ${label}`);
+    }
+    expect(card(RoleToolView, started, args, true).textContent).toContain("结果会作为新消息发到对话里");
+    // A Role the call waited for ended with it, whatever the lists say.
+    expect(summary(card(RoleToolView, settled("写好了", { kind: "finished", runId: "child" }), args))).toBe("narrative-writer | 完成");
+  });
+
+  it("follows a background media run to its real end", () => {
+    const args = PartialArguments.fromObject({ script: "short-drama-produce/production_tool.py", args: ["run"] });
+    const started = settled("started background job j1.", { kind: "background", jobId: "j1", label: "production_tool.py run", alreadyRunning: false });
+    const shown = (): string => summary(card(MediaRunToolView, started, args));
+    expect(shown()).toBe("短剧画面与音乐 | 已在后台启动");
+    const run = { jobId: "j1", label: "production_tool.py run" };
+    work = { media: [run], roles: {} };
+    expect(shown()).toBe("短剧画面与音乐 | 运行中");
+    for (const [outcome, label] of [["finished", "完成"], ["failed", "失败（可能已计费）"], ["stopped", "已停止（可能已计费）"], ["interrupted", "已中断（可能已计费）"]] as const) {
+      work = { media: [{ ...run, outcome }], roles: {} };
+      expect(shown()).toBe(`短剧画面与音乐 | ${label}`);
+    }
+    expect(card(MediaRunToolView, started, args, true).textContent).toContain("停止对话不会停止它");
+  });
+
+  it("reads how a run the call waited for ended, also from calls recorded before there was any meta", () => {
+    const args = PartialArguments.fromObject({ script: "video-recap/tts.py" });
+    for (const [text, meta, label] of [
+      ["", { kind: "foreground", exitCode: 0, signal: null }, "完成"],
+      ["", { kind: "foreground", exitCode: 2, signal: null }, "失败（可能已计费）"],
+      ["", { kind: "foreground", exitCode: null, signal: "SIGTERM" }, "已停止（可能已计费）"],
+      ["video-recap/tts.py exited with 0.\nstdout:", undefined, "完成"],
+      ["video-recap/tts.py exited with 1.\nstderr:", undefined, "失败（可能已计费）"],
+      ["video-recap/tts.py exited with signal SIGKILL.", undefined, "已停止（可能已计费）"],
+      ["", undefined, "完成"]
+    ] as const) expect(summary(card(MediaRunToolView, settled(text, meta), args))).toBe(`配音 | ${label}`);
+    const refused = { phase: "result", block: { isError: true, content: [], error: { name: "Error", code: "OH_STORY_MEDIA_NOT_STARTED" } } } as unknown as { readonly phase: "result" };
+    expect(summary(card(MediaRunToolView, refused, args))).toBe("配音 | 失败");
+    expect(summary(card(MediaRunToolView, { phase: "start" }, args))).toBe("配音 | 运行中");
   });
 });
