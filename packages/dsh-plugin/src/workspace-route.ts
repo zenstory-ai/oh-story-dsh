@@ -6,7 +6,7 @@ import { extname, isAbsolute, relative } from "node:path";
 import { Readable } from "node:stream";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
-import { FsError, type FileSystem, type FsInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
+import { FsError, type FileSystem, type FsDirEntry, type FsInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
 import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
 import type {} from "@deepseek-ai/dsh-host-webserver";
 import type { SandboxPolicyService } from "@deepseek-ai/dsh-sandbox-policy";
@@ -31,6 +31,7 @@ import {
   SHORT_STORY_FILES,
   SKIPPED_SCAN_DIRECTORIES,
   STORY_DIRECTORIES,
+  unprovenDramaProject,
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
@@ -828,6 +829,11 @@ async function creativeTarget(realm: WorkspaceRealm, path: string, kind: "text" 
   if (!realm.fs.contains(realm.root, creativeRoot) || !realm.fs.contains(creativeRoot, target)) {
     throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径离开了创作工作台目录。");
   }
+  // The listing leaves out 我的小说/设定集/, so its files are not open to a request either.
+  const folder = unprovenDramaProject(path);
+  if (folder !== undefined && !isDramaProject(await realm.fs.listDir(await realm.fs.resolve(folder, resolveOpts), signal).catch(() => []))) {
+    throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径不在创作工作台中。");
+  }
   return target;
 }
 
@@ -866,8 +872,7 @@ async function readVersionedFile(fs: FileSystem, target: FsTarget, maxBytes: num
   throw new WorkspaceHttpError(409, "file-busy", "文件正在被修改，请重试。");
 }
 
-async function isNovelBookDirectory(realm: WorkspaceRealm, bookTarget: FsTarget, signal?: AbortSignal): Promise<boolean> {
-  const entries = await realm.fs.listDir(bookTarget, signal).catch(() => []);
+async function isNovelBook(realm: WorkspaceRealm, entries: readonly FsDirEntry[], signal?: AbortSignal): Promise<boolean> {
   const dirs = new Set(entries.filter((entry) => entry.type === "directory").map((entry) => entry.name));
   const files = new Set(entries.filter((entry) => entry.type === "file").map((entry) => entry.name));
   if (dirs.has("正文") || dirs.has("追踪") || dirs.has("大纲") || files.has("正文.md")) return true;
@@ -883,8 +888,7 @@ async function isNovelBookDirectory(realm: WorkspaceRealm, bookTarget: FsTarget,
 }
 
 /** A folder with upstream's settings file, or with episodes when the project was started without one. */
-async function isDramaProjectDirectory(realm: WorkspaceRealm, target: FsTarget, signal?: AbortSignal): Promise<boolean> {
-  const entries = await realm.fs.listDir(target, signal).catch(() => []);
+function isDramaProject(entries: readonly FsDirEntry[]): boolean {
   return entries.some((entry) => entry.type === "file" ? entry.name === DRAMA_PROJECT_FILE : entry.type === "directory" && entry.name === "剧集");
 }
 
@@ -953,7 +957,7 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
     }
   }
   const rootEntries = await realm.fs.listDir(realm.root, signal).catch(() => []);
-  const dramaRoots: typeof rootEntries[number][] = [];
+  const dramaRoots: { readonly folder: FsDirEntry; readonly entries: readonly FsDirEntry[] }[] = [];
   for (const entry of rootEntries) {
     if (truncated) break;
     if (entry.name.startsWith(".") || SKIPPED_SCAN_DIRECTORIES.has(entry.name) || !realm.fs.contains(realm.root, entry.target)) continue;
@@ -962,10 +966,10 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
       const version = entry.version ?? info?.version;
       if (version !== undefined) pushFile({ path: entry.name, bytes: entry.size ?? info?.size ?? 0, version, kind: "text" });
     } else if (entry.type === "directory" && !creativeDirSet.has(entry.name)) {
-      if (bookRoots.has(entry.name) || await isNovelBookDirectory(realm, entry.target, signal)) {
-        bookRoots.add(entry.name);
-      }
-      if (isDramaProjectFolder(entry.name) && await isDramaProjectDirectory(realm, entry.target, signal)) dramaRoots.push(entry);
+      // Read once for both questions: an ordinary folder beside the work can hold thousands of files.
+      const entries = await realm.fs.listDir(entry.target, signal).catch(() => []);
+      if (await isNovelBook(realm, entries, signal)) bookRoots.add(entry.name);
+      if (isDramaProjectFolder(entry.name) && isDramaProject(entries)) dramaRoots.push({ folder: entry, entries });
     }
   }
 
@@ -1002,13 +1006,13 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
   }
 
   const dramaDirSet = new Set<string>(DRAMA_DIRECTORIES);
-  for (const project of dramaRoots) {
+  for (const { folder, entries } of dramaRoots) {
     if (truncated) break;
-    await pushTextFile(`${project.name}/${DRAMA_PROJECT_FILE}`);
-    for (const entry of await realm.fs.listDir(project.target, signal).catch(() => [])) {
+    await pushTextFile(`${folder.name}/${DRAMA_PROJECT_FILE}`);
+    for (const entry of entries) {
       if (truncated) break;
-      if (entry.type === "directory" && dramaDirSet.has(entry.name) && realm.fs.contains(project.target, entry.target)) {
-        await walk(`${project.name}/${entry.name}`, entry.target, 2);
+      if (entry.type === "directory" && dramaDirSet.has(entry.name) && realm.fs.contains(folder.target, entry.target)) {
+        await walk(`${folder.name}/${entry.name}`, entry.target, 2);
       }
     }
   }

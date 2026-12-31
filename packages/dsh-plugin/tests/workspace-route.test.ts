@@ -599,16 +599,22 @@ describe("workspace route security, media, scanning, and preflight", () => {
     await put("第二部/剧集/EP001/剧本.md");
     // A folder that only shares a common name is not a project.
     await put("普通资料/输入/a.md");
+    await put("我的小说/正文/第001章.md");
+    await put("我的小说/设定集/人物.md");
+    await put("第二部/项目开发/大纲.md");
     await put("合集/更深/剧集/EP001/剧本.md");
     await symlink(join(outside), join(root, "替嫁夜", "设定集"));
     await writeFile(join(outside, "secret.md"), "secret");
 
-    const harness = createHarness(root, makeLocalFs(root));
+    const fs = makeLocalFs(root);
+    const harness = createHarness(root, fs);
     const payload = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    // An ordinary folder may hold thousands of files, and this request runs again on every refresh.
+    expect(vi.mocked(fs.listDir).mock.calls.filter(([target]) => target.displayPath === join(root, "普通资料"))).toHaveLength(1);
     expect(payload.files.map((file) => file.path).sort()).toEqual([
       "short-drama.json", "剧集/EP001/剧本.md",
       "替嫁夜/short-drama.json", "替嫁夜/剧集/EP001/剧本.md", "替嫁夜/剧集/EP001/制作成果/SHOT-1/a.png", "替嫁夜/交付/甲方版.pdf", "替嫁夜/交付/甲方版.docx",
-      "第二部/剧集/EP001/剧本.md"
+      "第二部/剧集/EP001/剧本.md", "第二部/项目开发/大纲.md", "我的小说/正文/第001章.md"
     ].sort());
     expect(payload.files.find((file) => file.path.endsWith(".pdf"))).toMatchObject({ kind: "media", mimeType: "application/pdf" });
     expect(payload.metadataErrors).toEqual(["替嫁夜/short-drama.json 不是有效的 JSON。"]);
@@ -616,10 +622,13 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const read = async (route: "file" | "media", path: string) => (await harness.invokeApi("GET", `/api/oh-story/${route}?sessionId=sess-1&path=${encodeURIComponent(path)}`)).status;
     expect(await read("file", "替嫁夜/剧集/EP001/剧本.md")).toBe(200);
     expect(await read("file", "替嫁夜/short-drama.json")).toBe(200);
+    expect(await read("file", "第二部/项目开发/大纲.md")).toBe(200);
     expect(await read("media", "替嫁夜/剧集/EP001/制作成果/SHOT-1/a.png")).toBe(200);
     for (const path of [
       "替嫁夜/备忘.md", "替嫁夜/.short-drama/state.json", "替嫁夜/设定集/secret.md", "替嫁夜/剧集/../备忘.md", "node_modules/剧集/EP001/剧本.md",
-      ".hidden/剧集/EP001/剧本.md", "合集/更深/剧集/EP001/剧本.md", "../剧集/EP001/剧本.md"
+      ".hidden/剧集/EP001/剧本.md", "合集/更深/剧集/EP001/剧本.md", "../剧集/EP001/剧本.md",
+      // Not listed either: nothing says that these folders hold a short drama.
+      "普通资料/输入/a.md", "我的小说/设定集/人物.md", "没有这个/设定集/人物.md"
     ]) expect(await read("file", path), path).toBe(403);
     // DSH's viewer reads a delivery itself.
     expect(await read("media", "替嫁夜/交付/甲方版.pdf")).toBe(415);

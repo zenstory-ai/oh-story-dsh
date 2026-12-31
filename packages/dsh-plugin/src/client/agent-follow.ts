@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { DocumentBuffers } from "./document-buffers.js";
 import {
   creativeRelativePath,
+  dramaProjectFolders,
   fileMutations,
   latestSettledMutation,
   latestSettledMutationTurn,
@@ -19,6 +20,7 @@ import {
 } from "./file-activity.js";
 import { isHumanDraft } from "./game-workspace-types.js";
 import { useStableCallback } from "./use-stable-callback.js";
+import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchActions, WorkbenchSlotProps, WorkbenchStore } from "./workbench-memory.js";
 
 /** What the Session's Chat says about the Agent's file writes. */
@@ -51,16 +53,17 @@ export function useAgentWrites(useChat: WorkbenchSlotProps["useChat"], sessionRu
 }
 
 /** The writes that land in this workspace's creative files. */
-export function useAgentActivity({ activities, settledMutation }: AgentWrites, cwd: string | undefined) {
+export function useAgentActivity({ activities, settledMutation }: AgentWrites, { cwd, files }: Partial<Pick<WorkspacePayload, "cwd" | "files">> = {}) {
+  const projects = useMemo(() => dramaProjectFolders(files), [files]);
   const normalizedActivities = useMemo(() => activities.flatMap((activity) => {
-    const path = creativeRelativePath(activity.path, cwd);
+    const path = creativeRelativePath(activity.path, cwd, projects);
     return path === undefined ? [] : [{ activity, path }];
-  }), [activities, cwd]);
+  }), [activities, cwd, projects]);
   const primaryActivity = normalizedActivities.at(-1);
   const activityPaths = useMemo(() => new Set(normalizedActivities.map((value) => value.path)), [normalizedActivities]);
   const settledPath = settledMutation === undefined
     ? undefined
-    : creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd);
+    : creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd, projects);
   return { normalizedActivities, activityPaths, settledPath, activity: primaryActivity?.activity, activityPath: primaryActivity?.path };
 }
 
@@ -144,7 +147,7 @@ export function useAgentFollow({ writes, agent, paused, documents, cwd, workbenc
   readonly actions: WorkbenchActions;
 }): void {
   const { runningCalls, settledMutation, settledMutationTurn, liveTurn } = writes;
-  const { normalizedActivities, activity, activityPath } = agent;
+  const { normalizedActivities, activity, activityPath, settledPath } = agent;
   const { buffersRef, setBuffers } = documents;
   const gameTab = useStore((memory) => memory.gameTab);
   const videoTab = useStore((memory) => memory.videoTab);
@@ -239,14 +242,13 @@ export function useAgentFollow({ writes, agent, paused, documents, cwd, workbenc
       actions.setSettledMutation(settledMutation);
       return;
     }
-    // The signal carries an absolute path, so creativeRelativePath cannot resolve it until the
+    // The signal carries an absolute path, so settledPath stays undefined until the
     // workspace (and its cwd) has loaded. Consuming the signal first would burn it: the effect
     // re-runs when cwd arrives, but the guard above then short-circuits and the agent's file is
     // never selected. Wait for cwd instead of dropping the follow.
     if (cwd === undefined) return;
     actions.setSettledMutation(settledMutation);
-    const path = creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd);
-    if (path !== undefined && lastFollowed.current !== `${String(settledMutationTurn)}\0${path}`) followAgentPath(path, settledMutationTurn);
+    if (settledPath !== undefined && lastFollowed.current !== `${String(settledMutationTurn)}\0${settledPath}`) followAgentPath(settledPath, settledMutationTurn);
     reload();
-  }, [actions, consumedSettledMutation, cwd, followAgentPath, reload, settledMutation, settledMutationTurn]);
+  }, [actions, consumedSettledMutation, cwd, followAgentPath, reload, settledMutation, settledMutationTurn, settledPath]);
 }

@@ -3,7 +3,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { creativeRootDirectory, dramaPath, isCreativeRootPath } from "../src/creative-paths.js";
 import { episodeDirectoryForPath, episodeDocumentToReveal, episodeLabels } from "../src/client/drama-production.js";
-import { creativeRelativePath, fileActivityLabel, initialWorkbenchMode, preferredWorkbenchFile, workbenchModeForPath } from "../src/client/file-activity.js";
+import { creativeRelativePath, dramaProjectFolders, fileActivityLabel, initialWorkbenchMode, preferredWorkbenchFile, workbenchModeForPath } from "../src/client/file-activity.js";
 import { intentEpisode } from "../src/client/production-intents.js";
 import { mediaBelongsToEpisode } from "../src/client/production-runtime.js";
 import { creativeWorkbenchKey } from "../src/client/workbench-presence.js";
@@ -38,6 +38,10 @@ describe("the paths of a short-drama project in a folder of the workspace", () =
     expect(preferredWorkbenchFile([...nested, { path: "剧集/EP001/剧本.md" }], "drama")).toBe("剧集/EP001/剧本.md");
     expect(preferredWorkbenchFile([{ path: "交付/甲方版.pdf" }, { path: "short-drama.json" }], "drama")).toBe("short-drama.json");
     expect(creativeRelativePath("/w/替嫁夜/剧集/EP001/分镜.md", "/w")).toBe("替嫁夜/剧集/EP001/分镜.md");
+    // A folder name such as 设定集 says nothing by itself: the listing has to know the project.
+    expect(creativeRelativePath("/w/替嫁夜/设定集/人物.md", "/w", dramaProjectFolders(nested))).toBe("替嫁夜/设定集/人物.md");
+    expect(creativeRelativePath("/w/我的小说/设定集/人物.md", "/w", dramaProjectFolders(nested))).toBeUndefined();
+    expect(creativeRelativePath("/w/设定集/人物.md", "/w")).toBe("设定集/人物.md");
     expect(fileActivityLabel("替嫁夜/short-drama.json")).toBe("短剧项目配置");
     expect(fileActivityLabel("替嫁夜/剧集/EP001/制作成果/a.png")).toBe("制作素材");
     expect(fileActivityLabel("替嫁夜/审查/EP001.md")).toBe("审查记录");
@@ -129,6 +133,27 @@ describe("the 短剧 workbench over a project in a folder of the workspace", () 
     await view.click('[role="tab"]', "分镜");
     expect(view.visibleText()).toContain("晴天");
     expect(new Set(shown())).toEqual(new Set(["替嫁夜/剧集/EP001/制作成果/SHOT-EP001-001/b.png"]));
+  });
+
+  it.each(["设定集/人物.md", "审查/第1章.md", "输入/素材.md", "交付/说明.md"])("leaves the open chapter alone while the Agent writes %s into a novel", async (name) => {
+    const view = await show({ "我的小说/正文/第001章.md": "# 第一章\n雨。" });
+    expect(view.memory()).toMatchObject({ workbench: "story", selected: "我的小说/正文/第001章.md" });
+    const write = { path: `/books/demo/我的小说/${name}`, content: "左眉尾旧疤" };
+    await view.stream(write);
+    await view.settle();
+    expect(view.memory()).toMatchObject({ workbench: "story", selected: "我的小说/正文/第001章.md" });
+    await view.finish(write, true);
+    // As the Host lists it: a novel's folder is no short-drama project.
+    delete view.world.files[write.path];
+    await view.settle();
+    expect(view.memory()).toMatchObject({ workbench: "story", selected: "我的小说/正文/第001章.md" });
+  });
+
+  it("follows the Agent into every folder of a project that is listed", async () => {
+    const view = await show({ "替嫁夜/short-drama.json": "{}", "替嫁夜/剧集/EP001/剧本.md": "# 一" });
+    await view.stream({ path: "/books/demo/替嫁夜/设定集/人物.md", content: "左眉尾旧疤" });
+    await view.settle();
+    expect(view.memory()).toMatchObject({ workbench: "drama", selected: "替嫁夜/设定集/人物.md" });
   });
 
   it("opens a delivered PDF in DSH's viewer, and says where it is when DSH has none", async () => {

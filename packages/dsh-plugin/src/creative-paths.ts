@@ -105,6 +105,15 @@ export function dramaPath(path: string | undefined): DramaPath | undefined {
   return { project: first, inProject: path.slice(first.length + 1) };
 }
 
+/**
+ * The folder a path calls a short-drama project without proof. `剧集/` or the settings file make a folder
+ * one; 我的小说/设定集/人物.md may just as well be a note of a novel, unless the folder is known as a project.
+ */
+export function unprovenDramaProject(path: string): string | undefined {
+  const { project = "", inProject = "" } = dramaPath(path) ?? {};
+  return project === "" || inProject === DRAMA_PROJECT_FILE || inProject.startsWith("剧集/") ? undefined : project;
+}
+
 /** Whether a folder directly in the workspace may hold a short-drama project, by its name alone. */
 export function isDramaProjectFolder(name: string): boolean {
   return name !== "" && !name.startsWith(".") && !name.includes("\\") && !SKIPPED_SCAN_DIRECTORIES.has(name) && !CREATIVE_DIRECTORY_SET.has(name);

@@ -90,7 +90,7 @@ export function CreativeWorkbench({
   const videoTab = useStore((memory) => memory.videoTab);
   const videoProjectId = useStore((memory) => memory.videoProjectId);
   const videoCanvasByProject = useStore((memory) => memory.videoCanvas);
-  const agent = useAgentActivity(agentWrites, workspace?.cwd);
+  const agent = useAgentActivity(agentWrites, workspace);
   const { normalizedActivities, activityPaths, activityPath } = agent;
   const following = useAgentFollowing(agentWrites, useStore, actions);
   const panes = useWorkbenchPanes({ workbench, compactLayout, treeDrawer, useStore, actions });

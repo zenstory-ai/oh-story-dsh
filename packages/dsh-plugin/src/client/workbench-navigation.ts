@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { DocumentBuffers } from "./document-buffers.js";
 import { episodeDirectoryForPath, episodeDocumentToReveal } from "./drama-production.js";
-import { creativeRelativePath, initialWorkbenchMode, preferredWorkbenchFile, workbenchModeForPath, workbenchWithWork, type WorkbenchMode } from "./file-activity.js";
+import { creativeRelativePath, dramaProjectFolders, initialWorkbenchMode, preferredWorkbenchFile, workbenchModeForPath, workbenchWithWork, type WorkbenchMode } from "./file-activity.js";
 import { groupForPath } from "./file-tree.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import { showCompactPane } from "./workbench-panes.js";
@@ -161,6 +161,7 @@ export function useOfficialFileLinks({ surfaceRef, enabled, workspace, compactLa
     const sessionSurface = surfaceRef.current?.parentElement;
     if (sessionSurface === undefined || sessionSurface === null) return;
     const knownPaths = new Set(workspace.files.map((file) => file.path));
+    const projects = dramaProjectFolders(workspace.files);
     const followOfficialFileLink = (event: MouseEvent): void => {
       const origin = event.target;
       if (!(origin instanceof Element)) return;
@@ -168,7 +169,7 @@ export function useOfficialFileLinks({ surfaceRef, enabled, workspace, compactLa
       if (control === null || control.closest(".oh-story-split-surface") !== null) return;
       const candidates = [control.title, control.getAttribute("aria-label"), control.textContent];
       for (const candidate of candidates) {
-        const path = creativeRelativePath(candidate?.trim().replace(/^(?:Open|打开)\s+/u, ""), workspace.cwd);
+        const path = creativeRelativePath(candidate?.trim().replace(/^(?:Open|打开)\s+/u, ""), workspace.cwd, projects);
         if (path === undefined || !knownPaths.has(path)) continue;
         event.preventDefault();
         event.stopPropagation();

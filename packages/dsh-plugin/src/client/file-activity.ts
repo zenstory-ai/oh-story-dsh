@@ -18,6 +18,7 @@ import {
   pathExtension,
   safeRelativePath,
   SHORT_STORY_FILE_SET,
+  unprovenDramaProject,
   VIDEO_DIRECTORY
 } from "../creative-paths.js";
 import { programFileCalls } from "./program-calls.js";
@@ -408,8 +409,16 @@ export function openTurn(chat: ChatSnapshot): number | undefined {
   return chat.timeline.turns.get(turnNumber)?.status === "open" ? turnNumber : undefined;
 }
 
-/** Convert a DSH tool path to the creative-relative path accepted by the narrow route. */
-export function creativeRelativePath(path: string | undefined, cwd: string | undefined): string | undefined {
+/** The folders the workspace lists as short-drama projects, `/` between them: one value, so that a new listing alone changes nothing. */
+export function dramaProjectFolders(files: readonly WorkspaceFilePath[] = []): string {
+  return [...new Set(files.map((file) => dramaPath(file.path)?.project))].join("/");
+}
+
+/**
+ * Convert a DSH tool path to the creative-relative path accepted by the narrow route. Without `projects`,
+ * from {@link dramaProjectFolders}, a folder that only shares a name with short-drama ones is not taken for a project.
+ */
+export function creativeRelativePath(path: string | undefined, cwd: string | undefined, projects = ""): string | undefined {
   if (path === undefined || path === "") return undefined;
   const normalized = path.replaceAll("\\", "/");
   const root = cwd?.replaceAll("\\", "/").replace(/\/$/u, "");
@@ -417,7 +426,8 @@ export function creativeRelativePath(path: string | undefined, cwd: string | und
   if ((normalized.startsWith("/") || /^[a-z]:\//iu.test(normalized) || normalized.startsWith("file:")) && !insideRoot) return undefined;
   const relative = insideRoot ? normalized.slice(root.length + 1) : normalized.replace(/^\.\//u, "");
   if (!safeRelativePath(relative) || !isCreativeRootPath(relative) || !editableCreativePath(relative)) return undefined;
-  return relative;
+  const folder = unprovenDramaProject(relative);
+  return folder === undefined || projects.split("/").includes(folder) ? relative : undefined;
 }
 
 export function workbenchModeForPath(path: string | undefined): WorkbenchMode | undefined {
