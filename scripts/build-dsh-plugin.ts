@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { access, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build, transform } from "esbuild";
+import { build, transform, type Plugin } from "esbuild";
 
 import { isLocalArtifactPath } from "../packages/dsh-plugin/build-path-policy.js";
 import { matchesExcludedPrefix } from "./asset-sync-utils.js";
@@ -104,6 +104,21 @@ function jsStringLiteral(value: string): string {
   return JSON.stringify(value).replace(/[<>/\u2028\u2029]/gu, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+/**
+ * Binds React's element functions once. esbuild calls an external CommonJS module through its
+ * namespace in every file, `(0,x.jsx)(…)`, which costs about 15 KB over all the elements.
+ */
+const jsxRuntime: Plugin = {
+  name: "jsx-runtime",
+  // The filters are Go expressions, which take no `u` flag.
+  setup(client) {
+    client.onResolve({ filter: /^react\/jsx-runtime$/ }, ({ namespace }) => namespace === "jsx-runtime" ? undefined : { path: "jsx-runtime", namespace: "jsx-runtime" });
+    client.onLoad({ filter: /.*/, namespace: "jsx-runtime" }, () => ({
+      contents: 'import { jsx as one, jsxs as many, Fragment as group } from "react/jsx-runtime"; export const jsx = one, jsxs = many, Fragment = group;'
+    }));
+  }
+};
+
 await build({
   entryPoints: [resolve(packageRoot, "src/client/index.tsx")],
   outfile: resolve(outputRoot, "client.js"),
@@ -116,6 +131,7 @@ await build({
   treeShaking: true,
   define: { "process.env.NODE_ENV": '"production"' },
   minify: true,
+  plugins: [jsxRuntime],
   external: ["@deepseek-ai/*", "react", "react/jsx-runtime", "react-dom", "react-dom/client"],
   banner: { js: `window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"workbench.css":{text:()=>${jsStringLiteral(minifiedWorkbenchCss.code)}}}}),factory:(require)=>{var module={exports:{}};var exports=module.exports;` },
   footer: { js: ";return module.exports;}});" }
