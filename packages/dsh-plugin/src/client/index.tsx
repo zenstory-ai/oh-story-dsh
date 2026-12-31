@@ -61,10 +61,12 @@ import {
 import { DramaProductionView } from "./drama-production-view.js";
 import type { CanvasViewport } from "./canvas-viewport.js";
 import { childWorking, isLiveRun, useLiveRefresh, useMediaRuns, type MediaRun } from "./background-work.js";
-import { createPendingJob, type
-  CanvasPoint,
+import { runsForEpisode } from "./production-media-runs.js";
+import {
+  type CanvasPoint,
   mediaTargetFromPath,
   productionQueueFromInbox,
+  trackJob,
   type ProductionJob,
   type ProductionMediaVersion,
   type ProductionQueueEntry,
@@ -1113,6 +1115,7 @@ function CreativeWorkbench({
   }, [episodeProduction, productionLibrary]);
   const productionSelectedId = episodeDirectory === undefined ? undefined : productionSelectedIds[episodeDirectory];
   const productionJobs = episodeDirectory === undefined ? [] : productionJobsByEpisode[episodeDirectory] ?? [];
+  const episodeMediaRuns = useMemo(() => runsForEpisode(mediaRuns, productionJobsByEpisode, episodeDirectory), [episodeDirectory, mediaRuns, productionJobsByEpisode]);
   const productionSelections = episodeDirectory === undefined ? {} : productionSelectionsByEpisode[episodeDirectory] ?? {};
   const productionReferences = episodeDirectory === undefined ? {} : productionReferencesByEpisode[episodeDirectory] ?? {};
   const productionSequence = episodeDirectory === undefined ? [] : productionSequenceByEpisode[episodeDirectory] ?? [];
@@ -1311,39 +1314,7 @@ function CreativeWorkbench({
           [intent.episode]: intent.shotIds.map((shotId) => ({ shotId }))
         }));
       } else {
-        const { jobId, targetId, jobKind } = intent;
-        actions.setProductionJobs((current) => {
-          const jobs = current[intent.episode] ?? [];
-          if (jobs.some((job) => job.id === jobId)) {
-            return {
-              ...current,
-              [intent.episode]: jobs.map((job) => job.id === jobId ? {
-                ...job,
-                targetId,
-                kind: jobKind,
-                status: "running",
-                progress: Math.max(10, job.progress),
-                prompt: intent.prompt ?? job.prompt,
-                expectedOutputs: intent.expectedOutputs ?? job.expectedOutputs,
-                error: undefined
-              } : job)
-            };
-          }
-          return {
-            ...current,
-            [intent.episode]: [...jobs, {
-              ...createPendingJob({
-                id: jobId,
-                targetId,
-                kind: jobKind,
-                prompt: intent.prompt ?? "",
-                expectedOutputs: intent.expectedOutputs
-              }),
-              status: "running",
-              progress: 10
-            }]
-          };
-        });
+        actions.setProductionJobs((current) => ({ ...current, [intent.episode]: trackJob(current[intent.episode] ?? [], intent) }));
       }
     }
     actions.setProductionIntentSeq(latest.seq);
@@ -1980,7 +1951,7 @@ function CreativeWorkbench({
         cutListError={cutListError}
         documentError={episodeLoadFailure}
         sessionRunning={sessionRunning}
-        mediaRuns={mediaRuns}
+        mediaRuns={episodeMediaRuns}
         onStopMediaRun={stopMediaRun}
         queue={productionQueue}
         section={productionSection}

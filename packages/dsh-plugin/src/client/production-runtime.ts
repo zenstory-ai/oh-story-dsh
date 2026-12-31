@@ -1,5 +1,6 @@
+import type { ValidatedProductionIntent } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
-import { endedEarly, mediaRunning, runForJob } from "./production-media-runs.js";
+import { endedEarly, generatingRun, runForJob } from "./production-media-runs.js";
 
 export type ProductionJobKind = "image" | "video" | "composition";
 export type ProductionJobStatus = "awaiting_confirmation" | "pending" | "running" | "dispatched_unknown" | "succeeded" | "failed" | "canceled";
@@ -16,6 +17,8 @@ export interface ProductionMediaVersion {
 export interface ProductionJob {
   readonly id: string;
   readonly targetId: string;
+  /** Everything the creator ordered with this job in the workbench. Absent on a job the Agent registered. */
+  readonly orderedIds?: readonly string[] | undefined;
   readonly kind: ProductionJobKind;
   readonly status: ProductionJobStatus;
   readonly progress: number;
@@ -81,6 +84,7 @@ export function productionQueueFromInbox(rows: unknown, claimedRequestIds: Reado
 export function createPendingJob(input: {
   readonly id: string;
   readonly targetId: string;
+  readonly orderedIds?: readonly string[] | undefined;
   readonly kind: ProductionJobKind;
   readonly prompt: string;
   readonly expectedOutputs?: number | undefined;
@@ -90,6 +94,7 @@ export function createPendingJob(input: {
   return {
     id: input.id,
     targetId: input.targetId,
+    orderedIds: input.orderedIds,
     kind: input.kind,
     status: "pending",
     progress: 0,
@@ -99,6 +104,25 @@ export function createPendingJob(input: {
     outputPath: input.outputPath,
     supersededOutputIds: input.supersededOutputIds
   };
+}
+
+/**
+ * The jobs after the Agent registered one it is about to run. A job ordered in the workbench keeps its
+ * target and kind: the Agent names a batch in its own words, which would lose track of what is in it.
+ */
+export function trackJob(jobs: readonly ProductionJob[], intent: Extract<ValidatedProductionIntent, { readonly action: "track_job" }>): ProductionJob[] {
+  const { jobId, targetId, jobKind: kind, prompt, expectedOutputs } = intent;
+  const known = jobs.find((job) => job.id === jobId);
+  if (known === undefined) return [...jobs, { ...createPendingJob({ id: jobId, targetId, kind, prompt: prompt ?? "", expectedOutputs }), status: "running", progress: 10 }];
+  return jobs.map((job) => job !== known ? job : {
+    ...job,
+    ...job.orderedIds === undefined ? { targetId, kind } : {},
+    status: "running",
+    progress: Math.max(10, job.progress),
+    prompt: prompt ?? job.prompt,
+    expectedOutputs: expectedOutputs ?? job.expectedOutputs,
+    error: undefined
+  });
 }
 
 export function selectedVersionForTarget(
@@ -297,7 +321,7 @@ export function reconcileProductionJobs(
       };
     }
     // A media run outlives the turn that started it, so while one is live the turn's end settles nothing.
-    if (job.status !== "failed" && mediaRunning(job, jobs, mediaRuns)) {
+    if (job.status !== "failed" && generatingRun(job, jobs, mediaRuns) !== undefined) {
       const progress = Math.max(10, Math.round(outputs.length / job.expectedOutputs * 100));
       return { ...job, status: "running", progress, completedOutputs: outputs.length, error: undefined };
     }

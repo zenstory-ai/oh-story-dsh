@@ -78,9 +78,21 @@ describe("media runs the browser follows", () => {
     wait(2_900);
     expect(page.statuses()).toEqual(["a:running"]);
     wait(200);
-    expect(page.statuses()).toEqual(["a:unknown"]);
+    expect(page.statuses()).toEqual(["a:lost"]);
     act(() => { list(["a", "running"]); });
     expect(page.statuses()).toEqual(["a:running"]);
+  });
+
+  it("knows that an inherited run belongs to the original Session, and does not wait for it here", () => {
+    const { service, watchRows } = jobService();
+    const link = new JobsLink();
+    link.connect(service);
+    const inherited = { jobId: "a", label: "tts.py a", elsewhere: true } as const;
+    const page = mount(link, { roles: {}, media: [inherited, { ...inherited, jobId: "b", outcome: "finished" }] });
+    wait(10_000);
+    expect(page.statuses()).toEqual(["a:elsewhere", "b:finished"]);
+    expect(watchRows).not.toHaveBeenCalled();
+    expect(page.refresh).not.toHaveBeenCalled();
   });
 
   it("works from the log alone while DSH has no job service", () => {
@@ -144,6 +156,10 @@ describe("Roles from DSH's Session list", () => {
     expect(roleState(sessions(timing(true)), "child", undefined)).toBe("finished");
     expect(roleState(sessions(timing(false)), "child", undefined)).toBe("ended");
     expect(roleState(sessions({}), "child", undefined)).toBe("started");
+    // DSH was killed in the middle of the child's turn.
+    const open = { projectionValues: { subagentTiming: { settledMs: 0, active: { since: 1, through: 2 } } } };
+    expect(roleState(sessions(open), "child", undefined)).toBe("ended");
+    expect(roleState(sessions({ ...open, running: true }), "child", undefined)).toBe("running");
     expect(roleState(sessions({ running: true }, false), "child", undefined)).toBe("started");
   });
 });
