@@ -345,7 +345,7 @@ export function defaultNovelToGameSkillRoot(): string {
   return bundledKnowledgePath(import.meta.url, "novel-to-game/skills");
 }
 
-/** Called once per listing for a bundled SKILL.md the provider skipped, with the reason. */
+/** Called once per distinct failure for a bundled SKILL.md the provider skipped, with the reason. */
 export type SkippedSkillReporter = (path: string, error: unknown) => void;
 
 export interface BundledSkillProviderOptions {
@@ -358,6 +358,12 @@ interface BundledSkillShape {
   readonly description?: (name: string, upstream: string) => string;
 }
 
+/** An installed file that is missing or invalid stays so; other read errors, such as locks, may clear. */
+function clearsLater(error: unknown): boolean {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  return code !== "ENOENT" && code !== "ENOTDIR";
+}
+
 function createBundledSkillProvider(
   providerName: string,
   skillRoot: string,
@@ -366,21 +372,39 @@ function createBundledSkillProvider(
 ): SkillProvider {
   const root = resolve(skillRoot);
   const describe = shape.description ?? ((_name: string, upstream: string) => upstream);
+  const reported = new Map<string, string>();
+  const report = (path: string, error: unknown): void => {
+    const failure = String(error);
+    if (reported.get(path) === failure) return;
+    reported.set(path, failure);
+    options.onSkip?.(path, error);
+  };
   return {
     name: providerName,
-    // One unreadable or malformed SKILL.md skips that Skill only: the others still publish, and the
-    // observation is marked incomplete so DSH does not cache the partial catalog (registry
-    // `collectLayer` on every supported line).
-    async list(): Promise<readonly SkillCandidate[] | SkillProviderObservation> {
+    // One unreadable or malformed SKILL.md skips that Skill only; the others still publish. DSH never
+    // caches an incomplete catalog and reads it again on every model step, so only a failure that may
+    // clear marks it incomplete.
+    async list({ signal }): Promise<readonly SkillCandidate[] | SkillProviderObservation> {
+      let complete = true;
       const directories = (await readdir(root, { withFileTypes: true }))
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name)
         .sort();
       const listed = await Promise.all(directories.map(async (directory): Promise<SkillCandidate | undefined> => {
         const path = join(root, directory, "SKILL.md");
+        let source: string;
         try {
-          const parsed = parseBundledSkill(await readFile(path, "utf8"));
+          source = await readFile(path, { encoding: "utf8", signal });
+        } catch (error) {
+          if (signal?.aborted === true) throw error;
+          if (clearsLater(error)) complete = false;
+          report(path, error);
+          return undefined;
+        }
+        try {
+          const parsed = parseBundledSkill(source);
           if (parsed.name !== directory) throw new Error(`Bundled skill directory "${directory}" does not match name "${parsed.name}".`);
+          reported.delete(path);
           return {
             name: parsed.name,
             description: describe(parsed.name, parsed.description),
@@ -393,21 +417,21 @@ function createBundledSkillProvider(
             path
           };
         } catch (error) {
-          options.onSkip?.(path, error);
+          report(path, error);
           return undefined;
         }
       }));
       const candidates = listed.filter((candidate): candidate is SkillCandidate => candidate !== undefined);
-      return candidates.length === listed.length ? candidates : { candidates, complete: false };
+      return complete ? candidates : { candidates, complete };
     },
-    async get(candidate): Promise<SkillDefinition | undefined> {
+    async get(candidate, { signal }): Promise<SkillDefinition | undefined> {
       if (candidate.provider !== providerName || typeof candidate.path !== "string") return undefined;
       const path = resolve(candidate.path);
       const relativePath = relative(root, path);
       if (relativePath === "" || relativePath.startsWith("..") || isAbsolute(relativePath)) {
         throw new Error("Bundled skill locator escaped the packaged skill root.");
       }
-      const parsed = parseBundledSkill(await readFile(path, "utf8"));
+      const parsed = parseBundledSkill(await readFile(path, { encoding: "utf8", signal }));
       if (parsed.name !== candidate.name) return undefined;
       return {
         name: parsed.name,
@@ -444,7 +468,22 @@ export function dshNovelToGameSkillContent(_name: string, content: string): stri
 }
 
 export function createNovelToGameSkillProvider(skillRoot = defaultNovelToGameSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
-  return createBundledSkillProvider(GAME_PROVIDER_NAME, skillRoot, { content: dshNovelToGameSkillContent }, options);
+/**
+ * DSH shows the model at most 500 characters of a description, and upstream's run past that with the
+ * Chinese half last. These say the same in less, Chinese first.
+ */
+const DSH_GAME_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
+  "novel-to-game": "小说改编游戏总入口：把任意语言的小说、拆文库或写作工程做成可玩的游戏，支持网页、桌面、移动端、微信/抖音小游戏与 TapTap 制造；串联需求确认、通读拆书、玩法与美术策划、构建和盲玩验收。触发：「小说改游戏」「做成游戏」「互动小说」「文字冒险」「影游」。Turn a novel in any language into a playable game. Use for novel-to-game, story-to-game, RPG, interactive story, text adventure, interactive film, or mini-game requests.",
+  "novel-game-analyze": "小说游戏化拆书：通读原始小说、拆文库或写作工程，写出带原文出处的 SOURCE_BIBLE，理清主线、高光冲突桥段、人物关系与盘算、秘密与信息差、世界规矩、代表场景器物和改编红线，不提前锁死品类。触发：「改编游戏前先拆书」「提取可玩的桥段」。Read and map a novel for game adaptation into a cited SOURCE_BIBLE. Use for novel-to-game analysis or extracting story arcs, key scenes, characters, and world rules.",
+  "game-design": "游戏策划与美术方向：依据 SOURCE_BIBLE 与 PRODUCT_BRIEF 分阶段写出玩法选型（CONCEPT）、世界与叙事设计（GAME_DESIGN）和美术视听方案（ART_DIRECTION），不写代码。触发：「这本书适合做什么游戏」「比较玩法方向」「写游戏策划案」「关卡设计」「分支剧情」「影游分镜」「定美术风格」。Choose a playable concept, design rules, systems, levels and branching narrative, and set visual and audio direction before any code.",
+  "game-build": "游戏构建执行：把已定稿的 GAME_DESIGN 与 ART_DIRECTION 先做成可玩灰盒，再完成网页、2D/2.5D/3D、微信/抖音小游戏或 TapTap 制造的正式构建，调用本机可用的 Three.js、UrhoX+Lua、Blender、图生 3D、音视频工具，并做文案审校、规则回归和端到端验证。触发：「开始做游戏」「做灰盒」「接着构建」。Build an approved game spec into a complete runnable game: graybox first, then the finished build, rule regressions and a verify command.",
+  "game-qa": "游戏盲玩与通关验收：先以没看过源码和策划案的新玩家身份从头盲玩，排查上手引导、交互卡点、视听穿帮和手机视口问题，再对照策划案区分缺陷与设计边界，实跑一次完整通关并写下验收记录。触发：「试玩一下」「盲玩」「测试游戏」「通关验收」。Blind-playtest and verify a game on its target runtime as a first-time player, then record one complete run. Use for playtests, first-run audits, or end-to-end game QA."
+};
+
+  return createBundledSkillProvider(GAME_PROVIDER_NAME, skillRoot, {
+    content: dshNovelToGameSkillContent,
+    description: (name, upstream) => DSH_GAME_DESCRIPTIONS[name] ?? upstream
+  }, options);
 }
 
 export function defaultVideoRecapSkillRoot(): string {

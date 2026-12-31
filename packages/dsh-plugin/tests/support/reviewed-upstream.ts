@@ -23,6 +23,15 @@ export const REVIEWED_NATIVE_SKILLS: Readonly<Record<string, string>> = {
   "story-short-scan/SKILL.md": "8887f45b7c8b21190884a7dd6416928dfdc5c50d391e21bc13789e8ccee498d5"
 };
 
+/** Upstream NovelToGame descriptions `DSH_GAME_DESCRIPTIONS` shortens, by the SHA-256 of their text (NovelToGame 0.10.0). */
+export const REVIEWED_GAME_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  "game-build": "7ccaf32a9568824228f6db7a321bed751c2716cba8e4d4b5cf5144b608a55d18",
+  "game-design": "2c6c524044219988b571ff8703a7d78cd4eae0f9dbd7282623882eee8c1422ef",
+  "game-qa": "8f7d298d87bf423b57d96b67d5777791fa3f190f51b5ef1ca2ac61cbd5373de5",
+  "novel-game-analyze": "508f21b77efc8b922e8276862228505f55d1e029bb9982b726838e25e4a276f6",
+  "novel-to-game": "a4af6cd2b94ed4770da4bf0e7a1714c8c5e5f031547928cdca76e5eaccdc9757"
+};
+
 export interface ReviewedUpstreamSection {
   /** Path inside the upstream oh-story checkout. */
   readonly path: string;
