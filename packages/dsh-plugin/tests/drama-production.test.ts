@@ -548,6 +548,32 @@ describe("Drama Skills 0.13.0 bold keys, GROUP-* linkage, and MUSIC-* entries", 
     expect(cutList?.cuts[1]?.subtitles[0]).toMatchObject({ startSeconds: 26.2, endSeconds: 30.25, text: "台上怎么回事？" });
   });
 
+  it("pairs a prompt with the longest matching name so 林夏宁 never takes 林夏's card", () => {
+    for (const names of [["林夏", "林夏宁"], ["林夏宁", "林夏"]]) {
+      const production = parseEpisodeProduction({
+        [`${episode}/视觉设定.md`]: `# EP001 视觉设定\n\n${names.map((name) => `## 人物 · ${name}\n- 外观特征：略。\n`).join("\n")}`,
+        [`${episode}/图片提示词.md`]: "# EP001 图片提示词\n\n## IMG-CHAR-NING · 林夏宁角色板\n- 用途：定妆。\n### 可复制提示词\n> 林夏宁\n"
+      }, episode);
+      const entries = deduplicateEpisodeAssets(production);
+      expect(entries.map((entry) => entry.kind === "prompt" ? [entry.asset.title, entry.visual?.title] : [entry.asset.title])).toEqual([["林夏宁角色板", "林夏宁"], ["林夏"]]);
+    }
+    // A look's prompt also covers its character, but shows the look's own setting.
+    const look = parseEpisodeProduction({
+      [`${episode}/视觉设定.md`]: "# EP001 视觉设定\n\n## 人物 · 林夏\n- 外观特征：略。\n\n## 状态 · 林夏婚纱\n- 外观特征：略。\n",
+      [`${episode}/图片提示词.md`]: "# EP001 图片提示词\n\n## IMG-LOOK-LX · 林夏婚纱\n- 用途：定妆。\n### 可复制提示词\n> 林夏婚纱\n"
+    }, episode);
+    expect(deduplicateEpisodeAssets(look).map((entry) => entry.kind === "prompt" ? [entry.asset.title, entry.visual?.title] : [entry.asset.title])).toEqual([["林夏婚纱", "林夏婚纱"]]);
+    // An ID is matched whole, so a character's sheet does not take the setting that names a longer ID.
+    for (const [sheet, look] of [["IMG-XUTANG", "IMG-XUTANG-02"], ["IMG-XUTANG-1", "IMG-XUTANG-10"]]) {
+      const ids = parseEpisodeProduction({
+        [`${episode}/视觉设定.md`]: `# EP001 视觉设定\n\n## 人物 · 许棠\n- 外观特征：略。\n\n## 造型 · 许棠—深灰旧西装\n- 连戏锁：LOCK-XU（图片提示词项：${look}）\n`,
+        [`${episode}/图片提示词.md`]: `# EP001 图片提示词\n\n## ${sheet} · 许棠正面三视图\n- 用途：定妆。\n### 可复制提示词\n> 许棠\n\n## ${look} · 西装定妆\n- 用途：定妆。\n### 可复制提示词\n> 西装\n`
+      }, episode);
+      expect(deduplicateEpisodeAssets(ids).map((entry) => entry.kind === "prompt" ? [entry.asset.id, entry.visual?.title] : [entry.asset.title]))
+        .toEqual([[sheet, "许棠"], [look, "许棠—深灰旧西装"]]);
+    }
+  });
+
   it("keeps manual ordering and source choices while a storyboard rewrite is still streaming", () => {
     const saved = storyboard + storyboard.replaceAll("SHOT-EP001-001", "SHOT-EP001-002");
     const stream = { source: "agent" as const, content: storyboard, saved, version: "v1" };

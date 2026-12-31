@@ -45,7 +45,7 @@ async function createRoleContextTopology(start?: RoleStart): Promise<RoleContext
           definition = value;
           return () => { definition = undefined; };
         },
-        get: vi.fn(() => ({})),
+        getRegistration: vi.fn(() => ({})),
         guard
       } as unknown as ToolRuntime);
     }
@@ -83,7 +83,7 @@ function managedChild(id: SessionId, label = "oh-story:story-architect") {
   const section = vi.fn();
   const restrict = vi.fn();
   const systemPrompt = { section, getSectionOrder: vi.fn(() => 10) };
-  const tools = { restrict, get: vi.fn(() => ({})) };
+  const tools = { restrict, getRegistration: vi.fn(() => ({})) };
   const agent = {
     id,
     session: {
@@ -262,7 +262,7 @@ describe("oh_story_role Cordis Context contract", () => {
       fiber,
       logger: () => ({ warn: vi.fn() }),
       effect: vi.fn(),
-      tools: { register, guard, get: vi.fn(() => ({})) },
+      tools: { register, guard, getRegistration: vi.fn(() => ({})) },
       subagents: {
         startActivation: vi.fn(),
         getProvider: vi.fn(() => ({ name: "spawn" }))
@@ -284,10 +284,10 @@ describe("oh_story_role Cordis Context contract", () => {
     const start = vi.fn(async (spec: SubagentActivationSpec) => {
       const restrict = vi.fn();
       childRestrict = restrict;
-      // Simulate `write` registered only on the child's local scope (absent from global `tools.get("write")`).
+      // Simulate `write` registered only on the child's local scope (absent from global `tools.getRegistration("write")`).
       const tools = {
         restrict,
-        get: vi.fn((name: string, scope?: Agent) => {
+        getRegistration: vi.fn((name: string, scope?: Agent) => {
           if (name === "write" && scope === undefined) return undefined;
           return {};
         })

@@ -2,6 +2,8 @@
 
 Status: implemented
 
+`ptc`（Agent Mode）预设当时没有实测，实际仍不可用；查找方式已由 [Agent Mode 里按注册表查工具](2026-12-30-role-tools-in-agent-mode.md) 改正。
+
 ## Problem
 
 [#167](https://github.com/zenstory-ai/oh-story-dsh/issues/167)：在 DSH Web / Desktop 上，`oh_story_role` 派出的 Role 子代理只拿到 `oh_story_bundled_reference`，`read`、`glob`、`grep`、`write`、`edit` 与命令行工具全部缺失。需要读项目文件的 Role（story-architect、character-designer、narrative-writer、consistency-checker、story-explorer、chapter-extractor）因此读不到书稿。主会话自己的读写不受影响，所以正文仍能写出来，问题被掩盖。
@@ -27,7 +29,7 @@ v0.1.28（#151）给 `restrictableRoleTools` 加了「全局视图也要能看�
 
 ## Consequences
 
-- DSH Web / Desktop 的 `standard`、`ptc` 等带文件工具的预设下，Role 子代理恢复读写项目文件；story-review full/lean、长篇拆文分批提取不再被迫退回主会话单独执行。
+- DSH Web / Desktop 的 `standard` 等直接提供文件工具的预设下，Role 子代理恢复读写项目文件；story-review full/lean、长篇拆文分批提取不再被迫退回主会话单独执行。
 - 选了不带 `read` 的预设时，派需要读项目的 Role 会明确失败，主流程按既有 `Fallback spawn failed -> solo` 处理，而不是拿到一个空洞的结果。
 - 插件多了一个 `@deepseek-ai/dsh-scope` peer 依赖（`0.2.2-rc.5`、`0.2.3-alpha.3`、`0.2.3-alpha.4` 都导出 `scopeParentOf`）；DSH 若改变预设作用域的挂载方式，需要重新核对外层视图是否仍等于可限制名单。
 

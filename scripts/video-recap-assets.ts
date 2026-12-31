@@ -8,6 +8,7 @@ import {
   matchesExcludedPrefix,
   portableRelative,
   repoRoot,
+  upstreamRepository,
   type ManifestFileEntry
 } from "./asset-sync-utils.js";
 
@@ -65,7 +66,7 @@ export async function synchronizeVideoRecapAssets(): Promise<VideoRecapAssetMani
   const manifest: VideoRecapAssetManifest = {
     schemaVersion: 1,
     upstream: {
-      repository: await git(source, "remote", "get-url", "origin"),
+      repository: await upstreamRepository(source),
       commit: await git(source, "rev-parse", "HEAD"),
       releaseVersion: typeof plugin.version === "string" ? plugin.version : "unknown"
     },

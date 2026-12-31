@@ -8,6 +8,7 @@ import {
   matchesExcludedPrefix,
   portableRelative,
   repoRoot,
+  upstreamRepository,
   type ManifestFileEntry
 } from "./asset-sync-utils.js";
 
@@ -58,7 +59,7 @@ export async function synchronizeDramaAssets(): Promise<DramaAssetManifest> {
   const manifest: DramaAssetManifest = {
     schemaVersion: 1,
     upstream: {
-      repository: await git(source, "remote", "get-url", "origin"),
+      repository: await upstreamRepository(source),
       commit: await git(source, "rev-parse", "HEAD")
     },
     generatedAt: new Date().toISOString(),

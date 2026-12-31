@@ -5,7 +5,7 @@
  */
 import type { Scenario } from "../harness.js";
 import type { SmokeWorld } from "../world.js";
-import { agentToolsScenario } from "./agent-tools.js";
+import { agentModeToolsScenario, agentToolsScenario } from "./agent-tools.js";
 import { dramaDocumentsScenario } from "./drama-documents.js";
 import { dramaLayoutScenario } from "./drama-layout.js";
 import { dramaScenario } from "./drama.js";
@@ -38,6 +38,8 @@ export const SCENARIOS: readonly Scenario<SmokeWorld>[] = [
   dramaLayoutScenario,
   dramaDocumentsScenario,
   workbenchSettingsScenario,
+  // Late: its two extra Sessions would otherwise appear in the browser scenarios' lists.
+  agentModeToolsScenario,
   // Last: it adds a user-level Skill that every later Session would also see.
   shadowedSkillScenario
 ];

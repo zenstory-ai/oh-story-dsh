@@ -1,21 +1,25 @@
-/** The packaged `oh_story_role` and `oh_story_production` tools run end to end against the fixture model. */
+/** The packaged `oh_story_role` and `oh_story_production` tools run end to end against the fixture model, in both Session modes. */
 
 import { rpc, sessionEvents } from "../../native-dsh-helpers.js";
-import { waitForCompletedTurn } from "../api.js";
+import { prepareSession, waitForCompletedTurn } from "../api.js";
 import {
+  dramaPrompt,
   productionIntentReply,
   productionIntentSmokePrompt,
   roleChildPrompt,
   roleChildReply,
   roleParentReply,
-  roleSmokePrompt
+  roleSmokePrompt,
+  storyPrompt
 } from "../fixtures.js";
 import { apiScenario } from "../harness.js";
 import type { SmokeWorld } from "../world.js";
 
-export const agentToolsScenario = apiScenario<SmokeWorld>("agent-tools", async (world) => {
+interface ToolSessions { readonly storySession: string; readonly dramaSession: string }
+
+async function runAgentTools(world: SmokeWorld, s: ToolSessions): Promise<void> {
   const { origin } = world;
-  const s = await world.sessions();
+  const requestsBefore = world.mock?.requests.length ?? 0;
   const previousEvents = await sessionEvents(origin, s.storySession);
   const afterSeq = previousEvents.at(-1)?.seq ?? -1;
   await rpc(origin, "session/prompt", {
@@ -27,20 +31,21 @@ export const agentToolsScenario = apiScenario<SmokeWorld>("agent-tools", async (
     }
   });
   const roleEvents = await waitForCompletedTurn(origin, s.storySession, afterSeq, world.turnTimeout);
-  const roleCalls = roleEvents.filter((event) => event.type === "tool/call")
+  // Agent Mode dispatches the call from inside `run_code`, whose own call ID the result then names.
+  const roleCalls = roleEvents.filter((event) => event.type === "tool/call" || event.type === "tool/ptc-dispatch-start")
     .map((event) => event.data as { readonly callId?: string; readonly name?: string; readonly arguments?: unknown })
     .filter((call) => call.name === "oh_story_role");
   // Session format V4 (DSH 0.1.7) lifts a result into a `tool`-role message that names its
   // call directly; `isError` is present only when the call failed.
   const roleResult = roleEvents.filter((event) => event.type === "tool/result")
     .map((event) => (event.data as { readonly message?: { readonly toolCallId?: string; readonly isError?: boolean } }).message)
-    .find((message) => message?.toolCallId !== undefined && message.toolCallId === roleCalls[0]?.callId);
+    .find((message) => message?.toolCallId !== undefined && message.toolCallId === (roleCalls[0]?.callId ?? "call_oh_story_role_smoke"));
   let roleArguments: unknown;
   try {
     const value = roleCalls[0]?.arguments;
     roleArguments = typeof value === "string" ? JSON.parse(value) as unknown : value;
   } catch { roleArguments = undefined; }
-  const roleTrace = world.mock?.requests.filter((kind) => kind.startsWith("role-")) ?? [];
+  const roleTrace = world.mock?.requests.slice(requestsBefore).filter((kind) => kind.startsWith("role-")) ?? [];
   const serializedRoleEvents = JSON.stringify(roleEvents);
   if (roleCalls.length !== 1
     || (roleArguments as { readonly role?: unknown } | undefined)?.role !== "narrative-writer"
@@ -64,7 +69,7 @@ export const agentToolsScenario = apiScenario<SmokeWorld>("agent-tools", async (
     }
   });
   const intentEvents = await waitForCompletedTurn(origin, s.dramaSession, intentAfterSeq, world.turnTimeout);
-  const intentCalls = intentEvents.filter((event) => event.type === "tool/call")
+  const intentCalls = intentEvents.filter((event) => event.type === "tool/call" || event.type === "tool/ptc-dispatch-start")
     .map((event) => event.data as { readonly callId?: string; readonly name?: string; readonly arguments?: unknown })
     .filter((call) => call.name === "oh_story_production");
   const serializedIntentEvents = JSON.stringify(intentEvents);
@@ -73,4 +78,26 @@ export const agentToolsScenario = apiScenario<SmokeWorld>("agent-tools", async (
     || !serializedIntentEvents.includes("SHOT-EP001-008")) {
     throw new Error(`Packaged oh_story_production contract failed: ${JSON.stringify({ intentCalls, eventTypes: intentEvents.map((event) => event.type), serializedIntentEvents })}`);
   }
-}, { appliesTo: (world) => world.useRealDeepSeek ? "scripts the model, so it runs against the local DeepSeek only" : true });
+}
+
+const appliesTo = (world: SmokeWorld): true | string => world.useRealDeepSeek ? "scripts the model, so it runs against the local DeepSeek only" : true;
+
+export const agentToolsScenario = apiScenario<SmokeWorld>("agent-tools", async (world) => {
+  await runAgentTools(world, await world.sessions());
+}, { appliesTo });
+
+/** DSH's Agent Mode (`ptc`) preset, where the model reaches every tool through `run_code`. */
+export const agentModeToolsScenario = apiScenario<SmokeWorld>("agent-mode-tools", async (world) => {
+  const { storyWorkspace, dramaWorkspace } = await world.sessions();
+  // The first Turn also asks the model for a title, so it runs before the prompts whose requests are counted.
+  // The titles share nothing with the other Sessions', which browser scenarios find by title.
+  const create = async (workspaceId: string, prompt: string, title: string): Promise<string> => {
+    const { sessionId } = await rpc<{ readonly sessionId: string }>(world.origin, "session/create", { request: { workspaceId, agentPreset: "ptc" } });
+    await prepareSession(world.origin, world.dshVersion, sessionId, prompt, title, world.turnTimeout);
+    return sessionId;
+  };
+  await runAgentTools(world, {
+    storySession: await create(storyWorkspace.workspaceId, storyPrompt, "Agent Mode 甲"),
+    dramaSession: await create(dramaWorkspace.workspaceId, dramaPrompt, "Agent Mode 乙")
+  });
+}, { appliesTo });

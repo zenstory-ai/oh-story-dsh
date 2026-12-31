@@ -41,7 +41,7 @@ function createRoleHarness(
         get: (key: string) => key === "systemPrompt"
           ? { section, getSectionOrder: () => 10 }
           : key === "tools"
-            ? { restrict, get: getTool }
+            ? { restrict, getRegistration: getTool }
             : undefined
       }
     } as unknown as Agent;
@@ -59,7 +59,8 @@ function createRoleHarness(
   });
   const agent = {
     ctx: {
-      tools: { get: getTool },
+      // Agent Mode's program root: `get` answers for `run_code` only, so a Role must not ask it.
+      tools: { getRegistration: getTool, get: (name: string) => name === "run_code" ? {} : undefined },
       on: (_event: string, listener: (payload: { readonly agent: Agent }) => void) => {
         listeners.push(listener);
         return () => {
@@ -292,12 +293,12 @@ describe("native Oh Story Role tool", () => {
       .rejects.toMatchObject({ name: "AbortError" });
 
     const shadow = { ...definition };
-    const guard = bundledReferenceGuard(definition, { get: vi.fn(() => shadow) } as unknown as ToolRuntime);
+    const guard = bundledReferenceGuard(definition, { getRegistration: vi.fn(() => shadow) } as unknown as ToolRuntime);
     expect(guard({ name: OH_STORY_REFERENCE_TOOL_NAME, agent: {} } as ToolExecution)).toEqual({
       reason: expect.stringMatching(/shadowed/u),
       info: { name: "OhStoryPolicy", code: "OH_STORY_REFERENCE_SHADOWED" }
     });
-    const pinnedGuard = bundledReferenceGuard(definition, { get: vi.fn(() => definition) } as unknown as ToolRuntime);
+    const pinnedGuard = bundledReferenceGuard(definition, { getRegistration: vi.fn(() => definition) } as unknown as ToolRuntime);
     expect(pinnedGuard({ name: OH_STORY_REFERENCE_TOOL_NAME, agent: {} } as ToolExecution)).toBeUndefined();
   });
 

@@ -24,7 +24,7 @@
     "test:dsh:real": "tsx scripts/native-dsh-real.ts",
     "test:release": "node --test scripts/release.test.mjs",
     "test:upstream-updates": "node --test scripts/upstream-updates.test.mjs",
-    "test:hosts": "tsx --test scripts/dsh-hosts.test.ts scripts/dsh-packaging.test.ts scripts/dsh-dom-literals.test.ts scripts/dsh-canary.test.ts scripts/native-dsh-smoke.test.ts",
+    "test:hosts": "tsx --test scripts/asset-sync-utils.test.ts scripts/dsh-hosts.test.ts scripts/dsh-packaging.test.ts scripts/dsh-dom-literals.test.ts scripts/dsh-canary.test.ts scripts/native-dsh-smoke.test.ts",
     "upstream:updates": "node scripts/upstream-updates.mjs --dry-run",
     "demo": "tsx scripts/render-workbench-demo.ts all",
     "demo:story": "tsx scripts/render-workbench-demo.ts story",
@@ -43,10 +43,8 @@
     "hosts:write": "tsx scripts/dsh-hosts.ts --write",
     "verify": "pnpm lint && pnpm typecheck && pnpm assets:check && pnpm dsh:boundary && pnpm hosts:check && pnpm typecheck:hosts && pnpm test:release && pnpm test:upstream-updates && pnpm test:hosts && pnpm test:unit && pnpm build",
     "verify:portable": "pnpm assets:check && pnpm test:release && pnpm test:unit && pnpm build",
-    "verify:release": "pnpm verify && pnpm test:dsh && pnpm test:dsh:next && pnpm test:dsh:alpha",
-    "pack:release": "pnpm --filter @oh-story/dsh pack --pack-destination release",
-    "test:dsh:next": "tsx scripts/native-dsh-smoke.ts 0.3.0-rc.5",
-    "test:dsh:alpha": "tsx scripts/native-dsh-smoke.ts 0.4.0-alpha.1"
+    "verify:release": "pnpm verify && pnpm test:dsh",
+    "pack:release": "pnpm --filter @oh-story/dsh pack --pack-destination release"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

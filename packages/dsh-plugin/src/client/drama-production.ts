@@ -668,19 +668,39 @@ export function normalizeAssetTitle(title: string): string {
   return value;
 }
 
-function visualMatchesPromptAsset(visual: DramaVisualAsset, asset: DramaAsset): boolean {
+/** Whole IDs only: `IMG-XUTANG` is not a mention of `IMG-XUTANG-02`. */
+function visualNamesAssetId(visual: DramaVisualAsset, id: string): boolean {
+  return new RegExp(`(?<![A-Z0-9-])${id}(?!-?[A-Z0-9])`, "u").test(visual.description.toLocaleUpperCase());
+}
+
+function visualMatchesPromptAsset(visual: DramaVisualAsset, asset: DramaAsset, visuals: readonly DramaVisualAsset[]): boolean {
   if (asset.title === visual.title) return true;
-  if (visual.description.toLocaleUpperCase().includes(asset.id)) return true;
+  if (visualNamesAssetId(visual, asset.id)) return true;
   const assetStem = normalizeAssetTitle(asset.title);
   const visualStem = normalizeAssetTitle(visual.title);
   if (assetStem === "" || visualStem === "") return false;
   if (assetStem === visualStem) return true;
   if (visualStem.length >= 2 && assetStem.startsWith(visualStem)) {
+    // `林夏宁角色板` belongs to 林夏宁, not to 林夏, when the settings name both.
+    const claimedByLongerName = visuals.some((other) => {
+      const stem = normalizeAssetTitle(other.title);
+      return other.kind === visual.kind && stem.length > visualStem.length && stem.startsWith(visualStem) && assetStem.startsWith(stem);
+    });
+    if (claimedByLongerName) return false;
     return asset.kind === visual.kind
       || (visual.kind === "character" && (asset.kind === "state" || asset.kind === "unknown"))
       || (asset.kind === "character" && visual.kind === "state");
   }
   return false;
+}
+
+/** Of the settings a prompt covers, the one it depicts: named by title, then by ID, then by the longest shared name. */
+function primaryVisualFor(asset: DramaAsset, covered: readonly DramaVisualAsset[]): DramaVisualAsset | undefined {
+  const stem = normalizeAssetTitle(asset.title);
+  return covered.find((visual) => visual.title === asset.title)
+    ?? covered.find((visual) => normalizeAssetTitle(visual.title) === stem)
+    ?? covered.find((visual) => visualNamesAssetId(visual, asset.id))
+    ?? [...covered].sort((left, right) => normalizeAssetTitle(right.title).length - normalizeAssetTitle(left.title).length)[0];
 }
 
 /**
@@ -690,14 +710,9 @@ function visualMatchesPromptAsset(visual: DramaVisualAsset, asset: DramaAsset): 
 export function deduplicateEpisodeAssets(production: DramaEpisodeProduction): EpisodeAssetEntry[] {
   const matchedVisualIds = new Set<string>();
   const promptEntries: EpisodeAssetEntry[] = production.assets.map((asset) => {
-    let primaryVisual: DramaVisualAsset | undefined;
-    for (const visual of production.visualAssets) {
-      if (visualMatchesPromptAsset(visual, asset)) {
-        matchedVisualIds.add(visual.id);
-        if (primaryVisual === undefined) primaryVisual = visual;
-      }
-    }
-    return { kind: "prompt", asset, visual: primaryVisual };
+    const covered = production.visualAssets.filter((visual) => visualMatchesPromptAsset(visual, asset, production.visualAssets));
+    for (const visual of covered) matchedVisualIds.add(visual.id);
+    return { kind: "prompt", asset, visual: primaryVisualFor(asset, covered) };
   });
   const visualEntries: EpisodeAssetEntry[] = production.visualAssets
     .filter((visual) => !matchedVisualIds.has(visual.id))

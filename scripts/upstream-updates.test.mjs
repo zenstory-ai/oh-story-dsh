@@ -30,11 +30,11 @@ test("declared DSH versions are exactly the host lines in dsh-hosts.json", () =>
 test("the declared DSH lines: tested versions are covered, an untested alpha or retired line is not", async () => {
   const hosts = JSON.parse(await readFile(new URL("../dsh-hosts.json", import.meta.url), "utf8"));
   const declared = declaredDshVersions(hosts);
-  assert.deepEqual([...declared].sort(), ["0.3.0-rc.4", "0.3.0-rc.5", "0.4.0-alpha.1"]);
-  const updates = dshUpdates({ latest: "0.3.0-rc.4", next: "0.3.0-rc.5", alpha: "0.4.0-alpha.2" }, declared);
-  assert.deepEqual(updates.map((update) => update.version), ["0.4.0-alpha.2"]);
-  // The retired 0.3.0-rc.3 host line is no longer a declared version.
-  assert.deepEqual(dshUpdates({ latest: "0.3.0-rc.3" }, declared).map((update) => update.version), ["0.3.0-rc.3"]);
+  assert.deepEqual([...declared].sort(), ["0.4.0-rc.2"]);
+  const updates = dshUpdates({ latest: "0.4.0-rc.2", next: "0.4.0-rc.2", alpha: "0.4.1-alpha.1" }, declared);
+  assert.deepEqual(updates.map((update) => update.version), ["0.4.1-alpha.1"]);
+  // The retired 0.3.0-rc.5 host line is no longer a declared version.
+  assert.deepEqual(dshUpdates({ latest: "0.3.0-rc.5" }, declared).map((update) => update.version), ["0.3.0-rc.5"]);
 });
 
 test("each dependency version opens one issue ever, and a newer skill release supersedes the open one", () => {

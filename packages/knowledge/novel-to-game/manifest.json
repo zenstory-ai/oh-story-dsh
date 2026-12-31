@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/zenstory-ai/novel-to-game.git",
-    "commit": "6f0898a074182f6153abbb62fd0b2911f9fa7276",
-    "releaseVersion": "0.10.0"
+    "commit": "d87cec34e1a08bcb91de9325a6a93139d8718f43",
+    "releaseVersion": "0.10.1"
   },
-  "generatedAt": "2026-12-25T03:57:50.505Z",
+  "generatedAt": "2026-12-31T06:09:10.007Z",
   "skills": [
     "game-build",
     "game-design",
@@ -31,13 +31,13 @@
     },
     {
       "path": "VERSION",
-      "sha256": "dc24feb5bd35084d8ae32a4eafbec12352707d4662401fcbcc9bbd696cde77a9",
+      "sha256": "f4d439e0b523208a09d13862c16820cc3028fd94417310ce1d53a31d14d6a2c4",
       "bytes": 7
     },
     {
       "path": "skills/game-build/SKILL.md",
-      "sha256": "5fa6c8bb2be6536d3a924100c5f230fb378b0a5593b5da886e2aa9a079a5b348",
-      "bytes": 6612
+      "sha256": "3e1b83d37c4d0a2cc6284b2458d2111ac970bb73a5a1652e595d085738699cb3",
+      "bytes": 7505
     },
     {
       "path": "skills/game-build/agents/openai.yaml",
@@ -46,8 +46,8 @@
     },
     {
       "path": "skills/game-build/references/build-brief-contract.md",
-      "sha256": "de878650c7181221fe0d3bba865d57e4fb58ef2fbe83c0106d780aa80bb47531",
-      "bytes": 1371
+      "sha256": "d0b0e4afedb10ffa1a480f5e6e8de328cb733eeede26ada6d4b590110ba80cd8",
+      "bytes": 1524
     },
     {
       "path": "skills/game-build/references/generative-media.md",
@@ -58,6 +58,11 @@
       "path": "skills/game-build/references/player-copy-polish.md",
       "sha256": "51d5a3a54f33e6aca6236daedfd13a8b078851efdc79349567e274556571391a",
       "bytes": 3805
+    },
+    {
+      "path": "skills/game-build/references/sprite-and-vfx.md",
+      "sha256": "fae6cf0ff2513b2a1f91d1a750ac8b080d0b6382a81d0ccb1fc500b184a250d8",
+      "bytes": 3599
     },
     {
       "path": "skills/game-build/references/taptap-maker.md",
@@ -81,8 +86,8 @@
     },
     {
       "path": "skills/game-design/references/art-direction-method.md",
-      "sha256": "68d5b1d3b70cf90c98dbc0389425288e00afbf531459005c73c02707a484cdfd",
-      "bytes": 4970
+      "sha256": "d4f83dc7fb6038628074eb79953dcd5365929ad797b4234f6be514c9acf03d06",
+      "bytes": 5449
     },
     {
       "path": "skills/game-design/references/concept-method.md",

@@ -27,8 +27,7 @@ Trusted Publishing to:
 1. Update the root and package versions, installation examples, and
    `CHANGELOG.md`.
 2. Run `pnpm verify:release` locally. Keep fresh packaged Chrome E2E runs on
-   every declared DSH line — today `0.3.0-rc.4` (`pnpm test:dsh`), `0.3.0-rc.5`
-   (`pnpm test:dsh:next`), and `0.4.0-alpha.1` (`pnpm test:dsh:alpha`) — all
+   every declared DSH line — today only `0.4.0-rc.2` (`pnpm test:dsh`) —
    included in local `verify:release`; never
    claim support for a host line from `engines.dsh` ranges or unit tests alone. The supported lines live in
    `dsh-hosts.json`; `pnpm hosts:check` (part of `pnpm verify`) fails when
@@ -108,15 +107,15 @@ Wait until npm serves the new version before announcing the release:
 ```bash
 VERSION=0.2.1
 npm view "@oh-story/dsh@$VERSION" version dist.integrity
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add "@oh-story/dsh@$VERSION"
 ```
 
-After the default `0.3.0-rc.4` smoke passes, repeat the isolated install and
+After the default `0.4.0-rc.2` smoke passes, repeat the isolated install and
 browser check on every other declared line, if any; never mix DSH versions
 inside a single profile.
 
 The GitHub Release tarball provides a registry-independent install path:
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add "https://github.com/zenstory-ai/oh-story-dsh/releases/download/v$VERSION/oh-story-dsh-$VERSION.tgz"
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add "https://github.com/zenstory-ai/oh-story-dsh/releases/download/v$VERSION/oh-story-dsh-$VERSION.tgz"
 ```

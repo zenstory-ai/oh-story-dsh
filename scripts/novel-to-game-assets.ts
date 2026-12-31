@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { git, isPortableSourceAsset, manifestFiles, repoRoot, type ManifestFileEntry } from "./asset-sync-utils.js";
+import { git, isPortableSourceAsset, manifestFiles, repoRoot, upstreamRepository, type ManifestFileEntry } from "./asset-sync-utils.js";
 
 export const novelToGameRoot = join(repoRoot, "packages/knowledge/novel-to-game");
 
@@ -49,7 +49,7 @@ export async function synchronizeNovelToGameAssets(): Promise<NovelToGameAssetMa
   const manifest: NovelToGameAssetManifest = {
     schemaVersion: 1,
     upstream: {
-      repository: await git(source, "remote", "get-url", "origin"),
+      repository: await upstreamRepository(source),
       commit: await git(source, "rev-parse", "HEAD"),
       releaseVersion: (await readFile(join(source, "VERSION"), "utf8")).trim()
     },
