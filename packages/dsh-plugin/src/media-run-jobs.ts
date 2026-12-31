@@ -90,11 +90,15 @@ export interface MediaJobRequest {
 
 /**
  * Start the run as a job, or return the live job that already runs the same command. Looking and
- * starting are one synchronous step, so two calls cannot both start it. Throws only when DSH refused
- * the job, before anything ran.
+ * starting are one synchronous step, so two calls cannot both start it. Throws only before anything
+ * ran: when DSH refused the job, or while an earlier run of the command is still being stopped.
  */
 export function startMediaJob(jobs: JobRegistry, request: MediaJobRequest): { readonly jobId: string; readonly alreadyRunning: boolean } {
   const live = jobs.list(request.owner).find((job) => job.kind === MEDIA_JOB_KIND && job.label === request.label && (job.status === "running" || job.status === "stopping"));
+  // Neither is right here: that run brings no result, and a second one beside it could be charged as well.
+  if (live?.status === "stopping") {
+    throw new Error(`its previous run, background job ${live.id}, is still being stopped. Wait for that job to end with job_output, then check what it left behind before you ask the creator to run it again. The provider may already have charged for it.`);
+  }
   if (live !== undefined) return { jobId: live.id, alreadyRunning: true };
   const controller = new AbortController();
   const { signal } = controller;

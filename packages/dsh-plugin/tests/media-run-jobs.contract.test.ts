@@ -127,6 +127,30 @@ describe("oh_story_media_run as a DSH background job", () => {
     expect(await run(host, agent, ["gate"])).toMatchObject({ kind: "background", alreadyRunning: false });
   }, 20_000);
 
+  it("starts nothing beside a run that is still being stopped, and does not promise its result", async () => {
+    const real = dshLikeSubprocess();
+    let exit = (): void => {};
+    const exited = new Promise<void>((accept) => { exit = accept; });
+    const host = await start({ subprocess: { spawn: (spec: SubprocessSpawnSpec) => {
+      const handle = real.spawn(spec);
+      // A provider script that needs a while to react to the stop.
+      return spec.env === undefined ? handle : new Proxy(handle, { get: (target, key) => key === "done" ? target.done.then(async (outcome) => { await exited; return outcome; }) : Reflect.get(target, key) as unknown });
+    } } as unknown as SubprocessRuntime });
+    const { agent } = await host.open();
+    const first = await run(host, agent, ["never"]);
+    if (first.kind !== "background") throw new Error("expected a background job");
+    await vi.waitFor(async () => { expect(await starts(host)).toBe(1); }, { timeout: 5_000 });
+    host.context.jobs.kill(first.jobId as JobId, agent.id);
+    expect(jobs(host, agent)[0]?.status).toBe("stopping");
+    await expect(run(host, agent, ["never"])).rejects.toMatchObject({
+      code: "OH_STORY_MEDIA_NOT_STARTED", message: expect.stringMatching(new RegExp(`was not started and nothing was submitted: its previous run, background job ${first.jobId}, is still being stopped\\. Wait .* may already have charged`, "u"))
+    });
+    expect(jobs(host, agent)).toHaveLength(1);
+    exit();
+    await vi.waitFor(() => { expect(jobs(host, agent)[0]?.status).toBe("killed"); }, { timeout: 5_000 });
+    expect(await run(host, agent, ["never"])).toMatchObject({ kind: "background", alreadyRunning: false });
+  }, 20_000);
+
   it("reports a failing script, a killed run and a failed start by their own status", async () => {
     let refuse = false;
     const real = dshLikeSubprocess();
