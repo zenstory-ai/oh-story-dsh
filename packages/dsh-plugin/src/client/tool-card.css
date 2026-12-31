@@ -1,22 +1,10 @@
-.oh-story-role { display: flex; flex-direction: column; margin: 0; overflow: hidden; }
-.oh-story-role summary {
-  display: flex;
-  min-height: 24px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0;
-  cursor: pointer;
-  list-style: none;
-  font-size: 14px;
-  line-height: 24px;
-}
-.oh-story-role summary::-webkit-details-marker { display: none; }
-.oh-story-role summary span { color: var(--dsw-alias-state-business-primary); }
-.oh-story-role summary strong { margin-right: auto; color: var(--dsw-alias-label-secondary); font-weight: 500; }
-.oh-story-role summary em { color: var(--dsw-alias-label-caption); font-style: normal; font-size: 12px; }
-.oh-story-role[data-state="error"] summary em { color: var(--dsw-alias-state-error-primary); }
-.oh-story-role pre {
+/* The row itself is DSH's DisclosureRow; these rules cover only what the cards put into it. */
+.oh-story-tool-summary { display: inline-flex; min-width: 0; gap: 8px; margin-left: 8px; }
+.oh-story-tool-summary strong { overflow: hidden; color: var(--dsw-alias-label-secondary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.oh-story-tool-summary em { flex: none; color: var(--dsw-alias-label-caption); font-style: normal; font-size: 12px; }
+.oh-story-tool-summary[data-stage="error"] em { color: var(--dsw-alias-state-error-primary); }
+.oh-story-tool-body { display: flex; flex-direction: column; }
+.oh-story-tool-body pre {
   max-height: 260px;
   overflow: auto;
   margin: 4px 0 4px 4px;
@@ -28,7 +16,7 @@
   white-space: pre-wrap;
   font: var(--dsw-font-markdown-code-block-small);
 }
-.oh-story-role button {
+.oh-story-tool-body button {
   align-self: flex-start;
   margin: 4px 0 2px 4px;
   border: 1px solid var(--dsw-alias-border-l2);
@@ -40,5 +28,5 @@
   font: inherit;
   font-size: 11px;
 }
-.oh-story-role button:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
-.oh-story-role button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+.oh-story-tool-body button:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.oh-story-tool-body button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }

@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { ClientConfig } from "../src/config.js";
 import { apply, inject } from "../src/client/index.js";
 
-// The shell provides this module; the installed package leaves its own dependency to the shell too.
+// DSH's shell provides these modules in the browser; neither package root works in Node.
 vi.mock("@deepseek-ai/dsh-client-store", () => ({ defineStore: (definition: unknown) => definition }));
+vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({ DisclosureRow: () => null }));
 
 type Dispose = () => void;
 

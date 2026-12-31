@@ -11,7 +11,6 @@ import type {} from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { PropsRenderSlots, PropsRuntime, PropsStore } from "@deepseek-ai/dsh-client-ui-slots";
-import type { ToolCallViewProps } from "@deepseek-ai/dsh-client-ui-tool/client";
 import { Component, createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type UIEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -97,6 +96,7 @@ import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { ClientRuntimeContext, createClientRuntime, FileReadOrder, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
+import { ProductionToolView, RoleToolView } from "./tool-cards.js";
 import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
 
 
@@ -2761,52 +2761,6 @@ function WorkbenchSeat({ SessionProvider, renderSlot }: WorkbenchSeatProps) {
     return () => { globalThis.removeEventListener("beforeunload", warn); };
   }, [memory]);
   return <SessionProvider>{renderSlot("oh-story.workspace", {})}</SessionProvider>;
-}
-
-function argsOf(block: ToolCallViewProps["block"]): Record<string, unknown> {
-  const raw = ("kind" in block ? block.call?.argsRaw : block.phase === "start" ? block.argsRaw : undefined) ?? "{}";
-  try {
-    const value = JSON.parse(raw) as unknown;
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  } catch { return {}; }
-}
-
-function resultOf(block: ToolCallViewProps["block"]): string | undefined {
-  if (!("kind" in block)) return undefined;
-  return block.content.map((item) => item.type === "text" ? item.text : JSON.stringify(item, null, 2)).join("\n");
-}
-
-function RoleToolView({ block, inspect }: ToolCallViewProps) {
-  const args = argsOf(block);
-  const role = typeof args.role === "string" ? args.role : "story-role";
-  const output = resultOf(block);
-  const state = !("kind" in block) ? "running" : block.isError ? "error" : "done";
-  return <details className="oh-story-role" data-state={state}>
-    <summary><span>✦ Role</span><strong>{role}</strong><em>{state === "running" ? "运行中" : state === "error" ? "失败" : "完成"}</em></summary>
-    {output !== undefined && <pre>{output}</pre>}
-    {inspect !== undefined && <button type="button" onClick={inspect}>在轨迹中检查</button>}
-  </details>;
-}
-
-const PRODUCTION_ACTION_LABELS: Readonly<Record<string, string>> = {
-  focus_target: "聚焦目标",
-  record_decision: "记录决策",
-  sync_sequence: "同步镜头顺序",
-  open_section: "切换生产视图"
-};
-
-function ProductionToolView({ block, inspect }: ToolCallViewProps) {
-  const args = argsOf(block);
-  const rawAction = typeof args.action === "string" ? args.action : "production";
-  const action = PRODUCTION_ACTION_LABELS[rawAction] ?? rawAction;
-  const episode = typeof args.episode === "string" ? args.episode : "短剧";
-  const output = resultOf(block);
-  const state = !("kind" in block) ? "running" : block.isError ? "error" : "done";
-  return <details className="oh-story-role" data-state={state}>
-    <summary><span>▦ 生产</span><strong>{episode} · {action}</strong><em>{state === "running" ? "执行中" : state === "error" ? "失败" : "已应用"}</em></summary>
-    {output !== undefined && <pre>{output}</pre>}
-    {inspect !== undefined && <button type="button" onClick={inspect}>在轨迹中检查</button>}
-  </details>;
 }
 
 /** Register only official DSH surfaces; the split bridge never replaces Chat. */
