@@ -43,7 +43,7 @@ function createRoleHarness(
         get: (key: string) => key === "systemPrompt"
           ? { section, getSectionOrder: () => 10 }
           : key === "tools"
-            ? { restrict, register, getRegistration: getTool }
+            ? { restrict, register, guard: () => () => {}, getRegistration: getTool }
             : undefined
       }
     } as unknown as Agent;
@@ -310,7 +310,7 @@ describe("native Oh Story Role tool", () => {
     expect(harness.restrictions).toEqual([["read", "glob", "grep", "write", "edit", "pwsh", "apply_patch"]]);
   });
 
-  it("keeps each Role's wiring disposer plugin-side and releases it when the plugin unloads", async () => {
+  it("releases each Role's persona and reference tool, but not its tool restriction, when the plugin unloads", async () => {
     const harness = createRoleHarness();
     const roleAgents = new RoleAgents(await createOhStoryReferenceTool());
     const tool = await createOhStoryRoleTool(harness.subagents, undefined, { roleAgents });
@@ -324,7 +324,8 @@ describe("native Oh Story Role tool", () => {
     expect(harness.retractSection).not.toHaveBeenCalled();
     await roleAgents.dispose();
     expect(harness.retractSection).toHaveBeenCalledOnce();
-    expect(harness.restrictions).toEqual([]);
+    // The Role may still be running: it must not regain bash or its other denied tools.
+    expect(harness.restrictions).toEqual([["read", "glob", "grep", "write", "edit", "apply_patch"]]);
     expect(harness.unregister).toHaveBeenCalledOnce();
     // A second unload has nothing left to release.
     await roleAgents.dispose();

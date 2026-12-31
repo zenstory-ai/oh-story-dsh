@@ -4,7 +4,7 @@ import { createScope, type ScopeKey } from "@deepseek-ai/dsh-scope";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { SubagentActivationSpec, SubagentResult, SubagentRuntime } from "@deepseek-ai/dsh-subagent";
 import { PERSONA_PREFIX_SECTION, type SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
-import ToolsService, { defineTool, type ToolDefinition, type ToolRunContext } from "@deepseek-ai/dsh-tools";
+import ToolsService, { defineTool, type ToolDefinition, type ToolExecution, type ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OH_STORY_REFERENCE_TOOL_NAME } from "../src/reference-tool.js";
@@ -36,6 +36,7 @@ class Host {
   readonly web = new AgentToolRegistry();
   readonly startActivation = vi.fn<Start>();
   readonly agents: Agent[] = [];
+  readonly cancel = vi.fn<(id: string) => void>();
   maxDepth = 1;
   subagentRoute: { readonly provider: string; readonly model: string } | undefined;
   parent!: Agent;
@@ -85,6 +86,7 @@ class Host {
   agent(id: string, label: string | undefined): Agent {
     const agent = {
       id,
+      cancel: () => { this.cancel(id); },
       session: {
         id,
         header: label === undefined ? {} : { origin: "subagent", parentSession: "parent" },
@@ -109,6 +111,11 @@ class Host {
   /** Every tool this Agent can reach, directly or in an Agent Mode program. */
   offered(agent: Agent): string[] {
     return EVERY_TOOL.filter((name) => this.root.tools.getRegistration(name, agent) !== undefined);
+  }
+
+  /** Whether DSH's guards let this Agent write to `path`. */
+  mayWrite(agent: Agent, path: string): boolean {
+    return this.root.tools.checkGuards({ agent, name: "write", arguments: { file_path: path } } as unknown as ToolExecution) === undefined;
   }
 
   personas(): string[] {
@@ -228,32 +235,51 @@ describe("oh_story_role Cordis Context contract", () => {
     expect(host.offered(other)).toEqual([...FILE_TOOLS, OH_STORY_ROLE_TOOL_NAME]);
   });
 
-  it("releases running Roles when the plugin unloads and restores them when it loads again", async () => {
+  it("keeps running Roles restricted while the plugin reloads, and restores their persona and reference tool", async () => {
     const host = await Host.start();
     const plugin = await host.loadPlugin();
-    const child = await host.created(host.agent("running-role", "oh-story:story-explorer"));
-    const restricted = host.offered(child);
+    const explorer = await host.created(host.agent("running-explorer", "oh-story:story-explorer"));
+    const extractor = await host.created(host.agent("running-extractor", "oh-story:chapter-extractor"));
     await plugin.dispose();
     expect(host.personas()).toEqual([]);
-    expect(host.offered(child)).toEqual(FILE_TOOLS);
+    expect(host.offered(explorer)).toEqual(["read", "glob", "grep"]);
+    expect(host.mayWrite(extractor, "拆文库/书/_analysis_cache/输入-RAW-0001-0003.md")).toBe(true);
+    expect(host.mayWrite(extractor, "正文/第001章.md")).toBe(false);
 
-    // One unreadable Session does not keep the others from being restored.
-    const broken = host.agent("broken", "oh-story:story-explorer");
-    broken.session.readEvents = () => Promise.reject(new Error("unreadable"));
-    host.agents.unshift(host.agents.pop()!);
     await host.loadPlugin();
-    expect(host.personas()).toEqual(["story-explorer"]);
-    expect(host.offered(child)).toEqual(restricted);
+    expect(host.personas().sort()).toEqual(["chapter-extractor", "story-explorer"]);
+    expect(host.offered(explorer)).toEqual(["read", "glob", "grep", OH_STORY_REFERENCE_TOOL_NAME]);
+    expect(host.offered(extractor)).toEqual(["read", "glob", "grep", "write", "edit", "apply_patch"]);
+    expect(host.mayWrite(extractor, "正文/第001章.md")).toBe(false);
+    expect(host.cancel).not.toHaveBeenCalled();
   });
 
-  it("does not wire a Role whose log is still being read when the plugin unloads", async () => {
+  it("stops a running child whose Role it cannot restore after a reload", async () => {
+    const host = await Host.start();
+    const unreadable = host.agent("unreadable", "oh-story:story-explorer");
+    unreadable.session.readEvents = () => Promise.reject(new Error("unreadable"));
+    host.agent("unknown-role", "oh-story:retired-role");
+    host.agent("running-role", "oh-story:story-explorer");
+    host.agent("unrelated-child", "ordinary task");
+    await host.loadPlugin();
+    expect(host.cancel.mock.calls.flat().sort()).toEqual(["unknown-role", "unreadable"]);
+    expect(host.personas()).toEqual(["story-explorer"]);
+  });
+
+  it("refuses to create or resume a child whose Role it cannot identify", async () => {
+    const host = await Host.start();
+    await host.loadPlugin();
+    await expect(host.created(host.agent("unknown-role", "oh-story:retired-role"))).rejects.toMatchObject({ code: "OH_STORY_ROLE_START_FAILED" });
+  });
+
+  it("refuses a Role whose log is still being read when the plugin unloads", async () => {
     const host = await Host.start();
     const plugin = await host.loadPlugin();
     const child = host.agent("late-role", "oh-story:story-explorer");
     const events = await child.session.readEvents();
     let release!: () => void;
     child.session.readEvents = () => new Promise((accept) => { release = () => { accept(events); }; });
-    const creating = host.created(child);
+    const creating = expect(host.created(child)).rejects.toMatchObject({ code: "OH_STORY_ROLE_START_FAILED" });
     await vi.waitFor(() => { expect(release).toBeTypeOf("function"); });
     const unloading = plugin.dispose();
     release();

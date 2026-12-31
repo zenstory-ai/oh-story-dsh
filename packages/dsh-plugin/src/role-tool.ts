@@ -9,6 +9,7 @@ import { PERSONA_PREFIX_SECTION } from "@deepseek-ai/dsh-system-prompt";
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolDefinition, type ToolRuntime } from "@deepseek-ai/dsh-tools";
 import { isFiberLive } from "./dsh-compat.js";
+import { extractorFenceGuard } from "./native-hooks.js";
 import { createOhStoryReferenceTool, OH_STORY_REFERENCE_TOOL_NAME } from "./reference-tool.js";
 import { ohStoryRoleLabel, resolveOhStoryRole, UNRECOGNIZED_OH_STORY_ROLE } from "./role-identity.js";
 import { OH_STORY_ROLE_NAMES, loadBundledRolePersonas, type OhStoryRoleName } from "./role-provider.js";
@@ -61,6 +62,9 @@ export interface RoleToolLogger {
  * behaviour on `agent.ctx` inside one `agent.ctx.effect()`, so the Agent's disposal removes it, and
  * keep that disposer, keyed by Agent, in the plugin's own effect, because unloading the plugin does
  * not dispose `agent.ctx` registrations by itself. {@link dispose} is that plugin-side release.
+ *
+ * The tool restriction is the exception: it stays until the Agent is disposed, because a Role that is
+ * still running while the plugin reloads must not regain the tools it was denied.
  */
 export class RoleAgents {
   private readonly configured = new Map<Agent, () => Promise<void>>();
@@ -92,15 +96,19 @@ export class RoleAgents {
     return allowed;
   }
 
-  /** Wire a Role child once. Returns false after {@link dispose}: a child created then must not run as a Role. */
-  configure(agent: Agent, role: OhStoryRoleName, persona: string): boolean {
-    if (this.released) return false;
-    if (this.configured.has(agent)) return true;
+  /** Wire a Role child once. Throws when it cannot, also after {@link dispose}: the child must not run then. */
+  configure(agent: Agent, role: OhStoryRoleName, persona: string): void {
+    if (this.released) throw new OhStoryToolError(`The Oh Story plugin was unloaded while Role ${role} was starting.`, "OH_STORY_ROLE_START_FAILED");
+    if (this.configured.has(agent)) return;
     const systemPrompt = agent.ctx.get("systemPrompt");
     const tools = agent.ctx.get("tools");
     if (systemPrompt === undefined || tools === undefined) throw new ToolContextUnavailableError("Oh Story Role requires the DSH prompt and tool services.");
     const requested = roleTools[role];
     const restriction = this.inherited(tools, role, requested.filter((name) => name !== OH_STORY_REFERENCE_TOOL_NAME));
+    agent.ctx.effect(function* roleLimits() {
+      yield tools.restrict({ allow: restriction });
+      if (role === "chapter-extractor") yield tools.guard(extractorFenceGuard);
+    }, `oh-story: ${role} Role limits`);
     const { configured, reference } = this;
     const dispose = agent.ctx.effect(function* roleWiring() {
       yield systemPrompt.section({
@@ -110,16 +118,14 @@ export class RoleAgents {
         // Role bodies are upstream Markdown taken verbatim, never a prompt-variable template.
         interpolate: false
       });
-      yield tools.restrict({ allow: restriction });
       // In the child's own scope: no other Agent carries its long path list, and nothing can shadow it.
       if (requested.includes(OH_STORY_REFERENCE_TOOL_NAME)) yield tools.register(reference);
       yield () => { configured.delete(agent); };
     }, `oh-story: ${role} Role`);
     this.configured.set(agent, dispose);
-    return true;
   }
 
-  /** Release every live Role's persona, restriction and reference tool (plugin unload or hot replacement). */
+  /** Release every live Role's persona and reference tool (plugin unload or hot replacement). */
   async dispose(): Promise<void> {
     this.released = true;
     const disposers = [...this.configured.values()];
@@ -151,7 +157,8 @@ async function startRole(
   let configured = false;
   const unobserve = request.parent.ctx.on("agent/created", ({ agent }) => {
     if (agent.id !== childId) return;
-    configured = roleAgents.configure(agent, role, request.persona);
+    roleAgents.configure(agent, role, request.persona);
+    configured = true;
   }, { global: true });
   try {
     const activation = await runtime.startActivation({
@@ -311,21 +318,22 @@ export async function registerOhStoryRoleTool(context: Context): Promise<void> {
   const attach = async (agent: Agent): Promise<void> => {
     const role = await resolveOhStoryRole(agent.session);
     if (role === undefined) return;
-    if (role === UNRECOGNIZED_OH_STORY_ROLE) {
-      logger.warn("child Session %s carries an oh-story Role label the plugin does not recognize; its file mutations are denied.", agent.session.id);
-      return;
+    const persona = role === UNRECOGNIZED_OH_STORY_ROLE ? undefined : personas.get(role);
+    if (role === UNRECOGNIZED_OH_STORY_ROLE || persona === undefined) {
+      throw new OhStoryToolError("This child is an Oh Story Role that the installed plugin cannot identify, so it may not run without its tool limits. Start the work again with oh_story_role.", "OH_STORY_ROLE_START_FAILED");
     }
-    const persona = personas.get(role);
-    if (persona !== undefined) roleAgents.configure(agent, role, persona);
+    roleAgents.configure(agent, role, persona);
   };
-  // Managed children stay in DSH's durable catalog, so this also restores a resumed child.
+  // Managed children stay in DSH's durable catalog, so this also restores a resumed child. DSH awaits
+  // this listener before the child's first request, and a rejection fails the creation.
   context.on("agent/created", async ({ agent }) => {
     await attach(agent);
     return undefined;
   });
   // Unloading the plugin released the Roles that were running; a reload must wire them again.
   await Promise.all((context.get("agents")?.list() ?? []).map((agent) => attach(agent).catch((error: unknown) => {
-    logger.warn("restoring the Role of child Session %s failed: %s", agent.session.id, error);
+    logger.warn("restoring the Role of child Session %s failed, so it was stopped: %s", agent.session.id, error);
+    agent.cancel({ kind: "parent" });
   })));
   let dispose: (() => void) | undefined;
   const mount = (): void => { dispose ??= context.tools.register(definition); };
