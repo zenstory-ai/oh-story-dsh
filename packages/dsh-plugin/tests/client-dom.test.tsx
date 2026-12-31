@@ -315,6 +315,61 @@ describe("audit regression behaviors in DOM", () => {
     expect(focusChat).toHaveBeenLastCalledWith(IMPORT_STARTER);
   });
 
+  /** The Composer's side of the welcome frame: `empty` is the creator deleting what is in it. */
+  function draftWatch() {
+    const listeners = new Set<() => void>();
+    return {
+      onDraftCleared: (cleared: () => void) => { listeners.add(cleared); return () => { listeners.delete(cleared); }; },
+      empty: () => { act(() => { for (const listener of [...listeners]) listener(); }); }
+    };
+  }
+
+  it("keeps saying that the Composer is not empty until something is done about it", () => {
+    vi.useFakeTimers();
+    try {
+      const runtime = createClientRuntime();
+      runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
+      const { onDraftCleared, empty } = draftWatch();
+      for (const id of ["s", "t"]) runtime.heroWelcome.set(id, { suppress: false, focusChat: () => false, onDraftCleared, looseChapters: 3 });
+      const content = conversation("s", runtime);
+      const hint = (): string | null | undefined => content.querySelector("[data-feedback]")?.textContent;
+      const press = (selector: string) => { act(() => { content.querySelector<HTMLButtonElement>(selector)!.click(); }); };
+      press(".oh-story-welcome-import button");
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(hint()).toBe("输入框已有内容，清空后再点一次");
+      press(".oh-story-welcome-starter");
+      expect(content.querySelectorAll("[data-feedback]")).toHaveLength(1);
+      expect(content.querySelector(".oh-story-welcome-import [data-feedback]")).toBeNull();
+      empty();
+      expect(hint()).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not carry that hint into another Session", async () => {
+    const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
+    for (const id of ["s", "t"]) runtime.heroWelcome.set(id, { suppress: false, focusChat: () => false, looseChapters: 3 });
+    const content = conversation("s", runtime);
+    act(() => { content.querySelector<HTMLButtonElement>(".oh-story-welcome-import button")!.click(); });
+    expect(content.querySelector("[data-feedback]")).not.toBeNull();
+    await act(async () => { content.setAttribute("data-conversation-session", "t"); });
+    expect(content.querySelector("[data-feedback]")).toBeNull();
+  });
+
+  it("unfolds the card when the filled-in request is deleted, with the offer in reach", () => {
+    const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
+    const { onDraftCleared, empty } = draftWatch();
+    runtime.heroWelcome.set("s", { suppress: false, focusChat: () => true, onDraftCleared, looseChapters: 3 });
+    const content = conversation("s", runtime);
+    act(() => { content.querySelector<HTMLButtonElement>(".oh-story-welcome-import button")!.click(); });
+    expect(content.textContent).toContain("已填入输入框，看过没问题再发送");
+    expect(content.querySelector(".oh-story-welcome-import")).toBeNull();
+    empty();
+    expect(content.textContent).not.toContain("已填入输入框");
+    expect(content.querySelector(".oh-story-welcome-import button")?.textContent).toBe("让 AI 接管");
+  });
+
   describe("closing the welcome guide", () => {
     /** A settings form whose writes DSH delivers back, as in the browser. */
     function writableWelcome(runtime: ClientRuntime) {
@@ -380,6 +435,26 @@ describe("audit regression behaviors in DOM", () => {
       expect(line()).toBeNull();
       expect(content.querySelector(".oh-story-welcome")).not.toBeNull();
       expect(setting.writes).toEqual([false, true]);
+    });
+
+    it("leaves the offer for loose chapters, and nothing of it in a folder without them", async () => {
+      const runtime = createClientRuntime();
+      writableWelcome(runtime);
+      runtime.notifications.connect({ notify: () => undefined });
+      runtime.heroWelcome.set("s", { suppress: false, focusChat: undefined, looseChapters: 3 });
+      const content = conversation("s", runtime);
+      expect(content.querySelector(".oh-story-welcome-offer")).toBeNull();
+      await close(content);
+      expect(content.querySelector(".oh-story-welcome")).toBeNull();
+      expect(content.querySelector(".oh-story-welcome-offer")?.textContent).toBe("这个文件夹里有 3 个章节文件，还没收进工作台让 AI 接管");
+      act(() => { runtime.heroWelcome.set("s", { suppress: false, looseChapters: 0 }); });
+      expect(content.textContent).toBe("chat");
+    });
+
+    it("waits for DSH's setting before it decides between the card and the line", () => {
+      const runtime = createClientRuntime();
+      runtime.heroWelcome.set("s", { suppress: false, looseChapters: 3 });
+      expect(conversation("s", runtime).textContent).toBe("chat");
     });
 
     it("says nothing when DSH refused to close it", async () => {

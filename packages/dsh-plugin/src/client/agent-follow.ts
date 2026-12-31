@@ -6,6 +6,7 @@ import {
   creativeRelativePath,
   dramaProjectFolders,
   fileMutations,
+  isAgentRecord,
   latestSettledMutation,
   latestSettledMutationTurn,
   mutatingCallIds,
@@ -62,7 +63,7 @@ export function useAgentActivity({ activities, settledMutation }: AgentWrites, {
     const path = creativeRelativePath(activity.path, cwd, projects);
     return path === undefined ? [] : [{ activity, path }];
   }), [activities, cwd, projects]);
-  const primaryActivity = normalizedActivities.at(-1);
+  const primaryActivity = normalizedActivities.findLast(({ path }) => !isAgentRecord(path)) ?? normalizedActivities.at(-1);
   const activityPaths = useMemo(() => new Set(normalizedActivities.map((value) => value.path)), [normalizedActivities]);
   const settledPath = settledMutation === undefined
     ? undefined
@@ -187,7 +188,7 @@ export function useAgentFollow({ writes, agent, paused, documents, cwd, workbenc
   const lastFollowed = useRef<string>(undefined);
   const followAgentPath = useStableCallback((path: string, turn: number | undefined): void => {
     expandPath(path);
-    if (paused) return;
+    if (paused || isAgentRecord(path)) return;
     lastFollowed.current = `${String(turn)}\0${path}`;
     const current = selected === undefined ? undefined : buffersRef.current[selected];
     const preserveUnsavedDraft = path !== selected && isHumanDraft(current);

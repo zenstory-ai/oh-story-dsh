@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fileMention, focusChatContext, onNextReference } from "../src/client/chat-context.js";
+import { fileMention, focusChatContext, onDraftCleared, onNextReference } from "../src/client/chat-context.js";
 
 const binding = { ctx: {} } as Parameters<typeof focusChatContext>[1];
 
@@ -69,6 +69,26 @@ describe("native Chat context", () => {
     change([...occurrences, ...occurrences]);
     expect(added).toHaveBeenCalledOnce();
     onNextReference(input, binding, added)();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("tells when the creator empties the Composer, not when their message goes out", () => {
+    const listeners = new Set<() => void>();
+    let snapshot = { draft: "把我的书导进来", phase: "plain" };
+    const state = { getSnapshot: () => snapshot, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
+    const input = { requestDraftInitialization: vi.fn(), for: () => ({ focus: vi.fn(), state }) } as unknown as Parameters<typeof onDraftCleared>[0];
+    const change = (draft: string, phase = "plain"): void => { snapshot = { draft, phase }; for (const listener of [...listeners]) listener(); };
+    const cleared = vi.fn();
+    const stop = onDraftCleared(input, binding, cleared);
+    change("把我的书");
+    change("把我的书", "sending");
+    change("");
+    expect(cleared).not.toHaveBeenCalled();
+    change("雨");
+    change("");
+    change("");
+    expect(cleared).toHaveBeenCalledOnce();
+    stop();
     expect(listeners.size).toBe(0);
   });
 

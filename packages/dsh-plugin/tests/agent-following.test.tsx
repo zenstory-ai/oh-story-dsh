@@ -75,6 +75,29 @@ describe("following the Agent's writing", () => {
     expect(page.memory().selected).toBe(A);
   });
 
+  it("leaves the Agent's own records closed, whether they are streamed, settled or all there is", async () => {
+    const meta = "拆文库/雨夜/_meta.json";
+    await open();
+    expect(page.memory().selected).toBe(A);
+    for (const [index, path] of [meta, "拆文库/雨夜/_progress.md", "拆文库/雨夜/_analysis_cache/输入-RAW-1-3.md"].entries()) {
+      const write = { path, content: "{}", callId: `m${String(index)}` };
+      await page.stream(write);
+      expect(page.memory().selected, path).toBe(A);
+      expect(page.visibleText()).toContain("拆文分析");
+      expect(canReturn(), path).toBe(false);
+      await page.finish(write);
+      expect(page.memory().selected, path).toBe(A);
+    }
+    await page.stream({ path: "拆文库/雨夜/拆文报告.md", content: "# 报告", callId: "r" });
+    expect(page.memory().selected).toBe("拆文库/雨夜/拆文报告.md");
+    await page.close();
+
+    await open({ files: { [meta]: "{}", "拆文库/雨夜/_progress.md": "进度" } });
+    expect(page.memory().selected).toBeUndefined();
+    // The tree still lists them.
+    expect(page.find(".oh-story-tree").textContent).toContain("拆文库");
+  });
+
   it("stays paused when the reader leaves the Session and comes back", async () => {
     await open();
     await page.stream({ path: A, content: "# 新" });

@@ -589,12 +589,20 @@ export function workbenchWithWork(
   return (["story", "drama", "game", "video"] as const).find(hasWork);
 }
 
+/**
+ * What the Skills note down for themselves, such as 拆文库/《雨夜》/_meta.json and everything in `_analysis_cache/`.
+ * It stays in the tree, but only the creator opens it. A chapter is prose whatever its name.
+ */
+export function isAgentRecord(path: string): boolean {
+  return /(?:^|\/)(?:_[^/]+|_analysis_cache\/[^/]+)$/u.test(path) && !isChapterPath(path);
+}
+
 /** Choose the first useful document when a creative workbench opens. */
 export function preferredWorkbenchFile(
   files: readonly WorkspaceFilePath[],
   mode: WorkbenchMode
 ): string | undefined {
-  const matching = files.filter((file) => workbenchModeForPath(file.path) === mode);
+  const matching = files.filter((file) => workbenchModeForPath(file.path) === mode && !isAgentRecord(file.path));
   // Short dramas compare within their project, one that is the workspace itself first.
   if (mode === "drama") matching.sort((left, right) => Number(dramaPath(left.path)?.project !== "") - Number(dramaPath(right.path)?.project !== ""));
   const compared = (path: string): string => mode === "drama" ? dramaPath(path)?.inProject ?? path : path;

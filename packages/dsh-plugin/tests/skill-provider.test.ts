@@ -74,6 +74,9 @@ describe("rules the plugin adds where the pinned Skills leave a gap", () => {
     for (const name of ["story-import", "story-long-write"]) {
       expect(skills.get(name), name).toContain("Keep the author's chapter titles and headings; ask before renaming existing chapter files.");
     }
+    expect(skills.get("story-import")).toContain("Separate chapter files (第一章 …) are a serial: whatever their length, import them as 长篇, one file per chapter, unless the author says otherwise");
+    // Upstream takes anything under 20000 characters for a short story, chapters or not.
+    await expect(readFile(resolve(skillRoot, "story-import/SKILL.md"), "utf8")).resolves.toContain("`<20000` 字无论是否分章");
     expect(skills.get("story-import")).toContain("Leave the author's own files unchanged, and tell the author that the 小说 view shows the copies in 正文/ (正文.md for a short story), that a long book's copies are listed as 第001章, 第002章 … while titles and headings stay as written");
     await expect(readFile(resolve(skillRoot, "story-import/references/structure-mapping-long.md"), "utf8")).resolves.toContain("`正文/第{三位补零}章_{章名}.md`");
     for (const [name, content] of skills) {
