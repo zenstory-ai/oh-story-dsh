@@ -101,9 +101,7 @@ export function apply(context: ClientContext, config: ClientConfig): void {
           }
           return {
             sendProductionPrompt: (prompt: string) => conversation.send(prompt),
-            focusProductionChat: (prompt?: string) => {
-              return focusChatContext(conversation.input, binding, prompt);
-            },
+            focusProductionChat: (prompt?: string, mention?: string) => focusChatContext(conversation.input, binding, prompt, mention),
             cancelProduction: () => conversation.cancel(),
             removeQueuedProduction: (itemId: string) => conversation.updateQueue(itemId as Parameters<IConversation["updateQueue"]>[0], { kind: "remove" })
           };

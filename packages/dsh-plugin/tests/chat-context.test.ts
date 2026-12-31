@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { focusChatContext } from "../src/client/chat-context.js";
+import { fileMention, focusChatContext } from "../src/client/chat-context.js";
 
 const binding = { ctx: {} } as Parameters<typeof focusChatContext>[1];
 
@@ -22,5 +22,41 @@ describe("native Chat context", () => {
     expect(focusChatContext({ requestDraftInitialization: initialize, for: () => ({ focus }) }, binding)).toBe(true);
     expect(initialize).not.toHaveBeenCalled();
     expect(focus).toHaveBeenCalledOnce();
+  });
+
+  /** DSH's Composer with a draft in it. */
+  function composer(answer = true) {
+    const occurrences: { source: string; ref: string }[] = [];
+    const addReferences = vi.fn((references: readonly { source: string; ref: string }[]) => { if (answer) occurrences.push(...references); return answer; });
+    const initialize = vi.fn(() => "preserved" as const);
+    const focus = vi.fn();
+    const input = { requestDraftInitialization: initialize, for: () => ({ focus, addReferences, state: { getSnapshot: () => ({ occurrences }) } }) } as unknown as Parameters<typeof focusChatContext>[0];
+    return { input, addReferences, initialize, focus };
+  }
+
+  it("adds the file beside a draft that is already there, once however often 讨论 is pressed", () => {
+    const { input, addReferences, initialize, focus } = composer();
+    const mention = fileMention("/书/雨夜", "正文/第001章_雨夜.md");
+    expect(focusChatContext(input, binding, "我想讨论", mention)).toBe(true);
+    expect(focusChatContext(input, binding, "我想讨论", mention)).toBe(true);
+    expect(addReferences).toHaveBeenCalledOnce();
+    expect(addReferences).toHaveBeenCalledWith([{ source: "reference", ref: "@/书/雨夜/正文/第001章_雨夜.md", label: "第001章_雨夜.md", appearance: "file", clipboardText: "@/书/雨夜/正文/第001章_雨夜.md" }]);
+    expect(initialize).not.toHaveBeenCalled();
+    expect(focus).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to the prompt when the Composer refuses a reference or DSH has none", () => {
+    const refusing = composer(false);
+    expect(focusChatContext(refusing.input, binding, "我想讨论", "@/a.md")).toBe(false);
+    expect(refusing.initialize).toHaveBeenCalledWith(binding, { prompt: "我想讨论", whenDraftExists: "keep" });
+    const initialize = vi.fn(() => "applied" as const);
+    expect(focusChatContext({ requestDraftInitialization: initialize, for: () => ({ focus: vi.fn() }) }, binding, "我想讨论", "@/a.md")).toBe(true);
+    expect(initialize).toHaveBeenCalledOnce();
+  });
+
+  it("spells a file the way DSH's own file reference does", () => {
+    expect(fileMention("/书/", "正文/第1章 雨.md")).toBe('@"/书/正文/第1章 雨.md"');
+    expect(fileMention("C:\\书", "正文/a.md")).toBe("@C:\\书\\正文/a.md");
+    expect(fileMention("/书", 'a".md')).toBeUndefined();
   });
 });

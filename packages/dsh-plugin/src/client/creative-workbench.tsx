@@ -3,15 +3,17 @@ import type { ProductionIntentEntry } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
 import { useAgentActivity, useAgentFollow, useDocumentMode, type AgentWrites } from "./agent-follow.js";
 import { AgentWritingStrip } from "./agent-writing-strip.js";
+import { fileMention } from "./chat-context.js";
 import { ChatDiscussionFallback, useChatDiscussion } from "./chat-discussion.js";
 import { useClientRuntime } from "./client-runtime.js";
 import { useDocumentBuffers, useDocumentLoading } from "./document-buffers.js";
 import { ChapterNav, DocumentContent, documentFormat, TrackingGuard, useDocumentPaneState } from "./document-content.js";
-import { DocumentHeader, DocumentNotices } from "./document-header.js";
+import { DocumentHeader, DocumentNotices, readingModes } from "./document-header.js";
 import { useDocumentSave, useSaveShortcut } from "./document-save.js";
 import { DramaEpisodePane } from "./drama-episode-pane.js";
 import { episodeDirectoryForPath, episodeDocumentToReveal, type DramaDocumentTarget } from "./drama-production.js";
 import { preferredWorkbenchFile, workbenchModeForPath, type WorkbenchMode } from "./file-activity.js";
+import { documentTitle } from "./file-tree.js";
 import { usePathSet } from "./file-tree-view.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
 import type { GameDocumentEditor } from "./game-documents.js";
@@ -131,13 +133,17 @@ export function CreativeWorkbench({
   useAgentFollow({ writes: agentWrites, agent, documents, cwd: workspace?.cwd, workbench, selected, expandPath, revealPath, reload, useStore, actions });
   useRevealSelectedFile(navRef, selected);
   useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, compactLayout, revealPath, actions });
-  const { savePath, savedPathNotice, resolveConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
-  useSaveShortcut({
-    open, selected, buffersRef: documents.buffersRef, savePath,
-    editing: workbench === "video" ? videoTab === "docs"
-      : workbench === "game" ? gameTab === "design" && activeGame !== undefined
-      : !dramaCanvasActive && editorMode !== "production"
-  });
+  const { savePath, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
+  const editing = workbench === "video" ? videoTab === "docs"
+    : workbench === "game" ? gameTab === "design" && activeGame !== undefined
+    : !dramaCanvasActive && editorMode !== "production";
+  const modes = readingModes({ previewable: format.previewable, buffer, media: selectedMedia, showProduction: productionAvailable && workbench !== "drama" });
+  const selectEditorMode = (next: WorkbenchMemory["editorMode"]): void => {
+    if (next === "preview") rememberEditorPosition();
+    if (workbench === "drama") actions.setDramaPane(next === "production" ? "canvas" : "documents");
+    actions.setEditorMode(next);
+  };
+  useSaveShortcut({ open, selected, buffersRef: documents.buffersRef, savePath, editing });
   const fileGroups = useFileGroups({ files: workspace?.files, workbench, activityPath, missingPaths });
   useDirectoryDrawerDismissal({ surfaceRef, workbench, compactLayout, panes, actions });
 
@@ -187,16 +193,11 @@ export function CreativeWorkbench({
     if (selected !== undefined) retryReadFile(selected);
     reload();
   };
-  const discuss = (mode: WorkbenchMode, prompt?: string): void => {
+  const discuss = (mode: WorkbenchMode, prompt?: string, path?: string): void => {
     panes.openChat(mode);
-    discussion.discuss(prompt);
+    discussion.discuss(prompt, path === undefined || workspace === undefined ? undefined : fileMention(workspace.cwd, path));
   };
   const discussDrama = (targetId?: string, prompt?: string): void => { discuss("drama", prompt ?? dramaDiscussionPrompt(episode, targetId)); };
-  const selectEditorMode = (next: WorkbenchMemory["editorMode"]): void => {
-    if (next === "preview") rememberEditorPosition();
-    if (workbench === "drama") actions.setDramaPane(next === "production" ? "canvas" : "documents");
-    actions.setEditorMode(next);
-  };
   /** 文稿 follows the episode picker. Unsaved edits stay in their own file's buffer. */
   const revealEpisodeDocument = (directory: string | undefined): void => {
     const path = episodeDocumentToReveal(workspace?.files ?? [], directory, selected);
@@ -246,10 +247,11 @@ export function CreativeWorkbench({
   };
   const gameEditor: GameDocumentEditor = {
     selected, buffers: documents.buffers, mode: editorMode, textareaRef: reading.textareaRef, errors: documents.fileReadErrors,
-    onSelect: revealPath, onMode: actions.setEditorMode, onSave: savePath, onConflict: resolveConflict,
+    onSelect: revealPath, onMode: actions.setEditorMode, onSave: savePath, onConflict: resolveConflict, onUndoConflict: undoConflict,
+    onDiscuss: (path, prompt) => { discuss(workbench, prompt, path); },
     onEdit: (path, content) => { documents.setBuffers((current) => {
       const existing = current[path];
-      return existing === undefined || existing.source === "agent" ? current : { ...current, [path]: { ...existing, content: editedContent(existing.saved, content), source: "human" } };
+      return existing === undefined || existing.source === "agent" ? current : { ...current, [path]: { ...existing, content: editedContent(existing.saved, content), source: "human", settled: undefined } };
     }); },
     onDiscard: (path) => { documents.setBuffers((current) => { const next = { ...current }; delete next[path]; return next; }); actions.setSelected(undefined); },
     onRememberPosition: rememberEditorPosition, onRetry: refresh
@@ -258,10 +260,15 @@ export function CreativeWorkbench({
   const studioId = `${studioIds}-studio-panel`;
   const videoStudioId = `${studioIds}-video-studio-panel`;
   const storyId = `${studioIds}-story-panel`;
+  const panelId = `${studioIds}-document-panel`;
   const hasFiles = fileGroups.groups.length > 0;
   const storyEmpty = workbench === "story" && !hasFiles;
   const justSaved = buffer?.source === "disk" && buffer.saving !== true && savedPathNotice !== undefined && savedPathNotice === selected;
   const treeHidden = workbench === "drama" ? !dramaFilesOpen : storyEmpty || !storyDirectoryOpen;
+  const headerHidden = dramaCanvasActive || selected === undefined;
+  // 制作/文稿 and 预览/源码 switch the same area, so it is named by whichever of their tabs are on.
+  const panelTabs = [workbench === "drama" && hasFiles && dramaPane, !headerHidden && modes.includes(editorMode) && editorMode]
+    .flatMap((tab) => tab === false ? [] : [`${panelId}-${tab}`]);
   const showsProduction = dramaCanvasActive
     || (editorReady && !selectedMedia && editorMode === "production" && productionAvailable && episodeProduction !== undefined);
   const toolbar = { workbenchModes, onWorkbench: navigation.selectWorkbench, onSettings: openSettings, onRefresh: refresh, onCollapse: collapse };
@@ -336,7 +343,7 @@ export function CreativeWorkbench({
       />
     </WorkbenchErrorBoundary>}
     {workbench !== "game" && workbench !== "video" && <>
-      {workbench === "drama" && <DramaToolbar {...toolbar} panes={panes} episodes={episode.dramaEpisodes} episode={episode.episodeDirectory} onEpisode={selectDramaEpisode} hasFiles={hasFiles} onPane={selectDramaPane} />}
+      {workbench === "drama" && <DramaToolbar {...toolbar} panes={panes} episodes={episode.dramaEpisodes} episode={episode.episodeDirectory} onEpisode={selectDramaEpisode} hasFiles={hasFiles} panelId={panelId} onPane={selectDramaPane} />}
       {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles} manuscript={format.markdown && editorReady ? buffer.content : undefined} />}
       <WorkbenchFileTree
         fileGroups={fileGroups}
@@ -361,71 +368,75 @@ export function CreativeWorkbench({
         data-drama-canvas={dramaCanvasActive || undefined}
       >
         <DocumentHeader
-          hidden={dramaCanvasActive || selected === undefined}
+          hidden={headerHidden}
           workbench={workbench}
           selected={selected}
           buffer={buffer}
-          media={selectedMedia}
           format={format}
           justSaved={justSaved}
-          showProduction={productionAvailable && workbench !== "drama"}
+          modes={modes}
           editorMode={editorMode}
+          panelId={panelId}
+          editorRef={reading.textareaRef}
           onMode={selectEditorMode}
           onSave={(path) => { void savePath(path); }}
+          onDiscuss={(path) => { discuss(workbench, `我想讨论「${documentTitle(path)}」。文稿：${path}。请先和我讨论思路。`, path); }}
         />
         {treeHidden && <WorkspaceProblems error={error} metadataErrors={workspace?.metadataErrors} warningRole="status" onRefresh={refresh} />}
         {workspace?.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
         <AgentWritingStrip activity={agent.activity} activityPath={activityPath} selected={selected} />
-        <DocumentNotices buffer={buffer} onResolveConflict={resolveConflict} />
+        <DocumentNotices selected={selected} buffer={buffer} onResolveConflict={resolveConflict} onUndoConflict={undoConflict} />
         {documentState.trackingFile && editorMode === "source" && editorReady && <TrackingGuard locked={documentState.trackingLocked} onToggle={documentState.toggleTrackingLock} />}
-        {showsProduction
-          ? episodeProduction === undefined ? createEmpty : <DramaEpisodePane
-            key={episode.episodeDirectory ?? "drama"}
-            sessionId={sessionId}
-            episode={episode}
-            production={episodeProduction}
-            buffers={buffers}
-            useStore={useStore}
-            actions={actions}
-            sessionRunning={sessionRunning}
-            mediaRuns={mediaRuns}
-            onStopMediaRun={stopMediaRun}
-            queue={productionQueue}
-            onNavigate={navigateProductionTarget}
-            onOpenMedia={openDramaDocument}
-            onContinueInChat={discussDrama}
-            onDispatchPrompt={async (prompt) => {
-              actions.setDramaChatOpen(true);
-              await sendProductionPrompt(prompt);
-            }}
-            onCancelTurn={cancelProduction}
-            onRemoveQueued={removeQueuedProduction}
-            onRefresh={refresh}
-          />
-          : selected === undefined
-            ? createEmpty
-            : <DocumentContent
+        <div id={panelId} className="oh-story-document-panel" role={panelTabs.length === 0 ? undefined : "tabpanel"} aria-labelledby={panelTabs.length === 0 ? undefined : panelTabs.join(" ")}>
+          {showsProduction
+            ? episodeProduction === undefined ? createEmpty : <DramaEpisodePane
+              key={episode.episodeDirectory ?? "drama"}
               sessionId={sessionId}
-              selected={selected}
-              file={selectedFile}
-              buffer={buffer}
-              format={format}
-              editorMode={editorMode}
-              readError={selectedReadError}
-              onRetryRead={() => { retryReadFile(selected); }}
-              state={documentState}
-              reading={reading}
-              resolveImageSrc={resolveImageSrc}
-              setBuffers={documents.setBuffers}
-              onDiscard={() => {
-                documents.setBuffers((current) => {
-                  const next = { ...current };
-                  delete next[selected];
-                  return next;
-                });
-                actions.setSelected(workspace === undefined ? undefined : preferredWorkbenchFile(workspace.files, workbench));
+              episode={episode}
+              production={episodeProduction}
+              buffers={buffers}
+              useStore={useStore}
+              actions={actions}
+              sessionRunning={sessionRunning}
+              mediaRuns={mediaRuns}
+              onStopMediaRun={stopMediaRun}
+              queue={productionQueue}
+              onNavigate={navigateProductionTarget}
+              onOpenMedia={openDramaDocument}
+              onContinueInChat={discussDrama}
+              onDispatchPrompt={async (prompt) => {
+                actions.setDramaChatOpen(true);
+                await sendProductionPrompt(prompt);
               }}
-            />}
+              onCancelTurn={cancelProduction}
+              onRemoveQueued={removeQueuedProduction}
+              onRefresh={refresh}
+            />
+            : selected === undefined
+              ? createEmpty
+              : <DocumentContent
+                sessionId={sessionId}
+                selected={selected}
+                file={selectedFile}
+                buffer={buffer}
+                format={format}
+                editorMode={editorMode}
+                readError={selectedReadError}
+                onRetryRead={() => { retryReadFile(selected); }}
+                state={documentState}
+                reading={reading}
+                resolveImageSrc={resolveImageSrc}
+                setBuffers={documents.setBuffers}
+                onDiscard={() => {
+                  documents.setBuffers((current) => {
+                    const next = { ...current };
+                    delete next[selected];
+                    return next;
+                  });
+                  actions.setSelected(workspace === undefined ? undefined : preferredWorkbenchFile(workspace.files, workbench));
+                }}
+              />}
+        </div>
         {workbench === "story" && editorReady && <ChapterNav files={workspace?.files} selected={selected} onSelect={revealPath} />}
       </main>
     </>}

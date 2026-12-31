@@ -143,9 +143,6 @@
 .oh-video-documents .oh-game-document-body>header { position:sticky;top:0;z-index:3;background:var(--vbg); }
 .oh-video-documents .oh-video-doc-title-group { display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0; }
 .oh-video-documents .oh-video-doc-dirty-pill { margin-top:0;display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;corner-shape:round;background:color-mix(in srgb,var(--video-warning) 14%,var(--vbg));color:var(--video-warning-text);font-size:11.5px;font-weight:500;white-space:nowrap; }
-.oh-video-documents .oh-video-doc-saved-hint { color:var(--vfg2);font-size:11.5px;white-space:nowrap; }
-.oh-video-documents .oh-game-document-body>header button.oh-story-save[data-dirty="true"] { border-color:transparent;color:var(--dsw-alias-label-primary-foreground);background:var(--video-accent-fill);font-weight:400; }
-.oh-video-documents .oh-game-document-body>header button.oh-story-save[data-dirty="true"]:hover:not(:disabled) { color:var(--dsw-alias-label-primary-foreground);background:var(--dsw-alias-button-primary-hover); }
 .oh-video-script-document { max-width:780px;padding:14px 24px 20px;display:flex;flex-direction:column;gap:10px; }
 .oh-video-script-document>section { padding:12px 14px;border:0;border-radius:var(--vr-m);background:color-mix(in srgb,var(--vfg) 3.5%,var(--vbg)); }
 .oh-video-script-document header { display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--vfg2);font-size:11.5px; }

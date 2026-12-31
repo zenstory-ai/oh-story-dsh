@@ -34,7 +34,7 @@ describe("WorkbenchModeTabs (compact dropdown switcher)", () => {
     expect(markup).toContain('class="x oh-workbench-switcher"');
     expect(markup).toContain('data-oh-story-mode-tabs=""');
     expect(markup).toContain('data-current-mode="game"');
-    expect(markup).toContain('aria-label="创作工作台"');
+    expect(markup).toContain('aria-label="创作工作台：游戏"');
     expect(markup).toContain('aria-haspopup="menu"');
     expect(markup).toContain('aria-expanded="false"');
     expect(markup).toContain("<span>游戏</span>");

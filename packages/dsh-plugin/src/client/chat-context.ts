@@ -1,14 +1,38 @@
 import type { IConversation } from "@deepseek-ai/dsh-client-ui-conversation/client";
 
-type Binding = Parameters<IConversation["input"]["requestDraftInitialization"]>[0];
+type Input = IConversation["input"];
+type Binding = Parameters<Input["requestDraftInitialization"]>[0];
+type Composer = ReturnType<Input["for"]>;
 
-interface ChatInput extends Pick<IConversation["input"], "requestDraftInitialization"> {
-  for(context: Binding["ctx"]): { focus(): void };
+interface ChatInput extends Pick<Input, "requestDraftInitialization"> {
+  for(context: Binding["ctx"]): Pick<Composer, "focus"> & Partial<Pick<Composer, "addReferences" | "state">>;
 }
 
-/** Offer `prompt` as the Composer draft and focus it; false asks the workbench to keep the context visible because the Composer already had a draft. */
-export function focusChatContext(input: ChatInput, binding: Binding, prompt?: string): boolean {
-  const result = prompt === undefined ? "applied" : input.requestDraftInitialization(binding, { prompt, whenDraftExists: "keep" });
-  input.for(binding.ctx).focus();
-  return result === "applied";
+/** The spelling DSH's file reference uses for a workspace file (`resolveWorkspacePath` and `formatFileMention`); undefined for a name it cannot carry. */
+export function fileMention(cwd: string, path: string): string | undefined {
+  const separator = /^(?:[A-Za-z]:|\\\\)/u.test(cwd) && cwd.includes("\\") ? "\\" : "/";
+  const absolute = `${cwd.replace(/[/\\]+$/u, "")}${separator}${path}`;
+  if (/[\p{Cc}"]/u.test(absolute)) return undefined;
+  return /\s/u.test(absolute) ? `@"${absolute}"` : `@${absolute}`;
+}
+
+/** Put the file in the Composer beside whatever is already written there; false when the Composer takes no reference now. */
+function addFileReference(composer: ReturnType<ChatInput["for"]>, mention: string): boolean {
+  if (composer.state?.getSnapshot().occurrences.some((item) => item.source === "reference" && item.ref === mention) === true) return true;
+  const label = mention.replace(/^@"?|"$/gu, "").split(/[/\\]/u).at(-1) ?? mention;
+  return composer.addReferences?.([{ source: "reference", ref: mention, label, appearance: "file", clipboardText: mention }]) === true;
+}
+
+/**
+ * Bring a topic to the Composer and focus it: the file as DSH's own reference when it can take one,
+ * else `prompt` as the draft. False asks the workbench to keep the prompt visible because the
+ * Composer already had a draft.
+ */
+export function focusChatContext(input: ChatInput, binding: Binding, prompt?: string, mention?: string): boolean {
+  const composer = input.for(binding.ctx);
+  const taken = (mention !== undefined && addFileReference(composer, mention))
+    || prompt === undefined
+    || input.requestDraftInitialization(binding, { prompt, whenDraftExists: "keep" }) === "applied";
+  composer.focus();
+  return taken;
 }

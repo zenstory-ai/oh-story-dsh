@@ -18,6 +18,8 @@ const editor: GameDocumentEditor = {
   onSave: vi.fn(),
   onMode: vi.fn(),
   onConflict: vi.fn(),
+  onUndoConflict: vi.fn(),
+  onDiscuss: vi.fn(),
   onDiscard: vi.fn(),
   onRememberPosition: vi.fn(),
   onRetry: vi.fn()
@@ -118,7 +120,7 @@ describe("existing playtest notes on disk", () => {
   it("stay reachable as an ordinary project file with no dedicated title", () => {
     const markup = render();
     expect(markup).toContain("更多项目文件");
-    expect(markup).toContain('aria-label="game-adaptations/letter/PLAYTEST_NOTES.md"');
+    expect(markup).toContain('title="game-adaptations/letter/PLAYTEST_NOTES.md"');
     expect(markup).not.toContain("试玩笔记");
   });
 

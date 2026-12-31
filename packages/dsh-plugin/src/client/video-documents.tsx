@@ -3,9 +3,12 @@ import { MAX_SEGMENTS, type VideoNarrativeSegment } from "../video-narrative.js"
 import type { VideoArtifactSummary } from "../video-project.js";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
 import { ConfirmButton } from "./confirm-button.js";
+import { ConflictNotice } from "./conflict-notice.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { MarkdownPreview } from "./markdown-preview.js";
+import { SaveButton } from "./save-button.js";
 import { CheckIcon } from "./workbench-icons.js";
+import { WorkbenchSelect } from "./workbench-select.js";
 import {
   editVideoNarration,
   matchingDraftText,
@@ -252,7 +255,7 @@ export function VideoDocuments({
     onClick={() => { editor.onSelect(file.path); }}
   >
     <span>{artifactLabel(file)}</span>
-    {isHumanDraft(editor.buffers[file.path]) && <i title="尚未保存" />}
+    {isHumanDraft(editor.buffers[file.path]) && <><i /><span className="oh-hidden-text">未保存</span></>}
   </button>;
   return <div className="oh-video-documents oh-game-documents">
     <nav aria-label="视频创作文稿">
@@ -262,24 +265,27 @@ export function VideoDocuments({
         {records.map(navButton)}
       </details>}
     </nav>
-    <label className="oh-game-doc-picker">创作文稿<select aria-label="选择视频创作文稿" value={path ?? ""} onChange={(event) => { editor.onSelect(event.target.value); }}>
-      {creative.map((file) => <option key={file.path} value={file.path}>{artifactLabel(file)}</option>)}
-      {records.length > 0 && <optgroup label="高级制作记录（JSON）">{records.map((file) => <option key={file.path} value={file.path}>{artifactLabel(file)}</option>)}</optgroup>}
-    </select></label>
+    <div className="oh-game-doc-picker"><WorkbenchSelect
+      ariaLabel="选择视频创作文稿"
+      value={path ?? ""}
+      placeholder="创作文稿"
+      options={creative.map((file) => ({ value: file.path, label: artifactLabel(file) }))}
+      groups={records.length === 0 ? [] : [{ label: "高级制作记录（JSON）", options: records.map((file) => ({ value: file.path, label: artifactLabel(file) })) }]}
+      onChange={editor.onSelect}
+    /></div>
     <section className="oh-game-document-body">
       <header>
         <div className="oh-video-doc-title-group">
           <h2 title={path}>{title}</h2>
           {dirty && <span className="oh-game-draft-label oh-video-doc-dirty-pill" role="status">改稿草稿 · 尚未保存</span>}
           {!streaming && !dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}
-          {!streaming && !dirty && buffer?.saving !== true && justSaved !== true && source && buffer !== undefined && buffer.missing !== true && <span className="oh-video-doc-saved-hint" role="status">当前已保存</span>}
         </div>
         <div className="oh-video-doc-actions">
           {buffer !== undefined && buffer.missing !== true && <>
             <button type="button" onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : narration && rows.length > 0 ? "编辑解说" : "编辑原文"}</button>
-            {!streaming && (source || dirty || buffer.saving === true) && <button className="oh-story-save" data-dirty={dirty ? "true" : undefined} title={dirty ? "保存（⌘S / Ctrl+S）" : "当前没有未保存的修改"} type="button" disabled={!dirty || buffer.saving === true} onClick={() => { if (path !== undefined && dirty) void editor.onSave(path); }}>{buffer.saving === true ? "正在保存…" : dirty ? "保存文稿" : "已保存"}</button>}
+            {(dirty || buffer.saving === true) && <SaveButton saving={buffer.saving === true} editorRef={editor.textareaRef} onSave={() => { if (path !== undefined) void editor.onSave(path); }} />}
           </>}
-          <button type="button" onClick={() => { onChat(`我想继续讨论《${project.title}》的「${title}」。${path === undefined ? "" : `文稿：${path}。`}请先讨论表达与修改思路。`); }}>讨论</button>
+          <button type="button" onClick={() => { if (path === undefined) onChat(`我想继续讨论《${project.title}》的「${title}」。请先讨论表达与修改思路。`); else editor.onDiscuss(path, `我想继续讨论《${project.title}》的「${title}」。文稿：${path}。请先讨论表达与修改思路。`); }}>讨论</button>
         </div>
       </header>
       {path === undefined ? <div className="oh-game-design-empty"><strong>先想清楚，怎么讲</strong><p>一起讨论观众最想知道什么、哪些画面和原声值得留下。已有文稿会出现在这里。</p><button type="button" onClick={() => { onChat(`我想讨论《${project.title}》的解说方向，先明确故事主线和想保留的原声。`); }}>聊聊解说方向</button></div>
@@ -287,19 +293,13 @@ export function VideoDocuments({
           : <>
             {unmatchedPath === path && <div className="oh-video-notice" role="status">文稿版本或段落已变化，请核对原文后再改稿。</div>}
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
-            {buffer.conflict !== undefined && <div className="oh-story-conflict" role="alert">
-              <p>{buffer.conflict.message}</p>
-              {buffer.conflict.theirs !== undefined && <>
-                <ConfirmButton label="载入磁盘版本" confirmLabel="确认覆盖本地草稿" onConfirm={() => { editor.onConflict(false); }} />
-                <button type="button" onClick={() => { editor.onConflict(true); }}>保留本地草稿</button>
-              </>}
-            </div>}
-            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${path} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
+            <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
+            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${title} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
               : narration && rows.length > 0 ? <div ref={rowList} className="oh-video-script-document">{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{videoRange(row)}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value, buffer.saved); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
-                : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={path} value={editorText(buffer.content)} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
-                  : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={path} resolveImageSrc={resolveImageSrc} />
+                : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={path} value={editorText(buffer.content)} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
+                  : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} />
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
-                      : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={`${path} 源码`}>{buffer.content}</pre>
+                      : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={`${title} 源码`}>{buffer.content}</pre>
                         : <div className="oh-game-design-empty"><p>这份文稿尚没有可整理的创作段落，可以查看原文，或在对话里讨论。</p><button type="button" onClick={() => { editor.onMode("source"); }}>查看原文</button></div>}
           </>}
     </section>

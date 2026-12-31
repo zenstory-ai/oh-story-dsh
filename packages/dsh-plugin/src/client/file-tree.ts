@@ -54,6 +54,11 @@ export function displayFileName(name: string): string {
   return name.replace(/(?<=.)\.md$/iu, "").replace(/_(?=第[^_]+[章卷回集])|(?<=^第[^_]+[章卷回集])_/gu, " ");
 }
 
+/** {@link displayFileName} of a workspace path. */
+export function documentTitle(path: string): string {
+  return displayFileName(path.split("/").at(-1) ?? path);
+}
+
 export function buildFileTree(files: readonly FileTreeInput[], group: string): readonly FileTreeNode[] {
   const root = directory(group, group);
   for (const file of files) {

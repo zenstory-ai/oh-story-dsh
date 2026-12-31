@@ -138,7 +138,7 @@ export function useAgentFollow({ writes, agent, documents, cwd, workbench, selec
             ...next,
             [path]: {
               ...existing,
-              conflict: { message: `AI 正在改 ${path}，你没保存的改动不会被覆盖。` }
+              conflict: {}
             }
           };
           continue;
@@ -156,7 +156,8 @@ export function useAgentFollow({ writes, agent, documents, cwd, workbench, selec
             content: preview,
             saved: existing?.saved ?? "",
             source: "agent",
-            version: existing?.version ?? ""
+            version: existing?.version ?? "",
+            settled: existing?.settled
           }
         };
       }

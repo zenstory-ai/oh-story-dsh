@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmButton } from "./confirm-button.js";
 import { adjacentStoryChapters } from "./file-activity.js";
+import { documentTitle } from "./file-tree.js";
 import { editedContent, editorText, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { JsonlPreview } from "./jsonl-preview.js";
 import { MarkdownPreview } from "./markdown-preview.js";
@@ -71,9 +72,10 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
   /** Drop the draft of a file that is gone and move on. */
   readonly onDiscard: () => void;
 }) {
+  const title = documentTitle(selected);
   if (file?.kind === "media") {
     return <div className="oh-story-media-document">{file.mimeType?.startsWith("image/") === true
-      ? <img src={endpoint("media", sessionId, file.path, file.version)} alt={file.path} />
+      ? <img src={endpoint("media", sessionId, file.path, file.version)} alt={title} />
       : file.mimeType?.startsWith("audio/") === true
         ? <audio src={endpoint("media", sessionId, file.path, file.version)} controls />
         : <video src={endpoint("media", sessionId, file.path, file.version)} controls preload="metadata" />}</div>;
@@ -100,13 +102,13 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
         </div>
         {missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}
       </div>
-      <textarea className="oh-story-missing-draft" aria-label={`${selected} 本地草稿`} value={buffer.content} readOnly />
+      <textarea className="oh-story-missing-draft" aria-label={`${title} 本地草稿`} value={buffer.content} readOnly />
     </div>;
   }
   if (previewable && editorMode === "preview") {
     return markdown
-      ? <MarkdownPreview content={buffer.content} label={selected} resolveImageSrc={resolveImageSrc} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />
-      : <JsonlPreview content={buffer.content} label={selected} />;
+      ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />
+      : <JsonlPreview content={buffer.content} label={title} />;
   }
   return <textarea
     ref={textareaRef}
@@ -132,7 +134,8 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
       }));
     }}
     spellCheck={!structured}
-    aria-label={selected}
+    aria-label={title}
+    data-document={selected}
   />;
 }
 

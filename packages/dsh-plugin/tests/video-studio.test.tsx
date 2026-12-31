@@ -42,6 +42,8 @@ const editor: GameDocumentEditor = {
   onSave: vi.fn(),
   onMode: vi.fn(),
   onConflict: vi.fn(),
+  onUndoConflict: vi.fn(),
+  onDiscuss: vi.fn(),
   onDiscard: vi.fn(),
   onRememberPosition: vi.fn(),
   onRetry: vi.fn()
@@ -766,7 +768,7 @@ describe("VideoDetails dialog guard, self-healing selection & qualityCheck break
     expect(chatPos).toBeGreaterThan(detailsPos);
     expect(refreshPos).toBeGreaterThan(chatPos);
     expect(collapsePos).toBeGreaterThan(refreshPos);
-    expect(actionsSlice).toMatch(/class="oh-video-chat-toggle"[^>]*aria-label="展开原生 Chat"[^>]*title="展开对话栏"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1(?:\.3)?"[^>]*>.*<\/svg><span>对话<\/span>/u);
+    expect(actionsSlice).toMatch(/class="oh-video-chat-toggle"[^>]*aria-label="对话"[^>]*title="展开对话栏"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1(?:\.3)?"[^>]*>.*<\/svg><span>对话<\/span>/u);
   });
 });
 
