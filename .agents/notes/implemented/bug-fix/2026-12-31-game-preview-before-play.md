@@ -9,6 +9,8 @@ Status: implemented
 ## Decision
 
 - 创作者第一次打开「试玩」才载入 iframe。点进画面之前，出现新构建并稳定 1.2 秒后自动换上，旧构建的错误一并清除。点进画面之后沿用「载入新版本」。
+- `index.html` 直接引用的样式和脚本都在构建里时，才提示「可以试玩了」；只检查这一层，不查脚本再加载的文件。试玩本身不受影响，仍可打开。
+- 点「试玩」时重新列一遍工作区，会话之外补齐的文件也能认出来。
 - 资源错误只写构建里的文件路径。会话还在运行或新构建待载入时，只缺文件不算出错，状态显示「正在更新」。
 - 游戏工作台只跟随 `.md` 和 `.txt` 文稿。写构建文件时停在原处并说明正在制作，这行说明保留到会话停止，不随每个文件出现和消失。
 - 预览路由注入的脚本回答「讨论试玩」：先取 `aria-live` 或 `role="status"` 的文字，再取可见标题，只发给父窗口。250 毫秒内没有回答时，输入框留「我走到：」。
@@ -24,4 +26,4 @@ Status: implemented
 
 ## Verification
 
-`game-preview-dom.test.tsx`、`game-preview-state.test.ts` 与 `agent-following.test.tsx` 覆盖换版时机、报错文字、当前画面、可以试玩提示和跟随范围。
+`game-preview-dom.test.tsx`、`game-preview-state.test.ts`、`workspace-route.test.ts` 与 `agent-following.test.tsx` 覆盖换版时机、报错文字、当前画面、可以试玩提示和跟随范围。

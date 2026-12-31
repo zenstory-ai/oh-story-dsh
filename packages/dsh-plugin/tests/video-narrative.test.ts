@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { unvoicedNarration, projectVideoNarrative } from "../src/video-narrative.js";
+import { holdsTimelineSubtitles, unvoicedNarration, projectVideoNarrative } from "../src/video-narrative.js";
 
 describe("video narrative projection", () => {
   it("lists a line a character speaks on the effects track, and leaves plain effects out", () => {
@@ -23,6 +23,18 @@ describe("video narrative projection", () => {
     expect(unvoicedNarration({ audio: { narration: rows }, subtitles })).toEqual([1]);
     expect(unvoicedNarration({ audio: { narration: rows } })).toEqual([]);
     expect(unvoicedNarration(undefined)).toEqual([]);
+  });
+
+  it("recognises the .srt that holds the lines of a timeline, whatever else it holds", () => {
+    const timeline = { subtitles: [{ start: 1.1, end: 5.8279, text: "一台旧收音机，留着一个人的声音。" }, { start: 46.2, end: 47.5, text: "小姑娘愣住了。" }] };
+    const srt = "\uFEFF1\r\n00:00:01,100 --> 00:00:03,000\r\n一台旧收音机，\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,827\r\n留着一个人的声音\r\n\r\n3\r\n00:00:43,550 --> 00:00:45,123\r\n【收音机】丫头，别哭。\r\n\r\n4\r\n00:00:46,200 --> 00:00:47,500\r\n小姑娘愣住了\r\n";
+    expect(holdsTimelineSubtitles(srt, timeline)).toBe(true);
+    expect(holdsTimelineSubtitles(srt.replace("愣住", "笑"), timeline)).toBe(false);
+    // The same words at another time come from another render.
+    expect(holdsTimelineSubtitles(srt.replace("00:00:46,200", "00:00:47,000"), timeline)).toBe(false);
+    // A line that is shorter now, whether the file has the rest in one entry or in two.
+    expect(holdsTimelineSubtitles(srt.replace("愣住了", "愣住了，没有出声"), timeline)).toBe(false);
+    expect(holdsTimelineSubtitles(srt.replace("留着一个人的声音", "留着一个人的声音和一句话"), timeline)).toBe(false);
   });
 
   it("projects full-mode narration onto the identical source clock", () => {

@@ -89,6 +89,8 @@ describe("改稿 in a timeline.json project", () => {
     press("保存");
     show(projectWith(draft, 3));
     expect(host.textContent).toContain("文字已改，配音还是旧的");
+    // Also at the line itself: far down the script the notice is out of view.
+    expect([...host.querySelectorAll(".oh-video-script-document section")].map((row) => row.textContent?.includes("文字已改 · 配音还是旧的"))).toEqual([false, true]);
     expect(onContinueInChat).not.toHaveBeenCalled();
     press("请 AI 重配这几段");
     expect(onContinueInChat).toHaveBeenCalledTimes(1);

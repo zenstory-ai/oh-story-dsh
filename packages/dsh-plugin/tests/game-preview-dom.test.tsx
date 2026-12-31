@@ -154,6 +154,32 @@ describe("the game studio while the creator reads", () => {
     expect([...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["试玩", "文稿"]);
   });
 
+  it("waits with 可以试玩了 until the files the page loads are there, and says it once", () => {
+    show(game("0", { previewReady: false, previewUrl: undefined }), "design");
+    show(game("1", { previewUnfinished: true }), "design", false, false);
+    expect(host.textContent).not.toContain("可以试玩了");
+    expect(host.textContent).not.toContain("第一版已经做好");
+    show(game("2"), "design", false, false);
+    expect(host.textContent).toContain("可以试玩了第一版已经做好。");
+    show(game("2"), "preview");
+    // The page of a later version names a file that is still to come.
+    show(game("3", { previewUnfinished: true }), "design");
+    show(game("4"), "design");
+    expect(host.textContent).not.toContain("可以试玩了");
+  });
+
+  it("says the work goes on when a later version still misses a file after 可以试玩了 was shown", () => {
+    const shown = () => [host.textContent?.includes("可以试玩了"), host.querySelector(".oh-game-making") !== null];
+    show(game("1", { previewUnfinished: true }), "design", true);
+    expect(shown()).toEqual([false, true]);
+    show(game("2"), "design");
+    expect(shown()).toEqual([true, false]);
+    show(game("3", { previewUnfinished: true }), "design");
+    expect(shown()).toEqual([false, true]);
+    show(game("4"), "design");
+    expect(shown()).toEqual([true, false]);
+  });
+
   it("keeps the line about the work in place between two writes, until the Session stops", () => {
     show(game("1"), "design");
     expect(host.querySelector(".oh-game-making")).toBeNull();

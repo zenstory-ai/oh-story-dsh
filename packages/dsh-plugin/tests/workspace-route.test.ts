@@ -298,6 +298,50 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(later.videos[0]?.previews.find((item) => item.role === "final")?.path).toBe(`${project}/work/out/片子_预览.mp4`);
   });
 
+  it("exports the film's own subtitles while an edited line is not voiced again", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-srt-")));
+    tempDirs.push(root);
+    const work = "video-recaps/老收音机/work";
+    await mkdir(join(root, work, "out"), { recursive: true });
+    const put = async (path: string, content: string, seconds: number): Promise<void> => {
+      await writeFile(join(root, work, path), content);
+      await utimes(join(root, work, path), seconds, seconds);
+    };
+    const timeline = (text: string) => JSON.stringify({ schema_version: 3, sources: {}, video: [], audio: { narration: [{ id: "n1", at: 0, duration: 2, text }] }, subtitles: [{ start: 0, end: 2, text: "屋子里响起一句话。" }] });
+    // The line heard in the original sound is only in the file.
+    const srt = "1\n00:00:00,000 --> 00:00:02,000\n屋子里响起一句话。\n\n2\n00:00:03,550 --> 00:00:05,123\n【收音机里的声音】丫头，别哭。\n";
+    await put("out/final_v2.srt", srt, 10);
+    await put("out/final_v2.mp4", "film", 11);
+    await put("timeline_v2.json", timeline("屋子里，忽然有人说话。"), 50);
+    const harness = createHarness(root, makeLocalFs(root));
+    const project = async () => (JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload).videos[0];
+    expect(await project()).toMatchObject({ unvoiced: [0], subtitle: { path: `${work}/out/final_v2.srt`, from: "file" } });
+    // Left over from an earlier render: the timeline still knows what this film says.
+    await put("out/final_v2.srt", srt.replace("响起一句话", "静了下来"), 10);
+    expect((await project())?.subtitle).toMatchObject({ path: `${work}/timeline_v2.json`, from: "timeline" });
+  });
+
+  it("calls a game unfinished until every stylesheet and script its page loads is there", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-unfinished-"));
+    tempDirs.push(root);
+    const app = join(root, "game-adaptations", "demo", "build", "app");
+    await mkdir(join(app, "js"), { recursive: true });
+    await writeFile(join(app, "index.html"), `<!doctype html><head>
+      <!-- <script src="old.js"></script> --><link rel="icon" href="icon.png"><link rel="stylesheet" href="./styles.css?v=2">
+      <link href="https://fonts.example/a.css" rel="stylesheet"></head>
+      <body><script>const tag = '<script src="not-a-tag.js">';</script><script type="module" src='js/%E4%B8%BB.js'></script></body>`);
+    const harness = createHarness(root, makeLocalFs(root));
+    const project = async () => (JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload).games[0];
+    expect(await project()).toMatchObject({ previewReady: true, previewUnfinished: true });
+    await writeFile(join(app, "styles.css"), "body{}");
+    expect(await project()).toMatchObject({ previewUnfinished: true });
+    await writeFile(join(app, "js", "主.js"), "1");
+    expect(await project()).toMatchObject({ previewReady: true, previewUnfinished: false });
+    // The preview serves the build from a folder of its own, so this address leads out of it.
+    await writeFile(join(app, "index.html"), '<script src="/js/主.js"></script>');
+    expect(await project()).toMatchObject({ previewUnfinished: true });
+  });
+
   it("serves the shadowed-Skill report for a top-level session's Agent and workspace", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-route-shadows-"));
     tempDirs.push(root);

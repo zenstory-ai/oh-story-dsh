@@ -181,6 +181,24 @@ describe("following the Agent's writing", () => {
     expect(page.memory().selected).toBe(design);
   });
 
+  it("looks at the game's files again when 试玩 is pressed", async () => {
+    const root = "game-adaptations/late";
+    const games: unknown[] = [{ id: "late", root, title: "末班来电", previewReady: false, previewVersion: "0" }];
+    await open({ files: { [`${root}/PRODUCT_BRIEF.md`]: "# 立项" }, games });
+    if (page.memory().workbench !== "game") {
+      await page.click(".oh-workbench-switcher-trigger");
+      await page.click('[role^="menuitem"]', "游戏");
+    }
+    await page.click('.oh-game-tabs [role="tab"]', "文稿");
+    // Finished outside a Turn, so nothing tells the workbench.
+    games[0] = { id: "late", root, title: "末班来电", previewReady: true, previewUrl: "/oh-story/game-preview/token/index.html", previewVersion: "1" };
+    await page.settle();
+    await page.click('.oh-game-tabs [role="tab"]', "试玩");
+    await page.settle();
+    expect(page.visibleText()).not.toContain("还没有可试玩版本");
+    expect(page.find(".oh-game-iframe-stage iframe").getAttribute("src")).toContain("build=1");
+  });
+
   it("follows a write that finished before it was ever shown, unless this Turn is paused", async () => {
     await open();
     await page.openFile(B);

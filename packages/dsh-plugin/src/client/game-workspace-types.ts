@@ -5,6 +5,8 @@ export interface GameProject {
   readonly root: string;
   readonly title: string;
   readonly previewReady: boolean;
+  /** The page is there, but not yet every stylesheet and script it loads. */
+  readonly previewUnfinished?: boolean | undefined;
   readonly previewUrl?: string | undefined;
   readonly previewVersion: string;
 }

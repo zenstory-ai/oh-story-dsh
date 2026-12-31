@@ -140,6 +140,7 @@
 .oh-video-script-document header { display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--vfg2);font-size:12px; }
 .oh-video-script-document strong { font-weight:500; }
 .oh-video-script-document small { color:var(--vfg2); }
+.oh-video-script-document header small { flex:1;color:var(--video-warning-text); }
 .oh-video-script-document p,.oh-video-script-document textarea { box-sizing:border-box;width:100%;margin:6px 0 0;padding:0;border:0;font-size:14px;line-height:1.75;color:var(--vfg);white-space:pre-wrap;overflow-wrap:anywhere; }
 .oh-video-script-document textarea { display:block;padding:8px 10px;border-radius:var(--vr-s);background:var(--vbg);font-family:var(--dsw-font-family);field-sizing:content;resize:none; }
 .oh-video-readable-plan { max-width:820px;padding:14px 24px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px; }
