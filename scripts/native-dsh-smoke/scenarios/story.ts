@@ -187,7 +187,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     }
 
     await rm(join(world.storyRoot, agentMutationPath));
-    const refreshAnimation = await page.getByTitle("刷新").evaluate(async (button: HTMLElement) => {
+    const refreshAnimation = await page.getByRole("button", { name: "刷新项目文件", exact: true }).evaluate(async (button: HTMLElement) => {
       button.click();
       await new Promise((resolve) => { setTimeout(resolve, 50); });
       return getComputedStyle(button.querySelector("svg")!).animationName;
@@ -357,7 +357,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   });
   const external = await externalResponse.json() as { readonly version?: string };
   if (!externalResponse.ok || external.version === undefined) throw new Error("Could not stage the external browser conflict.");
-  await page.getByTitle("刷新").click();
+  await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
   const conflictAlert = page.getByRole("alert").filter({ hasText: `「${documentTitle(chapterPath)}」刚被改过` });
   await conflictAlert.waitFor({ state: "visible", timeout: 10_000 });
   await selectFile(page, "大纲/细纲_第001章.md");

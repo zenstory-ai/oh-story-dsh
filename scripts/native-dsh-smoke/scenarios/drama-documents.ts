@@ -1,6 +1,6 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { selectSession, selectWorkbenchMode } from "../browser.js";
+import { documentEditor, selectSession, selectWorkbenchMode } from "../browser.js";
 import { dramaSessionTitle } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
 import type { SmokeWorld } from "../world.js";
@@ -24,7 +24,7 @@ export const dramaDocumentsScenario = browserScenario<SmokeWorld>("drama-documen
     await retry.waitFor({ state: "visible" });
     for (const id of ["SC001", "SC002"]) {
       await page.locator(".oh-drama-scene-row").filter({ hasText: id }).click();
-      const script = page.getByRole("textbox", { name: "剧集/EP001/剧本.md" });
+      const script = documentEditor(page, "剧集/EP001/剧本.md");
       const heading = await script.evaluate((node) => {
         const editor = node as HTMLTextAreaElement;
         return editor.value.slice(editor.selectionStart).split("\n", 1)[0];

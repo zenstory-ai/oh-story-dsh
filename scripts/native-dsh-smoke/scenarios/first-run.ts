@@ -203,11 +203,12 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
       const viewport = document.querySelector(".oh-story-canvas-viewport");
       if (viewport === null) return false;
       const bounds = viewport.getBoundingClientRect();
-      const kinds = [...viewport.querySelectorAll<HTMLElement>("article[data-node-type]")].filter((card) => {
-        const box = card.getBoundingClientRect();
-        return box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom;
-      }).map((card) => card.dataset.nodeType);
-      return kinds.includes("story") && kinds.includes("shot");
+      const cards = [...viewport.querySelectorAll<HTMLElement>("article[data-node-type]")].map((card) => ({ type: card.dataset.nodeType, box: card.getBoundingClientRect() }));
+      const inside = ({ box }: (typeof cards)[number]): boolean => box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom;
+      // The canvas opens at a zoom that can be read, so the shots may begin at its edge.
+      const shot = cards.find(({ type }) => type === "shot");
+      return cards.some((card) => card.type === "story" && inside(card)) && cards.some((card) => card.type === "asset" && inside(card))
+        && shot !== undefined && shot.box.left < bounds.right - 40;
     }, undefined, { timeout: 5_000 });
   } catch (error) {
     const diag = await firstRunPage.evaluate(() => {
