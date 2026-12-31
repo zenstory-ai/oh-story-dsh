@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 
 import { importChaptersStarter } from "../../../packages/dsh-plugin/src/client/creative-starters.js";
+import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { dshFetch, rpc } from "../../native-dsh-helpers.js";
 import { createWorkspace } from "../api.js";
 import {
@@ -55,6 +56,8 @@ interface WorkspaceListing {
 async function openFolderAsCreator(world: SmokeWorld, page: Page, name: string, write: (root: string) => Promise<void>): Promise<{ readonly root: string; readonly sessionId: string; readonly listing: WorkspaceListing }> {
   const root = join(world.temporaryRoot, "projects", name);
   await write(root);
+  // A page still choosing its first Session would take the new folder's, and 新建会话 there stays in that blank one.
+  await page.locator(`${CONVERSATION_CONTENT}[${CONVERSATION_SESSION_ATTRIBUTE}]`).first().waitFor({ state: "visible", timeout: 20_000 });
   const workspace = await createWorkspace(world.origin, root);
   const sessionId = await openBlankSession(page, workspace.title);
   const response = await dshFetch(`${world.origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(sessionId)}`);

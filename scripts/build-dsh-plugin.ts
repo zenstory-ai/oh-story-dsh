@@ -33,7 +33,7 @@ function isKnowledgeRootDoc(bundledPath: string): boolean {
   return /^(?:CHANGELOG|HISTORY|README)[^/]*\.md$/iu.test(bundledPath);
 }
 
-/** Unpacked `lib/` budget; the current build is ~9.3 MB, mostly pinned upstream knowledge and source maps. */
+/** Unpacked `lib/` budget; the current build is ~9.3 MB, mostly pinned upstream knowledge. */
 const LIB_BYTES_BUDGET = 12_000_000;
 
 await rm(outputRoot, { recursive: true, force: true });
@@ -72,7 +72,9 @@ await build({
   format: "esm",
   platform: "node",
   target: "node24",
+  // File and line without the sources themselves, which would add some 600 KB to the tarball.
   sourcemap: true,
+  sourcesContent: false,
   treeShaking: true,
   packages: "bundle",
   external: ["@deepseek-ai/*"],
@@ -134,6 +136,7 @@ await build({
   target: ["chrome120", "safari17"],
   charset: "utf8",
   sourcemap: true,
+  sourcesContent: false,
   treeShaking: true,
   define: { "process.env.NODE_ENV": '"production"' },
   minify: true,

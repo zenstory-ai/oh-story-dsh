@@ -590,11 +590,12 @@ export function workbenchWithWork(
 }
 
 /**
- * What the Skills note down for themselves, such as 拆文库/《雨夜》/_meta.json and everything in `_analysis_cache/`.
- * It stays in the tree, but only the creator opens it. A chapter is prose whatever its name.
+ * What the Skills note down for themselves: `_meta.json`, `_progress.md`, `_index.json`, `_coverage.md` and
+ * everything in `_analysis_cache/`. It stays in the tree, but only the creator opens it. Other names with a
+ * leading underscore may be the creator's own.
  */
 export function isAgentRecord(path: string): boolean {
-  return /(?:^|\/)(?:_[^/]+|_analysis_cache\/.+)$/u.test(path) && !isChapterPath(path);
+  return /(?:^|\/)(?:_(?:meta|index)\.json|_(?:progress|coverage)\.md|_analysis_cache\/.+)$/u.test(path);
 }
 
 /** Choose the first useful document when a creative workbench opens. */
