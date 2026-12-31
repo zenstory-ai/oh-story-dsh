@@ -274,6 +274,8 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   });
   await sourceTab.click();
   const followedSource = await chapterEditor.evaluate((element) => element.scrollTop);
+  // 讨论 stands between the tabs and the text.
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   const caret = await chapterEditor.evaluate((node) => {
     const element = node as HTMLTextAreaElement;
