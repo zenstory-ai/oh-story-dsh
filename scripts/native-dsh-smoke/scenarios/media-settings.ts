@@ -1,4 +1,4 @@
-import { assertElementFocused, resizeTo, selectSession, selectWorkbenchMode } from "../browser.js";
+import { assertElementFocused, panelToggle, resizeTo, selectSession, selectWorkbenchMode, settleLayout } from "../browser.js";
 import { dramaSessionTitle, storySessionTitle } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
 import type { SmokeWorld } from "../world.js";
@@ -67,6 +67,13 @@ export const mediaSettingsScenario = browserScenario<SmokeWorld>("media-settings
   await drama.bringToFront();
   const typed = shared.locator('input[type="password"]');
   await typed.fill(key);
+  // With the conversation beside it, the panel still fits the column it stands in.
+  await resizeTo(drama, { width: 1100, height: 900 });
+  const openChat = panelToggle(drama, "对话", false);
+  if (await openChat.isVisible()) await openChat.click();
+  await settleLayout(drama);
+  const [panelBox, columnBox] = await Promise.all([details.boundingBox(), drama.locator(".oh-story-production").boundingBox()]);
+  if (panelBox === null || columnBox === null || panelBox.x < columnBox.x) throw new Error(`制作详情 is cut off at the left: ${JSON.stringify({ panelBox, columnBox })}`);
   await resizeTo(drama, { width: 640, height: 900 });
   const panes = drama.getByRole("group", { name: "窄屏短剧工作台" });
   await panes.getByRole("button", { name: "对话", exact: true }).click();

@@ -109,8 +109,8 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const change = useCallback((preference: WorkbenchPreference): void => {
     const panel = target ?? null;
     if (preference === "closed" && holdsUnsavedSetting(panel)) {
-      // In a narrow workbench the conversation may stand in front of the form.
-      flushSync(() => { showCompactPane(actions, workbench, "studio"); });
+      // In a narrow workbench the conversation or the directory may stand in front of the form.
+      flushSync(() => { showCompactPane(actions, workbench, "studio"); actions.setTreeDrawerOpen(false); });
       keepUnsavedSetting(panel);
       return;
     }
