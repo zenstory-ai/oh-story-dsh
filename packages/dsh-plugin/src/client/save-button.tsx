@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { saveKeys } from "./workbench-shortcuts.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 /**
@@ -22,7 +23,7 @@ export function SaveButton({ saving, editorRef, onSave }: {
       next?.focus({ preventScroll: true });
     };
   }, [editorRef]);
-  return <WorkbenchTooltip label="保存">
+  return <WorkbenchTooltip label="保存" keys={saveKeys()}>
     <button ref={button} className="oh-story-save" type="button" aria-disabled={saving || undefined} onClick={() => { if (!saving) onSave(); }}>{saving ? "保存中…" : "保存"}</button>
   </WorkbenchTooltip>;
 }

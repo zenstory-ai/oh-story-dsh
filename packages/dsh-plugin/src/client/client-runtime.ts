@@ -3,6 +3,7 @@ import { JobsLink } from "./background-work.js";
 import { WelcomeGuideController } from "./welcome-guide.js";
 import { workbenchPreferenceStorage } from "./workbench-presence.js";
 import { createWorkbenchModesStore } from "./workbench-settings.js";
+import { WorkbenchShortcuts } from "./workbench-shortcuts.js";
 
 /** Ignore a late preload once a newer read or a completed write has superseded it. */
 export class FileReadOrder {
@@ -105,6 +106,7 @@ export interface ClientRuntime {
   readonly welcome: WelcomeGuideController;
   readonly heroWelcome: HeroWelcomeRegistry;
   readonly jobs: JobsLink;
+  readonly shortcuts: WorkbenchShortcuts;
 }
 
 export function createClientRuntime(): ClientRuntime {
@@ -112,7 +114,8 @@ export function createClientRuntime(): ClientRuntime {
     workbenchModes: createWorkbenchModesStore(workbenchPreferenceStorage()),
     welcome: new WelcomeGuideController(),
     heroWelcome: new HeroWelcomeRegistry(),
-    jobs: new JobsLink()
+    jobs: new JobsLink(),
+    shortcuts: new WorkbenchShortcuts()
   };
 }
 

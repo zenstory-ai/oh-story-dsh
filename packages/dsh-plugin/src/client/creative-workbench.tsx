@@ -9,7 +9,7 @@ import { useClientRuntime } from "./client-runtime.js";
 import { useDocumentBuffers, useDocumentLoading } from "./document-buffers.js";
 import { ChapterNav, DocumentContent, documentFormat, TrackingGuard, useDocumentPaneState } from "./document-content.js";
 import { DocumentHeader, DocumentNotices, readingModes } from "./document-header.js";
-import { useDocumentSave, useSaveShortcut } from "./document-save.js";
+import { useDocumentSave } from "./document-save.js";
 import { DramaEpisodePane } from "./drama-episode-pane.js";
 import { episodeDirectoryForPath, episodeDocumentToReveal, type DramaDocumentTarget } from "./drama-production.js";
 import { preferredWorkbenchFile, workbenchModeForPath, type WorkbenchMode } from "./file-activity.js";
@@ -37,6 +37,7 @@ import { useDirectoryDrawerDismissal, useWorkbenchPanes } from "./workbench-pane
 import type { WorkbenchPreference } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
+import { useWorkbenchShortcuts } from "./workbench-shortcuts.js";
 import { CreateEmpty, StudioPending, WorkspaceProblems } from "./workbench-states.js";
 import { CompactPaneSwitch, DramaToolbar, StoryToolbar } from "./workbench-toolbars.js";
 import { useImageSrc } from "./workspace-images.js";
@@ -133,6 +134,7 @@ export function CreativeWorkbench({
   useAgentFollow({ writes: agentWrites, agent, documents, cwd: workspace?.cwd, workbench, selected, expandPath, revealPath, reload, useStore, actions });
   useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, compactLayout, revealPath, actions });
   const { savePath, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
+  const studio = workbench === "game" || workbench === "video";
   const editing = workbench === "video" ? videoTab === "docs"
     : workbench === "game" ? gameTab === "design" && activeGame !== undefined
     : !dramaCanvasActive && editorMode !== "production";
@@ -142,7 +144,11 @@ export function CreativeWorkbench({
     if (workbench === "drama") actions.setDramaPane(next === "production" ? "canvas" : "documents");
     actions.setEditorMode(next);
   };
-  useSaveShortcut({ open, selected, buffersRef: documents.buffersRef, savePath, editing });
+  useWorkbenchShortcuts({
+    open, canOpen: creativeProject || error !== undefined, onOpenChange, workbench, panes, files: workspace?.files, selected, onSelect: revealPath,
+    editing, buffersRef: documents.buffersRef, savePath,
+    onToggleReading: editing && editorReady && (studio || modes.length > 0) ? () => { selectEditorMode(editorMode === "source" ? "preview" : "source"); } : undefined
+  });
   const fileGroups = useFileGroups({ files: workspace?.files, workbench, activityPath, missingPaths });
   useDirectoryDrawerDismissal({ surfaceRef, workbench, compactLayout, panes, actions });
 

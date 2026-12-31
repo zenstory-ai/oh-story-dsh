@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, vi } from "vitest";
 import type { ClientConfig } from "../src/config.js";
@@ -81,5 +82,19 @@ describe("browser entry", () => {
     const connected: Dispose[] = [];
     page.optional.get("jobs")!({ jobs: {}, effect: (callback: () => Dispose) => { connected.push(callback()); } } as unknown as Context);
     expect(connected).toEqual([expect.any(Function)]);
+  });
+
+  it("lists its shortcuts in DSH where there is a shortcut service, for the owner only", () => {
+    const page = clientContext();
+    apply(page.context, config);
+    expect(page.optional.has("shortcuts")).toBe(false);
+    page.answer(true);
+    const listed: string[] = [];
+    const list = ({ id }: { readonly id: string }): Dispose => { listed.push(id); return () => undefined; };
+    page.optional.get("shortcuts")!({
+      effect: (callback: () => Dispose) => { callback(); },
+      shortcuts: { platform: "macos", registerFixed: list, register: list, observeFixedInput: () => () => undefined, describeBinding: () => ({ keys: ["⌘", "S"] }) }
+    } as unknown as Context);
+    expect(listed).toEqual(["oh-story.save", "oh-story.workbench", "oh-story.directory", "oh-story.reading", "oh-story.previousChapter", "oh-story.nextChapter"]);
   });
 });

@@ -4,6 +4,7 @@ import type {} from "@deepseek-ai/dsh-api-remote-access/client";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
 import type {} from "@deepseek-ai/dsh-client-connection/client";
+import type {} from "@deepseek-ai/dsh-client-shortcuts/client";
 import type { IConversation } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
 import type {} from "@deepseek-ai/dsh-client-ui-context-menu/client";
@@ -71,6 +72,11 @@ export function apply(context: ClientContext, config: ClientConfig): void {
       child.effect(() => controller.connectForm(child.configForms.get("oh-story")));
     });
     yield () => { void forms.dispose(); };
+    yield runtime.shortcuts.listen();
+    const shortcuts = context.inject(["shortcuts"], (child) => {
+      child.effect(() => runtime.shortcuts.connect(child.shortcuts));
+    });
+    yield () => { void shortcuts.dispose(); };
     yield context.slots.inject("plugins.bundle.config", () => context.slots.register({
       name: "plugins.bundle.config",
       key: "@oh-story/dsh"

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DocumentBuffers, FilePayload } from "./document-buffers.js";
 import { reopenConflict, settleConflict } from "./document-conflict.js";
-import { insideComposer } from "./dsh-dom-contract.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { json, WorkspaceRequestError } from "./request-error.js";
 import { endpoint } from "./workbench-ui.js";
@@ -108,33 +107,4 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
   const resolveConflict = (keepLocal: boolean): void => { changeSelected((buffer) => settleConflict(buffer, keepLocal)); };
   const undoConflict = (): void => { changeSelected(reopenConflict); };
   return { savePath, savedPathNotice, resolveConflict, undoConflict };
-}
-
-/** ⌘S / Ctrl+S saves the selected draft while its text is on screen (`editing`). */
-export function useSaveShortcut({ open, editing, selected, buffersRef, savePath }: {
-  readonly open: boolean;
-  readonly editing: boolean;
-  readonly selected: string | undefined;
-  readonly buffersRef: DocumentBuffers["buffersRef"];
-  readonly savePath: (path: string) => Promise<void>;
-}): void {
-  useEffect(() => {
-    if (!open) return;
-    const saveShortcut = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented) return;
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== "s") return;
-      if (insideComposer(event.target)) return;
-      if (!editing || selected === undefined) return;
-      const activeBuffer = buffersRef.current[selected];
-      if (activeBuffer?.source === "agent") {
-        event.preventDefault();
-        return;
-      }
-      if (activeBuffer?.missing === true || !isHumanDraft(activeBuffer)) return;
-      event.preventDefault();
-      void savePath(selected);
-    };
-    globalThis.addEventListener("keydown", saveShortcut);
-    return () => { globalThis.removeEventListener("keydown", saveShortcut); };
-  }, [buffersRef, editing, open, savePath, selected]);
 }
