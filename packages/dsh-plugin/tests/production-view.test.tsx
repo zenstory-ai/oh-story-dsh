@@ -16,7 +16,7 @@ import {
 } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import type { ProductionMediaVersion } from "../src/client/production-runtime.js";
-import { renderInLanguage } from "./support/i18n.js";
+import { renderInLanguage, zhI18n } from "./support/i18n.js";
 
 const versions: ProductionMediaVersion[] = [
   { id: "still", targetId: "SHOT-EP001-001", kind: "image", url: "/media/still", path: "剧集/EP001/制作成果/SHOT-EP001-001/still.png" },
@@ -95,7 +95,7 @@ describe("production sequence view", () => {
 
     expect(targetDisplayName(production, "SHOT-EP001-001")).toBe("门外停步");
     expect(targetDisplayName(production, "IMG-EP001-CARD")).toBe("泛黄卡片");
-    expect(targetDisplayName(production, "BATCH-VIDEOS")).toBe("批量镜头视频");
+    expect(zhI18n.text(targetDisplayName(production, "BATCH-VIDEOS"))).toBe("批量镜头视频");
 
     const html = renderToStaticMarkup(<SequenceBoard
       production={production}

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { canvasNodeMatchesFilter, ProductionCanvas } from "../src/client/production-canvas.js";
 import { createPendingJob, PRODUCTION_STATUS_LABELS, type ProductionJob } from "../src/client/production-runtime.js";
+import { zhI18n } from "./support/i18n.js";
 
 describe("ProductionCanvas", () => {
   afterEach(() => { vi.restoreAllMocks(); });
@@ -174,7 +175,7 @@ describe("ProductionCanvas", () => {
     for (const [status, label] of Object.entries(PRODUCTION_STATUS_LABELS)) {
       if (status === "succeeded") continue;
       const job = { ...createPendingJob({ id: "j", targetId: "SHOT-EP001-001", kind: "image", prompt: "p" }), status: status as ProductionJob["status"] };
-      expect(cards([job]).find((card) => card.includes("SHOT-EP001-001"))).toContain(`${label}</span>`);
+      expect(cards([job]).find((card) => card.includes("SHOT-EP001-001"))).toContain(`${zhI18n.t(label)}</span>`);
     }
   });
 

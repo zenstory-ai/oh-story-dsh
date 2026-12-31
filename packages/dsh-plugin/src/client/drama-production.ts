@@ -1,4 +1,5 @@
 import { dramaPath, EPISODE_DOCUMENTS, inDramaProject } from "../creative-paths.js";
+import { CHINESE, message, type I18n, type UiText } from "./i18n.js";
 
 export type DramaProductionSection = "overview" | "shots" | "assets" | "tasks" | "sequence" | "canvas";
 
@@ -12,7 +13,7 @@ export interface DramaProductionDiagnostic {
   readonly offset: number;
   readonly line: number;
   readonly targetId?: string | undefined;
-  readonly message: string;
+  readonly message: UiText;
 }
 
 export interface DramaDocumentTarget {
@@ -134,11 +135,11 @@ export function episodeProject(episodeDirectory: string): string {
 }
 
 /** How the creator tells episodes apart: `EP001`, with its project in front when there are several. */
-export function episodeLabels(episodes: readonly string[]): readonly { readonly value: string; readonly label: string }[] {
+export function episodeLabels(episodes: readonly string[], { t }: I18n = CHINESE): readonly { readonly value: string; readonly label: string }[] {
   const several = new Set(episodes.map(episodeProject)).size > 1;
   return episodes.map((directory) => {
     const name = directory.split("/").at(-1) ?? directory;
-    return { value: directory, label: several ? `${episodeProject(directory) || "当前文件夹"} · ${name}` : name };
+    return { value: directory, label: several ? `${episodeProject(directory) || t("drama.episodes.currentFolder")} · ${name}` : name };
   });
 }
 
@@ -277,7 +278,7 @@ export function parseStoryboard(path: string, content: string): DramaShot[] {
       fields.get("输入参考图"),
       fields.get("参考"),
       fields.get("关联资产")
-    ].filter((value): value is string => value !== undefined && value !== "").join("；");
+    ].filter((value): value is string => value !== undefined && value !== "").join(/* not-ui: a separator splitReferences reads */ "；");
     return {
       ...entry,
       source,
@@ -405,7 +406,7 @@ function validateProductionProtocol(input: {
   for (const item of all) byId.set(item.id, [...(byId.get(item.id) ?? []), item]);
   for (const [id, items] of byId) {
     if (items.length < 2) continue;
-    for (const item of items) add({ severity: "error", code: "duplicate_id", path: item.path, offset: item.offset, targetId: id, message: `${id} 在当前集内重复，后出现的条目会遮蔽前一条。` });
+    for (const item of items) add({ severity: "error", code: "duplicate_id", path: item.path, offset: item.offset, targetId: id, message: message("drama.format.duplicateId", { id }) });
   }
 
   for (const visual of input.visualAssets) {
@@ -416,7 +417,7 @@ function validateProductionProtocol(input: {
       path: visual.path,
       offset: visual.offset,
       targetId: visual.id,
-      message: `${visual.title} 的 “- ID：${visual.declaredId}” 格式无效，已回退为按标题生成的 ID；请写成 VISUAL- 加大写字母、数字或连字符。`
+      message: message("drama.format.invalidVisualId", { title: visual.title, id: visual.declaredId })
     });
   }
 
@@ -425,11 +426,11 @@ function validateProductionProtocol(input: {
   for (const shot of input.shots) {
     for (const reference of shot.references) {
       if (reference.startsWith("REF-")) continue;
-      if (!knownReferences.has(reference)) add({ severity: "warning", code: "unknown_reference", path: shot.path, offset: shot.offset, targetId: shot.id, message: `${shot.id} 引用了未解析的 ${reference}。` });
+      if (!knownReferences.has(reference)) add({ severity: "warning", code: "unknown_reference", path: shot.path, offset: shot.offset, targetId: shot.id, message: message("drama.format.unknownReference", { id: shot.id, reference }) });
     }
     for (const id of sourceKeys(shot)) {
       if (sectionTarget(screenplayPath, input.documents[screenplayPath] ?? "", id) === undefined) {
-        add({ severity: "warning", code: "unknown_source", path: shot.path, offset: shot.offset, targetId: shot.id, message: `${shot.id} 的来源 ${id} 在剧本中不存在。` });
+        add({ severity: "warning", code: "unknown_source", path: shot.path, offset: shot.offset, targetId: shot.id, message: message("drama.format.unknownSource", { id: shot.id, source: id }) });
       }
     }
   }
@@ -438,15 +439,15 @@ function validateProductionProtocol(input: {
   const motionsByShot = new Map<string, DramaMotionPrompt[]>();
   for (const motion of input.motions) {
     if (motion.shotId === undefined) {
-      add({ severity: "warning", code: "motion_without_shot", path: motion.path, offset: motion.offset, targetId: motion.id, message: `${motion.id} 没有可解析的 SHOT-* 分镜字段。` });
+      add({ severity: "warning", code: "motion_without_shot", path: motion.path, offset: motion.offset, targetId: motion.id, message: message("drama.format.motionWithoutShot", { id: motion.id }) });
       continue;
     }
-    if (!shots.has(motion.shotId)) add({ severity: "error", code: "unknown_motion_shot", path: motion.path, offset: motion.offset, targetId: motion.id, message: `${motion.id} 指向不存在的 ${motion.shotId}。` });
+    if (!shots.has(motion.shotId)) add({ severity: "error", code: "unknown_motion_shot", path: motion.path, offset: motion.offset, targetId: motion.id, message: message("drama.format.unknownMotionShot", { id: motion.id, shot: motion.shotId }) });
     motionsByShot.set(motion.shotId, [...(motionsByShot.get(motion.shotId) ?? []), motion]);
   }
   for (const [shotId, motions] of motionsByShot) {
     if (motions.length < 2) continue;
-    for (const motion of motions) add({ severity: "error", code: "multiple_motions", path: motion.path, offset: motion.offset, targetId: motion.id, message: `${shotId} 同时绑定了多个 MOTION，画布只能确定一个。` });
+    for (const motion of motions) add({ severity: "error", code: "multiple_motions", path: motion.path, offset: motion.offset, targetId: motion.id, message: message("drama.format.multipleMotions", { shot: shotId }) });
   }
 
   const parsedOffsets = new Set([...input.shots, ...input.assets, ...input.motions, ...input.groups, ...input.music].map((item) => `${item.path}:${String(item.offset)}`));
@@ -460,7 +461,7 @@ function validateProductionProtocol(input: {
       const upper = heading.toLocaleUpperCase();
       for (const prefix of prefixes) {
         if (upper.startsWith(prefix) && !parsedOffsets.has(`${path}:${String(section.offset)}`)) {
-          add({ severity: "error", code: "malformed_heading", path, offset: section.offset, message: `无法解析标题 “${heading}”，需要稳定的 ${prefix}-* ID。` });
+          add({ severity: "error", code: "malformed_heading", path, offset: section.offset, message: message("drama.format.malformedHeading", { heading, prefix }) });
           break;
         }
       }
@@ -960,15 +961,16 @@ export function parseCutList(path: string, content: string): DramaCutList | unde
   };
 }
 
+/** What the creator calls a target: its title in the documents, else a name of ours, else its ID. */
 export function targetDisplayName(
   production: DramaEpisodeProduction | undefined,
   id: string,
   documents?: Readonly<Record<string, string>>
-): string {
-  if (id === "BATCH-KEYFRAMES") return "批量关键帧";
-  if (id === "BATCH-VIDEOS") return "批量镜头视频";
+): UiText {
+  if (id === "BATCH-KEYFRAMES") return message("drama.batch.keyframes");
+  if (id === "BATCH-VIDEOS") return message("drama.batch.videos");
   if (production === undefined) return id;
-  if (id === production.episodeDirectory) return "本集成片";
+  if (id === production.episodeDirectory) return message("drama.overview.video");
   const matched = production.shots.find((item) => item.id === id)?.title
     ?? production.assets.find((item) => item.id === id)?.title
     ?? production.visualAssets.find((item) => item.id === id)?.title

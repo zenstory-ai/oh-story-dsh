@@ -5,12 +5,12 @@
  * creator's own copy of the Skill replaces the bundled one.
  */
 import { targetDisplayName, type DramaEpisodeProduction } from "./drama-production.js";
+import { CHINESE } from "./i18n.js";
 import type { UnseenJob } from "./production-media-runs.js";
 import type { ProductionJob, ProductionMediaVersion } from "./production-runtime.js";
 
 const CONFIRM_FIRST = "先给我看参数和费用，我确认后再开始。";
-/** What the creator calls the services an order may need. */
-export const GENERATION_SERVICE_NAME = { image: "图片", video: "视频", music: "配乐" } as const;
+const GENERATION_SERVICE_NAME = { image: "图片", video: "视频", music: "配乐" } as const;
 const TITLE_LIMIT = 18;
 
 /** The creator goes on without a service: the Agent cannot see that, and must not ask for a confirmation nothing can follow. */
@@ -79,7 +79,7 @@ function entryName(production: DramaEpisodeProduction, id: string): string {
     shot.id === id || shot.motion?.id === id || shot.group?.id === id ? [String(index + 1).padStart(2, "0")] : []
   ));
   const numbers = members.length > 2 ? `${members[0]!}–${members.at(-1)!}` : members.join("、");
-  const title = quoted(targetDisplayName(production, id));
+  const title = quoted(CHINESE.text(targetDisplayName(production, id)));
   return members.length === 0 ? `设定${title}` : `镜头 ${numbers}${title}`;
 }
 
