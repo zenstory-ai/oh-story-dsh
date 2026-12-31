@@ -67,7 +67,7 @@ DeepSeek 对话模型负责文字创作。短剧在「制作详情」展开供�
 
 - **短剧媒体生成（可选）**：需本机安装 Python 3.9+，合成成片另需 `ffmpeg`/`ffprobe`。按需配置以下项目。图片 `OPENAI_API_KEY` + `OPENAI_IMAGE_MODEL`（或任务 `parameters.model`，`openai-image`）；视频 `ARK_API_KEY` + `SEEDANCE_MODEL`（Seedance）或 `MINIMAX_API_KEY` + `MINIMAX_VIDEO_MODEL`（MiniMax H3）；语音 `MINIMAX_API_KEY`；音乐 `MINIMAX_API_KEY` + `MINIMAX_MUSIC_MODEL`（或任务 `parameters.model`）。DSH 会把名字含 `KEY`/`TOKEN`/`SECRET`/`PASSWORD` 的变量从 Agent 的 shell 中清掉，生成时由插件工具 `oh_story_media_run` 把 Key 只传给内置生成脚本的子进程（每次运行需确认，「完全访问」模式除外）。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义外部适配器或声明 `reference_roles`，在 `cordis.patch.yml` 里把插件设置 `dramaAdapterConfig` 填成配置文件的绝对路径，或用环境变量 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向它；两者都有时以插件设置为准。
 - **视频解说依赖（按需）**：1.2.0 默认本地优先，基础流程只需本机安装 Python 3.10+ 与可在 `PATH` 中调用的 `ffmpeg`/`ffprobe`；人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包，首次下载开源模型权重前 Agent 会先征得同意；如需云端转写或配音，按需设置 `ASR_API_URL`/`ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY` 或 `INDEX_TTS_ENDPOINT`，这些 Key 同样经 `oh_story_media_run` 传给配音与转写脚本。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
-- **媒体任务在后台运行**：确认后，生成任务在 DSH 后台运行，对话可以继续；按「停止」或结束当前回复不会中断它，完成后 Agent 会收到通知并核对文件。要停止任务，短剧可以在工作台「生成记录」里点「停止本机任务」，也可以在 DSH 的后台任务列表里结束它。结束任务只停本机进程，不会取消供应商已接收的任务，也不会退款。如果 DSH 在任务完成前关闭，重新打开会话并继续对话即可：插件会要求 Agent 先核对已有文件，短剧视频任务可以用 `collect` 找回结果；重新提交前要先征得你同意。
+- **媒体任务在后台运行**：确认后，生成任务在 DSH 后台运行，对话可以继续；按「停止」或结束当前回复不会中断它，完成后 Agent 会收到通知并核对文件。要停止任务，短剧可以在工作台「生成记录」里点「停止本机任务」，也可以在 DSH 的后台任务列表里结束它。结束任务只停本机进程，不会取消供应商已接收的任务，也不会退款。如果 DSH 在任务完成前关闭，重新打开会话并继续对话即可：插件会要求 Agent 先确认脚本是否还在运行并核对已有文件，短剧视频任务可以用 `collect` 找回结果；重新提交前要先征得你同意。
 
 ## 独立 Profile 按需加载
 

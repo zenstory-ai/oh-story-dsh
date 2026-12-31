@@ -9,7 +9,10 @@ Role 和付费媒体脚本常常比一次工具调用、一段 Agent Mode 程序
 ## Decision
 
 - **Role**：顶层会话派出的 Role 用 `delivery: "parent"` 启动后立即返回，结果由 DSH 作为 `subagent-settled` 消息送回。子代理调用，或宿主不保存会话时，仍原地等结果。
-- **媒体脚本**：在 DSH Web 的顶层会话里作为 `ctx.jobs` 任务运行，归会话所有。同一会话里命令相同的任务还在运行时，直接返回它。会话重新打开时，把模型没有得知结局的任务补告诉它一次。
+- **媒体脚本**：在 DSH Web 的顶层会话里作为 `ctx.jobs` 任务运行，归会话所有。同一会话里命令相同的任务还在运行时，直接返回它；它正在停止时，调用报错，什么也不启动。
+- **没送到的结局补说一次**：每轮的第一步（`agent/pre-step`）用日志核对哪些任务和 Role 已经开始、模型却没得知结局，合成一条 `oh-story-lost-work` 消息随这一步写入。DSH 仍在运行的，或自己的通知还在排队的，不管。重启、关闭或归档会话、晚加载插件、分出新对话，都走这一处。
+- **没有结局记录就说「可能还在运行」**：DSH 正常退出时，会话存储也可能先于脚本停下而关闭（契约测试的宿主就是这样，真实宿主未测），日志里同样没有 `job/settled`，和被强制结束分不开。所以只有记下结局的任务才说「已经停了」，其余记为 `lost`，要求先查进程和文件。
+- **分出的新对话不拥有原来的任务**：任务记录随日志复制，所有者仍是原会话。投影给这些任务标上 `elsewhere`，不替它们下结论。Role 没有所有者字段，用复制来的日志长度 `inheritedEventCount` 区分。
 - **结局从会话日志读**：Host 投影 `ohStoryBackground` 折叠任务的登记与结束、Role 的结束消息。DSH 的任务列表在宿主关闭后就没有旧任务，Chat 只加载最近一段，两者都不能单独回答「后来怎样了」。脚本以非零码退出时，DSH 的任务状态仍是 `completed`，所以要看退出码。
 - **进行中的状态从 DSH 读**：客户端 `jobs` 服务给出运行中与正在停止，会话列表给出子代理是否在运行。`jobs` 是可选服务；没有它时只看投影，工作台不能停止任务。日志里没有结局、任务列表里也找不到的任务，三秒后算作「状态未知」。DSH 崩溃时不会写下结局，没有这条规则，卡片会一直显示运行中。
 - **任务与镜头的对应看命令**：`production_tool.py` 命令里出现的任务 ID 就是它在生成的任务。Agent 给批次另起名字时对不上，这时只要还有对不上的任务在运行，就不降级任何进行中的任务。
@@ -18,17 +21,22 @@ Role 和付费媒体脚本常常比一次工具调用、一段 Agent Mode 程序
 ## Alternatives considered
 
 - **浏览器自己读会话事件**：两条线都给得出，但那段窗口留给对话渲染，长会话里既不完整也昂贵。
+- **在 `agent/created` 时用 `inject` 排队**：原先这样做。它漏掉归档后恢复的会话（Agent 没有重建）和分出的新对话（来源是 `startup`），排队的消息还会在 DSH 关闭时丢掉。
+- **看子代理是否还在列表里来判断 Role 是否中断**：Role 刚结束、结果还没排进队时会误报。改看 `capacityOf().running`，DSH 释放名额与送出结果在同一步完成。代价是还有别的子代理在运行时，要等到下一轮才说。
+- **命令正在停止时等它停下再自动重跑**：前一次可能已经计费，应先核对，所以只报错。
 - **只用客户端 `jobs` 列表**：重启 DSH 后旧任务全部消失，旧卡片无法说明结局。
 - **靠消息正文识别**：正文是给模型看的英文，会随 DSH 改变。
 
 ## Consequences
 
+- DSH 正常退出后，当时还在运行的媒体任务也可能显示为结局不明，Agent 要多查一次进程。
+- 用户自己在 DSH 的子代理界面里继续一个已经报告过的 Role，再被中断时，不会补说。
 - 投影随会话里的媒体任务和 Role 数量增长，每项只有标识、命令和结局。
 - 对不上名字的批次在工作台里不能停止，只提示去 DSH 的后台任务列表。
 - 生成中的画面或视频不能在工作台再次提交；想要另一个版本，要等它完成或先停止。
 
 ## Verification
 
-- `background-work-projection.test.ts`、`background-work.test.tsx`、`production-media-runs.test.tsx`、`tool-cards.test.tsx`；`media-run-jobs.contract.test.ts` 与 `background-roles.contract.test.ts` 用 DSH 真实写下的日志核对投影。
+- `lost-work.test.ts`、`background-work-projection.test.ts`、`background-work.test.tsx`、`production-media-runs.test.tsx`、`tool-cards.test.tsx`；`media-run-jobs.contract.test.ts` 与 `background-roles.contract.test.ts` 用 DSH 真实写下的日志核对投影。
 - `pnpm typecheck:hosts` 对两条线编译同一份源码。
 - 打包冒烟 `background-roles` 与 `background-media` 检查会话空闲时文件仍会刷新、卡片从运行中变成真实结局，以及刷新页面后结局不变。它们尚未运行。
