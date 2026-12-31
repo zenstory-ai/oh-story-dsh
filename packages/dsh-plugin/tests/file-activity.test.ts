@@ -24,6 +24,7 @@ import {
   undispatchedCalls,
   workbenchModeForPath
 } from "../src/client/file-activity.js";
+import { zhI18n } from "./support/i18n.js";
 
 describe("official DSH file activity", () => {
   it("reads a tool-only Assistant from official Step location data", () => {
@@ -441,16 +442,16 @@ describe("agent path resolution before the workspace loads", () => {
 
 describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", () => {
   it("labels v0.8.0 video artifacts and prefers EDIT_PLAN.md / timeline.json / check.json", () => {
-    expect(fileActivityLabel("video-recaps/ep1/work/EDIT_PLAN.md")).toBe("剪辑与旁白方案");
-    expect(fileActivityLabel("video-recaps/ep1/work/timeline.json")).toBe("成片时间线");
-    expect(fileActivityLabel("video-recaps/ep1/work/check.json")).toBe("成片体检");
-    expect(fileActivityLabel("video-recaps/ep1/work/timeline_v2.json")).toBe("成片时间线");
-    expect(fileActivityLabel("video-recaps/ep1/work/REFERENCE_NOTES.md")).toBe("参考笔记");
-    expect(fileActivityLabel("video-recaps/ep1/work/reference_metrics.json")).toBe("参考指标");
-    expect(fileActivityLabel("video-recaps/ep1/work/out/preview.mp4")).toBe("粗剪预览");
-    expect(fileActivityLabel("video-recaps/ep1/work/out/final.mp4")).toBe("最终成片");
-    expect(fileActivityLabel("video-recaps/ep1/work/out/episode_cut.mp4")).toBe("成片输出");
-    expect(fileActivityLabel("video-recaps/ep1/work/out/episode_cut.srt")).toBe("SRT 字幕");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/EDIT_PLAN.md")).toBe("剪辑与旁白方案");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/timeline.json")).toBe("成片时间线");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/check.json")).toBe("成片体检");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/timeline_v2.json")).toBe("成片时间线");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/REFERENCE_NOTES.md")).toBe("参考笔记");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/reference_metrics.json")).toBe("参考指标");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/out/preview.mp4")).toBe("粗剪预览");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/out/final.mp4")).toBe("最终成片");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/out/episode_cut.mp4")).toBe("成片输出");
+    expect(fileActivityLabel(zhI18n, "video-recaps/ep1/work/out/episode_cut.srt")).toBe("SRT 字幕");
     expect(preferredWorkbenchFile([
       { path: "video-recaps/ep1/work/reference_metrics.json" },
       { path: "video-recaps/ep1/work/check.json" },
@@ -475,7 +476,7 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
     ] as const) {
       expect(workbenchModeForPath(path)).toBe("story");
       expect(creativeRelativePath(`${cwd}/${path}`, cwd)).toBe(path);
-      expect(fileActivityLabel(path)).toBe(label);
+      expect(fileActivityLabel(zhI18n, path)).toBe(label);
     }
     expect(preferredWorkbenchFile([
       { path: "发布资料-番茄.md" },
@@ -485,9 +486,9 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
 
   it("recognizes Drama v0.13.0 GROUP-*, MUSIC-* and audio asset activities", () => {
     expect(workbenchModeForPath("剧集/EP001/制作成果/GROUP-EP001-01/shot.mp4")).toBe("drama");
-    expect(fileActivityLabel("剧集/EP001/制作成果/GROUP-EP001-01/shot.mp4")).toBe("镜头组素材");
-    expect(fileActivityLabel("剧集/EP001/制作成果/MUSIC-EP001-01/bgm.mp3")).toBe("配乐素材");
-    expect(fileActivityLabel("剧集/EP001/制作成果/VOICE-01/line.wav")).toBe("音频素材");
+    expect(fileActivityLabel(zhI18n, "剧集/EP001/制作成果/GROUP-EP001-01/shot.mp4")).toBe("镜头组素材");
+    expect(fileActivityLabel(zhI18n, "剧集/EP001/制作成果/MUSIC-EP001-01/bgm.mp3")).toBe("配乐素材");
+    expect(fileActivityLabel(zhI18n, "剧集/EP001/制作成果/VOICE-01/line.wav")).toBe("音频素材");
   });
 
   it("labels every known creative directory and document without returning undefined", () => {
@@ -511,10 +512,10 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
       ["video-recaps/ep1/work/recap_story_plan.json", "故事规划"],
       ["video-recaps/ep1/work/other.txt", "视频项目"]
     ] as const) {
-      expect(fileActivityLabel(path), path).toBe(label);
+      expect(fileActivityLabel(zhI18n, path), path).toBe(label);
     }
-    expect(fileActivityLabel("笔记.md")).toBeUndefined();
-    expect(fileActivityLabel(undefined)).toBeUndefined();
+    expect(fileActivityLabel(zhI18n, "笔记.md")).toBeUndefined();
+    expect(fileActivityLabel(zhI18n, undefined)).toBeUndefined();
   });
 
   it("finds adjacent story chapters in natural Chinese order for root and multi-book 正文/ directories", () => {

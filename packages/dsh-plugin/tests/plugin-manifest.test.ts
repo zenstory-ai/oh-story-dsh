@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as hostEntry from "../src/index.js";
+import { CHINESE } from "../src/client/i18n.js";
 import { WELCOME_STARTERS } from "../src/client/welcome-guide.js";
 import { Config } from "../src/config.js";
 
@@ -86,7 +87,8 @@ describe("plugin display metadata", () => {
       expect((await stat(resolve(packageRoot, "docs", images[0]!))).size).toBeLessThan(256 * 1024);
       expect(document).not.toMatch(/https?:/u);
       // The welcome card comes before the commands, and the page's own service settings are named.
-      for (const { title } of WELCOME_STARTERS) {
+      for (const starter of WELCOME_STARTERS) {
+        const title = CHINESE.t(starter.title);
         expect(document, title).toContain(title);
         expect(document.indexOf(title), title).toBeLessThan(document.indexOf("/story"));
       }

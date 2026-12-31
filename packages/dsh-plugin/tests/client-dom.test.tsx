@@ -146,9 +146,9 @@ describe("DSH DOM ledger helpers", () => {
 
   it("enforces symmetrical 目录/对话 panel toggles and minimal single-CTA Novel & Game empty states", () => {
     const client = resolve(dirname(fileURLToPath(import.meta.url)), "../src/client");
-    const indexSource = ["creative-workbench.tsx", "game-preview.tsx", "game-studio.tsx", "toolbar-buttons.tsx", "workbench-states.tsx", "workbench-toolbars.tsx"].map((file) => readFileSync(resolve(client, file), "utf8")).join("\n");
+    const indexSource = ["creative-workbench.tsx", "game-preview.tsx", "game-studio.tsx", "toolbar-buttons.tsx", "workbench-states.tsx", "workbench-toolbars.tsx", "locales/shell.ts", "locales/game.ts"].map((file) => readFileSync(resolve(client, file), "utf8")).join("\n");
     expect(indexSource).toContain('<PanelRightIcon size={15} /><span>{t("shared.chat")}</span>');
-    expect(indexSource).toContain('<SidebarIcon size={15} /><span>目录</span>');
+    expect(indexSource).toContain('<SidebarIcon size={15} /><span>{t("shell.tree")}</span>');
     expect(indexSource).not.toContain(">Chat</button>");
     expect(indexSource).not.toContain(">文稿目录</button>");
     expect(indexSource).not.toContain("当前工作区还没有小说文件");

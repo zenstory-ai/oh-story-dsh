@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useI18n } from "./i18n.js";
 import type { ColumnRange, WorkbenchColumn, WorkbenchColumns } from "./workbench-columns.js";
 
 const KEY_STEP = 16;
@@ -69,9 +70,10 @@ function ColumnHandle({ column, label, range, columns }: {
 
 /** The edges between the tree, the document and Chat: drag, arrow keys, Home, End, double-click to reset. */
 export function ColumnHandles({ columns }: { readonly columns: WorkbenchColumns }) {
+  const { t } = useI18n();
   const { tree, chat } = useSyncExternalStore(columns.subscribe, columns.get, columns.get);
   return <>
-    {tree !== undefined && <ColumnHandle column="tree" label="调整目录宽度" range={tree} columns={columns} />}
-    {chat !== undefined && <ColumnHandle column="chat" label="调整对话宽度" range={chat} columns={columns} />}
+    {tree !== undefined && <ColumnHandle column="tree" label={t("shell.resize.tree")} range={tree} columns={columns} />}
+    {chat !== undefined && <ColumnHandle column="chat" label={t("shell.resize.chat")} range={chat} columns={columns} />}
   </>;
 }

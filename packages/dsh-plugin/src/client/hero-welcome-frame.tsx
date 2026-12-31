@@ -1,11 +1,10 @@
 import { useCallback, useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useClientRuntime } from "./client-runtime.js";
 import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE, conversationSessionOf, insideComposer } from "./dsh-dom-contract.js";
+import { useI18n } from "./i18n.js";
 import { WelcomeGuide } from "./welcome-guide.js";
 import { WorkbenchNotice } from "./workbench-notice.js";
 import { resolveWelcomeGuideEnabled } from "./workbench-presence.js";
-
-const CLOSED = "已关闭欢迎引导，可在「插件 → Oh Story 创作工作台」重新打开。";
 
 /**
  * Official DSH `conversation.hero.frame` HOC layer: renders WelcomeGuide directly inside
@@ -13,6 +12,7 @@ const CLOSED = "已关闭欢迎引导，可在「插件 → Oh Story 创作工�
  * keeping DSH's scrollport a direct flex child of `.body`.
  */
 export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; readonly children?: ReactNode }) {
+  const { t, text } = useI18n();
   const runtime = useClientRuntime();
   const welcomeController = runtime.welcome;
   const welcomeSnapshot = useSyncExternalStore(welcomeController.subscribe, welcomeController.getSnapshot, welcomeController.getSnapshot);
@@ -48,9 +48,9 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
   }, [showWelcome, welcomeSnapshot.saving]);
   const dismiss = async (): Promise<void> => {
     if (!await welcomeController.setEnabled(false)) return;
-    const shown = runtime.notifications.show(CLOSED, {
-      label: "撤销",
-      failureLabel: "没有撤销成功，请在「插件 → Oh Story 创作工作台」里打开欢迎引导",
+    const shown = runtime.notifications.show(t("shell.welcome.closed"), {
+      label: t("shared.undo"),
+      failureLabel: t("shell.welcome.undoFailed"),
       run: async () => { if (!await welcomeController.setEnabled(true)) throw new Error("welcomeGuide was not restored."); }
     });
     setClosed(!shown);
@@ -72,12 +72,12 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
     const onInput = (event: Event): void => {
       if (!insideComposer(event.target)) return;
       const target = event.target;
-      const text = target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
+      const draft = target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
         ? target.value
         : target instanceof HTMLElement
           ? target.textContent ?? ""
           : "";
-      if (text.trimStart().startsWith("/")) {
+      if (draft.trimStart().startsWith("/")) {
         setCompactPrompt(undefined);
         setCompact(true);
       }
@@ -100,8 +100,8 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
     {closed && hero && !sessionHero.suppress && !showWelcome && <div className="oh-story-welcome-closed">
       <WorkbenchNotice
         role="status"
-        message={welcomeSnapshot.error ?? CLOSED}
-        action={{ label: "撤销", busy: welcomeSnapshot.saving, onAction: () => { void welcomeController.setEnabled(true); } }}
+        message={welcomeSnapshot.error === undefined ? t("shell.welcome.closed") : text(welcomeSnapshot.error)}
+        action={{ label: t("shared.undo"), busy: welcomeSnapshot.saving, onAction: () => { void welcomeController.setEnabled(true); } }}
       />
     </div>}
     <span ref={marker} className="oh-story-bridge-marker" hidden aria-hidden />

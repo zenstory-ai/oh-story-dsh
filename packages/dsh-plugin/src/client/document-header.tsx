@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { ConflictNotice } from "./conflict-notice.js";
 import { copyText } from "./copy-text.js";
 import type { DocumentFormat } from "./document-content.js";
-import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
+import type { WorkbenchMode } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { useI18n } from "./i18n.js";
@@ -17,6 +17,7 @@ type EditorMode = WorkbenchMemory["editorMode"];
 
 /** Takes the whole manuscript out of the workbench as readers will see it. */
 function CopyManuscript({ markdown, text }: { readonly markdown: boolean; readonly text: () => string }) {
+  const { t } = useI18n();
   const [result, setResult] = useState<"copied" | "failed">();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => { globalThis.clearTimeout(timer.current); }, []);
@@ -27,13 +28,13 @@ function CopyManuscript({ markdown, text }: { readonly markdown: boolean; readon
     timer.current = globalThis.setTimeout(() => { setResult(undefined); }, copied ? 1800 : 6000);
   };
   return <>
-    <WorkbenchTooltip label={result === "failed" ? "浏览器没有允许复制，请切到编辑后全选复制" : markdown ? "复制全文，不带 Markdown 标记" : "复制全文"}>
+    <WorkbenchTooltip label={t(result === "failed" ? "shell.copy.denied" : markdown ? "shell.copy.plain" : "shell.copy")}>
       <button type="button" className="oh-document-copy" onClick={() => { void copy(); }}>
         {result === undefined ? <CopyIcon size={15} /> : result === "copied" ? <CheckIcon size={15} /> : <InfoIcon size={15} />}
-        <span>{result === undefined ? "复制全文" : result === "copied" ? "已复制" : "没能复制"}</span>
+        <span>{t(result === undefined ? "shell.copy" : result === "copied" ? "shared.copied" : "shell.copy.failed")}</span>
       </button>
     </WorkbenchTooltip>
-    <span className="oh-hidden-text" role="status">{result === undefined ? "" : result === "copied" ? "已复制全文" : "没能复制，请切到编辑后全选复制"}</span>
+    <span className="oh-hidden-text" role="status">{result === undefined ? "" : t(result === "copied" ? "shell.copy.done" : "shell.copy.failedHint")}</span>
   </>;
 }
 
@@ -66,9 +67,10 @@ export function DocumentHeader({ hidden, workbench, selected, buffer, format: { 
   readonly onSave: (path: string) => void;
   readonly onDiscuss: (path: string) => void;
 }) {
+  const { t } = useI18n();
   const saving = buffer?.saving === true;
   const prose = selected !== undefined && (markdown || text) && buffer !== undefined && buffer.missing !== true && buffer.source !== "agent" && buffer.content.trim() !== "";
-  const title = selected === undefined ? `在当前工作区中选择${workbenchLabel(workbench)}文件` : documentTitle(selected);
+  const title = selected === undefined ? t(workbench === "drama" ? "shell.document.choose.drama" : "shell.document.choose.story") : documentTitle(selected);
   const selectedDirname = selected !== undefined && selected.includes("/") ? selected.slice(0, selected.lastIndexOf("/") + 1) : undefined;
   return <header className="oh-document-header" hidden={hidden}>
     <span className="oh-story-editor-path" title={selected}>
@@ -76,9 +78,9 @@ export function DocumentHeader({ hidden, workbench, selected, buffer, format: { 
       <strong>{title}</strong>
     </span>
     <div className="oh-story-editor-actions">
-      {justSaved && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}
+      {justSaved && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />{t("shared.saved")}</span>}
       {(isHumanDraft(buffer) || saving) && selected !== undefined && buffer?.missing !== true && <SaveButton saving={saving} editorRef={editorRef} onSave={() => { onSave(selected); }} />}
-      {modes.length > 0 && <div className="oh-story-editor-tabs" role="tablist" aria-label={modes.includes("production") ? "短剧文档查看方式" : markdown ? "Markdown 查看方式" : text ? "文稿查看方式" : "JSONL 查看方式"}>
+      {modes.length > 0 && <div className="oh-story-editor-tabs" role="tablist" aria-label={t(modes.includes("production") ? "shell.document.views.drama" : markdown ? "shell.document.views.markdown" : text ? "shell.document.views.text" : "shell.document.views.jsonl")}>
         {modes.map((mode) => <button
           type="button"
           role="tab"
@@ -89,10 +91,10 @@ export function DocumentHeader({ hidden, workbench, selected, buffer, format: { 
           aria-selected={editorMode === mode}
           onKeyDown={(event) => { handleTabKey(event, modes, editorMode, onMode); }}
           onClick={() => { onMode(mode); }}
-        >{mode === "preview" ? "预览" : mode === "production" ? "生产" : markdown || text ? "编辑" : "源码"}</button>)}
+        >{t(mode === "preview" ? "shared.preview" : mode === "production" ? "shell.document.production" : markdown || text ? "shell.document.edit" : "shell.document.source")}</button>)}
       </div>}
       {prose && <CopyManuscript key={selected} markdown={markdown} text={() => markdown ? plainManuscript(buffer.content) : buffer.content} />}
-      {selected !== undefined && <button type="button" className="oh-document-discuss" onClick={() => { onDiscuss(selected); }}>讨论</button>}
+      {selected !== undefined && <button type="button" className="oh-document-discuss" onClick={() => { onDiscuss(selected); }}>{t("shared.discuss")}</button>}
     </div>
   </header>;
 }

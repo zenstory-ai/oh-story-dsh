@@ -77,7 +77,7 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(visible).toContain("接着写已有的稿子");
     expect(markup).toContain('class="oh-story-welcome-starters"');
     for (const starter of WELCOME_STARTERS) {
-      expect(markup).toContain(starter.title);
+      expect(markup).toContain(CHINESE.t(starter.title));
     }
 
     const busyMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} dismissing error="保存失败，请重试" />);

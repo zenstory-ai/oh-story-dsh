@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
+import { useI18n } from "./i18n.js";
 import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon, SettingsIcon } from "./workbench-icons.js";
 import { visibleWorkbenchModes, WORKBENCH_MODES } from "./workbench-settings.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 export function WorkbenchSettingsButton({ onClick }: { readonly onClick: () => void }) {
-  return <WorkbenchTooltip label="工作台设置"><button className="oh-workbench-settings-toggle" type="button" aria-label="工作台设置" aria-haspopup="dialog" onClick={onClick}><SettingsIcon /></button></WorkbenchTooltip>;
+  const { t } = useI18n();
+  return <WorkbenchTooltip label={t("shell.settings")}><button className="oh-workbench-settings-toggle" type="button" aria-label={t("shell.settings")} aria-haspopup="dialog" onClick={onClick}><SettingsIcon /></button></WorkbenchTooltip>;
 }
 
 interface SettingsProps {
@@ -15,21 +17,23 @@ interface SettingsProps {
 }
 
 export function WorkbenchSettingsForm({ modes, onChange }: SettingsProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
   return <>
     <fieldset>
-      <legend>显示哪些工作台</legend>
+      <legend>{t("shell.settings.modes")}</legend>
       <div className="oh-workbench-settings-options">{WORKBENCH_MODES.map((mode) => <label key={mode}>
         <input type="checkbox" checked={modes.includes(mode)} disabled={modes.length === 1 && modes.includes(mode)} onChange={(event) => {
           onChange(visibleWorkbenchModes(event.target.checked ? [...modes, mode] : modes.filter((item) => item !== mode)));
         }} />
-        <span>{workbenchLabel(mode)}</span>
+        <span>{workbenchLabel(i18n, mode)}</span>
       </label>)}</div>
-      <p>只影响显示，不会删除项目。至少保留一个，按工作区记住。</p>
-      <button type="button" disabled={modes.length === WORKBENCH_MODES.length} onClick={() => { onChange(WORKBENCH_MODES); }}>显示全部</button>
+      <p>{t("shell.settings.modes.note")}</p>
+      <button type="button" disabled={modes.length === WORKBENCH_MODES.length} onClick={() => { onChange(WORKBENCH_MODES); }}>{t("shared.showAll")}</button>
     </fieldset>
-    <section aria-label="模型与 API 配置说明">
-      <h3>模型与 API</h3>
-      <p>对话模型在 DSH 设置里管理。</p>
+    <section aria-label={t("shell.settings.models.label")}>
+      <h3>{t("shell.settings.models")}</h3>
+      <p>{t("shell.settings.models.note")}</p>
       <MediaServicesEntry />
     </section>
   </>;
@@ -81,6 +85,7 @@ export function createDialogBackdropGuard(): DialogBackdropGuard {
 }
 
 export function WorkbenchSettingsPanel({ modes, onChange, onClose }: SettingsProps & { readonly onClose: () => void }) {
+  const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const backdropGuard = useRef(createDialogBackdropGuard());
   const titleId = useId();
@@ -105,7 +110,7 @@ export function WorkbenchSettingsPanel({ modes, onChange, onClose }: SettingsPro
     }}
   >
     <div className="oh-workbench-settings-body">
-      <header><h2 id={titleId}>工作台设置</h2><button type="button" aria-label="关闭工作台设置" onClick={() => { dialog.current?.close(); }}><CloseIcon /></button></header>
+      <header><h2 id={titleId}>{t("shell.settings")}</h2><button type="button" aria-label={t("shell.settings.close")} onClick={() => { dialog.current?.close(); }}><CloseIcon /></button></header>
       <div className="oh-workbench-settings-scroll"><WorkbenchSettingsForm modes={modes} onChange={onChange} /></div>
     </div>
   </dialog>;

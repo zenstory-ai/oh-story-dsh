@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { HostText } from "../host-text.js";
 import { isManuscriptPath } from "../manuscript.js";
 import { importChaptersStarter } from "./creative-starters.js";
-import { useI18n, type UiText } from "./i18n.js";
+import { useI18n, type PlainKey, type UiText } from "./i18n.js";
 import type { WorkspaceFailure, WorkspacePayload } from "./use-workspace.js";
 import { ToolbarButtons } from "./toolbar-buttons.js";
 import { BookSparkIcon, ClapperIcon, GameSparkIcon } from "./workbench-icons.js";
@@ -27,7 +27,7 @@ export function WorkspaceFailureNotice({ failure, stale, busy, onRetry }: {
   const { t, text } = useI18n();
   if (failure.unavailable !== undefined) return <WorkbenchNotice message={text(failure.unavailable)} />;
   return <WorkbenchNotice
-    message={stale ? "作品没能刷新，先显示上次读到的内容" : "暂时读不到作品，文件还在你的文件夹里"}
+    message={t(stale ? "shell.work.stale" : "shell.work.unreadable")}
     action={{ label: t("shared.retry"), onAction: onRetry, busy }}
     details={text(failure.detail)}
   />;
@@ -39,7 +39,8 @@ function Skeleton({ rows }: { readonly rows: number }) {
 
 /** The project tree's place while the workspace is being read. */
 export function TreeOpening() {
-  return <aside className="oh-story-tree" aria-hidden="true"><div className="oh-tree-bar"><span>目录</span></div><Skeleton rows={7} /></aside>;
+  const { t } = useI18n();
+  return <aside className="oh-story-tree" aria-hidden="true"><div className="oh-tree-bar"><span>{t("shell.tree")}</span></div><Skeleton rows={7} /></aside>;
 }
 
 /** The work's place before its workspace is read, or when it cannot be. */
@@ -48,8 +49,9 @@ export function WorkspacePending({ failure, busy, onRetry }: {
   readonly busy: boolean;
   readonly onRetry: () => void;
 }) {
+  const { t } = useI18n();
   return failure === undefined
-    ? <div className="oh-workbench-opening"><p role="status">正在打开作品…</p><Skeleton rows={9} /></div>
+    ? <div className="oh-workbench-opening"><p role="status">{t("shell.work.opening")}</p><Skeleton rows={9} /></div>
     : <div className="oh-workbench-failed"><WorkspaceFailureNotice failure={failure} stale={false} busy={busy} onRetry={onRetry} /></div>;
 }
 
@@ -83,16 +85,16 @@ export function StudioPending({ workbench, id, workbenchModes, onWorkbench, onSe
 export function EpisodePending({ error, onRefresh }: { readonly error: UiText | undefined; readonly onRefresh: () => void }) {
   const { t, text } = useI18n();
   return error !== undefined
-    ? <div className="oh-workbench-failed"><WorkbenchNotice message="暂时读不到本集文稿" action={{ label: t("shared.reread"), onAction: onRefresh }} details={text(error)} /></div>
-    : <div className="oh-story-empty oh-loading-state" role="status">正在整理本集概况…</div>;
+    ? <div className="oh-workbench-failed"><WorkbenchNotice message={t("shell.episode.unreadable")} action={{ label: t("shared.reread"), onAction: onRefresh }} details={text(error)} /></div>
+    : <div className="oh-story-empty oh-loading-state" role="status">{t("shell.episode.opening")}</div>;
 }
 
 /** A selected document that is still being read, or cannot be. `error` is the technical reason. */
 export function DocumentPending({ error, onRetry }: { readonly error: UiText | undefined; readonly onRetry: () => void }) {
   const { t, text } = useI18n();
   return error !== undefined
-    ? <div className="oh-workbench-failed"><WorkbenchNotice message="这个文件暂时打不开" action={{ label: t("shared.reread"), onAction: onRetry }} details={text(error)} /></div>
-    : <div className="oh-story-empty oh-loading-state" role="status">正在打开…</div>;
+    ? <div className="oh-workbench-failed"><WorkbenchNotice message={t("shell.document.unreadable")} action={{ label: t("shared.reread"), onAction: onRetry }} details={text(error)} /></div>
+    : <div className="oh-story-empty oh-loading-state" role="status">{t("shell.document.opening")}</div>;
 }
 
 /** Chapters lying in the workspace root of a novel without 正文: the tree cannot show them, so say where they are. */
@@ -102,27 +104,29 @@ export function LooseChaptersNotice({ workspace, onTakeOver }: { readonly worksp
   if (workspace === undefined || count === 0 || workspace.files.some((file) => isManuscriptPath(file.path))) return null;
   return <WorkbenchNotice
     role="status"
-    message={`文件夹里有 ${String(count)} 个章节文件还没收进「正文」，目录里看不到`}
-    action={{ label: "让 AI 接管", onAction: () => { onTakeOver(importChaptersStarter(i18n, count)); } }}
+    message={i18n.plural("shell.looseChapters", count)}
+    action={{ label: i18n.t("shell.takeOver"), onAction: () => { onTakeOver(importChaptersStarter(i18n, count)); } }}
   />;
 }
 
-const CREATE_EMPTY = {
-  story: { icon: <BookSparkIcon size={22} />, title: "开始一部新作品", text: "聊聊想写的故事，大纲与正文会在这里展开。", action: "和 AI 聊聊新故事" },
-  drama: { icon: <ClapperIcon size={22} />, title: "从第一集开始创作", text: "聊聊想拍的故事，人物、分镜和成片会在这里展开。", action: "和 AI 讨论第一集" }
-} as const;
+const CREATE_EMPTY: Readonly<Record<"story" | "drama", { readonly icon: ReactNode; readonly title: PlainKey; readonly text: PlainKey; readonly action: PlainKey }>> = {
+  story: { icon: <BookSparkIcon size={22} />, title: "shell.create.story.title", text: "shell.create.story.text", action: "shell.create.story.action" },
+  drama: { icon: <ClapperIcon size={22} />, title: "shell.create.drama.title", text: "shell.create.drama.text", action: "shell.create.drama.action" }
+};
 
 /** The story or drama workbench of a workspace without work for it. */
 export function CreateEmpty({ workbench, onStart }: { readonly workbench: keyof typeof CREATE_EMPTY; readonly onStart: () => void }) {
+  const { t } = useI18n();
   const { icon, title, text, action } = CREATE_EMPTY[workbench];
   return <div className="oh-story-create-empty">
     <span className="oh-story-create-icon" aria-hidden="true">{icon}</span>
-    <h2>{title}</h2>
-    <p>{text}</p>
-    <button type="button" className="oh-story-create-primary" onClick={onStart}>{action}</button>
+    <h2>{t(title)}</h2>
+    <p>{t(text)}</p>
+    <button type="button" className="oh-story-create-primary" onClick={onStart}>{t(action)}</button>
   </div>;
 }
 
 export function GameCreateEmpty({ onStart }: { readonly onStart: () => void }) {
-  return <div className="oh-game-create-empty"><span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span><h2>把故事做成可玩的世界</h2><p>聊聊题材或想法，直接开始做试玩。</p><button type="button" className="oh-game-primary" onClick={onStart}>和 AI 讨论游戏想法</button></div>;
+  const { t } = useI18n();
+  return <div className="oh-game-create-empty"><span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span><h2>{t("game.create.title")}</h2><p>{t("game.create.text")}</p><button type="button" className="oh-game-primary" onClick={onStart}>{t("game.create.action")}</button></div>;
 }

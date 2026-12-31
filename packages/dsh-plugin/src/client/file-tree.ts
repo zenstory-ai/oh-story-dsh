@@ -1,6 +1,7 @@
 import { EPISODE_DOCUMENTS } from "../creative-paths.js";
 import { createPathOrder, isChapterPath } from "../manuscript.js";
 import { SHORT_STORY_FILES } from "./file-activity.js";
+import type { I18n, PlainKey } from "./i18n.js";
 
 /** The folders a novelist works with, in creator order: what a chapter is written from comes before the chapters. */
 export const STORY_FOLDER_ORDER = ["大纲", "设定", "追踪", "正文"] as const;
@@ -96,10 +97,26 @@ export function buildFileTree(files: readonly FileTreeInput[], group: string): r
   return freezeDirectory(root, createPathOrder()).children;
 }
 
+// not-ui: ids of the groups that gather files of the project root; a group's id is the key of its open state
+export const ROOT_GROUPS = { project: "项目", shortStory: "短篇", publishing: "发布资料", other: "其他" } as const;
+
+const ROOT_GROUP_LABELS: ReadonlyMap<string, PlainKey> = new Map([
+  [ROOT_GROUPS.project, "shell.tree.project"],
+  [ROOT_GROUPS.shortStory, "shell.tree.shortStory"],
+  [ROOT_GROUPS.publishing, "shell.activity.publishing"],
+  [ROOT_GROUPS.other, "shell.tree.other"]
+]);
+
 /** The top-level group a workspace file is listed under. */
 export function groupForPath(path: string): string {
-  if (path === "short-drama.json") return "项目";
-  if (SHORT_STORY_FILES.has(path)) return "短篇";
-  if (/^发布资料(?:-[^/]+)?\.md$/u.test(path)) return "发布资料";
-  return path.split("/", 1)[0] ?? "其他";
+  if (path === "short-drama.json") return ROOT_GROUPS.project;
+  if (SHORT_STORY_FILES.has(path)) return ROOT_GROUPS.shortStory;
+  if (/^发布资料(?:-[^/]+)?\.md$/u.test(path)) return ROOT_GROUPS.publishing;
+  return path.split("/", 1)[0] ?? ROOT_GROUPS.other;
+}
+
+/** The name a group is shown under. A folder keeps its own in every language. */
+export function groupLabel({ t }: I18n, group: string): string {
+  const label = ROOT_GROUP_LABELS.get(group);
+  return label === undefined ? group : t(label);
 }

@@ -5,14 +5,21 @@ import {
   onlyMissingFiles,
   formatRuntimeErrorPrompt,
   formatRuntimeErrorsPrompt,
-  gamePreviewStatus,
+  gamePreviewStatus as previewStatus,
   normalizeRuntimeError,
   previewUrls,
+  runtimeErrorText,
   type GamePreviewObservation
 } from "../src/client/game-preview-state.js";
 import { gameProjectTitle } from "../src/workspace-route.js";
+import { enI18n, zhI18n } from "./support/i18n.js";
 
 const settled: GamePreviewObservation = { frameLoaded: true, frameError: false, probe: "ok", building: false, pending: false, isolated: true };
+/** The status with its label as a Chinese reader sees it. */
+const gamePreviewStatus = (state: GamePreviewObservation): { readonly tone: string; readonly label: string } => {
+  const { tone, label } = previewStatus(state);
+  return { tone, label: zhI18n.t(label) };
+};
 
 describe("game preview status", () => {
   it("reports a loaded build as ready", () => {
@@ -63,13 +70,16 @@ describe("game preview status", () => {
       type: "oh-story:game-preview-error",
       message: "Resource failed to load: http://localhost:3180/app/missing.png",
       filename: "http://localhost:3180/app/missing.png"
-    })).toBe("缺少 http://localhost:3180/app/missing.png");
+    })).toBe("Resource failed to load: http://localhost:3180/app/missing.png");
     // The signed preview address is long and says nothing; the file does.
     const address = "http://localhost:3180/oh-story/game-preview/eyJzZXNzaW9u.c2ln";
-    expect(normalizeRuntimeError({ message: `Resource failed to load: ${address}/styles.css`, filename: `${address}/styles.css` })).toBe("缺少 styles.css");
+    const absent = normalizeRuntimeError({ message: `Resource failed to load: ${address}/styles.css`, filename: `${address}/styles.css` })!;
+    expect(zhI18n.text(runtimeErrorText(absent))).toBe("缺少 styles.css");
+    expect(enI18n.text(runtimeErrorText(absent))).toBe("Missing styles.css");
+    expect(runtimeErrorText("TypeError: x")).toBe("TypeError: x");
     expect(normalizeRuntimeError({ message: "TypeError: x", filename: `${address}/src/%E4%B8%BB.js?build=2`, lineno: 4, colno: 2 })).toBe("TypeError: x (src/主.js:4:2)");
-    expect(onlyMissingFiles(["缺少 styles.css"])).toBe(true);
-    expect(onlyMissingFiles(["缺少 styles.css", "TypeError: x"])).toBe(false);
+    expect(onlyMissingFiles([absent])).toBe(true);
+    expect(onlyMissingFiles([absent, "TypeError: x"])).toBe(false);
     expect(gamePreviewStatus({ ...settled, unfinished: true })).toEqual({ tone: "building", label: "正在更新 · 还有文件没写完" });
     expect(normalizeRuntimeError({
       type: "oh-story:game-preview-error",
@@ -77,8 +87,8 @@ describe("game preview status", () => {
     })).toBe("Unhandled promise rejection");
     expect(normalizeRuntimeError({ type: "oh-story:game-preview-error", message: "   " })).toBeNull();
     expect(normalizeRuntimeError(["not an error"])).toBeNull();
-    expect(formatRuntimeErrorPrompt("雪夜渡", "TypeError: x")).toContain("雪夜渡");
-    expect(formatRuntimeErrorPrompt("雪夜渡", "TypeError: x")).toContain("TypeError: x");
+    expect(formatRuntimeErrorPrompt(zhI18n, "雪夜渡", "TypeError: x")).toContain("雪夜渡");
+    expect(formatRuntimeErrorPrompt(zhI18n, "雪夜渡", "TypeError: x")).toContain("TypeError: x");
 
     // Multi-error runtime log deduplicates and caps at 10 (retaining newest).
     let list: readonly string[] = [];
@@ -94,11 +104,12 @@ describe("game preview status", () => {
     expect(list[0]).toBe("Err 3");
     expect(list.at(-1)).toBe("Err 12");
 
-    expect(formatRuntimeErrorsPrompt("雪夜渡", ["TypeError: x"])).toBe(formatRuntimeErrorPrompt("雪夜渡", "TypeError: x"));
-    const multiPrompt = formatRuntimeErrorsPrompt("雪夜渡", ["TypeError: x", "ReferenceError: y"]);
+    expect(formatRuntimeErrorsPrompt(zhI18n, "雪夜渡", ["TypeError: x"])).toBe(formatRuntimeErrorPrompt(zhI18n, "雪夜渡", "TypeError: x"));
+    const multiPrompt = formatRuntimeErrorsPrompt(zhI18n, "雪夜渡", ["TypeError: x", "ReferenceError: y"]);
     expect(multiPrompt).toContain("2 条运行报错");
     expect(multiPrompt).toContain("1. TypeError: x");
     expect(multiPrompt).toContain("2. ReferenceError: y");
+    expect(formatRuntimeErrorsPrompt(enI18n, "雪夜渡", ["TypeError: x", absent])).toBe("\"雪夜渡\" hit 2 runtime errors in the game preview. Find the cause of each and fix them:\n1. TypeError: x\n2. Missing styles.css");
   });
 });
 

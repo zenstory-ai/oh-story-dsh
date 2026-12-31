@@ -1,11 +1,15 @@
 import { useState, useSyncExternalStore } from "react";
+import { message, useI18n, type PlainKey, type UiText } from "./i18n.js";
 import type { WelcomeConfigForm } from "./welcome-guide.js";
 
 interface WorkbenchLimit {
   readonly field: "workspaceFileLimit" | "editorMaxBytes";
-  readonly title: string;
-  readonly note: string;
-  readonly unit: string;
+  readonly title: PlainKey;
+  /** The title with its unit. */
+  readonly label: PlainKey;
+  readonly note: "shell.limits.files.note" | "shell.limits.size.note";
+  readonly invalid: "shell.limits.files.invalid" | "shell.limits.size.invalid";
+  readonly saveFailed: PlainKey;
   /** How many of the setting's own units one shown unit is. */
   readonly scale: number;
   readonly min: number;
@@ -14,8 +18,14 @@ interface WorkbenchLimit {
 
 /** The bounds repeat the Host schema (`src/config.ts`); the Host checks every write again. */
 export const WORKBENCH_LIMITS: readonly WorkbenchLimit[] = [
-  { field: "workspaceFileLimit", title: "工作区文件上限", note: "一个工作区最多列出多少个创作文件。特别长的连载可以调高；文件越多，刷新越慢。", unit: "个", scale: 1, min: 1_000, max: 30_000 },
-  { field: "editorMaxBytes", title: "单个文件大小上限", note: "工作台能打开和保存的单个文本文件大小。", unit: "KB", scale: 1_024, min: 64, max: 8_192 }
+  {
+    field: "workspaceFileLimit", title: "shell.limits.files", label: "shell.limits.files.field", note: "shell.limits.files.note",
+    invalid: "shell.limits.files.invalid", saveFailed: "shell.limits.files.saveFailed", scale: 1, min: 1_000, max: 30_000
+  },
+  {
+    field: "editorMaxBytes", title: "shell.limits.size", label: "shell.limits.size.field", note: "shell.limits.size.note",
+    invalid: "shell.limits.size.invalid", saveFailed: "shell.limits.size.saveFailed", scale: 1_024, min: 64, max: 8_192
+  }
 ];
 
 function LimitRow({ limit, value, writable, save }: {
@@ -24,35 +34,36 @@ function LimitRow({ limit, value, writable, save }: {
   readonly writable: boolean;
   readonly save: (value: number) => Promise<boolean>;
 }) {
+  const { t, text } = useI18n();
   const shown = value === undefined ? "" : String(Math.round(value / limit.scale));
   const [draft, setDraft] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
-  const range = `${String(limit.min)} 至 ${String(limit.max)} ${limit.unit}`;
+  const [error, setError] = useState<UiText>();
+  const range = { min: limit.min, max: limit.max };
   const commit = async (): Promise<void> => {
     if (saving || draft === undefined) return;
     if (draft === shown) { setDraft(undefined); setError(undefined); return; }
     const next = Number(draft);
     if (!Number.isInteger(next) || next < limit.min || next > limit.max) {
-      setError(`请填写 ${range}之间的整数。`);
+      setError(message(limit.invalid, range));
       return;
     }
     setSaving(true);
     const accepted = await save(next * limit.scale).catch(() => false);
     setSaving(false);
-    setError(accepted ? undefined : `未能保存${limit.title}，请稍后重试。`);
+    setError(accepted ? undefined : message(limit.saveFailed));
     if (accepted) setDraft(undefined);
   };
   return <>
     <div className="oh-story-plugin-config-row">
       <div className="oh-story-plugin-config-copy">
-        <strong>{limit.title}</strong>
-        <span>{limit.note}可填 {range}。</span>
+        <strong>{t(limit.title)}</strong>
+        <span>{t(limit.note, range)}</span>
       </div>
       <input
         type="number"
         className="oh-story-plugin-number"
-        aria-label={`${limit.title}（${limit.unit}）`}
+        aria-label={t(limit.label)}
         min={limit.min}
         max={limit.max}
         value={draft ?? shown}
@@ -62,7 +73,7 @@ function LimitRow({ limit, value, writable, save }: {
         onKeyDown={(event) => { if (event.key === "Enter") void commit(); }}
       />
     </div>
-    {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
+    {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{text(error)}</p>}
   </>;
 }
 
@@ -81,7 +92,8 @@ export function WorkbenchLimits({ form }: { readonly form: WelcomeConfigForm }) 
 
 /** Shown by every workbench whose listing stopped at the limit. */
 export function TruncatedBanner({ limit }: { readonly limit: number | undefined }) {
+  const { t } = useI18n();
   return <div className="oh-story-warning oh-story-truncated-banner" role="status">
-    {limit === undefined ? "工作区文件数已达上限" : `工作区超过 ${String(limit)} 个文件`}，其余文件未列出。请清理临时目录，或在「插件 → Oh Story 创作工作台」里调高「工作区文件上限」。
+    {limit === undefined ? t("shell.truncated") : t("shell.truncated.limit", { limit })}
   </div>;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
+import { useI18n } from "./i18n.js";
 import { CheckIcon, ChevronDownIcon } from "./workbench-icons.js";
 import { WORKBENCH_MODES } from "./workbench-settings.js";
 
@@ -13,6 +14,8 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
   readonly onSelect: (mode: WorkbenchMode) => void;
   readonly modes?: readonly WorkbenchMode[] | undefined;
 }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -58,7 +61,7 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
     items[nextIndex]?.focus();
   };
 
-  const label = workbenchLabel(current);
+  const label = workbenchLabel(i18n, current);
 
   return <div
     ref={containerRef}
@@ -71,7 +74,7 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
       ref={triggerRef}
       type="button"
       className="oh-workbench-switcher-trigger"
-      aria-label={`创作工作台：${label}`}
+      aria-label={t("shell.workbench.current", { name: label })}
       aria-haspopup={canSwitch ? "menu" : undefined}
       aria-expanded={canSwitch ? effectiveOpen : undefined}
       aria-controls={effectiveOpen ? menuId : undefined}
@@ -89,7 +92,7 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
       <span>{label}</span>
       {canSwitch && <ChevronDownIcon className="oh-workbench-switcher-caret" size={14} />}
     </button>
-    {effectiveOpen && <div ref={menuRef} id={menuId} className="oh-workbench-switcher-menu" role="menu" aria-label="创作工作台">
+    {effectiveOpen && <div ref={menuRef} id={menuId} className="oh-workbench-switcher-menu" role="menu" aria-label={t("shell.workbench")}>
       {modes.map((mode, index) => {
         const active = mode === current;
         return <button
@@ -123,7 +126,7 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
             triggerRef.current?.focus();
           }}
         >
-          <span>{workbenchLabel(mode)}</span>
+          <span>{workbenchLabel(i18n, mode)}</span>
           {active && <CheckIcon className="oh-workbench-switcher-check" />}
         </button>;
       })}

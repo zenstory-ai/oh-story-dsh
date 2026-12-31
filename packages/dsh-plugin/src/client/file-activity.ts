@@ -24,6 +24,7 @@ import {
 } from "../creative-paths.js";
 import { createPathOrder, isChapterPath } from "../manuscript.js";
 import { videoRecordName } from "../video-files.js";
+import type { I18n, PlainKey } from "./i18n.js";
 import { programFileCalls } from "./program-calls.js";
 
 export type MutationToolName = "write" | "edit" | "str_replace_editor";
@@ -47,15 +48,15 @@ interface JsonStringPrefix {
 
 export type WorkbenchMode = "story" | "drama" | "game" | "video";
 
-const WORKBENCH_LABELS: Readonly<Record<WorkbenchMode, string>> = {
-  story: "小说",
-  drama: "短剧",
-  game: "游戏",
-  video: "视频"
+const WORKBENCH_LABELS: Readonly<Record<WorkbenchMode, PlainKey>> = {
+  story: "shell.mode.story",
+  drama: "shell.mode.drama",
+  game: "shell.mode.game",
+  video: "shell.mode.video"
 };
 
-export function workbenchLabel(mode: WorkbenchMode): string {
-  return WORKBENCH_LABELS[mode];
+export function workbenchLabel({ t }: I18n, mode: WorkbenchMode): string {
+  return t(WORKBENCH_LABELS[mode]);
 }
 
 export interface WorkspaceFilePath {
@@ -444,44 +445,44 @@ export function workbenchModeForPath(path: string | undefined): WorkbenchMode | 
   return undefined;
 }
 
-const VIDEO_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
-  "EDIT_PLAN.md": "剪辑与旁白方案",
-  "BRIEF.md": "需求与画幅",
-  "MEDIA_NOTES.md": "素材笔记",
-  "STORYBOARD.md": "分镜脚本",
-  "SCRIPT.md": "解说脚本",
-  "PROMO.md": "宣发文案",
-  "REFERENCE_NOTES.md": "参考笔记",
-  "reference_metrics.json": "参考指标",
-  "timeline.json": "成片时间线",
-  "check.json": "成片体检",
-  "probe.json": "媒体探测",
-  "transcript.json": "原声转写",
-  "measure.json": "配音实测",
-  "plan.json": "配镜报告",
-  "narration.json": "解说稿",
-  "recap_story_plan.json": "故事规划",
-  "assembly_manifest.json": "装配清单",
-  "preview.mp4": "粗剪预览",
-  "edited_source.mp4": "剪后画面",
-  "final.mp4": "最终成片"
+const VIDEO_ACTIVITY_LABELS: Readonly<Record<string, PlainKey>> = {
+  "EDIT_PLAN.md": "shared.file.editPlan",
+  "BRIEF.md": "shared.file.brief",
+  "MEDIA_NOTES.md": "shared.file.mediaNotes",
+  "STORYBOARD.md": "shared.file.storyboard",
+  "SCRIPT.md": "shared.file.script",
+  "PROMO.md": "shared.file.promo",
+  "REFERENCE_NOTES.md": "shared.file.referenceNotes",
+  "reference_metrics.json": "shared.file.referenceMetrics",
+  "timeline.json": "shared.file.timeline",
+  "check.json": "shared.file.check",
+  "probe.json": "shared.file.probe",
+  "transcript.json": "shared.file.transcript",
+  "measure.json": "shared.file.measure",
+  "plan.json": "shell.activity.shotReport",
+  "narration.json": "shared.file.narration",
+  "recap_story_plan.json": "shell.activity.storyPlan",
+  "assembly_manifest.json": "shell.activity.assembly",
+  "preview.mp4": "shared.file.roughCut",
+  "edited_source.mp4": "shared.file.editedSource",
+  "final.mp4": "shell.activity.finalVideo"
 };
 
-const GAME_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
-  "PRODUCT_BRIEF.md": "游戏立项书",
-  "SOURCE_BIBLE.md": "原著与故事依据",
-  "CONCEPT.md": "游戏核心构想",
-  "GAME_DESIGN.md": "游戏设计稿",
-  "ART_DIRECTION.md": "游戏美术方向",
-  "BUILD_BRIEF.md": "试玩构建说明",
-  "verification.json": "游戏验证报告"
+const GAME_ACTIVITY_LABELS: Readonly<Record<string, PlainKey>> = {
+  "PRODUCT_BRIEF.md": "shell.activity.gameBrief",
+  "SOURCE_BIBLE.md": "game.document.source",
+  "CONCEPT.md": "shell.activity.gameConcept",
+  "GAME_DESIGN.md": "shell.activity.gameDesign",
+  "ART_DIRECTION.md": "shell.activity.gameArt",
+  "BUILD_BRIEF.md": "shell.activity.gameBuildBrief",
+  "verification.json": "shell.activity.gameVerification"
 };
 
 const AUDIO_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".aac", ".flac"]);
 const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".mkv", ".webm"]);
 
-/** Human-facing Chinese label for a creative workspace file activity (Video v0.8.0 / Story v0.11.0 / Drama v0.13.0 / Game v0.9.0). */
-export function fileActivityLabel(path: string | undefined): string | undefined {
+/** Names what a creative file is, by the Skills' file layouts (Video v0.8.0 / Story v0.11.0 / Drama v0.13.0 / Game v0.9.0). */
+function fileActivityKey(path: string | undefined): PlainKey | undefined {
   if (path === undefined || path === "") return undefined;
   const normalized = path.replaceAll("\\", "/");
   const parts = normalized.split("/");
@@ -492,70 +493,76 @@ export function fileActivityLabel(path: string | undefined): string | undefined 
   if (mode === "video") {
     const exact = VIDEO_ACTIVITY_LABELS[videoRecordName(name)];
     if (exact !== undefined) return exact;
-    if (ext === ".srt") return "SRT 字幕";
-    if (ext === ".ass") return "ASS 字幕";
+    if (ext === ".srt") return "shell.activity.srt";
+    if (ext === ".ass") return "shell.activity.ass";
     if (VIDEO_EXTENSIONS.has(ext) && (parts.includes("out") || parts.includes("outputs") || /^recap_/iu.test(name))) {
-      return "成片输出";
+      return "shell.activity.output";
     }
-    if (VIDEO_EXTENSIONS.has(ext) && parts.includes("sources")) return "原片素材";
-    return "视频项目";
+    if (VIDEO_EXTENSIONS.has(ext) && parts.includes("sources")) return "shell.activity.footage";
+    return "shared.file.videoProject";
   }
 
   if (mode === "game") {
     const exact = GAME_ACTIVITY_LABELS[name];
     if (exact !== undefined) return exact;
-    if (parts.includes("build")) return "游戏构建文件";
-    return "游戏项目";
+    if (parts.includes("build")) return "shell.activity.gameBuild";
+    return "game.project";
   }
 
   if (mode === "story") {
-    if (isPublishRootFile(name)) return "发布资料";
+    if (isPublishRootFile(name)) return "shell.activity.publishing";
     const section = isMultiBookStoryPath(normalized) ? parts[1] : parts[0];
     switch (section) {
-      case "拆文库": return "拆文分析";
-      case "扫榜": return "榜单分析";
-      case "封面": return "封面设计";
-      case "对标": return "对标资料";
-      case "参考资料": return "参考资料";
+      case "拆文库": return "shell.activity.breakdown";
+      case "扫榜": return "shell.activity.charts";
+      case "封面": return "shell.activity.cover";
+      case "对标": return "shell.activity.comparables";
+      case "参考资料": return "shell.activity.references";
       case "正文":
-      case "正文.md": return "小说正文";
+      case "正文.md": return "shell.activity.manuscript";
       case "大纲":
-      case "小节大纲.md": return "大纲规划";
+      case "小节大纲.md": return "shell.activity.outline";
       case "设定":
-      case "设定.md": return "小说设定";
-      case "追踪": return "状态追踪";
-      default: return "小说文件";
+      case "设定.md": return "shell.activity.storySettings";
+      case "追踪": return "shell.activity.tracking";
+      default: return "shell.activity.story";
     }
   }
 
   if (mode === "drama") {
     const inProject = dramaPath(normalized)?.inProject;
-    if (inProject === DRAMA_PROJECT_FILE) return "短剧项目配置";
-    if (parts.some((segment) => /^MUSIC-/u.test(segment))) return "配乐素材";
-    if (parts.some((segment) => /^GROUP-/u.test(segment))) return "镜头组素材";
-    if (AUDIO_EXTENSIONS.has(ext)) return "音频素材";
-    if (name === "剧本.md" || name.toLocaleLowerCase() === "screenplay.md") return "剧集剧本";
-    if (name === "分镜.md") return "分镜脚本";
-    if (name === "视觉设定.md") return "视觉设定";
-    if (name === "图片提示词.md") return "图片提示词";
-    if (name === "视频提示词.md") return "视频提示词";
-    if (name === "剪辑单.md") return "剪辑单";
+    if (inProject === DRAMA_PROJECT_FILE) return "shell.activity.dramaConfig";
+    if (parts.some((segment) => /^MUSIC-/u.test(segment))) return "shell.activity.music";
+    if (parts.some((segment) => /^GROUP-/u.test(segment))) return "shell.activity.shotGroup";
+    if (AUDIO_EXTENSIONS.has(ext)) return "shell.activity.audio";
+    if (name === "剧本.md" || name.toLocaleLowerCase() === "screenplay.md") return "shell.activity.screenplay";
+    if (name === "分镜.md") return "shared.file.storyboard";
+    if (name === "视觉设定.md") return "shared.file.visualDesign";
+    if (name === "图片提示词.md") return "shell.activity.imagePrompts";
+    if (name === "视频提示词.md") return "shell.activity.videoPrompts";
+    if (name === "剪辑单.md") return "shell.activity.cutList";
     switch (inProject?.split("/", 1)[0]) {
-      case "项目开发": return "项目开发";
-      case "设定集": return "设定集";
-      case "审查": return "审查记录";
-      case "输入": return "输入资料";
-      case "创作者决策": return "创作者决策";
-      case "交付": return "交付成果";
+      case "项目开发": return "shell.activity.development";
+      case "设定集": return "shell.activity.dramaSettings";
+      case "审查": return "shell.activity.review";
+      case "输入": return "shell.activity.input";
+      case "创作者决策": return "shell.activity.decisions";
+      case "交付": return "shell.activity.delivery";
       case "剧集":
-        if (parts.includes("成片")) return "成片输出";
-        if (parts.includes("制作成果")) return "制作素材";
-        return "剧集文档";
-      default: return "短剧文件";
+        if (parts.includes("成片")) return "shell.activity.output";
+        if (parts.includes("制作成果")) return "shell.activity.productionMedia";
+        return "shell.activity.episode";
+      default: return "shell.activity.drama";
     }
   }
 
   return undefined;
+}
+
+/** {@link fileActivityKey} in the reader's language. */
+export function fileActivityLabel({ t }: I18n, path: string | undefined): string | undefined {
+  const key = fileActivityKey(path);
+  return key === undefined ? undefined : t(key);
 }
 
 /**

@@ -10,7 +10,7 @@ function RenderFailure({ error, label, onReload, onCollapse }: {
 }) {
   const { t } = useI18n();
   return <div className="oh-story-error-boundary" role="alert">
-    <strong>{t("shell.boundary.title", { label: label ?? t("shell.boundary.workbench") })}</strong>
+    <strong>{t("shell.boundary.title", { label: label ?? t("shell.workbench") })}</strong>
     <p>{error.message || t("shell.boundary.unknown")}</p>
     <div>
       <button type="button" onClick={onReload}>{t("shell.boundary.reload")}</button>

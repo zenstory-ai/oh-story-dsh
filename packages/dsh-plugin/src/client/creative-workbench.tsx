@@ -362,7 +362,7 @@ export function CreativeWorkbench({
     <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} drama={workbench === "drama" && (hasFiles || opening) ? { pane: dramaPane, onPane: selectDramaPane } : undefined} />
     <ColumnHandles columns={layout.columns} />
     {workbench === "game" && workspace === undefined && <StudioPending {...toolbar} workbench="game" id={studioId} chatOpen={panes.gameChatOpen} onChatOpen={panes.setGameChatVisible}>{notices}{pendingWork}</StudioPending>}
-    {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label="游戏工作台" onCollapse={collapse}>
+    {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label={t("shell.workbench.game")} onCollapse={collapse}>
       <GameStudio
         workspace={workspace}
         notices={workbench === "game" ? notices : undefined}
@@ -466,7 +466,7 @@ export function CreativeWorkbench({
           editorRef={reading.textareaRef}
           onMode={selectEditorMode}
           onSave={(path) => { void savePath(path); }}
-          onDiscuss={(path) => { discuss(workbench, `我想讨论「${documentTitle(path)}」。文稿：${path}。请先和我讨论思路。`, path); }}
+          onDiscuss={(path) => { discuss(workbench, t("shell.document.discuss", { title: documentTitle(path), path }), path); }}
         />
         {notices}
         <MetadataWarnings messages={workspace?.metadataErrors} />

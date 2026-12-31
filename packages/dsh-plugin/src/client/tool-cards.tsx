@@ -5,63 +5,63 @@ import type { WorkOutcome } from "../background-work.js";
 import type { ProductionIntentAction } from "../production-intent.js";
 import { roleParent, roleState, useMediaRuns, type MediaRunStatus, type RoleState } from "./background-work.js";
 import { useClientRuntime } from "./client-runtime.js";
+import { useI18n, type PlainKey } from "./i18n.js";
 import { BookSparkIcon, ClapperIcon } from "./workbench-icons.js";
 
 type Stage = "preparing" | "running" | "stopped" | "error" | "done";
-type StageLabels = Readonly<Record<Stage, string>>;
+type StageLabels = Readonly<Record<Stage, PlainKey>>;
 /** How a card shows work that goes on after its call returned. */
-type Shown = readonly [stage: Stage, label: string];
+type Shown = readonly [stage: Stage, label: PlainKey];
 
-const ROLE_STAGES: StageLabels = { preparing: "准备中", running: "运行中", stopped: "已停止", error: "失败", done: "完成" };
-const PRODUCTION_STAGES: StageLabels = { preparing: "准备中", running: "执行中", stopped: "已停止", error: "失败", done: "已应用" };
-const PRODUCTION_ACTIONS: Readonly<Record<ProductionIntentAction, string>> = {
-  open_section: "切换生产视图",
-  focus_target: "聚焦目标",
-  set_sequence: "调整镜头顺序",
-  track_job: "登记任务",
-  cancel_job: "撤下任务"
+const ROLE_STAGES: StageLabels = { preparing: "shell.tool.preparing", running: "shell.tool.running", stopped: "shell.tool.stopped", error: "shared.failed", done: "shell.tool.done" };
+const PRODUCTION_STAGES: StageLabels = { preparing: "shell.tool.preparing", running: "shell.tool.applying", stopped: "shell.tool.stopped", error: "shared.failed", done: "shell.tool.applied" };
+const PRODUCTION_ACTIONS: Readonly<Record<ProductionIntentAction, PlainKey>> = {
+  open_section: "shell.tool.action.section",
+  focus_target: "shell.tool.action.focus",
+  set_sequence: "shell.tool.action.sequence",
+  track_job: "shell.tool.action.track",
+  cancel_job: "shell.tool.action.cancel"
 };
 
 const ROLE_STATES: Readonly<Record<RoleState, Shown>> = {
-  started: ["done", "已在后台启动"],
-  running: ["running", "运行中"],
-  finished: ["done", "完成"],
-  failed: ["error", "失败"],
-  stopped: ["stopped", "已停止"],
-  interrupted: ["stopped", "已中断"],
-  ended: ["stopped", "已结束"],
-  lost: ["stopped", "已结束"]
+  started: ["done", "shell.tool.started"],
+  running: ["running", "shell.tool.running"],
+  finished: ["done", "shell.tool.done"],
+  failed: ["error", "shared.failed"],
+  stopped: ["stopped", "shell.tool.stopped"],
+  interrupted: ["stopped", "shell.tool.interrupted"],
+  ended: ["stopped", "shell.tool.ended"],
+  lost: ["stopped", "shell.tool.ended"]
 };
 /** What the creator can expect of a Role, unless its label says it all. `parent` is the Session that started it. */
-function roleNote(state: RoleState, outcome: WorkOutcome | undefined, parent: string | undefined, sessionId: string): string | undefined {
+function roleNote(state: RoleState, outcome: WorkOutcome | undefined, parent: string | undefined, sessionId: string): PlainKey | undefined {
   const working = state === "started" || state === "running";
   // An end recorded in this Session's log came before the fork.
-  if (parent !== undefined && parent !== sessionId && (working || outcome === undefined)) return "这个 Role 属于原来的对话，结果会发到那里，不会出现在这里。";
-  if (working) return parent === undefined ? undefined : "这个 Role 在后台工作，结果会作为新消息发到对话里。";
+  if (parent !== undefined && parent !== sessionId && (working || outcome === undefined)) return "shell.tool.role.elsewhere";
+  if (working) return parent === undefined ? undefined : "shell.tool.role.background";
   return state === "interrupted" || state === "ended" || state === "lost"
-    ? "这个 Role 没来得及把结果送回对话就停了。需要的话，可以让 Agent 接着做或重新派出。"
+    ? "shell.tool.role.lost"
     : undefined;
 }
 const MEDIA_STATES: Readonly<Record<MediaRunStatus, Shown>> = {
-  running: ["running", "运行中"],
-  stopping: ["running", "正在停止"],
-  finished: ["done", "完成"],
-  failed: ["error", "失败（可能已计费）"],
-  stopped: ["stopped", "已停止（可能已计费）"],
-  interrupted: ["stopped", "已中断（可能已计费）"],
-  lost: ["stopped", "状态未知（可能已计费）"],
-  elsewhere: ["done", "在原来的对话里生成"]
+  running: ["running", "shell.tool.running"],
+  stopping: ["running", "shell.tool.stopping"],
+  finished: ["done", "shell.tool.done"],
+  failed: ["error", "shell.tool.media.failed"],
+  stopped: ["stopped", "shell.tool.media.stopped"],
+  interrupted: ["stopped", "shell.tool.media.interrupted"],
+  lost: ["stopped", "shell.tool.media.lost"],
+  elsewhere: ["done", "shell.tool.media.elsewhere"]
 };
-const MEDIA_WORKING = "生成在后台进行，停止对话不会停止它；结束后会有新消息。";
-const MEDIA_NOTES: Partial<Record<MediaRunStatus, string>> = {
-  running: MEDIA_WORKING,
-  lost: "没有这次生成结束的记录，它可能还在运行，也可能已经计费。请先等一等并检查成果，不要直接重新生成。",
-  elsewhere: "这次生成是在原来的对话里开始的，这里看不到它是否完成，也不会收到消息。请先回到那个对话核对；在这里重新生成，可能会重复扣费。"
+const MEDIA_NOTES: Partial<Record<MediaRunStatus, PlainKey>> = {
+  running: "shell.tool.media.running.note",
+  lost: "shell.tool.media.lost.note",
+  elsewhere: "shell.tool.media.elsewhere.note"
 };
-const MEDIA_SCRIPTS: Readonly<Record<string, string>> = {
-  "short-drama-produce/production_tool.py": "短剧画面与音乐",
-  "video-recap/tts.py": "配音",
-  "video-recap/transcribe.py": "语音转文字"
+const MEDIA_SCRIPTS: Readonly<Record<string, PlainKey>> = {
+  "short-drama-produce/production_tool.py": "shell.tool.media.drama",
+  "video-recap/tts.py": "shared.media.voiceover",
+  "video-recap/transcribe.py": "shared.media.transcription"
 };
 
 /** DSH's codes for a call the user stopped, one stopped before it started, and one cut off by a restart. */
@@ -96,13 +96,14 @@ function outputOf(call: ToolCallViewProps): string | undefined {
 function ToolCard({ call, icon, title, subject, stages, shown, note }: {
   readonly call: ToolCallViewProps;
   readonly icon: ReactNode;
-  readonly title: string;
+  readonly title: PlainKey;
   readonly subject: string | undefined;
   readonly stages: StageLabels;
   /** Replaces the call's own stage once the call has started background work. */
   readonly shown?: Shown | undefined;
-  readonly note?: string | undefined;
+  readonly note?: PlainKey | undefined;
 }) {
+  const { t } = useI18n();
   const { expanded, toggle } = call.useDisclosure();
   const [stage, label] = shown ?? [stageOf(call), stages[stageOf(call)]];
   const output = outputOf(call);
@@ -110,7 +111,7 @@ function ToolCard({ call, icon, title, subject, stages, shown, note }: {
   const expandable = output !== undefined || inspect !== undefined;
   return <DisclosureRow
     icon={icon}
-    title={title}
+    title={t(title)}
     open={expanded && expandable}
     expandable={expandable}
     expandOnRowClick
@@ -119,13 +120,13 @@ function ToolCard({ call, icon, title, subject, stages, shown, note }: {
     running={stage === "preparing" || stage === "running"}
     collapsedContent={<span className="oh-story-tool-summary" data-stage={stage}>
       {subject !== undefined && <strong>{subject}</strong>}
-      <em>{label}</em>
+      <em>{t(label)}</em>
     </span>}
   >
     <div className="oh-story-tool-body">
-      {note !== undefined && <p>{note}</p>}
+      {note !== undefined && <p>{t(note)}</p>}
       {output !== undefined && <pre>{output}</pre>}
-      {inspect !== undefined && <button type="button" onClick={inspect}>在轨迹中检查</button>}
+      {inspect !== undefined && <button type="button" onClick={inspect}>{t("shell.tool.inspect")}</button>}
     </div>
   </DisclosureRow>;
 }
@@ -139,7 +140,7 @@ export function RoleToolView(call: ToolCallViewProps) {
   return <ToolCard
     call={call}
     icon={<BookSparkIcon size={14} />}
-    title="Role"
+    title="shell.tool.role"
     subject={argument(call, "role")}
     stages={ROLE_STAGES}
     shown={state && ROLE_STATES[state]}
@@ -156,16 +157,18 @@ function waitedOutcome(call: ToolCallViewProps): WorkOutcome {
 }
 
 export function MediaRunToolView(call: ToolCallViewProps) {
+  const { t } = useI18n();
   const { kind, jobId } = metaOf(call);
   const runs = useMediaRuns(useClientRuntime().jobs, call.sessionId, call.useProjection("ohStoryBackground"));
   const script = argument(call, "script");
+  const scriptLabel = script === undefined ? undefined : MEDIA_SCRIPTS[script];
   const background = kind === "background";
   const status = background ? runs.find((run) => run.jobId === jobId)?.status : stageOf(call) === "done" ? waitedOutcome(call) : undefined;
   return <ToolCard
     call={call}
     icon={<ClapperIcon size={14} />}
-    title="媒体生成"
-    subject={script === undefined ? undefined : MEDIA_SCRIPTS[script] ?? script}
+    title="shell.tool.media"
+    subject={scriptLabel === undefined ? script : t(scriptLabel)}
     stages={ROLE_STAGES}
     shown={status === undefined ? background ? ROLE_STATES.started : undefined : MEDIA_STATES[status]}
     note={background ? MEDIA_NOTES[status ?? "running"] : undefined}
@@ -173,8 +176,9 @@ export function MediaRunToolView(call: ToolCallViewProps) {
 }
 
 export function ProductionToolView(call: ToolCallViewProps) {
+  const { t } = useI18n();
   const action = argument(call, "action");
-  const label = action === undefined ? undefined : (PRODUCTION_ACTIONS as Readonly<Record<string, string>>)[action] ?? action;
-  const subject = [argument(call, "episode"), label].filter((part) => part !== undefined).join(" · ");
-  return <ToolCard call={call} icon={<ClapperIcon size={14} />} title="短剧生产" subject={subject === "" ? undefined : subject} stages={PRODUCTION_STAGES} />;
+  const label = action === undefined ? undefined : (PRODUCTION_ACTIONS as Readonly<Record<string, PlainKey>>)[action];
+  const subject = [argument(call, "episode"), label === undefined ? action : t(label)].filter((part) => part !== undefined).join(" · ");
+  return <ToolCard call={call} icon={<ClapperIcon size={14} />} title="shell.tool.production" subject={subject === "" ? undefined : subject} stages={PRODUCTION_STAGES} />;
 }

@@ -1,4 +1,5 @@
 import type { ReactNode, Ref, UIEventHandler } from "react";
+import { useI18n, type I18n } from "./i18n.js";
 
 const MAX_INLINE_DEPTH = 8;
 
@@ -606,12 +607,12 @@ function Heading({ block, blockKey, resolveImageSrc, basePath }: {
   }
 }
 
-function renderList(block: MarkdownListBlock, key: string, resolveImageSrc?: ImageSrcResolver, basePath?: string): ReactNode {
+function renderList(i18n: I18n, block: MarkdownListBlock, key: string, resolveImageSrc?: ImageSrcResolver, basePath?: string): ReactNode {
   const items = block.items.map((item, itemIndex) => (
     <li key={`${key}-${String(itemIndex)}`} className={item.checked === undefined ? undefined : "oh-story-task-item"}>
-      {item.checked === undefined ? null : <input type="checkbox" checked={item.checked} readOnly disabled aria-label={item.checked ? "已完成" : "未完成"} />}
+      {item.checked === undefined ? null : <input type="checkbox" checked={item.checked} readOnly disabled aria-label={i18n.t(item.checked ? "shared.completed" : "shell.preview.unchecked")} />}
       {inline(item.text, `${key}-${String(itemIndex)}`, 0, resolveImageSrc, basePath)}
-      {item.children?.map((child, childIndex) => renderList(child, `${key}-${String(itemIndex)}-sub-${String(childIndex)}`, resolveImageSrc, basePath))}
+      {item.children?.map((child, childIndex) => renderList(i18n, child, `${key}-${String(itemIndex)}-sub-${String(childIndex)}`, resolveImageSrc, basePath))}
     </li>
   ));
   return block.kind === "ul" ? <ul key={key}>{items}</ul> : <ol key={key} start={block.start}>{items}</ol>;
@@ -639,15 +640,17 @@ export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, on
   readonly scrollRef?: Ref<HTMLElement> | undefined;
   readonly onScroll?: UIEventHandler<HTMLElement> | undefined;
 }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const parsed = parseMarkdownBlocks(content);
-  if (parsed.length === 0) return <div className="oh-story-markdown-empty">{content.trim() === "" ? "这份文稿还是空的。" : "这份文稿没有可预览的正文，切到编辑就能看到内容。"}</div>;
-  return <article ref={scrollRef} onScroll={onScroll} className="oh-story-markdown" aria-label={`${label} 渲染预览`}>
+  if (parsed.length === 0) return <div className="oh-story-markdown-empty">{t(content.trim() === "" ? "shell.preview.empty" : "shell.preview.noText")}</div>;
+  return <article ref={scrollRef} onScroll={onScroll} className="oh-story-markdown" aria-label={t("shell.preview.label", { label })}>
     {parsed.map((block, index) => {
       const key = `block-${String(index)}`;
       if (block.kind === "code") return <pre key={key}><code data-language={block.language}>{block.lines.join("\n")}</code></pre>;
       if (block.kind === "rule") return <hr key={key} />;
       if (block.kind === "quote") return <blockquote key={key}>{block.lines.map((line, lineIndex) => <p key={`${key}-${String(lineIndex)}`}>{inline(line, `${key}-${String(lineIndex)}`, 0, resolveImageSrc, label)}</p>)}</blockquote>;
-      if (block.kind === "ul" || block.kind === "ol") return renderList(block, key, resolveImageSrc, label);
+      if (block.kind === "ul" || block.kind === "ol") return renderList(i18n, block, key, resolveImageSrc, label);
       if (block.kind === "table") return <div className="oh-story-markdown-table" key={key}>
         <table>
           <thead><tr>{block.headers.map((cell, cellIndex) => <th key={`${key}-h-${String(cellIndex)}`} {...cellMarks(cell)} style={{ textAlign: block.alignments[cellIndex] }}>{inline(cell, `${key}-h-${String(cellIndex)}`, 0, resolveImageSrc, label)}</th>)}</tr></thead>

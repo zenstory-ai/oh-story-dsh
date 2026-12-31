@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SkillShadow, SkillShadowReport } from "../skill-shadowing.js";
+import { useI18n } from "./i18n.js";
 import { WorkbenchNotice } from "./workbench-notice.js";
 import { endpoint } from "./workbench-ui.js";
 
@@ -51,19 +52,19 @@ function shadowKey(shadow: SkillShadow): string {
 
 /** Says in one line that local copies win over the DSH versions; where they are and what to rename is under 详情. */
 export function SkillShadowNotice({ advice: { shadows, complete, dismiss } }: { readonly advice: SkillShadowAdvice }) {
+  const { t, rich } = useI18n();
   const names = [...new Set(shadows.map((shadow) => shadow.name))];
+  const name = String(names[0]);
   return <WorkbenchNotice
     role="status"
-    message={names.length === 1
-      ? `Skill「${String(names[0])}」用的是本地副本，不是为 DSH 改造的版本`
-      : `Skill「${String(names[0])}」等 ${String(names.length)} 个用的是本地副本，不是为 DSH 改造的版本`}
-    action={{ label: "知道了", onAction: dismiss }}
+    message={names.length === 1 ? t("shell.shadow.single", { name }) : t("shell.shadow.several", { name, count: names.length })}
+    action={{ label: t("shell.shadow.dismiss"), onAction: dismiss }}
     details={<>
       <ul>{shadows.map((shadow) => <li key={shadowKey(shadow)}>
-        <code>{shadow.name}</code> 将加载 <code>{shadow.path ?? shadow.source}</code> 处的副本，而不是 oh-story-dsh 为 DSH 改造的版本。
-        {shadow.target !== undefined && <>要用改造版，请重命名或删除 <code>{shadow.target}</code>。</>}
+        {rich("shell.shadow.loads", { name: <code>{shadow.name}</code>, path: <code>{shadow.path ?? shadow.source}</code> })}
+        {shadow.target !== undefined && rich("shell.shadow.rename", { target: <code>{shadow.target}</code> })}
       </li>)}</ul>
-      {!complete && <p>DSH 本次的 Skill 发现不完整，结果可能不全。</p>}
+      {!complete && <p>{t("shell.shadow.incomplete")}</p>}
     </>}
   />;
 }

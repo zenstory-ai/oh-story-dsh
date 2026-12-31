@@ -1,5 +1,6 @@
 import { memo, useMemo, type CSSProperties, type HTMLAttributes } from "react";
 import { displayFileName, type FileTreeNode } from "./file-tree.js";
+import { useI18n } from "./i18n.js";
 
 /** DSH's file menu for a row: handlers to spread on it. Absent where DSH has no menu service. */
 export type RowMenu = (kind: "file" | "directory", path: string) => Pick<HTMLAttributes<HTMLElement>, "onContextMenu" | "onKeyDown" | "tabIndex">;
@@ -37,6 +38,7 @@ export const FileTreeNodes = memo(function FileTreeNodes({
   readonly expanded: Readonly<Record<string, boolean>>;
   readonly onToggle: (path: string, open: boolean) => void;
 }) {
+  const { t } = useI18n();
   return <>{nodes.map((node) => {
     if (node.kind === "file") {
       const isDirty = dirtyPaths.has(node.path);
@@ -46,14 +48,14 @@ export const FileTreeNodes = memo(function FileTreeNodes({
         {...(isMissing ? undefined : rowMenu?.("file", node.path))}
         type="button"
         style={{ "--oh-story-indent": `${String(depth * 14)}px` } as CSSProperties}
-        title={isMissing ? `${node.path}（已从工作区移除 · 本地草稿）` : isDirty ? `${node.path}（未保存）` : node.path}
+        title={isMissing ? t("shell.tree.removedPath", { path: node.path }) : isDirty ? t("shell.tree.unsavedPath", { path: node.path }) : node.path}
         data-file-path={node.path}
         data-agent-target={node.path === activityPath || undefined}
         data-dirty={isDirty || undefined}
         data-missing={isMissing || undefined}
         aria-current={node.path === selected ? "page" : undefined}
         onClick={() => { onSelect(node.path); }}
-      ><span>{displayFileName(node.name)}</span>{node.path === activityPath && <span className="oh-hidden-text">AI 正在写</span>}{isMissing && <em className="oh-story-file-missing">已删除</em>}{isDirty && <><i className="oh-story-dirty-dot" /><span className="oh-hidden-text">未保存</span></>}</button>;
+      ><span>{displayFileName(node.name)}</span>{node.path === activityPath && <span className="oh-hidden-text">{t("shell.tree.writing")}</span>}{isMissing && <em className="oh-story-file-missing">{t("shell.tree.removed")}</em>}{isDirty && <><i className="oh-story-dirty-dot" /><span className="oh-hidden-text">{t("shared.unsaved")}</span></>}</button>;
     }
     const open = selected?.startsWith(`${node.path}/`) === true || expanded[node.path] === true;
     return <details className="oh-story-file-folder" key={node.path} open={open} onToggle={(event) => { onToggle(node.path, event.currentTarget.open); }}>

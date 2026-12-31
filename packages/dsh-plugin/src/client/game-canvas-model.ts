@@ -1,15 +1,16 @@
 import type { CanvasPoint } from "./production-runtime.js";
 import type { GameProject, GameWorkspaceFile } from "./game-workspace-types.js";
+import type { I18n, PlainKey } from "./i18n.js";
 
 export type GameCreativeDocumentKind = "brief" | "source" | "concept" | "design" | "art" | "build";
 export type GameCanvasNodeKind = GameCreativeDocumentKind | "character" | "world" | "preview";
 
 export interface GameCreativeDocument {
   readonly id: string;
-  readonly title: string;
+  readonly title: PlainKey;
   readonly path: string;
   readonly kind: GameCreativeDocumentKind;
-  readonly eyebrow: string;
+  readonly eyebrow: PlainKey;
 }
 
 export interface GameCanvasNode {
@@ -32,9 +33,9 @@ export interface GameCanvasEdge {
 
 export interface KnownCreativeDocument {
   readonly relativePath: string;
-  readonly title: string;
+  readonly title: PlainKey;
   readonly kind: GameCreativeDocumentKind;
-  readonly eyebrow: string;
+  readonly eyebrow: PlainKey;
   readonly initial: CanvasPoint;
 }
 
@@ -44,12 +45,12 @@ const PREVIEW_WIDTH = 316;
 const PREVIEW_HEIGHT = 208;
 
 export const KNOWN_CREATIVE_DOCUMENTS: readonly KnownCreativeDocument[] = [
-  { relativePath: "PRODUCT_BRIEF.md", title: "我们想做的游戏", kind: "brief", eyebrow: "创作方向", initial: { x: 80, y: 96 } },
-  { relativePath: "analysis/SOURCE_BIBLE.md", title: "原著与故事依据", kind: "source", eyebrow: "故事来源", initial: { x: 80, y: 342 } },
-  { relativePath: "concepts/CONCEPT.md", title: "玩家为什么想继续", kind: "concept", eyebrow: "核心构想", initial: { x: 80, y: 588 } },
-  { relativePath: "design/GAME_DESIGN.md", title: "选择与玩法", kind: "design", eyebrow: "游戏设计", initial: { x: 472, y: 342 } },
-  { relativePath: "design/ART_DIRECTION.md", title: "画面与氛围", kind: "art", eyebrow: "视觉表达", initial: { x: 864, y: 96 } },
-  { relativePath: "build/BUILD_BRIEF.md", title: "这一版想做什么", kind: "build", eyebrow: "试玩构想", initial: { x: 864, y: 342 } }
+  { relativePath: "PRODUCT_BRIEF.md", title: "game.document.brief", kind: "brief", eyebrow: "game.document.brief.kind", initial: { x: 80, y: 96 } },
+  { relativePath: "analysis/SOURCE_BIBLE.md", title: "game.document.source", kind: "source", eyebrow: "game.document.source.kind", initial: { x: 80, y: 342 } },
+  { relativePath: "concepts/CONCEPT.md", title: "game.document.concept", kind: "concept", eyebrow: "game.document.concept.kind", initial: { x: 80, y: 588 } },
+  { relativePath: "design/GAME_DESIGN.md", title: "game.document.design", kind: "design", eyebrow: "game.document.design.kind", initial: { x: 472, y: 342 } },
+  { relativePath: "design/ART_DIRECTION.md", title: "game.document.art", kind: "art", eyebrow: "game.document.art.kind", initial: { x: 864, y: 96 } },
+  { relativePath: "build/BUILD_BRIEF.md", title: "game.document.build", kind: "build", eyebrow: "game.document.build.kind", initial: { x: 864, y: 342 } }
 ] as const;
 
 /** Returns only known creative Markdown files that actually exist inside this project. */
@@ -69,14 +70,15 @@ export function gameCreativeDocuments(project: GameProject, files: readonly Game
   });
 }
 
-export function gameCanvasNodes(project: GameProject, files: readonly GameWorkspaceFile[], documents: Readonly<Record<string, string>>): GameCanvasNode[] {
+export function gameCanvasNodes({ t }: I18n, project: GameProject, files: readonly GameWorkspaceFile[], documents: Readonly<Record<string, string>>): GameCanvasNode[] {
   const knownByPath = new Map(KNOWN_CREATIVE_DOCUMENTS.map((known) => [`${normalizeRoot(project.root)}/${known.relativePath}`, known]));
   const nodes: GameCanvasNode[] = gameCreativeDocuments(project, files).map((document) => {
     const known = knownByPath.get(document.path);
     const content = documents[document.path];
     return {
       ...document,
-      title: markdownTitle(content) ?? document.title,
+      title: markdownTitle(content) ?? t(document.title),
+      eyebrow: t(document.eyebrow),
       excerpt: markdownExcerpt(content),
       initial: known?.initial ?? { x: 0, y: 0 },
       width: DOCUMENT_WIDTH,
@@ -90,7 +92,7 @@ export function gameCanvasNodes(project: GameProject, files: readonly GameWorksp
       id: `${design.id}:section:${section.kind}`,
       kind: section.kind,
       title: section.title,
-      eyebrow: section.kind === "character" ? "人物与关系" : "世界与场景",
+      eyebrow: t(section.kind === "character" ? "game.document.character.kind" : "game.document.world.kind"),
       path: design.path,
       excerpt: section.excerpt,
       initial: section.kind === "character" ? { x: 864, y: 588 } : { x: 864, y: 834 },
@@ -101,8 +103,8 @@ export function gameCanvasNodes(project: GameProject, files: readonly GameWorksp
   if (project.previewReady) nodes.push({
     id: `game:${project.id}:preview`,
     kind: "preview",
-    title: project.title.trim() || "可试玩版本",
-    eyebrow: "可试玩版本",
+    title: project.title.trim() || t("game.document.preview"),
+    eyebrow: t("game.document.preview"),
     initial: { x: 1256, y: 342 },
     width: PREVIEW_WIDTH,
     height: PREVIEW_HEIGHT
@@ -111,22 +113,22 @@ export function gameCanvasNodes(project: GameProject, files: readonly GameWorksp
 }
 
 /** Relations are emitted only when both real artifacts exist. */
-export function gameCanvasEdges(nodes: readonly GameCanvasNode[]): GameCanvasEdge[] {
+export function gameCanvasEdges({ t }: I18n, nodes: readonly GameCanvasNode[]): GameCanvasEdge[] {
   const byKind = new Map(nodes.map((node) => [node.kind, node]));
-  const candidates: readonly [GameCanvasNodeKind, GameCanvasNodeKind, string][] = [
-    ["source", "design", "故事与选择"],
-    ["brief", "design", "体验目标"],
-    ["concept", "design", "核心乐趣"],
-    ["design", "preview", "在这里玩起来"],
-    ["art", "preview", "画面与氛围"],
-    ["build", "preview", "这一版想调整"],
-    ["character", "preview", "和谁相遇"],
-    ["world", "preview", "在哪里探索"]
+  const candidates: readonly [GameCanvasNodeKind, GameCanvasNodeKind, PlainKey][] = [
+    ["source", "design", "game.link.story"],
+    ["brief", "design", "game.link.goal"],
+    ["concept", "design", "game.link.fun"],
+    ["design", "preview", "game.link.play"],
+    ["art", "preview", "game.document.art"],
+    ["build", "preview", "game.link.changes"],
+    ["character", "preview", "game.link.characters"],
+    ["world", "preview", "game.link.world"]
   ];
   return candidates.flatMap(([fromKind, toKind, label]) => {
     const from = byKind.get(fromKind);
     const to = byKind.get(toKind);
-    return from === undefined || to === undefined ? [] : [{ from: from.id, to: to.id, label }];
+    return from === undefined || to === undefined ? [] : [{ from: from.id, to: to.id, label: t(label) }];
   });
 }
 
