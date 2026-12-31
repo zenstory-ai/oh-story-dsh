@@ -14,20 +14,22 @@ import { WorkbenchNotice } from "./workbench-notice.js";
 import { ohStoryEndpointUrl } from "./workbench-ui.js";
 
 function MediaServiceRow({ service, preflight }: { readonly service: MediaService; readonly preflight: MediaPreflightSettings }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const state = mediaServiceState(service, preflight.settings);
+  const state = mediaServiceState(i18n, service, preflight.settings);
   const close = (): void => {
     setEditing(false);
     trigger.current?.focus();
   };
   return <li data-media-service={service.id} data-state={state.tone}>
     <div className="oh-media-service">
-      <div className="oh-media-service-copy"><strong>{service.name}</strong><span>{service.purpose}</span></div>
+      <div className="oh-media-service-copy"><strong>{t(service.name)}</strong><span>{t(service.purpose)}</span></div>
       <output aria-live="polite"><i aria-hidden="true" />{state.text}</output>
       {preflight.writable && <button
         ref={trigger} type="button" className="oh-media-button"
-        aria-label={`编辑 ${service.name}`} aria-expanded={editing}
+        aria-label={`编辑 ${t(service.name)}`} aria-expanded={editing}
         onClick={() => { setEditing((current) => !current); }}
       >编辑</button>}
     </div>
@@ -48,6 +50,7 @@ export function MediaServiceList({ label, services, preflight }: {
 
 /** What holds for every service. The variable names are here for who starts DSH with them. */
 export function MediaServicesHelp({ services, writable }: { readonly services: readonly MediaService[]; readonly writable: boolean }) {
+  const { t } = useI18n();
   return <div className="oh-media-help">
     <p>对话模型不会生成图片、视频和语音，这些由上面的服务完成。{writable
       ? "密钥保存在运行 DSH 的电脑上，短剧、视频解说和用同一密钥的对话模型共用。API 地址只填你信得过的服务。"
@@ -56,8 +59,8 @@ export function MediaServicesHelp({ services, writable }: { readonly services: r
       <summary>高级：环境变量</summary>
       <p>这里保存的内容立即生效，并优先于启动 DSH 时的同名环境变量；移除后恢复使用环境变量。</p>
       <dl>{services.map((service) => <div key={service.id}>
-        <dt>{service.name}</dt>
-        <dd>{service.fields.map((field) => <span key={field.names[0]}>{field.label} <code>{field.names.join(" / ")}</code></span>)}</dd>
+        <dt>{t(service.name)}</dt>
+        <dd>{service.fields.map((field) => <span key={field.names[0]}>{t(field.label)} <code>{field.names.join(" / ")}</code></span>)}</dd>
       </div>)}</dl>
     </details>
   </div>;

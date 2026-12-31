@@ -26,7 +26,6 @@
   "client/workbench-limits.tsx",
   "client/workbench-mode-tabs.tsx",
   "client/workbench-settings-panel.tsx",
-  "client/workbench-shortcuts.ts",
   "client/workbench-states.tsx",
   "client/workbench-toolbars.tsx"
 ]

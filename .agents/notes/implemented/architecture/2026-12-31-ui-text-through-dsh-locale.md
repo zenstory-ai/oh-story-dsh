@@ -13,8 +13,9 @@ Status: implemented
 - 组件用 `useI18n()`；渲染时调用的纯函数把 `i18n` 作为第一个参数。每次切换语言得到一个新的 `I18n` 对象，依赖它的 hook 会重新计算。
 - 不在渲染时产生的文字存成 `Message`（键加参数）或 `UiText`，显示时再取当前语言。给人看的错误抛 `UiError`，它的 `message` 是中文，供日志使用。
 - Host 端给人看的文字写成 `{ en, zh }`（`HostText`），由浏览器选语言。错误的 `code` 不变，程序只读 `code`。
-- 发给模型的文字、解析 Markdown 用的词、项目里的文件名和目录名不翻译。
-- `pnpm i18n:check` 拦截写死的文字、按文字选元素的样式和没人用的键。确实不是界面文字的，在前面写 `/* not-ui: 原因 */`。还没改完的文件列在 `scripts/ui-text-pending/`，每组一个清单，改完一个就删掉一行。
+- 发给模型的文字、解析 Markdown 用的词、项目里的文件名和目录名不翻译。媒体服务目录 `media-service-catalog.ts` 只存键，`skill-provider.ts` 从 `client/locales/media.ts` 取中文名写进 Skill，不经过会引入 React 的 `i18n.ts`。
+- DSH 在 React 之外调用的文字（快捷键的 `label`）写成函数，每次从 `I18nStore` 取当前语言；快捷键的搜索词 DSH 只读一次，所以两种语言都列上。
+- `pnpm i18n:check` 拦截写死的文字、按文字选元素的样式和没人用的键。浏览器端的英文按位置（JSX、`label` 等属性、`setNotice` 等调用）和写法（首字母大写的词，或两个以上连着的单词）识别；`new Error` 里的英文算给开发者看的，不拦。确实不是界面文字的，在前面写 `/* not-ui: 原因 */`。还没改完的文件列在 `scripts/ui-text-pending/`，每组一个清单，改完一个就删掉一行。
 
 ## Alternatives considered
 

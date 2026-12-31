@@ -5,6 +5,7 @@ import { parse as parseYaml } from "yaml";
 import { bundledKnowledgePath } from "./bundled-paths.js";
 import { dramaAdapterConfigPath, dramaAdapterSummary, DRAMA_ADAPTER_CONFIG_ENV } from "./drama-adapters.js";
 import { DRAMA_AUTHORITY_RULE, DRAMA_EDIT_RULES, DRAMA_PRODUCE_RULES } from "./drama-generation-rules.js";
+import { zh } from "./client/locales/media.js";
 import { DRAMA_MEDIA_SERVICES } from "./client/media-service-catalog.js";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME } from "./credential-env.js";
 import {
@@ -28,10 +29,10 @@ const DSH_BACKGROUND_ROLES = [
   "When one Role reports while others you need are still running, use its result and end your turn again. Do not finish the task or sum up findings before every Role you need has reported.",
   "A message that a Role was stopped, failed, declined the task or ran out of room is not a result. Never start the same Role work twice while it may still be running; after a DSH restart, call list_agents first and continue an unfinished Role with send_message."
 ].join(" ");
-/** Which field of 制作详情 stands for which variable. */
+/** Which field of 制作详情 stands for which variable, in the Chinese of `client/locales/media.ts` whatever the reader's language. */
 function mediaServiceFields(): string {
   return DRAMA_MEDIA_SERVICES.map(({ name, fields }) => (
-    `「${name}」 with ${fields.filter(({ advanced }) => advanced !== true).map(({ label, names }) => `「${label}」 (${names[0]})`).join(", ")}`
+    `「${zh[name]}」 with ${fields.filter(({ advanced }) => advanced !== true).map(({ label, names }) => `「${zh[label]}」 (${names[0]})`).join(", ")}`
   )).join("; ");
 }
 const DSH_SKILL_BRIDGE = [

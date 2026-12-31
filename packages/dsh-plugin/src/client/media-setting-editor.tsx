@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmButton } from "./confirm-button.js";
+import { useI18n } from "./i18n.js";
 import type { MediaPreflightSettings, MediaService, MediaServiceField } from "./media-service-catalog.js";
 import { isConfigured } from "./media-service-catalog.js";
 import { ohStoryEndpointUrl } from "./workbench-ui.js";
@@ -56,6 +57,7 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
   readonly preflight: MediaPreflightSettings;
   readonly onClose: () => void;
 }) {
+  const { t } = useI18n();
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState(false);
@@ -98,7 +100,7 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
     const advice = name.endsWith("_BASE_URL") ? "请填写 https:// 开头的地址，不要带用户名、密码和 ? 后面的参数。"
       : /_(?:URL|ENDPOINT)$/u.test(name) ? "请填写 http:// 或 https:// 开头的地址，不要带用户名和密码。"
         : "请检查内容后重试。";
-    setError(`${failed.label}没有保存。${advice}`);
+    setError(`${t(failed.label)}没有保存。${advice}`);
     inputOf(failed)?.focus();
   };
 
@@ -113,7 +115,7 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
         removed.push(name);
       }
     } catch {
-      setError(`${field.label}没有移除，请重试。`);
+      setError(`${t(field.label)}没有移除，请重试。`);
     } finally {
       setPending(false);
       notifyMediaSettingsChanged(removed);
@@ -130,9 +132,9 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
     const stored = field.names.filter((item) => settings[item]?.source === "stored");
     const source = stored.length > 0 ? "已保存" : configured ? "来自环境变量" : undefined;
     const noteId = `${id}-${name}`;
-    return <div key={name} className="oh-media-field" data-media-setting={name} role="group" aria-label={field.label}>
+    return <div key={name} className="oh-media-field" data-media-setting={name} role="group" aria-label={t(field.label)}>
       <div className="oh-media-field-head">
-        <label htmlFor={`${id}-${name}-input`} title={field.names.join(" / ")}>{field.label}</label>
+        <label htmlFor={`${id}-${name}-input`} title={field.names.join(" / ")}>{t(field.label)}</label>
         {source !== undefined && <output>{source}</output>}
         {stored.length > 0 && stored.every(canWrite) && <ConfirmButton label="移除" confirmLabel="确认移除" disabled={pending} onConfirm={() => { void remove(field, stored); }} />}
       </div>
@@ -144,12 +146,12 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
           aria-describedby={field.note === undefined ? undefined : noteId}
         />
         : <small>由 DSH 管理，不能在这里修改。</small>}
-      {field.note !== undefined && <small id={noteId}>{field.note}</small>}
+      {field.note !== undefined && <small id={noteId}>{t(field.note)}</small>}
     </div>;
   };
 
   const advanced = service.fields.filter((field) => field.advanced === true && settings[field.names[0]] !== undefined);
-  return <form ref={form} className="oh-media-editor" aria-label={`${service.name}设置`} noValidate onSubmit={(event) => {
+  return <form ref={form} className="oh-media-editor" aria-label={`${t(service.name)}设置`} noValidate onSubmit={(event) => {
     event.preventDefault();
     void save();
   }}>

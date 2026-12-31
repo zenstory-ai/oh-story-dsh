@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProductionStatus } from "../src/client/drama-production-view.js";
 import { DRAMA_MEDIA_SERVICES, mediaServiceState, VIDEO_MEDIA_SERVICES, type MediaService, type MediaSettingStates } from "../src/client/media-service-catalog.js";
 import { MediaServiceList, MediaServicesHelp } from "../src/client/media-services.js";
+import { MediaServiceEditor } from "../src/client/media-setting-editor.js";
 import { VideoEnvironment } from "../src/client/video-environment.js";
 import { OhStoryPluginConfig, WelcomeGuideController } from "../src/client/welcome-guide.js";
 import { DRAMA_ADAPTERS, dramaAdapterStatuses } from "../src/drama-adapters.js";
 import { MEDIA_SETTING_NAMES, VIDEO_RECAP_SETTINGS } from "../src/media-credentials.js";
+import { enI18n, renderInLanguage, zhI18n } from "./support/i18n.js";
 
 const VARIABLE = /[A-Z]{2,}_[A-Z]/u;
 const SECRET = /_API_KEY$/u;
@@ -105,13 +107,29 @@ describe("media service catalogue", () => {
   it("says in plain words what a service still needs", () => {
     const secret = { configured: true, source: "stored", secret: true } as const;
     const video = (id: string): MediaService => VIDEO_MEDIA_SERVICES.find((item) => item.id === id)!;
-    expect(mediaServiceState(video("fish"), {})).toEqual({ text: "未配置 API 密钥", tone: "idle" });
+    expect(mediaServiceState(zhI18n, video("fish"), {})).toEqual({ text: "未配置 API 密钥", tone: "idle" });
     // An older variable name still counts.
-    expect(mediaServiceState(video("fish"), { FISH_AUDIO_API_KEY: secret })).toEqual({ text: "API 密钥已配置", tone: "ready" });
-    expect(mediaServiceState(video("openai-speech"), { OPENAI_API_KEY: secret })).toEqual({ text: "API 密钥已配置 · 还缺 API 地址", tone: "partial" });
-    expect(mediaServiceState(video("index-tts"), {})).toEqual({ text: "未配置 API 地址", tone: "idle" });
+    expect(mediaServiceState(zhI18n, video("fish"), { FISH_AUDIO_API_KEY: secret })).toEqual({ text: "API 密钥已配置", tone: "ready" });
+    expect(mediaServiceState(zhI18n, video("openai-speech"), { OPENAI_API_KEY: secret })).toEqual({ text: "API 密钥已配置 · 还缺 API 地址", tone: "partial" });
+    expect(mediaServiceState(zhI18n, video("index-tts"), {})).toEqual({ text: "未配置 API 地址", tone: "idle" });
     // The Host reports a source without `configured` for an address it refuses to send a key to.
-    expect(mediaServiceState(video("asr"), { ASR_API_KEY: secret, ASR_API_URL: { configured: false, source: "stored", secret: false } })).toEqual({ text: "API 地址不能用，请重新填写", tone: "partial" });
+    expect(mediaServiceState(zhI18n, video("asr"), { ASR_API_KEY: secret, ASR_API_URL: { configured: false, source: "stored", secret: false } })).toEqual({ text: "API 地址不能用，请重新填写", tone: "partial" });
+  });
+
+  it("names services, fields and what is missing in the reader's language", () => {
+    const secret = { configured: true, source: "stored", secret: true } as const;
+    const drama = (id: string): MediaService => DRAMA_MEDIA_SERVICES.find((item) => item.id === id)!;
+    expect(mediaServiceState(zhI18n, drama("openai-image"), { OPENAI_API_KEY: secret }).text).toBe("API 密钥已配置 · 还缺模型");
+    expect(mediaServiceState(enI18n, drama("openai-image"), { OPENAI_API_KEY: secret }).text).toBe("API key set · still missing: Model");
+    expect(mediaServiceState(enI18n, drama("openai-image"), {}).text).toBe("Not set: API key");
+    const list = (language: "zh" | "en"): string => renderInLanguage(language, <MediaServiceList label="x" services={[drama("minimax-speech")]} preflight={{ settings: {}, writable: false }} />);
+    expect(list("zh")).toContain("<strong>MiniMax 配音</strong><span>生成角色对白</span>");
+    expect(list("en")).toContain("<strong>MiniMax voice-over</strong><span>Generates character dialogue</span>");
+    const editor = (language: "zh" | "en"): string => renderInLanguage(language, <MediaServiceEditor service={drama("minimax-speech")} onClose={() => undefined}
+      preflight={{ settings: { MINIMAX_API_KEY: { configured: false, secret: true }, MINIMAX_BASE_URL: { configured: false, secret: false } }, writable: true }} />);
+    expect(editor("zh")).toContain("不填就用海外站。国内站账号请填 https://api.minimaxi.com/v1</small>");
+    expect(editor("en")).toContain('title="MINIMAX_BASE_URL">API address</label>');
+    expect(editor("en")).toContain("Leave empty for the international site.");
   });
 
   it("agrees with the Host about which drama adapters can run", () => {
@@ -120,7 +138,7 @@ describe("media service catalogue", () => {
     for (const on of [[], ...names.map((name) => [name]), ...names.map((name) => names.filter((other) => other !== name)), names]) {
       const settings = secret(on);
       for (const adapter of dramaAdapterStatuses(settings)) {
-        const { tone } = mediaServiceState(DRAMA_MEDIA_SERVICES.find((item) => item.id === adapter.name)!, settings);
+        const { tone } = mediaServiceState(zhI18n, DRAMA_MEDIA_SERVICES.find((item) => item.id === adapter.name)!, settings);
         if (adapter.configured) expect(tone, `${adapter.name} with ${on.join()}`).not.toBe("idle");
         else expect(tone, `${adapter.name} with ${on.join()}`).not.toBe("ready");
       }

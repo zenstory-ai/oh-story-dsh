@@ -31,6 +31,9 @@ describe.each(lines)("DSH's locale service, %s line", (_line, directory) => {
     const locale = dshLocale(directory!);
     const unregister = locale.register(LOCALE_NAMESPACE, { zh, en });
     const store = new I18nStore();
+    // DSH's shortcut service refreshes its labels like this, and hears of a switch before the plugin does.
+    let label = "";
+    locale.subscribe(() => { label = store.getSnapshot().t("shell.shortcuts.save"); });
     const disconnect = store.connect(locale);
     const shown = (): readonly string[] => {
       const i18n = store.getSnapshot();
@@ -39,6 +42,7 @@ describe.each(lines)("DSH's locale service, %s line", (_line, directory) => {
     expect(shown()).toEqual(["en", "T local draft", "1 paragraph is the same", "E"]);
     const before = store.getSnapshot();
     locale.setLocale("zh");
+    expect(label).toBe("保存文稿");
     expect(shown()).toEqual(["zh", "T 本地草稿", "1 段相同", "中"]);
     expect(store.getSnapshot()).not.toBe(before);
     locale.addLanguage({ id: "ja", label: "日本語", fallback: "en" });

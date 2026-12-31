@@ -170,8 +170,9 @@ export interface ClientRuntime {
 }
 
 export function createClientRuntime(): ClientRuntime {
+  const i18n = new I18nStore();
   return {
-    i18n: new I18nStore(),
+    i18n,
     workbenchModes: createWorkbenchModesStore(workbenchPreferenceStorage()),
     welcome: new WelcomeGuideController(),
     heroWelcome: new HeroWelcomeRegistry(),
@@ -180,7 +181,7 @@ export function createClientRuntime(): ClientRuntime {
     columns: new WorkbenchColumns(workbenchPreferenceStorage()),
     jobs: new JobsLink(),
     notifications: new NotificationsLink(),
-    shortcuts: new WorkbenchShortcuts()
+    shortcuts: new WorkbenchShortcuts(i18n)
   };
 }
 

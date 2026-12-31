@@ -3,6 +3,7 @@
  * `src/client/locales/` (browser) or as an `{ en, zh }` pair (Host). `check-ui-text.ts` runs it.
  */
 import ts from "typescript";
+import { zh } from "../packages/dsh-plugin/src/client/locales/index.js";
 import { DRAMA_DIRECTORIES, STORY_DIRECTORIES } from "../packages/dsh-plugin/src/creative-paths.js";
 
 export interface UiTextProblem {
@@ -38,17 +39,22 @@ const PROJECT_NAMES: ReadonlySet<string> = new Set([
   "小节大纲", "发布资料", "分镜故事板", "资产库", "交付清单"
 ]);
 
-/** Product and format names, the same in every language. */
-const BRANDS = /\b(?:AI|API|ASS|Chat|Codex|DSH|DeepSeek|Esc|Gemini|HTTPS?|ID|JSONL?|MiniMax|Oh Story|OpenAI|Python|SRT|Seedance|TTS|URL|ffmpeg|ffprobe|macOS|px)\b/gu;
+/** Names of products, formats and keys, the same in every language. */
+const NAMES = /\b(?:AI|API|ASS|CLI|Chat|Codex|Ctrl|DSH|DeepSeek|Esc|Gemini|HTTPS?|ID|IndexTTS|JSONL?|Key[A-Z]|MiniMax|Oh Story|OpenAI|Python|SRT|Seedance|TTS|URL|ffmpeg|ffprobe|macOS|px)\b/gu;
 
 const CHINESE = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
 const LETTERS = /\p{L}{2,}/u;
+/** A label or a sentence rather than an identifier: it starts with a capitalised word or has two plain words in a row. */
+const PROSE = /^\P{L}*\p{Lu}(?:\p{Ll}|\s+\p{Ll}{2})|(?<![\p{L}\p{N}_-])\p{L}{2,}\s+\p{L}{2,}(?![\p{L}\p{N}_-])/u;
 
 /** Attributes and properties whose value is shown or read aloud. */
 const DISPLAY_NAMES: ReadonlySet<string> = new Set([
-  "alt", "aria-description", "aria-label", "aria-roledescription", "aria-valuetext", "ariaLabel", "confirmLabel", "description",
-  "helpText", "hint", "label", "message", "placeholder", "title"
+  "actionLabel", "alt", "aria-description", "aria-label", "aria-roledescription", "aria-valuetext", "ariaLabel", "confirmLabel", "description",
+  "eyebrow", "failureLabel", "groupLabel", "helpText", "hint", "label", "message", "note", "notice", "placeholder", "purpose", "subtitle",
+  "text", "title"
 ]);
+/** Functions whose argument is shown: the setters of a notice, and DSH's notifications. */
+const DISPLAY_FUNCTIONS = /^(?:set\w*Notice|flash|notify)$/u;
 /** Code, keys and preformatted text show the same characters in every language. */
 const VERBATIM_ELEMENTS: ReadonlySet<string> = new Set(["code", "kbd", "pre", "samp", "style"]);
 const COMPARISONS: ReadonlySet<ts.SyntaxKind> = new Set([
@@ -57,6 +63,8 @@ const COMPARISONS: ReadonlySet<ts.SyntaxKind> = new Set([
 /** Calls that look a word up in a document or a path. */
 const PARSING_METHODS: ReadonlySet<string> = new Set(["endsWith", "get", "has", "includes", "indexOf", "lastIndexOf", "split", "startsWith"]);
 const PARSING_FUNCTIONS: ReadonlySet<string> = new Set(["RegExp", "firstField", "quoteUnderHeading"]);
+/** Calls on a list that leave its items to be shown. */
+const LIST_METHODS: ReadonlySet<string> = new Set(["concat", "filter", "join"]);
 
 type TextNode = ts.StringLiteralLike | ts.TemplateExpression | ts.JsxText;
 
@@ -67,35 +75,69 @@ function textOf(node: ts.Node): string | undefined {
   return undefined;
 }
 
-/** The node that decides what the literal is for, past the wrappers that only pick or cast it. */
-function user(node: ts.Node): { readonly parent: ts.Node; readonly child: ts.Node } {
+interface Use { readonly parent: ts.Node; readonly child: ts.Node }
+
+/** Whether `child` can be, or be part of, the value of the operation it stands in. */
+function passesOn({ left, operatorToken: { kind } }: ts.BinaryExpression, child: ts.Node): boolean {
+  if (kind === ts.SyntaxKind.AmpersandAmpersandToken) return left !== child;
+  return [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.PlusToken].includes(kind);
+}
+
+/** The node that decides what the literal is for, past the wrappers that only pick, cast or lengthen it. */
+function user(node: ts.Node): Use {
   let child = node;
   while (ts.isParenthesizedExpression(child.parent) || ts.isAsExpression(child.parent) || ts.isSatisfiesExpression(child.parent)
     || (ts.isConditionalExpression(child.parent) && child.parent.condition !== child)
-    || (ts.isBinaryExpression(child.parent) && [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(child.parent.operatorToken.kind))) child = child.parent;
+    || (ts.isBinaryExpression(child.parent) && passesOn(child.parent, child))) child = child.parent;
   return { parent: child.parent, child };
+}
+
+/** The call of one of `methods` on `list`. */
+function callOn(list: ts.Node, methods: ReadonlySet<string>): ts.CallExpression | undefined {
+  const access = list.parent;
+  return ts.isPropertyAccessExpression(access) && access.expression === list && methods.has(access.name.text)
+    && ts.isCallExpression(access.parent) && access.parent.expression === access ? access.parent : undefined;
+}
+
+/** Like {@link user}, also past the lists and templates the literal is shown as a part of. */
+function shownThrough(node: ts.Node): Use {
+  const use = user(node);
+  const whole = ts.isArrayLiteralExpression(use.parent) ? use.parent
+    : ts.isTemplateSpan(use.parent) ? use.parent.parent : callOn(use.child, LIST_METHODS);
+  return whole === undefined ? use : shownThrough(whole);
 }
 
 function isParsed(node: TextNode): boolean {
   const { parent, child } = user(node);
   if (ts.isCaseClause(parent) || ts.isLiteralTypeNode(parent)) return true;
   if (ts.isBinaryExpression(parent)) return COMPARISONS.has(parent.operatorToken.kind);
+  if (ts.isArrayLiteralExpression(parent)) return callOn(parent, PARSING_METHODS) !== undefined;
   if (!(ts.isCallExpression(parent) || ts.isNewExpression(parent)) || parent.arguments?.some((argument) => argument === child) !== true) return false;
   return ts.isPropertyAccessExpression(parent.expression)
     ? PARSING_METHODS.has(parent.expression.name.text)
     : ts.isIdentifier(parent.expression) && PARSING_FUNCTIONS.has(parent.expression.text);
 }
 
-/** The attribute or property the literal is the value of, or undefined. JSX children count as shown. */
+/** Whether the literal is shown where it stands: as a JSX child, or as the value or argument of a name that says so. */
 function displayed(node: TextNode): boolean {
   if (ts.isJsxText(node)) return true;
-  const { parent, child } = user(node);
-  const name = ts.isJsxExpression(parent)
-    ? ts.isJsxAttribute(parent.parent) ? parent.parent.name.getText() : undefined
-    : ts.isJsxAttribute(parent) ? parent.name.getText()
-      : ts.isPropertyAssignment(parent) && parent.initializer === child ? parent.name.getText().replace(/^["']|["']$/gu, "")
-        : "";
-  return name === undefined || DISPLAY_NAMES.has(name);
+  const { parent, child } = shownThrough(node);
+  if (ts.isJsxExpression(parent)) return !ts.isJsxAttribute(parent.parent) || DISPLAY_NAMES.has(parent.parent.name.getText());
+  if (ts.isJsxAttribute(parent)) return DISPLAY_NAMES.has(parent.name.getText());
+  if (ts.isPropertyAssignment(parent)) return parent.initializer === child && DISPLAY_NAMES.has(parent.name.getText().replace(/^["']|["']$/gu, ""));
+  if (!ts.isCallExpression(parent) || parent.expression === child) return false;
+  return DISPLAY_FUNCTIONS.test(ts.isPropertyAccessExpression(parent.expression) ? parent.expression.name.text : parent.expression.getText());
+}
+
+/** Prose that no reader gets: a name, a module, CSS classes, or a message to developers. */
+function isInternal(node: ts.Node): boolean {
+  const { parent, child } = shownThrough(node);
+  if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent) || ts.isElementAccessExpression(parent)) return true;
+  if (ts.isPropertyAssignment(parent)) return parent.name === child;
+  if (ts.isNewExpression(parent)) return /^(?:Range|Type)?Error$/u.test(parent.expression.getText());
+  if (ts.isCallExpression(parent)) return parent.expression.getText().startsWith("console.");
+  const attribute = ts.isJsxExpression(parent) ? parent.parent : parent;
+  return ts.isJsxAttribute(attribute) && attribute.name.getText() === "className";
 }
 
 /**
@@ -155,12 +197,10 @@ export function uiTextProblems(path: string, code: string): UiTextReport {
       if (isParsed(node)) return false;
       return displayed(node) || !isProjectPath(node, text);
     }
-    // New text in any other language: only what JSX shows can be told from code.
-    if (!client || !path.endsWith(".tsx") || !LETTERS.test(text.replaceAll("{}", "").replace(BRANDS, ""))) return false;
-    if (ts.isJsxText(node)) return !verbatim(node);
-    const { parent } = user(node);
-    const attribute = ts.isJsxExpression(parent) ? parent.parent : parent;
-    return ts.isJsxAttribute(attribute) ? DISPLAY_NAMES.has(attribute.name.getText()) : ts.isJsxExpression(parent) && !verbatim(node);
+    // In any other language, text has to be told from code: by where it stands or by how it reads.
+    if (!client || text in zh || verbatim(node) || isParsed(node)) return false;
+    const words = text.replaceAll("{}", "").replace(NAMES, "");
+    return displayed(node) ? LETTERS.test(words) : PROSE.test(words) && !isInternal(node);
   };
   const visit = (node: ts.Node): void => {
     const text = textOf(node);
@@ -175,11 +215,20 @@ export function uiTextProblems(path: string, code: string): UiTextReport {
   return { problems, exceptions };
 }
 
+/** Whether a `content` declaration has words in its strings; `attr()` and the names of counters are none. */
+function showsWords(declaration: string): boolean {
+  return [...declaration.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gu)].some(([string]) => {
+    const text = string.replace(/\\(?:[0-9a-f]{1,6}\s?|.)/giu, " ").replace(NAMES, "");
+    return CHINESE.test(text) || LETTERS.test(text);
+  });
+}
+
 /** Rules of a stylesheet that show text, or that find an element by text another language replaces. */
 export function stylesheetProblems(css: string): readonly UiTextProblem[] {
   const code = css.replace(/\/\*[\s\S]*?\*\//gu, (comment) => comment.replace(/[^\n]/gu, " "));
-  const pattern = /\[(?:aria-(?:label|description|roledescription)|title|alt|placeholder)\s*[*^$~|]?=[^\]]*\]|content\s*:[^;}]*[\u3400-\u9fff][^;}]*/gu;
-  return [...code.matchAll(pattern)].map((match) => ({ line: code.slice(0, match.index).split("\n").length, text: match[0].trim() }));
+  const pattern = /\[(?:aria-(?:label|description|roledescription)|title|alt|placeholder)\s*[*^$~|]?=[^\]]*\]|(?<![\w-])content\s*:(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;}"'])*/gu;
+  return [...code.matchAll(pattern)].filter(([rule]) => rule.startsWith("[") || showsWords(rule))
+    .map((match) => ({ line: code.slice(0, match.index).split("\n").length, text: match[0].trim() }));
 }
 
 /** Dictionary keys that no source names. `<key>.one` belongs to `<key>`. */

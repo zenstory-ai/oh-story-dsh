@@ -1,5 +1,4 @@
 [
-  "client/media-service-catalog.ts",
   "client/media-services.tsx",
   "client/media-setting-editor.tsx",
   "client/video-details.tsx",

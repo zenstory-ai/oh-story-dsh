@@ -609,8 +609,9 @@ export function buildSequenceTimeline(
   };
 }
 
-function missingModelEnvVars(adapter: DramaAdapterPreflightStatus): readonly DramaAdapterOptionalEnvStatus[] {
-  return (adapter.optionalEnv ?? []).filter((item) => !item.configured && /MODEL/u.test(item.name));
+/** The optional variables that name a model. Without one, every job has to name its own. */
+function modelEnvVars(adapter: DramaAdapterPreflightStatus): readonly DramaAdapterOptionalEnvStatus[] {
+  return (adapter.optionalEnv ?? []).filter((item) => /MODEL/u.test(item.name));
 }
 
 /**
@@ -737,16 +738,14 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
       if (!adapter.configured && adapter.missing.length > 0) {
         hints.push(`${text(adapter.label)}：缺少 ${adapter.missing.join("、")}`);
       }
-      const missingModels = missingModelEnvVars(adapter);
+      const missingModels = modelEnvVars(adapter).filter((item) => !item.configured);
       if (adapter.configured && missingModels.length > 0) {
         hints.push(`${text(adapter.label)}：需指定模型或设置 ${missingModels.map((item) => item.name).join("、")}`);
       }
       if (adapter.configured && adapter.hostOnly.length > 0) {
         hints.push(`${text(adapter.label)}：本机已配置 · Agent 的 shell 看不到 ${adapter.hostOnly.join("、")}，生成时由 oh_story_media_run 传入`);
       }
-      for (const opt of adapter.optionalEnv ?? []) {
-        if (text(opt.note).includes("parameters.model")) hints.push(`${text(adapter.label)}（${opt.name}）：${text(opt.note)}`);
-      }
+      for (const item of modelEnvVars(adapter)) hints.push(`${text(adapter.label)}（${item.name}）：${text(item.note)}`);
       return hints;
     })
     : [];
