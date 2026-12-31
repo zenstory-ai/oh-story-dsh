@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { MAX_SEGMENTS, type VideoNarrativeSegment } from "../video-narrative.js";
 import type { VideoArtifactSummary } from "../video-project.js";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
@@ -158,7 +158,7 @@ export function VideoDocuments({
   readonly project: VideoProject;
   readonly editor: GameDocumentEditor;
   /** Narration row 改稿 was pressed on; focused once its text box is on screen, then cleared. */
-  readonly editRow?: MutableRefObject<VideoEditTarget | undefined> | undefined;
+  readonly editRow?: RefObject<VideoEditTarget | undefined> | undefined;
   readonly onChat: (prompt: string) => void;
   readonly fileReadError?: string | null | undefined;
   readonly onRetryRead?: (() => void) | undefined;

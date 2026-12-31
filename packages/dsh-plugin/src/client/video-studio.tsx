@@ -905,8 +905,8 @@ function VideoWorkspace(props: VideoStudioProps & {
   const scriptList = useRef<HTMLDivElement>(null);
   const scriptScrolledAt = useRef(0);
   const playerShell = useRef<HTMLDivElement>(null);
-  const pendingSeek = useRef<VideoSeekRequest>();
-  const editRow = useRef<VideoEditTarget>();
+  const pendingSeek = useRef<VideoSeekRequest | undefined>(undefined);
+  const editRow = useRef<VideoEditTarget | undefined>(undefined);
   const currentAsset = project.previews.find((asset) => asset.role === loaded?.asset.role);
   const pending = loaded !== undefined && currentAsset !== undefined && !sameAsset(loaded.asset, currentAsset);
   // check.json has no output fingerprint. Keep the versions seen with this report
