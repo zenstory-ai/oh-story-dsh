@@ -26,7 +26,7 @@ Status: implemented
   另有一个 `SessionMemoryCache` 保存每个会话的工作台记忆（最多 32 个）。`apply` 用 React Context 把它们包进每个注册的组件；组件在 Context 之外渲染会直接报错，不会静默退回全局状态。
 - **欢迎页按会话**：`conversation.hero.frame` 的 props 在三条线上都只有 `{ hero }`。`HeroWelcomeFrame` 因此在自身渲染的位置读所在 Conversation 的 `data-conversation-session`（账本常量），并监听它的变化，只读取这个会话的抑制状态。工作台按会话写入或删除自己的条目，不再有跨会话的「或」。
 - **窄选择器（M7）**：
-  - `useChat(settledProductionIntents, sameSettledProductionIntents)`：结算后的意图不变，按 callId 序列比较。
+  - `useChat(settledProductionIntents, sameSettledProductionIntents)`：结算后的意图不变，按 callId 序列比较。后来改读 Host 投影，见 [浏览器端改用 DSH 送达的状态](2026-12-31-client-reads-dsh-delivered-state.md)。
   - 运行中调用用 `runningToolCalls` 与 `sameRunningCalls`，按引用比较。
   - 文件改动在选择器内算好，按渲染所需字段（`sameFileMutations`）比较，只有改动的目标、阶段或已流出的参数变化时才重渲染。
   - 文件树 `FileTreeNodes` 改为 `memo`，配稳定回调（`useStableCallback`）与按目录记忆的树，与正在写的文件无关的 token 不再重绘所有文件行。
