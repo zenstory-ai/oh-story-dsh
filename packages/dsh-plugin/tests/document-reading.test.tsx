@@ -204,6 +204,40 @@ describe("讨论 with a passage selected", () => {
     expect(find(".oh-story-context-fallback blockquote").textContent).toBe(`我想讨论「第001章」。文稿：${first}。请先和我讨论思路。\n\n> 选自「第一章」：\n> 雨下了一夜。`);
   });
 
+  it("quotes what a drag took of the document when it ends below it", async () => {
+    const chat = composer();
+    const { openFile, surface, find } = await open({ conversation: chat.conversation });
+    await openFile(first);
+    const [, second] = surface()!.querySelectorAll(".oh-story-markdown p");
+    act(() => { document.getSelection()!.setBaseAndExtent(second!.querySelector("span")!.firstChild!, 1, find(".oh-story-chapter-nav button", "上一章").lastChild!, 1); });
+    await discuss();
+    expect(chat.insertQuote).toHaveBeenCalledExactlyOnceWith("选自「2.」：\n推开门。", expect.anything());
+  });
+
+  it("quotes narration from the segment read or edited last, by its number", async () => {
+    const chat = composer();
+    const narration = "video-recaps/rain/work/narration.json";
+    const { click, find, settle } = await open({
+      conversation: chat.conversation,
+      files: { [narration]: JSON.stringify([{ start: 0, end: 2, narration: "雨下了一夜。" }, { start: 2, end: 5, narration: "他推开门。" }]) },
+      videos: [{ id: "rain", root: "video-recaps/rain", title: "雨夜", state: "working", stage: "assemble", stageLabel: "剪辑", previews: [], artifacts: [{ path: narration, version: "1", label: "解说", kind: "script" }] }]
+    });
+    await settle();
+    await click(".oh-video-tabs button", "文稿");
+    await settle();
+    const ask = async () => { await click(".oh-video-doc-actions button", "讨论"); await settle(10); };
+    act(() => { document.getSelection()!.selectAllChildren(document.querySelectorAll(".oh-video-script-document p")[1]!); });
+    await ask();
+    expect(chat.insertQuote).toHaveBeenLastCalledWith("选自「第 2 段」：\n他推开门。", { label: "选段", title: "第 2 段", body: "他推开门。" });
+
+    await click(".oh-video-doc-actions button", "编辑解说");
+    const row = (index: number) => find(`textarea[data-row="${String(index)}"]`) as HTMLTextAreaElement;
+    act(() => { row(1).focus(); row(1).setSelectionRange(0, 2); });
+    act(() => { row(0).focus(); row(0).setSelectionRange(0, 3); });
+    await ask();
+    expect(chat.insertQuote).toHaveBeenLastCalledWith("选自「第 1 段」：\n雨下了", expect.anything());
+  });
+
   it("takes no selection from outside the document", async () => {
     const { openFile, surface } = await open();
     await openFile(first);
