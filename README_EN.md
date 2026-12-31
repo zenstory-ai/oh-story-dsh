@@ -55,9 +55,9 @@ Keep the terminal open; if the browser does not launch automatically, open the f
 
 <!-- dsh-hosts:begin readme-en -->
 Use the **same DSH version** for both `plugin add` and `web` (`>=0.4.0-rc.2 <0.4.1-0` and `>=0.4.1-alpha.1 <0.4.2-0` are supported; update both commands together if you run `0.4.1-alpha.1`. On DSH `>=0.3.0-rc.4 <0.4.0-rc.2`, pin `@oh-story/dsh@0.2.1` or upgrade DSH; anything older must upgrade).
+<!-- dsh-hosts:end -->
 
 > **Known issue in `0.4.1-alpha.1`**: installing DSH `0.4.1-alpha.1` on or after 2026-12-31 pulls in an incompatible DSH component, and startup reports `approval … did not activate`. This is a problem in DSH itself. Anything that needs your confirmation is then refused, including paid generation. Use `0.4.0-rc.2`, or wait for a DSH update.
-<!-- dsh-hosts:end -->
 
 <details>
 <summary>Install the prebuilt tarball from GitHub Releases</summary>
