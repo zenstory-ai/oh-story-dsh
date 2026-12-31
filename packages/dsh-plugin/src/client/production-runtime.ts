@@ -8,7 +8,7 @@ export type ProductionJobStatus = "preparing" | "awaiting_confirmation" | "pendi
 /** One name per state, wherever a job is shown. */
 export const PRODUCTION_STATUS_LABELS: Readonly<Record<ProductionJobStatus, string>> = {
   preparing: "正在准备参数",
-  awaiting_confirmation: "等你确认",
+  awaiting_confirmation: "等你回复",
   pending: "排队中",
   running: "生成中",
   dispatched_unknown: "结果待核对",
@@ -129,7 +129,7 @@ export function createPendingJob(input: {
   };
 }
 
-/** The creator can confirm only once the turn that prepares the job has shown its parameters. */
+/** Once the turn that prepares the job is over, the creator reads it in Chat: usually the parameters to confirm, sometimes what was still missing. */
 export function endPreparation(jobs: readonly ProductionJob[], { jobId, outcome }: PreparationEnded): ProductionJob[] {
   return jobs.map((job): ProductionJob => {
     if (job.id !== jobId || job.status !== "preparing") return job;

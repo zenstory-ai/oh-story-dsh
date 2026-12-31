@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { renderSkillContent } from "@deepseek-ai/dsh-skill";
 import { describe, expect, it } from "vitest";
+import { DRAMA_MEDIA_SERVICES } from "../src/client/media-service-catalog.js";
 import {
   createDramaSkillProvider,
   createNovelToGameSkillProvider,
@@ -460,6 +461,13 @@ describe("Drama Skills bundled provider", () => {
       "read the rest of the output with job_output",
       "was killed, failed or was cut off by a closed DSH, run audit before anything else, and never run it again without a new creator confirmation"
     ]) expect(production?.content).toContain(backgroundRule);
+    // 制作详情 shows services and fields by these names; the variable names are folded away there.
+    expect(production?.content).toContain("name the service and the fields as 制作详情 shows them, and give variable names only to a creator who sets them before starting DSH");
+    for (const { name, fields } of DRAMA_MEDIA_SERVICES) {
+      const listed = new RegExp(`「${name}」 with ([^;]+?)(?:;|\\. Never)`, "u").exec(production!.content)?.[1];
+      for (const { label, names, needed } of fields) if (needed === true) expect(listed).toContain(`「${label}」 (${names[0]})`);
+    }
+    expect(production?.content).toContain("完整展示提示词原文、adapter");
     expect(production?.content).toContain("collect spends nothing and does not need the confirmation gate");
     // oh_story_production's jobKind is image | video | composition: speech and music keep the gate but never reach the task board.
     expect(production?.content).toContain("from this Skill it registers image and video jobs only");

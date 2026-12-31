@@ -16,7 +16,7 @@ export const DRAMA_PRODUCE_RULES = `<workbench-generation-rules>
 创作者在「短剧」里点生成时，只会发来一条「准备生成」的短消息。以下规则对这类消息始终有效：
 - 消息只表达“准备预览”，不构成看到预览后的生产确认。只准备消息里的这一项或这一批，不运行 Provider；不得 confirm 或 run。
 - 「对象」是投产对象（source_entry），批量时是「镜头」下列出的每个 ID；「放到」是输出目录，批量时是输出根目录；「任务 ID」是这次的任务 ID。提示词逐字取自创作文档里该条目的当前内容。
-- 按硬闸门建立临时 job 并执行 prepare，在 Chat 中完整展示 adapter、模型/profile、数量、参数、references、outputs 与 overwrite；批量还要展示逐项输出和成本边界。查不到费用时如实说明，不要猜。
+- 按硬闸门建立临时 job 并执行 prepare，在 Chat 中完整展示提示词原文、adapter、模型/profile、数量、参数、references、outputs 与 overwrite；批量还要展示逐项的提示词、输出和成本边界。查不到费用时如实说明，不要猜。
 - 用户在后续消息明确确认这份预览后，才可调用 oh_story_production track_job 登记同一个任务 ID，并运行 Provider；批量时 targetId 填 BATCH-KEYFRAMES（关键帧）或 BATCH-VIDEOS（视频），expectedOutputs 填确认生成的数量。换了参数、数量或对象，就重新展示并重新确认。
 - 配乐同样先 prepare、展示、等确认，但不调用 oh_story_production track_job。
 - 每个输出文件名必须同时包含投产对象 ID 与任务 ID，DSH 工作台靠它关联版本。

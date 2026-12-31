@@ -60,8 +60,8 @@ const PRODUCE_RULES = [
   "消息只表达“准备预览”，不构成看到预览后的生产确认",
   "只准备消息里的这一项或这一批，不运行 Provider",
   "不得 confirm 或 run",
-  "按硬闸门建立临时 job 并执行 prepare，在 Chat 中完整展示 adapter、模型/profile、数量、参数、references、outputs 与 overwrite",
-  "批量还要展示逐项输出和成本边界",
+  "按硬闸门建立临时 job 并执行 prepare，在 Chat 中完整展示提示词原文、adapter、模型/profile、数量、参数、references、outputs 与 overwrite",
+  "批量还要展示逐项的提示词、输出和成本边界",
   "用户在后续消息明确确认这份预览后，才可调用 oh_story_production track_job 登记同一个任务 ID，并运行 Provider",
   "批量时 targetId 填 BATCH-KEYFRAMES（关键帧）或 BATCH-VIDEOS（视频），expectedOutputs 填确认生成的数量",
   "换了参数、数量或对象，就重新展示并重新确认",
@@ -135,7 +135,8 @@ describe("DSH-native production prompts", () => {
 准备生成：第 1 集 · 镜头 01「门外停步」的关键帧。先给我看参数和费用，我确认后再开始。
 对象：SHOT-EP001-001
 放到：剧集/EP001/制作成果/SHOT-EP001-001
-任务 ID：${uuid}`);
+任务 ID：${uuid}
+文件名带上任务 ID；确认后先登记任务再生成。`);
   });
 
   it("sends every message short, free of system words, and every paid one with the confirmation first", () => {
@@ -155,6 +156,8 @@ describe("DSH-native production prompts", () => {
       nativeMusicProductionPrompt(episode, { id: "MUSIC-EP001-01", title: longTitle })
     ];
     for (const prompt of paid) expect(prompt).toContain("先给我看参数和费用，我确认后再开始。");
+    // Said in the message too, as the creator's own copy of the Skill may leave it out. Music has no 任务 ID.
+    for (const prompt of paid) expect(prompt.includes("文件名带上任务 ID；确认后先登记任务再生成。")).toBe(!prompt.includes("MUSIC-"));
     const free = [
       nativeCompositionPrompt(episode, job(episodeDirectory, "composition"), videoSources),
       nativeVisualImagePromptRequest(episode, { id: "VISUAL-CHAR-JIANGCHEN", title: longTitle, path: `${episodeDirectory}/视觉设定.md` })
@@ -178,7 +181,7 @@ describe("DSH-native production prompts", () => {
   it("lists only the reference pictures the creator chose", () => {
     const job = createPendingJob({ id: uuid, targetId: "SHOT-EP001-001", kind: "video", prompt: "收手。" });
     const picked: ProductionMediaVersion = { id: "r", targetId: "IMG-JIANGCHEN", kind: "image", url: "/media", path: "剧集/EP001/制作成果/IMG-JIANGCHEN/reference.png" };
-    expect(nativeProductionPrompt(production, job, [picked])).toContain(`任务 ID：${uuid}\n我选的参考图：\n${picked.path!}`);
+    expect(nativeProductionPrompt(production, job, [picked])).toContain(`\n我选的参考图：\n${picked.path!}`);
     expect(nativeProductionPrompt(production, job, [])).not.toContain("参考图");
   });
 

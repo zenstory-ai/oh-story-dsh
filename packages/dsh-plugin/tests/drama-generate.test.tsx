@@ -432,8 +432,8 @@ describe("one name for each job state", () => {
     expect(view({ section, jobs: [job], queue }).host.textContent).toContain("排队中");
     const running = view({ section, jobs: [job] }).host.textContent;
     expect(running).toContain("正在准备参数");
-    expect(running).not.toContain("等你确认");
-    expect(view({ section, jobs: [{ ...job, status: "awaiting_confirmation" }] }).host.textContent).toContain("等你确认");
+    expect(running).not.toContain("等你回复");
+    expect(view({ section, jobs: [{ ...job, status: "awaiting_confirmation" }] }).host.textContent).toContain("等你回复");
   });
 
   /** What the drama jobs become when the workbench applies these intents. */
@@ -457,7 +457,7 @@ describe("one name for each job state", () => {
     return current;
   }
 
-  it("moves a job to 等你确认 when the Session log says its parameters were shown", () => {
+  it("moves a job to 等你回复 when the Session log says that the turn preparing it is over", () => {
     expect(applied({ [episode]: [job, { ...job, id: "job-2" }] }, [{ seq: 7, intent: { action: "preparation_ended", jobId: "job-1", outcome: "shown" } }]))
       .toMatchObject({ [episode]: [{ status: "awaiting_confirmation" }, { status: "preparing" }] });
   });
