@@ -66,7 +66,7 @@ const asset = (
 const sampleQualityCheck: VideoQualityCheckSummary = {
   ok: true,
   status: "warn",
-  summary: "物理体检通过，2 条待复核",
+  summary: "体检通过，2 处要看一下",
   path: "video-recaps/recap/work/check.json",
   version: "v1",
   checks: [
@@ -232,9 +232,12 @@ describe("VideoStudio mismatch notice survival, review hint clamping & mediaRole
 
     const root = "video-recaps/a";
     const output = asset("final", `${root}/outputs/final.mp4`);
-    const projectFor = (media: string) => summarizeVideoProject(root, [{ ...output, kind: "media" }], {
+    const projectFor = (media: string) => summarizeVideoProject(root, [
+      { ...output, kind: "media" },
+      { path: `${root}/work/check.json`, bytes: 15, version: "qc", kind: "text" }
+    ], {
       workspaceRoot: "/project",
-      qualityCheck: { media, checks: { visual: { status: "warn" } } }
+      qualityChecks: [{ path: `${root}/work/check.json`, value: { media, checks: { visual: { status: "warn" } } } }]
     });
     expect(resolveReviewHintSeek(projectFor("work/out/final.mp4"), "final", tailHint)).toHaveProperty("notice");
     expect(resolveReviewHintSeek(projectFor(`/unrelated/${output.path}`), "final", tailHint)).toHaveProperty("notice");
@@ -246,22 +249,24 @@ describe("VideoStudio mismatch notice survival, review hint clamping & mediaRole
       { ...output, path: `${root}/out/final.mp4`, kind: "media" },
       { ...output, path: `${root}/work/out/final.mp4`, kind: "media" },
       { path: `${root}/work/check.json`, bytes: 15, version: "qc", kind: "text" }
-    ], { qualityCheck: { media: "out/final.mp4", checks: { visual: { status: "warn" } } } });
+    ], { qualityChecks: [{ path: `${root}/work/check.json`, value: { media: "out/final.mp4", checks: { visual: { status: "warn" } } } }] });
     expect(collision.qualityCheck?.media).toBe(`${root}/work/out/final.mp4`);
-    expect(resolveReviewHintSeek(collision, "final", tailHint)).toHaveProperty("notice");
+    // The checked film is the one shown, not its namesake, so its times can be jumped to.
+    expect(collision.previews.map((item) => item.path)).toEqual([`${root}/work/out/final.mp4`]);
+    expect(resolveReviewHintSeek(collision, "final", tailHint)).toHaveProperty("request.role", "final");
 
     const adjacent = summarizeVideoProject(root, [
       { ...output, kind: "media" },
       { ...output, path: `${root}/work/final.mp4`, kind: "media" },
       { path: `${root}/outputs/check.json`, bytes: 15, version: "qc", kind: "text" }
-    ], { qualityCheck: { media: "final.mp4", checks: { visual: { status: "warn" } } } });
+    ], { qualityChecks: [{ path: `${root}/outputs/check.json`, value: { media: "final.mp4", checks: { visual: { status: "warn" } } } }] });
     expect(adjacent.qualityCheck?.media).toBe(output.path);
     expect(resolveReviewHintSeek(adjacent, "final", tailHint)).toHaveProperty("request.role", "final");
 
     const anchored = summarizeVideoProject(root, [
       { ...output, path: `${root}/out/final.mp4`, kind: "media" },
       { path: `${root}/work/check.json`, bytes: 15, version: "qc", kind: "text" }
-    ], { qualityCheck: { media: "./out/final.mp4", checks: { visual: { status: "warn" } } } });
+    ], { qualityChecks: [{ path: `${root}/work/check.json`, value: { media: "./out/final.mp4", checks: { visual: { status: "warn" } } } }] });
     expect(resolveReviewHintSeek(anchored, "final", tailHint)).toHaveProperty("notice");
 
     const sourceOnly = resolveReviewHintSeek(
@@ -404,8 +409,8 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
     expect(html).toContain("成片已就绪");
     expect(html).toContain(">粗剪预览</button>");
     expect(html).toContain(">成片</button>");
-    expect(html).toContain("需复核 · 2");
-    expect(html).toContain("物理体检通过，2 条待复核");
+    expect(html).toContain("看一下 · 2");
+    expect(html).toContain("体检通过，2 处要看一下");
     expect(html).toContain('aria-label="刷新视频项目"');
     expect(html).toMatch(/role="combobox"[^>]*aria-label="视频项目"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"[^>]*data-value="recap-v08"/u);
     expect(html).toContain('class="oh-select-label">雪夜来信</span>');
@@ -417,7 +422,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       ...sampleQualityCheck,
       ok: false,
       status: "fail",
-      summary: "物理体检未通过（1 项失败）",
+      summary: "体检未通过（1 项失败）",
       checks: [
         { key: "container_valid", label: "容器格式", status: "pass", detail: "mp4" },
         { key: "av_sync", label: "音画同步", status: "fail", detail: "音视频时长差 1.2s" },
@@ -530,7 +535,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
   it("supports custom *.srt export button in docs tab", () => {
     const html = renderToStaticMarkup(<VideoStudio
       sessionId="s1"
-      projects={[v08Project]}
+      projects={[{ ...v08Project, subtitle: { path: "video-recaps/recap-v08/work/out/final.srt", version: "v1", from: "file" } }]}
       files={[]}
       running={false}
       projectId={v08Project.id}
@@ -548,7 +553,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       canvasByProject={{}}
       onCanvasChange={vi.fn()}
     />);
-    expect(html).toContain("导出项目字幕");
+    expect(html).toContain("导出成片字幕");
   });
 });
 

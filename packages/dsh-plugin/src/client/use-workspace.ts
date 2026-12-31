@@ -19,6 +19,7 @@ export interface WorkspacePayload {
   readonly fileLimit?: number | undefined;
   readonly games: readonly GameProject[];
   readonly videos: readonly VideoProject[];
+  readonly footage?: readonly string[] | undefined;
   readonly metadataErrors: readonly string[];
 }
 

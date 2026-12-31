@@ -459,17 +459,20 @@ describe("audit regression behaviors in DOM", () => {
     // When the video asset itself also updates, keep the loaded script aligned until the user accepts the new version.
     renderProject(makeProject("nv3", [
       { start: 0, end: 2, narration: "第一段解说" },
-      { start: 2, end: 4, narration: "第二段新增解说" },
+      { start: 2, end: 4, narration: "第二段改写过了" },
       { start: 4, end: 6, narration: "第三段新版解说" }
     ], "v2"), { "video-recaps/recap/work/narration.json": {
       version: "nv3", content: '[{"start":0,"end":2,"narration":"新版第一句"}]', saved: "", source: "human"
     } });
     expect(host.querySelector(".oh-video-script-panel")?.textContent).not.toContain("新版第一句");
     expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("2 段");
-    const staleEdit = [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].find((button) => button.textContent === "改稿");
-    act(() => { staleEdit!.click(); });
+    const edits = [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((button) => button.textContent === "改稿");
+    act(() => { edits[1]!.click(); });
     expect(editor.onSelect).not.toHaveBeenCalled();
     expect(host.querySelector(".oh-video-notice")?.textContent).toContain("解说稿已更新");
+    // A line the new script still has opens there, without loading the new film first.
+    act(() => { edits[0]!.click(); });
+    expect(editor.onSelect).toHaveBeenCalledWith("video-recaps/recap/work/narration.json");
     const reloadButton = host.querySelector<HTMLButtonElement>(".oh-video-version-notice button");
     expect(reloadButton?.textContent).toBe("载入新版本");
     act(() => { reloadButton!.click(); });
@@ -512,7 +515,7 @@ describe("audit regression behaviors in DOM", () => {
       const previous = { ...editor, buffers: { [path]: { ...editor.buffers[path]!, source } } };
       act(() => { root.render(<VideoDocuments project={refreshed} editor={previous} editRow={editRow} onChat={vi.fn()} />); });
       expect(editRow.current?.version).toBe("2");
-      expect(host.textContent).not.toContain("段落已变化");
+      expect(host.textContent).not.toContain("已经变了");
     }
     const rawEditor = { ...editor, buffers: { [path]: { content: oversized, saved: oversized, version: "2", source: "disk" as const } } };
     act(() => { root.render(<VideoDocuments project={refreshed} editor={rawEditor} editRow={editRow} onChat={vi.fn()} />); });
@@ -540,11 +543,11 @@ describe("audit regression behaviors in DOM", () => {
     };
     editRow.current = target;
     showDraft(JSON.stringify({ audio: { narration: [{ at: 2, text: "同一句" }, { at: 0, text: "另一段" }] } }));
-    expect(host.textContent).toContain("段落已变化");
+    expect(host.textContent).toContain("这一段在稿子里已经变了");
     expect(source.selectionStart).toBe(source.selectionEnd);
     editRow.current = target;
     showDraft(timeline, "2");
-    expect(source.selectionStart).toBe(source.selectionEnd);
+    expect(source.selectionStart).toBe(source.value.lastIndexOf("同一句"));
 
     const captions = { schema_version: 3, subtitles: [
       { start: 0, end: 1, style: "dialogue", text: "原声" }, null, { start: 1, end: 2, text: "字幕解说" }
@@ -603,10 +606,11 @@ describe("audit regression behaviors in DOM", () => {
     document.body.append(host);
     const root = createRoot(host);
     roots.push(root);
+    const onContinueInChat = vi.fn();
     const render = (current: VideoProject) => act(() => { root.render(<VideoStudio sessionId="s1" projects={[current]} files={[]} running={false}
       projectId={project.id} tab="preview" hidden={false} paneId="pane" chatOpen={false}
       onProject={vi.fn()} onTab={vi.fn()} onWorkbench={vi.fn()} onCollapse={vi.fn()} onChatOpen={vi.fn()}
-      onContinueInChat={vi.fn()} editor={editor} canvasByProject={{}} onCanvasChange={vi.fn()} />); });
+      onContinueInChat={onContinueInChat} editor={editor} canvasByProject={{}} onCanvasChange={vi.fn()} />); });
     render(project);
     const metadata = () => {
       const player = host.querySelector("video")!;
@@ -626,8 +630,16 @@ describe("audit regression behaviors in DOM", () => {
     act(() => { host.querySelector<HTMLButtonElement>(".oh-video-details-trigger")!.click(); });
     expect(host.querySelector(".oh-video-details-qc")?.textContent).not.toContain("跳到");
     expect(host.querySelector(".oh-video-details-qc")?.textContent).toContain("黑屏");
-    expect(host.querySelector(".oh-video-notice")?.textContent).toContain("重新体检");
+    expect(host.querySelector(".oh-video-preview-main")?.textContent).toContain("这份体检是上一版成片的");
+    const recheck = [...host.querySelectorAll("button")].find((button) => button.textContent === "请 AI 重新体检");
+    act(() => { recheck!.click(); });
+    expect(onContinueInChat).toHaveBeenLastCalledWith(expect.stringContaining(finalPath));
     expect(host.querySelector("video")?.currentTime).toBe(0);
+    // What the Host compared on disk beats what this page saw change.
+    render({ ...updated, qualityCheck: { ...project.qualityCheck!, stale: false } });
+    expect(host.querySelector(".oh-video-qc-rail")).not.toBeNull();
+    expect(host.textContent).not.toContain("上一版");
+    render(updated);
     render({ ...updated, qualityCheck: { ...project.qualityCheck!, version: "q2" } });
     expect(host.querySelector(".oh-video-qc-rail")).not.toBeNull();
     const edited = [...host.querySelectorAll<HTMLButtonElement>(".oh-video-version-tabs button")]

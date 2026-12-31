@@ -132,7 +132,8 @@ describe("video runtime check (v0.8.0)", () => {
       ...missing,
       ffmpeg: { ok: true, subtitles: false }
     }} />);
-    expect(html).toContain("ffmpeg 缺字幕滤镜（subtitles / libass）");
+    expect(html).toContain("字幕可能无法直接烧进画面");
+    expect(html).toContain("另存字幕文件");
     expect(html).not.toContain("data-ready");
   });
 

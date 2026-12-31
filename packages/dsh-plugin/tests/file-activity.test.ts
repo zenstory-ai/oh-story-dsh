@@ -444,6 +444,7 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
     expect(fileActivityLabel("video-recaps/ep1/work/EDIT_PLAN.md")).toBe("剪辑与旁白方案");
     expect(fileActivityLabel("video-recaps/ep1/work/timeline.json")).toBe("成片时间线");
     expect(fileActivityLabel("video-recaps/ep1/work/check.json")).toBe("成片体检");
+    expect(fileActivityLabel("video-recaps/ep1/work/timeline_v2.json")).toBe("成片时间线");
     expect(fileActivityLabel("video-recaps/ep1/work/REFERENCE_NOTES.md")).toBe("参考笔记");
     expect(fileActivityLabel("video-recaps/ep1/work/reference_metrics.json")).toBe("参考指标");
     expect(fileActivityLabel("video-recaps/ep1/work/out/preview.mp4")).toBe("粗剪预览");

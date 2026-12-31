@@ -376,6 +376,9 @@ export function CreativeWorkbench({
         canvasByProject={videoCanvasByProject}
         onCanvasChange={(id, value) => { actions.setVideoCanvas((current) => ({ ...current, [id]: value })); }}
         running={videoBuilding}
+        sessionRunning={sessionRunning}
+        folder={workspace.cwd.split(/[\\/]/u).findLast((part) => part !== "")}
+        footage={workspace.footage}
         projectId={videoProjectId}
         tab={videoTab}
         hidden={workbench !== "video"}

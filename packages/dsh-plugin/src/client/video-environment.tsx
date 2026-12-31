@@ -18,8 +18,9 @@ export function VideoDiagnosticsRows({ preflight }: { readonly preflight: VideoP
       Python {preflight.python.version ?? "未找到"}{preflight.python.ok ? "" : ` · 需要 ${preflight.python.minimum}+`}
     </span>
     <span data-ready={(preflight.ffmpeg.ok && preflight.ffmpeg.subtitles) || undefined}>
-      ffmpeg {!preflight.ffmpeg.ok ? "未找到" : preflight.ffmpeg.subtitles ? "可用 · 含字幕滤镜" : "缺字幕滤镜（subtitles / libass）"}
+      ffmpeg {!preflight.ffmpeg.ok ? "未找到" : preflight.ffmpeg.subtitles ? "可用 · 含字幕滤镜" : "可用 · 字幕可能无法直接烧进画面"}
     </span>
+    {preflight.ffmpeg.ok && !preflight.ffmpeg.subtitles && <em>可以先让 AI 出无字幕的成片并另存字幕文件，或请它说明怎样换成带 libass 的 ffmpeg，装之前会先问你。</em>}
     <span data-ready={preflight.ffprobe.ok || undefined}>
       ffprobe {preflight.ffprobe.ok ? "可用" : "未找到"}
     </span>

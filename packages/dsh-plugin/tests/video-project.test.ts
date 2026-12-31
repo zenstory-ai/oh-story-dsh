@@ -139,14 +139,14 @@ describe("video recap project projection", () => {
     for (const entry of files) expect(visibleVideoPath(entry.path), entry.path).toBe(true);
     const summary = summarizeVideoProject(root, files, {
       storyboard: "没有一级标题的分镜说明\n",
-      timeline: {
+      timelines: [{ path: `${root}/work/timeline.json`, value: {
         schema_version: 3,
         meta: { title: "第一集精剪复盘" },
         sources: { s1: "../sources/ep1.mp4" },
         video: [{ id: "v1", source: "s1", in: 5, out: 15 }],
         audio: { narration: [{ id: "n1", at: 1, duration: 3, text: "开篇解说" }] }
-      },
-      qualityCheck: {
+      } }],
+      qualityChecks: [{ path: `${root}/work/check.json`, value: {
         schema_version: 1,
         media: `${root}/work/out/custom_cut.mp4`,
         ok: true,
@@ -159,7 +159,7 @@ describe("video recap project projection", () => {
           { check: "visual_health", code: "black_span", start: 2.5, end: 3.2, duration: 0.7 },
           { check: "audio_health", code: "edge_speech_truncation", clip_id: "v1", edge: "out", rms_dbfs: -18.5 }
         ]
-      }
+      } }]
     });
     expect(summary.title).toBe("第一集精剪复盘");
     expect(summary.state).toBe("ready");
@@ -223,7 +223,7 @@ describe("video recap project projection", () => {
     ];
     const summary = summarizeVideoProject(root, files, {
       brief: "# 雨夜追凶解说需求\n\n竖屏 9:16",
-      timeline: {
+      timelines: [{ path: `${root}/work/timeline.json`, value: {
         schema_version: 3,
         sources: {
           ov1: "out/title_card.mov",
@@ -232,14 +232,14 @@ describe("video recap project projection", () => {
         },
         video: [{ id: "v1", source: "main", in: 0, out: 12 }],
         overlays: [{ id: "o1", source: "ov1", at: 0, duration: 2 }]
-      },
-      qualityCheck: {
+      } }],
+      qualityChecks: [{ path: `${root}/work/check.json`, value: {
         schema_version: 1,
         media: "work/out/preview.mp4",
         ok: true,
         checks: { container_valid: { status: "pass", detail: "mp4" } },
         review_hints: []
-      }
+      } }]
     });
     expect(summary.title).toBe("雨夜追凶解说需求");
     // Must pick timeline.video[0].source (`ep1.mp4`), NOT overlay `title_card.mov` or `bgm.wav`.
@@ -256,6 +256,128 @@ describe("video recap project projection", () => {
       editPlan: "# 剪辑方案：雪夜突围\n"
     });
     expect(editPlanTitle.title).toBe("剪辑方案：雪夜突围");
+  });
+
+  // What a real session left behind: a second pass, numbered by the Agent, and a copy of the first.
+  const revised = (over: { readonly prev?: number; readonly check2?: object | null } = {}) => {
+    const root = "video-recaps/老收音机解说";
+    const at = (path: string, bytes: number, modified: number, mimeType?: string): VideoWorkspaceFile =>
+      ({ path: `${root}/${path}`, bytes, modified, version: `v:${path}`, kind: mimeType === undefined ? "text" : "media", mimeType });
+    const files = [
+      at("解说稿.md", 10, 1), at("README.md", 10, 1),
+      at("sources/老收音机.mp4", 900, 1, "video/mp4"),
+      at("work/timeline.json", 10, 100), at("work/out/老收音机_解说预览.mp4", 400, 110, "video/mp4"), at("work/out/老收音机_解说预览.srt", 5, 110), at("work/check.json", 10, 120),
+      at("work/timeline_v2.json", 10, 200), at("work/out/老收音机_解说预览_v2.mp4", 390, 210, "video/mp4"), at("work/out/老收音机_解说预览_v2.srt", 5, 210),
+      at("work/media/audio/original_asr.srt", 5, 5),
+      ...(over.check2 === null ? [] : [at("work/check_v2.json", 10, 220)]),
+      ...(over.prev === undefined ? [] : [at("work/out/prev_v2.mp4", 390, over.prev, "video/mp4")])
+    ];
+    const check = (film: string, timeline: string, size: number) => ({
+      media: `${root}/work/out/${film}`, timeline: `${root}/work/${timeline}`, ok: true,
+      checks: { container_valid: { status: "pass", detail: "mov", evidence: { size_bytes: size } } }, review_hints: []
+    });
+    const spoken = (text: string) => ({ schema_version: 3, sources: {}, video: [], audio: { narration: [{ id: "n1", at: 0, duration: 2, text }] }, subtitles: [{ start: 0, end: 2, text }] });
+    return { root, files, metadata: {
+      timelines: [{ path: `${root}/work/timeline.json`, value: spoken("旧的一句") }, { path: `${root}/work/timeline_v2.json`, value: spoken("新的一句") }],
+      qualityChecks: [
+        { path: `${root}/work/check.json`, value: check("老收音机_解说预览.mp4", "timeline.json", 400) },
+        ...(over.check2 === null ? [] : [{ path: `${root}/work/check_v2.json`, value: over.check2 ?? check("老收音机_解说预览_v2.mp4", "timeline_v2.json", 390) }])
+      ]
+    } };
+  };
+  const finalOf = (summary: ReturnType<typeof summarizeVideoProject>) => summary.previews.find((item) => item.role === "final")?.path.split("/").at(-1);
+
+  it("shows the revised film with the report, script and subtitles that belong to it", () => {
+    const { root, files, metadata } = revised();
+    for (const entry of files) expect(visibleVideoPath(entry.path), entry.path).toBe(true);
+    const summary = summarizeVideoProject(root, files, metadata);
+    expect(finalOf(summary)).toBe("老收音机_解说预览_v2.mp4");
+    expect(summary).toMatchObject({
+      stageLabel: "成片已就绪",
+      timelinePath: `${root}/work/timeline_v2.json`,
+      subtitle: { path: `${root}/work/out/老收音机_解说预览_v2.srt`, from: "file" },
+      qualityCheck: { path: `${root}/work/check_v2.json`, mediaRole: "final", stale: false }
+    });
+    expect(summary.narrative?.segments.map((segment) => segment.text)).toEqual(["新的一句"]);
+    expect(summary.artifacts.map((item) => item.label)).toEqual(expect.arrayContaining(["成片时间线", "成片时间线 v2", "成片体检 v2", "解说稿", "项目说明"]));
+  });
+
+  it("shows a film that was made after the last check, and says it is not checked yet", () => {
+    const { root, files, metadata } = revised({ check2: null });
+    const summary = summarizeVideoProject(root, files, metadata);
+    expect(finalOf(summary)).toBe("老收音机_解说预览_v2.mp4");
+    expect(summary.timelinePath).toBe(`${root}/work/timeline_v2.json`);
+    expect(summary).toMatchObject({ state: "waiting", stageLabel: "成片待体检", qualityCheck: { path: `${root}/work/check.json`, stale: true } });
+  });
+
+  it("never lets a backup or a copy win, however new it is", () => {
+    const backup = revised({ prev: 999 });
+    expect(finalOf(summarizeVideoProject(backup.root, backup.files, backup.metadata))).toBe("老收音机_解说预览_v2.mp4");
+    const copied = { ...backup.files.at(-1)!, path: `${backup.root}/work/out/zz_copy.mp4` };
+    const summary = summarizeVideoProject(backup.root, [...backup.files.slice(0, -1), copied], backup.metadata);
+    expect(finalOf(summary)).toBe("老收音机_解说预览_v2.mp4");
+    // The only film there is stays the film, whatever it is called.
+    const only = file("video-recaps/radio/work/out/old_radio.mp4", "media", "video/mp4");
+    expect(finalOf(summarizeVideoProject("video-recaps/radio", [only]))).toBe("old_radio.mp4");
+  });
+
+  it("goes by the reports and the numbers in the names when no file has a time", () => {
+    const { root, files, metadata } = revised({ prev: 999 });
+    const timeless = files.map((entry) => ({ ...entry, modified: undefined }));
+    expect(finalOf(summarizeVideoProject(root, timeless, metadata))).toBe("老收音机_解说预览_v2.mp4");
+    expect(finalOf(summarizeVideoProject(root, timeless))).toBe("老收音机_解说预览_v2.mp4");
+  });
+
+  it("calls a report old when the film was rendered again under the same name", () => {
+    const root = "video-recaps/again";
+    const film = { ...file(`${root}/work/out/final.mp4`, "media", "video/mp4"), bytes: 500, modified: 300 };
+    const checkFile = { ...file(`${root}/work/check.json`), modified: 200 };
+    const report = (evidence: object) => ({ qualityChecks: [{ path: checkFile.path, value: { media: "out/final.mp4", ok: true, checks: { container_valid: { status: "pass", evidence } } } }] });
+    expect(summarizeVideoProject(root, [film, checkFile], report({ size_bytes: 499 })).qualityCheck?.stale).toBe(true);
+    expect(summarizeVideoProject(root, [film, checkFile], report({})).qualityCheck?.stale).toBe(true);
+    // Copied to another machine, the film gets a new time but keeps its size.
+    expect(summarizeVideoProject(root, [film, checkFile], report({ size_bytes: 500 })).qualityCheck?.stale).toBe(false);
+  });
+
+  it("exports the film's subtitles, never the transcript of the original footage", () => {
+    const { root, files, metadata } = revised();
+    const withoutSrt = files.filter((entry) => !entry.path.endsWith("_v2.srt"));
+    expect(summarizeVideoProject(root, withoutSrt, metadata).subtitle).toMatchObject({ path: `${root}/work/timeline_v2.json`, from: "timeline" });
+    expect(summarizeVideoProject(root, withoutSrt, { qualityChecks: metadata.qualityChecks }).subtitle).toBeUndefined();
+  });
+
+  it("names the lines rewritten after the film, until it is made again", () => {
+    const { root, files, metadata } = revised();
+    const [first, second] = metadata.timelines;
+    const edited = { ...metadata, timelines: [first!, { ...second!, value: { ...second!.value, audio: { narration: [{ id: "n1", at: 0, duration: 2, text: "我改的一句" }] } } }] };
+    const saved = (modified: number) => files.map((entry) => entry.path.endsWith("/timeline_v2.json") ? { ...entry, modified } : entry);
+    expect(summarizeVideoProject(root, saved(300), edited).unvoiced).toEqual([0]);
+    expect(summarizeVideoProject(root, saved(200), edited).unvoiced).toBeUndefined();
+    expect(summarizeVideoProject(root, saved(300), metadata).unvoiced).toBeUndefined();
+  });
+
+  it("says in plain Chinese what a check found, and keeps the measurements aside", () => {
+    const root = "video-recaps/plain";
+    const summary = summarizeVideoProject(root, [file(`${root}/work/out/final.mp4`, "media", "video/mp4"), file(`${root}/work/check.json`)], {
+      qualityChecks: [{ path: `${root}/work/check.json`, value: { media: "out/final.mp4", ok: true, checks: {
+        container_valid: { status: "pass", detail: "mov,mp4,m4a, video+audio, 42B", evidence: { size_bytes: 42 } },
+        decode_integrity: { status: "pass", detail: "head+tail decoded with -xerror" },
+        geometry_and_cfr: { status: "pass", detail: "1280x720 yuv420p @ 25/1", evidence: { width: 1280, height: 720, fps: 25 } },
+        audio_health: { status: "warn", detail: "-14.1 LUFS, -3.0 dBTP (1 dead-air span(s) >= 3s)" }
+      }, review_hints: [
+        { check: "audio_health", code: "dead_air", spans_s: [3.02], detail: "1 dead-air span(s) >= 3s" },
+        { check: "visual_health", code: "luma_jump", at_s: 12.5, detail: "luma jump 40 -> 180" },
+        { check: "audio_health", code: "audio_qa_ready", detail: "已导出 16kHz 单声道听审音频" }
+      ] } }]
+    });
+    expect(summary.qualityCheck?.checks.map((item) => item.detail)).toEqual([
+      "文件完整，可以播放", "片头和片尾都能正常播放", "画面 1280×720，每秒 25 帧", "有几处声音需要听一下"
+    ]);
+    expect(summary.qualityCheck?.checks[1]?.technical).toBe("head+tail decoded with -xerror");
+    expect(summary.qualityCheck?.reviewHints).toEqual([
+      expect.objectContaining({ code: "dead_air", message: "有 1 处没有声音，长约 3 秒，报告没有写是第几秒", technical: "1 dead-air span(s) >= 3s" }),
+      expect.objectContaining({ code: "luma_jump", message: "12.5 秒 前后画面亮度突变", timestamp: 12.5 })
+    ]);
   });
 
   it("does not choose an ambiguous narration file for editing", () => {
