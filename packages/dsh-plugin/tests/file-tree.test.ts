@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildFileTree, displayFileName } from "../src/client/file-tree.js";
+import { adjacentStoryChapters } from "../src/client/file-activity.js";
+import { buildFileTree, displayFileName, type FileTreeNode } from "../src/client/file-tree.js";
 
 describe("file tree", () => {
   it("preserves arbitrarily deep project directories", () => {
@@ -56,6 +57,18 @@ describe("file tree", () => {
   it("lists 第一章 to 第十二章 in that order", () => {
     const chapters = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"].map((numeral) => `第${numeral}章.md`);
     expect(buildFileTree([...chapters].sort().map((name) => ({ path: `正文/${name}`, bytes: 1 })), "正文").map(({ name }) => name)).toEqual(chapters);
+  });
+
+  it("lists chapters and volumes in the order 上一章 / 下一章 walks them", () => {
+    const flat = (nodes: readonly FileTreeNode[]): string[] => nodes.flatMap((node) => node.kind === "file" ? [node.path] : flat(node.children));
+    for (const [book, group] of [["正文", "正文"], ["青云志/正文", "青云志"]] as const) {
+      const wanted = ["序章.md", "第一卷/楔子.md", "第一卷/第一章.md", "第二卷/第二章.md", "尾声.md"].map((name) => `${book}/${name}`);
+      const files = [...wanted].reverse().map((path) => ({ path, bytes: 1 }));
+      expect(flat(buildFileTree(files, group))).toEqual(wanted);
+      const walked = [wanted[0]!];
+      for (let next = adjacentStoryChapters(files, wanted[0]).next; next !== undefined; next = adjacentStoryChapters(files, next).next) walked.push(next);
+      expect(walked).toEqual(wanted);
+    }
   });
 
   it("keeps group-level files such as short-drama.json", () => {

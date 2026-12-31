@@ -1,4 +1,4 @@
-import { createPathOrder } from "../manuscript.js";
+import { createPathOrder, isChapterPath } from "../manuscript.js";
 import { SHORT_STORY_FILES } from "./file-activity.js";
 
 /** The folders a novelist works with, in creator order: what a chapter is written from comes before the chapters. */
@@ -50,6 +50,7 @@ function sortNodes<T extends { readonly name: string }>(nodes: readonly T[], kno
   return [...nodes].sort((left, right) => rank(left.name) - rank(right.name) || byName(left.name, right.name));
 }
 
+/** Folders before files, except among chapters: those are read in one order, 序章.md before 第一卷/ and 尾声.md after it. */
 function freezeDirectory(value: MutableDirectory, byName: NameOrder): FileTreeDirectory {
   const directories = sortNodes([...value.directories.values()].map((child) => freezeDirectory(child, byName)), STORY_FOLDER_ORDER, byName);
   const files = sortNodes(value.files, EPISODE_DOCUMENT_ORDER, byName);
@@ -58,7 +59,7 @@ function freezeDirectory(value: MutableDirectory, byName: NameOrder): FileTreeDi
     name: value.name,
     path: value.path,
     fileCount: files.length + directories.reduce((sum, child) => sum + child.fileCount, 0),
-    children: [...directories, ...files]
+    children: isChapterPath(`${value.path}/1.md`) ? sortNodes([...directories, ...files], [], byName) : [...directories, ...files]
   };
 }
 

@@ -588,6 +588,8 @@ describe("workspace route security, media, scanning, and preflight", () => {
     for (const name of ["第一章 雨.txt", "第二章 晴.txt", "第三章 雪.md"]) await writeFile(join(root, name), "雨");
     await mkdir(join(root, "第四章.txt"));
     expect(await list()).toMatchObject({ files: [], games: [], videos: [], looseChapters: 3 });
+    for (const name of ["楔子.txt", "番外 旧事.txt"]) await writeFile(join(root, name), "雨");
+    expect(await list()).toMatchObject({ files: [], looseChapters: 5 });
 
     await mkdir(join(root, "正文"));
     for (const numeral of ["一", "二", "三", "八", "十", "十二"]) await writeFile(join(root, "正文", `第${numeral}章.md`), "雨");
@@ -601,7 +603,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-route-words-"));
     tempDirs.push(root);
     for (const directory of ["正文/第一卷", "大纲", "青云志/正文"]) await mkdir(join(root, directory), { recursive: true });
-    await writeFile(join(root, "正文", "第一卷", "第一章.txt"), "雨，下了。");
+    await writeFile(join(root, "正文", "第一卷", "第一章.txt"), "第一章 雨夜\n\n雨，下了。");
     await writeFile(join(root, "正文", "第二章.md"), "# 第二章\n\n天亮！");
     await writeFile(join(root, "正文", "第三章.txt"), Buffer.from([0xd3, 0xea]));
     await writeFile(join(root, "大纲", "大纲.md"), "不算正文");

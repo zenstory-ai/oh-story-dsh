@@ -118,7 +118,7 @@ describe("Oh Story bundled skill provider", () => {
     expect(route?.content).toContain("never read the plugin's code to find out why a file is missing");
     expect(route?.content).toContain("第一章.txt 散放在根目录）时也走这里，不走 story-setup");
     expect(setup?.content).toContain("根目录散放着章节文件、还没有 正文/ 时，直接改用 story-import");
-    expect(route?.content).toContain("punctuation included, without front matter and the title line");
+    expect(route?.content).toContain("punctuation included, without front matter and the title line; in a .txt a first line such as 第一章 雨夜 is the title");
     expect(route?.content).toContain("只诊不改");
     expect(route?.content).toContain("默认改稿");
     expect(route?.content).not.toContain("灵感库");

@@ -72,7 +72,7 @@ export function useFileGroups({ files, workbench, activityPath, missingPaths }: 
       return idx < 0 ? order.length : idx;
     };
     return [...value.entries()].sort(([left], [right]) => (
-      groupRank(left) - groupRank(right) || left.localeCompare(right, "zh-Hans-CN")
+      groupRank(left) - groupRank(right) || inOrder(left, right)
     ));
   }, [activityPath, files, missingPaths, workbench]);
   const groupTrees = useMemo(() => new Map(groups.map(([directory, grouped]) => [directory, buildFileTree(grouped, directory)])), [groups]);

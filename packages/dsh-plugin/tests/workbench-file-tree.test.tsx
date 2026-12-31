@@ -88,6 +88,9 @@ describe("project tree rows", () => {
     const names = (host: HTMLElement): (string | null | undefined)[] => [...host.querySelectorAll("nav > details > summary")].map((row) => row.firstChild?.textContent);
     expect(names(tree([...chapters, ...["追踪/伏笔.md", "设定/人物.md", "拆文库/样书/报告.md", "大纲/大纲.md", "青云志/正文/第1章.md"].map(file)])))
       .toEqual(["大纲", "设定", "追踪", "正文", "青云志", "拆文库"]);
+    for (const volumes of [["第一卷", "第二卷", "第三卷", "第十卷"], ["第1卷", "第2卷", "第10卷"]]) {
+      expect(names(tree([...volumes].sort().map((volume) => file(`${volume}/正文/第一章.md`))))).toEqual(volumes);
+    }
     const files = ["正文.md", "设定.md", "外婆/正文.md"].map(file);
     expect(names(tree(files))).toEqual(["短篇", "外婆"]);
     const named = tree(files, { shortStoryTitle: "雨夜来信" });

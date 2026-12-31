@@ -15,7 +15,11 @@ export const CREATIVE_STARTERS: Readonly<Record<WorkbenchMode, string>> = {
 /** For a creator who comes with a manuscript; both sentences repeat what `story-import` answers to. */
 export const IMPORT_STARTER = "我想把我的书导进来接着写，稿子在：";
 
-/** The same with the chapter files already found in the workspace root, so there is nothing left to fill in. */
+/**
+ * The same with the chapter files already found in the workspace root, so there is nothing left to
+ * fill in. The count is what their names told, not the extent of the book, and where the prose goes is
+ * left to the Skill: `story-import` keeps a short story in one 正文.md and forbids it a 正文 folder.
+ */
 export function importChaptersStarter(count: number): string {
-  return `把我的书导进来：稿子是这个文件夹里的 ${String(count)} 个章节文件。请保留原文件，把正文原样收进「正文」文件夹，再整理设定和大纲。`;
+  return `把我的书导进来：稿子是这个文件夹里的章节文件（按文件名找到 ${String(count)} 个），序章、番外这些也一起收。请保留原文件，把正文原样收进工作台的目录里，再整理设定和大纲。`;
 }

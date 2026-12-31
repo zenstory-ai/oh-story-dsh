@@ -1331,7 +1331,7 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 .oh-story-workspace-brand .oh-story-mode-tabs { margin: 0; padding: 0; }
 .oh-story-workspace-meta { display: flex; min-width: 0; flex: 1; align-items: center; overflow: hidden; }
 /* One line high: a count that does not fit wraps out of sight instead of being cut in half. */
-.oh-story-workspace-words { display: flex; height: 18px; min-width: 0; flex-wrap: wrap; gap: 0 12px; overflow: hidden; color: var(--os-muted); font: 12px/18px var(--os-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oh-story-workspace-words { display: flex; height: 24px; min-width: 0; flex-wrap: wrap; align-content: flex-start; gap: 0 12px; overflow: hidden; border: 0; border-radius: var(--dsw-radius-sm); padding: 0 6px; color: var(--os-muted); background: transparent; cursor: pointer; font: 12px/24px var(--os-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .oh-story-workspace-actions { display: flex; flex: none; margin-left: auto; align-items: center; gap: 4px; }
 .oh-story-workspace-actions button { display: inline-flex; height: 28px; min-height: 28px; box-sizing: border-box; align-items: center; justify-content: center; gap: 5px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm); padding: 0 10px; color: var(--os-fg2); background: transparent; cursor: pointer; font: 500 13px/1 var(--os-font); white-space: nowrap; transition: background-color .12s ease, color .12s ease; }
 .oh-story-workspace-actions button:hover { color: var(--os-fg); background: var(--os-hover); }
@@ -1360,6 +1360,7 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 .oh-drama-chat-toggle[aria-expanded="true"],
 .oh-game-chat-toggle[aria-expanded="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-button-ghost-active-fill); }
 .oh-story-workspace-toolbar button:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+.oh-story-workspace-toolbar .oh-story-workspace-words:focus-visible { outline-offset: -2px; }
 
 [data-oh-story-layout="medium"] .oh-story-file-folder > summary { padding-left: min(calc(7px + var(--oh-story-indent, 0px)), 35px); }
 [data-oh-story-layout="medium"] .oh-story-tree nav button { padding-left: min(calc(14px + var(--oh-story-indent, 0px)), 42px); }

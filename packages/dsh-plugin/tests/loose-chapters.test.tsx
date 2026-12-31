@@ -61,7 +61,7 @@ describe("the length of a novel", () => {
 
   it("counts a .txt chapter like any other, shows it as paragraphs, and adds the whole book", async () => {
     const shown = await open({ files, bookWords: { chapters: 2, words: 12_345, unread: 0 } });
-    expect(shown.find(".oh-story-workspace-words").textContent).toBe("15 字全书 12,345 字");
+    expect(shown.find(".oh-story-workspace-words").textContent).toBe("12 字全书 12,345 字");
     expect(shown.memory().selected).toBe("正文/第一章.txt");
     expect([...document.querySelectorAll(".oh-story-markdown > p")].map((line) => line.textContent)).toEqual(["第一章", "雨下了一夜。", "*她没有伞*"]);
     expect(shown.find(".oh-story-chapter-nav").textContent).toContain("第 1 / 2 章");
@@ -73,6 +73,39 @@ describe("the length of a novel", () => {
 
   it("leaves the book out when the Host cannot count it", async () => {
     const shown = await open({ files });
-    expect(shown.find(".oh-story-workspace-words").textContent).toBe("15 字");
+    expect(shown.find(".oh-story-workspace-words").textContent).toBe("12 字");
+  });
+
+  it("says beside the total which chapters are missing from it, and shows no total of nothing", async () => {
+    const shown = await open({ files, bookWords: { chapters: 3, words: 1_200, unread: 2 } });
+    expect(shown.find(".oh-story-workspace-words").textContent).toBe("12 字全书 1,200 字（2 章未计入）");
+    await shown.close();
+    page = undefined;
+    const none = await open({ files, unreadable: new Set(["正文/第一章.txt", "正文/第二章.md"]), bookWords: { chapters: 2, words: 0, unread: 2 } });
+    expect(none.visibleText()).toContain("这个文件暂时打不开");
+    expect(document.querySelector(".oh-story-workspace-words")).toBeNull();
+  });
+
+  it("explains the count to the keyboard and to a tap as well", async () => {
+    const shown = await open({ files });
+    const words = shown.find("button.oh-story-workspace-words");
+    const bubble = (): string | undefined => document.querySelector('[role="tooltip"]')?.textContent;
+    const press = async (target: Element): Promise<void> => {
+      target.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      if (target instanceof HTMLElement) target.click();
+      await shown.settle();
+    };
+    await press(words);
+    expect(bubble()).toBe("字数含标点，不含空格、换行和标题行");
+    expect(words.getAttribute("aria-describedby")).toBe(document.querySelector('[role="tooltip"]')?.id);
+    await press(words);
+    expect(bubble()).toBeUndefined();
+    await press(words);
+    await press(document.body);
+    expect(bubble()).toBeUndefined();
+    vi.spyOn(words, "matches").mockReturnValue(true);
+    words.focus();
+    await shown.settle();
+    expect(bubble()).toBe("字数含标点，不含空格、换行和标题行");
   });
 });

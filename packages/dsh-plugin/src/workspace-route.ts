@@ -31,7 +31,7 @@ import {
 } from "./creative-paths.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
 import { replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
-import { countWords, createPathOrder, isChapterPath, isLooseChapterName, storyTitle } from "./manuscript.js";
+import { countLooseChapters, countWords, createPathOrder, isChapterPath, storyTitle } from "./manuscript.js";
 import { isChildSessionHeader } from "./session-origin.js";
 import { DRAMA_PYTHON, hostCommandLookup, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandLookup, type CommandProbe, type PythonProbe } from "./host-python.js";
 import {
@@ -966,7 +966,7 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
     }
   }
 
-  const looseChapters = rootEntries.filter((entry) => entry.type === "file" && isLooseChapterName(entry.name)).length;
+  const looseChapters = countLooseChapters(rootEntries.flatMap((entry) => entry.type === "file" ? [entry.name] : []));
   const inOrder = createPathOrder();
 
   for (const book of [...bookRoots].sort(inOrder)) {
@@ -1026,7 +1026,7 @@ function createBookCounter(): (realm: WorkspaceRealm, book: string, options: Wor
         }
         // One chapter that is too large, not UTF-8 or just being written must not hide the rest.
         const content = await workspaceText(realm, path, maxBytes, signal).catch(() => undefined);
-        if (content !== undefined) now.set(path, { version, words: countWords(content) });
+        if (content !== undefined) now.set(path, { version, words: countWords(content, path) });
       }));
       signal?.throwIfAborted();
     }

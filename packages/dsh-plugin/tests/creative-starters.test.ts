@@ -50,7 +50,9 @@ describe("starter sentences", () => {
       expect(sentence).not.toMatch(/\//u);
       expect(sentence).toContain("把我的书导进来");
     }
-    expect(importChaptersStarter(3)).toContain("3 个章节文件");
+    // The count must not limit the import, and `story-import` forbids a short story a 正文 folder.
+    expect(importChaptersStarter(3)).toMatch(/找到 3 个.*序章、番外.*一起收/u);
+    expect(importChaptersStarter(3)).not.toContain("「正文」");
     expect(catalog.get("story-import")).toContain("把我的书导进来");
   });
 });

@@ -401,7 +401,7 @@ export function CreativeWorkbench({
     </WorkbenchErrorBoundary>}
     {workbench !== "game" && workbench !== "video" && <>
       {workbench === "drama" && <DramaToolbar {...toolbar} panes={panes} episodes={episode.dramaEpisodes} episode={episode.episodeDirectory} onEpisode={selectDramaEpisode} hasFiles={hasFiles || opening} panelId={panelId} onPane={selectDramaPane} />}
-      {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles || opening} manuscript={(format.markdown || format.text) && editorReady ? buffer.content : undefined} bookWords={bookWords} />}
+      {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles || opening} manuscript={(format.markdown || format.text) && editorReady ? buffer.content : undefined} manuscriptPath={selected} bookWords={bookWords} />}
       {opening && !hasFiles ? <TreeOpening /> : <WorkbenchFileTree
         key={workbench}
         sessionId={sessionId}

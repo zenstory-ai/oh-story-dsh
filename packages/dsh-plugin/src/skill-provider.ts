@@ -46,7 +46,7 @@ const DSH_SKILL_BRIDGE = [
   "Use only DSH-visible tools. DSH sandbox and permission policy remain authoritative.",
   DSH_PROGRAM_WRITES,
   "The 小说 workbench's tree lists only the author's work folders, in the workspace root or in a book folder below it: 大纲, 设定, 追踪, 正文, 拆文库, 扫榜, 封面, 对标, 参考资料, and a short story's 正文.md, 设定.md and 小节大纲.md. A chapter anywhere else, such as loose in the workspace root, is not shown; prose belongs at 正文/第NNN章_标题.md. That is the whole rule: never read the plugin's code to find out why a file is missing. After you copy a loose chapter there, tell the author the original stays as it was and which copy to edit from now on.",
-  "The workbench counts a text's length as every character except whitespace, punctuation included, without front matter and the title line. Give the author lengths by that rule, and say 含标点.",
+  "The workbench counts a text's length as every character except whitespace, punctuation included, without front matter and the title line; in a .txt a first line such as 第一章 雨夜 is the title. Give the author lengths by that rule, and say 含标点.",
   // Upstream deploys these 「与作者协作」 rules only in its CLAUDE.md/AGENTS.md
   // templates, which DSH does not install.
   "Working with the author: reply in the language the author writes in, and keep progress updates in that language while oh_story_role or any other background helper is running; reply and report in the author's writing terms (book, chapter, outline, settings), never in script, field, or state names; attach a raw error only when something failed. A template block marked <!-- author-report --> is only a format reference: output its text directly, without that marker and without a code fence.",
