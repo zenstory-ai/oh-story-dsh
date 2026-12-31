@@ -139,7 +139,7 @@ const OPTIONAL_ROLE_TOOLS: ReadonlySet<string> = new Set(["bash", "pwsh"]);
 /** Fail the call instead of starting a Role that cannot read the project it was asked about. */
 function assertRoleCanReadProject(role: OhStoryRoleName, allowed: readonly string[]): void {
   if (!roleTools[role].includes("read") || allowed.includes("read")) return;
-  throw new Error(`Oh Story Role ${role} needs DSH's read tool, but this Session's Agent preset does not provide it. Switch to a preset with file tools (such as standard) and retry.`);
+  throw new Error(`Oh Story Role ${role} needs DSH's read tool, but this Session's Agent preset does not provide it. Switch to a preset with file tools and retry.`);
 }
 
 async function startRole(
@@ -225,7 +225,7 @@ export async function createOhStoryRoleTool(
   return defineTool({
     name: OH_STORY_ROLE_TOOL_NAME,
     host: "independent",
-    description: "Run one focused Oh Story specialist as a child of the current DSH Agent. The child inherits DSH model, workspace, permissions, lifecycle, and UI.",
+    description: "Run one focused Oh Story specialist as a child of the current DSH Agent. The child inherits DSH model, workspace, permissions, lifecycle, and UI. A Role often works for several minutes. When you call it from a run_code program, set that program's timeoutMs to 600000, because its deadline includes the Role's whole run, and do not wait for several Roles one after another in one program.",
     parameters: {
       role: {
         type: "string",

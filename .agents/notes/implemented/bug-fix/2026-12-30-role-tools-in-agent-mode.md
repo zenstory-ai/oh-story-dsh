@@ -28,7 +28,7 @@ Status: implemented
 ## Consequences
 
 - 两种会话模式都能派出 Role、读取内置参考资料。
-- Agent Mode 里正在写的章节仍不会实时显示：文件内容在 `run_code` 的程序文本里，`file-activity.ts` 不解析它，要等写入完成。支持 `0.4.1` 前需要决定是否解析。
+- Agent Mode 里正在写的章节仍不会实时显示：文件内容在 `run_code` 的程序文本里，`file-activity.ts` 不解析它，要等写入完成。后由 [Agent Mode 的实时预览与 DSH 0.4.1-alpha.1](../process/2026-12-30-agent-mode-preview-and-dsh-0.4.1-alpha.1.md) 解决。
 
 ## Verification
 

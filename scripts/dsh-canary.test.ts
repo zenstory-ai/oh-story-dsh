@@ -10,14 +10,13 @@ const root = resolve(import.meta.dirname, "..");
 test("canary picks undeclared dist-tags newer than the line they would follow", async () => {
   const hosts = await loadHosts(root);
   const declared = Object.fromEntries(hosts.lines.map((line) => [line.id, line.version]));
-  // Today's tags: everything is declared or behind its declared minor.
-  const next = declared.next ?? declared.default!;
-  assert.deepEqual(canaryVersions(hosts, { latest: declared.default!, next, alpha: "0.3.0-alpha.1" }), []);
-  const [major, minor] = next.split(".");
+  // Today's tags: everything is declared or behind its declared line.
+  assert.deepEqual(canaryVersions(hosts, { ...declared, old: "0.3.0-alpha.1" }), []);
+  // Every declared range admits later prereleases of its own series, so each needs a run, whatever other lines exist.
+  const newer = hosts.lines.map((line) => `${line.version.split("-", 1)[0]!}-rc.99`);
   const newestMinor = Math.max(...hosts.lines.map((line) => Number(line.version.split(".")[1])));
-  const newerSameMinor = `${major!}.${minor!}.0-rc.99`;
-  const newerMinor = `${major!}.${String(newestMinor + 1)}.0-alpha.1`;
-  assert.deepEqual(canaryVersions(hosts, { next: newerSameMinor, alpha: newerMinor, latest: declared.default!, beta: "not-a-version" }), [newerSameMinor, newerMinor]);
+  const newerMinor = `0.${String(newestMinor + 1)}.0-alpha.1`;
+  assert.deepEqual(canaryVersions(hosts, { ...newer, next: newerMinor, latest: declared.default!, beta: "not-a-version" }), [...newer, newerMinor]);
   assert.deepEqual(canaryVersions(hosts, { old: "0.1.0" }), []);
 });
 

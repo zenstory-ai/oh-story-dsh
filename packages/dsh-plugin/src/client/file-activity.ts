@@ -18,6 +18,7 @@ import {
   SHORT_STORY_FILE_SET,
   VIDEO_DIRECTORY
 } from "../creative-paths.js";
+import { programFileCalls } from "./program-calls.js";
 
 export type MutationToolName = "write" | "edit" | "str_replace_editor";
 
@@ -271,6 +272,42 @@ export function sameUndispatchedCalls(left: readonly UndispatchedCall[], right: 
   ));
 }
 
+/** The program text of a `run_code` call, however much of it has streamed. */
+function programSource(call: RunningToolCall): string | undefined {
+  return call.phase === "start" ? jsonStringPrefix(call.argsRaw, "code")?.value : call.args?.text("code");
+}
+
+/** Nested calls that finish at once: a program that only looked around is still about to write. */
+const QUICK_CALLS: ReadonlySet<string> = new Set(["read", "glob", "grep", "oh_story_bundled_reference"]);
+
+/**
+ * File mutations of an Agent Mode program, in source order. While the program streams and until it
+ * makes its first lasting call, these are the ones written out in its text; from then on only the
+ * calls DSH has dispatched, so the workbench never waits on a write that comes after a long Role
+ * run. A dispatched call keeps the id its text had, so an edit is previewed over the text it
+ * started from. `dispatched` collects the nested calls accounted for here.
+ */
+function programMutations(callId: string, source: string, subCalls: readonly ToolCallBlock[], dispatched: Set<string>): FileMutationActivity[] {
+  const nested = subCalls.map((block) => ({ block, call: "kind" in block ? block.call : block.phase === "start" ? block : null }));
+  const pending = nested.every(({ call }) => call !== null && QUICK_CALLS.has(call.name));
+  const paths = new Set<string>();
+  return programFileCalls(source).flatMap(({ name, args }, index) => {
+    const id = `${callId}:program:${index}`;
+    const planned = mutationFromArgs(name, id, JSON.stringify(args), "streaming", false);
+    if (planned?.path === undefined) return [];
+    const { path } = planned;
+    const actual = nested.find(({ block, call }) => call?.name === name && !dispatched.has(block.callId) && mutationFromArgs(name, id, call.argsRaw, "running")?.path === path);
+    if (actual !== undefined) {
+      dispatched.add(actual.block.callId);
+      return "kind" in actual.block ? [] : [mutationFromArgs(name, id, actual.call!.argsRaw, "running")!];
+    }
+    // A later edit of the same file starts from text that does not exist yet.
+    const readable = planned.newText !== undefined && (planned.operation === "replace-file" || !paths.has(path) && (planned.operation !== "replace-text" || planned.oldText !== undefined));
+    paths.add(path);
+    return pending && readable ? [planned] : [];
+  });
+}
+
 /** Return every active file mutation in official DSH dispatch order, including nested Code Mode calls. */
 export function fileMutations(
   runningCalls: readonly RunningToolCall[],
@@ -278,7 +315,19 @@ export function fileMutations(
   undispatched: readonly UndispatchedCall[] = []
 ): FileMutationActivity[] {
   const values: FileMutationActivity[] = [];
+  const programs = new Set<string>();
+  const dispatched = new Set<string>();
+  const addProgram = (callId: string, source: string | undefined, subCalls: readonly ToolCallBlock[] = []): void => {
+    if (source === undefined || source === "" || programs.has(callId)) return;
+    programs.add(callId);
+    values.push(...programMutations(callId, source, subCalls, dispatched));
+  };
   visitRunning(runningCalls, (call) => {
+    if (dispatched.has(call.callId)) return;
+    if (call.name === "run_code") {
+      addProgram(call.callId, programSource(call), call.subCalls);
+      return;
+    }
     if (call.phase === "start") {
       const mutation = mutationFromArgs(call.name, call.callId, call.argsRaw, "running");
       if (mutation !== undefined) values.push(mutation);
@@ -298,12 +347,14 @@ export function fileMutations(
     if (mutation !== undefined) values.push(mutation);
   });
   for (const call of undispatched) {
+    if (call.name === "run_code") { addProgram(call.callId, jsonStringPrefix(call.argsRaw, "code")?.value); continue; }
     if (values.some((candidate) => candidate.callId === call.callId)) continue;
     const mutation = mutationFromArgs(call.name, call.callId, call.argsRaw, "running");
     if (mutation !== undefined) values.push(mutation);
   }
   for (const block of partial?.blocks ?? []) {
     if (block.kind !== "tool-call") continue;
+    if (block.name === "run_code") { addProgram(block.callId, jsonStringPrefix(block.argsRaw, "code")?.value); continue; }
     const value = mutationFromArgs(block.name, block.callId, block.argsRaw, "streaming");
     if (value !== undefined && !values.some((candidate) => candidate.callId === value.callId)) values.push(value);
   }

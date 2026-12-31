@@ -9,6 +9,15 @@
       "npmTag": "latest",
       "script": "test:dsh",
       "ciLabel": "current"
+    },
+    {
+      "id": "alpha",
+      "version": "0.4.1-alpha.1",
+      "range": ">=0.4.1-alpha.1 <0.4.2-0",
+      "node": "^24.22.3 || >=26.13.1",
+      "npmTag": "alpha",
+      "script": "test:dsh:alpha",
+      "ciLabel": "0.4.1-alpha.1"
     }
   ],
   "legacyPlugin": "0.2.1",
@@ -30,7 +39,7 @@
       "@deepseek-ai/dsh-tools"
     ],
     "pinned": {
-      "@deepseek-ai/schemastery": "^3.21.0"
+      "@deepseek-ai/schemastery": "^3.21.0 || ^3.21.1-alpha.1"
     }
   }
 }

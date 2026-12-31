@@ -10,6 +10,7 @@ import {
   CHAT_FLOW_KEY,
   CHAT_RUNNING,
   OWNED,
+  PROGRAM_CALL,
   STEP_PROCESS,
   STEP_PROCESS_CONTENT,
   owned
@@ -170,7 +171,9 @@ export async function expandTurnProcesses(page: Page): Promise<void> {
   // wrapper that is hidden while the group is not grouped.
   const collapsed = page.locator([
     'button[data-turn-process][aria-expanded="false"]',
-    `${STEP_PROCESS} > div:not([hidden]) > button[aria-controls][aria-expanded="false"]`
+    `${STEP_PROCESS} > div:not([hidden]) > button[aria-controls][aria-expanded="false"]`,
+    // Agent Mode keeps the file rows inside the program's own row.
+    `${PROGRAM_CALL}:not(:has([aria-expanded="true"])) [aria-expanded="false"]`
   ].join(", "));
   // Each click re-renders the flow, so re-resolve the first collapsed toggle every round.
   for (let round = 0; round < 32 && await collapsed.count() > 0; round += 1) {

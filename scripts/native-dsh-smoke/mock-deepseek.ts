@@ -120,6 +120,14 @@ export function directToolCall(id: string, name: string, args: unknown): Message
   return messagesStream({ type: "tool_use", id, name, input: {} }, chunks.map((json) => ({ type: "input_json_delta", partial_json: json })), "tool_use");
 }
 
+/** An Agent Mode program making one call, with file contents the way DSH's prompt asks for them: an array of lines, joined. */
+function toolProgram(name: string, args: unknown): string {
+  const fields = Object.entries(args as Readonly<Record<string, unknown>>).map(([key, value]) => `  ${key}: ${key === "content" && typeof value === "string"
+    ? `[\n${value.split("\n").map((line) => `    ${JSON.stringify(line)}`).join(",\n")}\n  ].join("\\n")`
+    : JSON.stringify(value)}`);
+  return `inspect(await tools.${name}({\n${fields.join(",\n")}\n}))`;
+}
+
 function wireBlocks(message: WireMessage): readonly { readonly type?: string }[] {
   return Array.isArray(message.content) ? message.content as readonly { readonly type?: string }[] : [];
 }
@@ -208,7 +216,7 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
       const ptc = direct.includes("run_code") && !direct.includes("write");
       const offeredTools = ptc ? [...serialized.matchAll(/Available `run_code` tool `([^`]+)`/gu)].map((match) => match[1]!) : direct;
       const messagesToolCall = (id: string, name: string, args: unknown): MessagesEvent[] => ptc
-        ? directToolCall(id, "run_code", { code: `inspect(await tools.${name}(${JSON.stringify(args)}))`, description: name })
+        ? directToolCall(id, "run_code", { code: toolProgram(name, args), description: name })
         : directToolCall(id, name, args);
       const messages = (payload as { readonly messages?: readonly WireMessage[] }).messages ?? [];
       const lastUserIndex = messages.findLastIndex((message) => message.role === "user" && !isToolResult(message));

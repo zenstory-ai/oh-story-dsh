@@ -69,6 +69,8 @@ export const MODULE_STYLE_PATH_ATTRIBUTE = "data-path";
 export const CHAT_FLOW_KEY = "[data-chat-flow-key]";
 export const CHAT_RUNNING = "[data-chat-running]";
 export const STEP_PROCESS = "[data-step-process]";
+/** An Agent Mode program's row, which folds the rows of the calls it made. */
+export const PROGRAM_CALL = "[data-program-call]";
 export const ONBOARDING_OVERLAY = "[class*=\"onboardingOverlay\"]";
 /** The docked Session panel's probe while it asks the Conversation body for an end reserve (0.2.3-alpha.4+). */
 export const SESSION_PANEL_RESERVE_PROBE = "[data-session-panel-reserve]";
@@ -89,6 +91,7 @@ export const DSH_DOM_CONTRACT: readonly DshDomHook[] = [
   { literal: CHAT_FLOW_KEY, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx:167", documented: false } },
   { literal: CHAT_RUNNING, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/RunningStatus.tsx:37", documented: false } },
   { literal: STEP_PROCESS, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:198", documented: false } },
+  { literal: PROGRAM_CALL, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-tool/src/client/tool/components/ProgramCallRow.tsx:99", documented: false } },
   { literal: SESSION_PANEL_RESERVE_PROBE, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-session-panel/src/client/SessionPanel.tsx:289", documented: false } },
   { literal: ONBOARDING_OVERLAY, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-settings-account/src/client/OnboardingSurface.tsx:37", documented: false } }
 ];
