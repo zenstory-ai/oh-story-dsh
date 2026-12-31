@@ -20,6 +20,8 @@ function PreviewProbe({ href, onResult }: { readonly href: string; readonly onRe
     void fetch(href, { signal: controller.signal })
       .then((response) => {
         if (controller.signal.aborted) return;
+        // Only the headers count; a body left unread would hold its connection to DSH.
+        void response.body?.cancel();
         const type = response.headers.get("content-type") ?? "";
         resultRef.current(href, response.ok && type.includes("text/html") ? "ok" : "failed");
       })
