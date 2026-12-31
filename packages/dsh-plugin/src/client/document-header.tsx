@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ConflictNotice } from "./conflict-notice.js";
 import { copyText } from "./copy-text.js";
 import type { DocumentFormat } from "./document-content.js";
@@ -8,6 +8,7 @@ import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js
 import { useI18n } from "./i18n.js";
 import { plainManuscript } from "./plain-text.js";
 import { SaveButton } from "./save-button.js";
+import { keepWrittenLine } from "./text-height.js";
 import { CheckIcon, CopyIcon, InfoIcon } from "./workbench-icons.js";
 import type { WorkbenchMemory } from "./workbench-memory.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
@@ -107,9 +108,19 @@ export function DocumentNotices({ selected, buffer, onResolveConflict, onUndoCon
   readonly onUndoConflict: () => void;
 }) {
   const { text } = useI18n();
+  const notices = useRef<HTMLDivElement>(null);
+  const asking = buffer?.conflict?.theirs !== undefined;
+  const error = buffer?.error;
+  useLayoutEffect(() => {
+    // The notices take their room from the text box under them.
+    const box = document.activeElement;
+    if (!(box instanceof HTMLTextAreaElement) || notices.current?.parentElement?.contains(box) !== true) return;
+    const room = notices.current.getBoundingClientRect().height;
+    if (room > 0) keepWrittenLine(box, room);
+  }, [asking, error]);
   if (selected === undefined || buffer === undefined) return null;
-  return <>
+  return <div ref={notices} className="oh-document-notices">
     <ConflictNotice key={selected} title={documentTitle(selected)} buffer={buffer} onResolve={onResolveConflict} onUndo={onUndoConflict} />
     {buffer.error !== undefined && <div className="oh-story-error" role="alert" title={buffer.errorDetail === undefined ? undefined : text(buffer.errorDetail)}>{text(buffer.error)}</div>}
-  </>;
+  </div>;
 }

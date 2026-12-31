@@ -118,10 +118,14 @@ describe("an episode document that the Agent adds while the production view is o
     const header = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () => { header.render(page.headerButton()); await vi.advanceTimersByTimeAsync(0); });
     const box = await typeKey();
+    // A narrow workbench that shows the conversation leads back to the form.
+    await page.click(".oh-game-mobile-switcher button", "对话");
+    expect(page.memory().dramaCompactPane).toBe("chat");
     const seen: Element[] = [];
     Element.prototype.scrollIntoView = function (this: Element) { seen.push(this); };
     await page.click(".oh-workbench-header-toggle");
     expect(box.isConnected).toBe(true);
+    expect(page.memory().dramaCompactPane).toBe("studio");
     expect(seen).toContain(page.find('.oh-media-editor [role="alert"]'));
     await page.click(".oh-media-editor button", "取消");
     await page.click(".oh-workbench-header-toggle");

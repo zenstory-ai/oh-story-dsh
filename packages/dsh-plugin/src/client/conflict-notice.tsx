@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { diffParagraphs } from "./document-conflict.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { useI18n } from "./i18n.js";
-import { textHeight } from "./text-height.js";
+import { keepWrittenLine } from "./text-height.js";
 
 /** What needs the creator's answer in a game or video document. It stays over the end of the scrolling page. */
 export function StudioNotices(props: Parameters<typeof ConflictNotice>[0]) {
@@ -17,16 +17,10 @@ export function StudioNotices(props: Parameters<typeof ConflictNotice>[0]) {
     if (notices.current === null || page == null || !(box instanceof HTMLTextAreaElement) || !page.contains(box)) return;
     const { top, bottom, height } = notices.current.getBoundingClientRect();
     if (height === 0) return;
-    const down = textHeight(box, box.selectionEnd);
-    const below = down - box.scrollTop - box.clientHeight;
-    const margin = Number.parseFloat(getComputedStyle(box).paddingBottom) || 0;
-    // Further down than the room the box gave up: the creator had scrolled away from the line. A new last line
-    // may have stood a little below the edge already.
-    const line = Number.parseFloat(getComputedStyle(box).lineHeight) || 0;
-    if (below > margin && below <= margin + height + line) box.scrollTop += below;
+    const down = keepWrittenLine(box, height);
     const edges = box.getBoundingClientRect();
-    const end = Math.min(edges.bottom, edges.top + down - box.scrollTop);
-    if (end > top && edges.top < bottom) page.scrollTop += end - top + 16;
+    const line = Math.min(edges.bottom, edges.top + down - box.scrollTop);
+    if (line > top && edges.top < bottom) page.scrollTop += line - top + 16;
   }, [asking, error]);
   return <div ref={notices} className="oh-game-document-notices">
     {error !== undefined && <div className="oh-story-error" role="alert">{text(error)}</div>}

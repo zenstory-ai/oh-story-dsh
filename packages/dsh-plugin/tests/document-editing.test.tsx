@@ -102,6 +102,24 @@ describe("a document changed under an unsaved draft", () => {
     expect(buffersRef.current[path]).toMatchObject({ content: "AI 又写了一版", source: "agent", settled: { draft } });
   });
 
+  it("shows the line being written again when the question takes its room", () => {
+    const page = (buffer: GameDocumentBuffer) => <section>
+      <DocumentNotices selected={path} buffer={buffer} onResolveConflict={vi.fn()} onUndoConflict={vi.fn()} />
+      <textarea defaultValue={draft} style={{ lineHeight: "20px" }} />
+    </section>;
+    const host = render(page({ ...asked, conflict: undefined }));
+    const box = host.querySelector("textarea")!;
+    box.focus();
+    box.scrollTop = 100;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ height: 48 } as DOMRect);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(740);
+    vi.spyOn(box, "clientHeight", "get").mockReturnValue(600);
+    act(() => { roots.at(-1)!.render(page(asked)); });
+    expect(box.scrollTop).toBe(140);
+    expect(document.activeElement).toBe(box);
+    vi.restoreAllMocks();
+  });
+
   it("only says the Agent is writing while there is no second version yet", () => {
     const host = render(<DocumentNotices selected={path} buffer={{ ...asked, conflict: {} }} onResolveConflict={vi.fn()} onUndoConflict={vi.fn()} />);
     expect(host.textContent).toBe("AI 正在改「第1章 军宣新星」，你没保存的改动不会被覆盖。");
