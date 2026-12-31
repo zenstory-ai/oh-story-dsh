@@ -42,6 +42,7 @@ describe("reading order of workspace paths", () => {
 
   it("starts with 序章 and 楔子, and leaves a numeral inside a title alone", () => {
     expect(sorted(["第一章.md", "番外.md", "楔子.md"])).toEqual(["楔子.md", "第一章.md", "番外.md"]);
+    expect(sorted(["大结局.md", "番外.md", "第120章.md", "第001章.md", "结局.md", "大结局之前.md"])).toEqual(["大结局之前.md", "第001章.md", "第120章.md", "番外.md", "大结局.md", "结局.md"]);
     expect(sorted(["第2章_三.md", "第2章_二.md", "序幕拉开.md", "第1章.md"])).toEqual(["第1章.md", "第2章_二.md", "第2章_三.md", "序幕拉开.md"]);
   });
 });

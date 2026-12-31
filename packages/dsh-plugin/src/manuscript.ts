@@ -34,11 +34,15 @@ const PART_RANK: Readonly<Record<string, string>> = { 上: "1", 中: "2", 下: "
 const FRONT_MATTER_NAME = "(?:序[章幕言]?|楔子|引子|前言)(?!\\p{Script=Han})";
 const FRONT_MATTER = new RegExp(`^${FRONT_MATTER_NAME}`, "u");
 
-interface NameKey { readonly front: boolean; readonly text: string }
+const ENDING_NAME = "(?:尾声|后记|终章|大?结局)(?!\\p{Script=Han})";
+const ENDING = new RegExp(`^${ENDING_NAME}`, "u");
+
+/** `place` is 0 before the chapters, 1 among them and 2 after them. */
+interface NameKey { readonly place: number; readonly text: string }
 
 function nameKey(name: string): NameKey {
   return {
-    front: FRONT_MATTER.test(name),
+    place: FRONT_MATTER.test(name) ? 0 : ENDING.test(name) ? 2 : 1,
     text: name
       .replace(/[０-９]/gu, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xFEE0))
       .replace(NUMBERED, (numeral) => String(chineseNumber(numeral)))
@@ -49,7 +53,7 @@ function nameKey(name: string): NameKey {
 /**
  * The one reading order of workspace paths: folder by folder, numbers by value whether written
  * 第2章 or 第二章 (the collator sorts Chinese numerals, and 上中下, by pinyin), with 序章 and 楔子
- * first. Each order remembers the names it has read, so make one per list instead of one per comparison.
+ * first and 尾声 and 大结局 last. Each order remembers the names it has read, so make one per list instead of one per comparison.
  */
 export function createPathOrder(): (left: string, right: string) => number {
   const collator = new Intl.Collator("zh-Hans-CN", { numeric: true });
@@ -69,7 +73,7 @@ export function createPathOrder(): (left: string, right: string) => number {
       if (leftNames[index] === rightNames[index]) continue;
       const leftKey = keyOf(leftNames[index]!);
       const rightKey = keyOf(rightNames[index]!);
-      const difference = Number(rightKey.front) - Number(leftKey.front)
+      const difference = leftKey.place - rightKey.place
         || collator.compare(leftKey.text, rightKey.text)
         || collator.compare(leftNames[index]!, rightNames[index]!);
       if (difference !== 0) return difference;
@@ -79,7 +83,7 @@ export function createPathOrder(): (left: string, right: string) => number {
 }
 
 /** A first line that is the chapter's title in a file without markup. A sentence that only begins like one ends in a full stop. */
-const PLAIN_TITLE = new RegExp(`^[ \\t\u3000]*(?:第[ \\t]*[0-9０-９${NUMERAL}]+[ \\t]*(?:章|[回节卷话](?!\\p{Script=Han}))|Chapter[ \\t]*\\d+|(?:${FRONT_MATTER_NAME}|(?:番外|尾声|后记|终章)(?!\\p{Script=Han})))[^\\n]{0,40}(?<![。，])(?=\\n|$)`, "iu");
+const PLAIN_TITLE = new RegExp(`^[ \\t\u3000]*(?:第[ \\t]*[0-9０-９${NUMERAL}]+[ \\t]*(?:章|[回节卷话](?!\\p{Script=Han}))|Chapter[ \\t]*\\d+|(?:${FRONT_MATTER_NAME}|${ENDING_NAME}|番外(?!\\p{Script=Han})))[^\\n]{0,40}(?<![。，])(?=\\n|$)`, "iu");
 
 /**
  * The length of a text as the workbench shows it: every character but whitespace, punctuation
@@ -119,7 +123,7 @@ export function isManuscriptPath(path: string): boolean {
 /** 第一章 雨夜.txt, also behind a number or the book's title, and the 001 雨夜.txt of a novel cut into files. */
 const LOOSE_CHAPTER = new RegExp(`^(?:(?:\\d+[\\s._、-]*|《[^》]+》[\\s._-]*|(?![\\p{Script=Han}\\d]*(?:纲|设定|人物|伏笔|剧本|分镜|笔记|摘要|意见|批注|点评|总结))[\\p{Script=Han}\\d]{1,20}[\\s._-]+)?(?:第\\s*[0-9０-９${NUMERAL}]+\\s*[章回节卷话]|Chapter[\\s._-]*\\d+).*\\.(?:md|txt)|0\\d{2,3}[\\s._、-]+\\p{Script=Han}.*\\.txt)$`, "iu");
 /** What belongs to a manuscript only when chapters lie beside it. */
-const BESIDE_CHAPTERS = new RegExp(`^(?:(?:${FRONT_MATTER_NAME}|番外|(?:尾声|后记|终章|大结局)(?!\\p{Script=Han})).*\\.(?:md|txt)|\\d{3,4}[\\s._、-]+\\p{Script=Han}.*\\.txt)$`, "iu");
+const BESIDE_CHAPTERS = new RegExp(`^(?:(?:${FRONT_MATTER_NAME}|番外|${ENDING_NAME}).*\\.(?:md|txt)|\\d{3,4}[\\s._、-]+\\p{Script=Han}.*\\.txt)$`, "iu");
 
 /**
  * How many of the files lying outside the creative folders are a manuscript, judged by their names.

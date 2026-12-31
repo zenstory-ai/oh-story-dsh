@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LAST_OPENED_KEY, rememberLastOpened, sessionLastOpened, type OpenedWork } from "../src/client/last-opened.js";
+import { creativeWorkbenchKey } from "../src/client/workbench-presence.js";
 import { openPage, pageWorld, type PageWorld, type WorkbenchPage } from "./support/workbench-page.js";
 
 vi.mock("@deepseek-ai/dsh-client-store", () => ({ defineStore: (definition: unknown) => definition }));
@@ -66,6 +67,19 @@ describe("after a reload", () => {
     before("s1", { workbench: "game", project: "rain" });
     await load();
     expect(page!.memory()).toMatchObject({ workbench: "game", gameTab: "preview", gameProjectId: "rain" });
+  });
+
+  it.each([["drama", "story"], ["game", "story"], ["video", "story"]] as const)("keeps a %s view without a document as this Session's own", async (workbench, others) => {
+    const videos = [{ id: "recap", root: "video-recaps/recap", title: "收音机", artifacts: [], previews: [] }];
+    const over = { videos, conversation: { input: { requestDraftInitialization: () => "applied", for: () => ({ focus: vi.fn() }) } } } as unknown as Partial<PageWorld>;
+    localStorage.setItem(creativeWorkbenchKey(cwd), workbench);
+    before("other", { workbench });
+    await load(over, { blank: true });
+    expect(shown().workbench).toBe(workbench);
+    expect(sessionLastOpened(localStorage, "s1")).toMatchObject({ workbench });
+    before("other", { workbench: others, path: second });
+    await load(over, { blank: true });
+    expect(shown().workbench).toBe(workbench);
   });
 
   it("starts a new Session on what its folder showed last", async () => {

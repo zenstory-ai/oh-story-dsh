@@ -323,6 +323,12 @@ describe("video recap project projection", () => {
     const copied = { ...backup.files.at(-1)!, path: `${backup.root}/work/out/zz_copy.mp4` };
     const summary = summarizeVideoProject(backup.root, [...backup.files.slice(0, -1), copied], backup.metadata);
     expect(finalOf(summary)).toBe("老收音机_解说预览_v2.mp4");
+    // A line saved in a film that is not checked yet makes its timeline the newest file.
+    const at = (path: string, modified: number, mimeType?: string): VideoWorkspaceFile =>
+      ({ path: `video-recaps/radio/work/${path}`, bytes: 10, modified, version: path, kind: mimeType === undefined ? "text" : "media", mimeType });
+    const saved = [at("timeline_backup.json", 100), at("out/final.mp4", 200, "video/mp4"), at("timeline.json", 300)];
+    expect(summarizeVideoProject("video-recaps/radio", saved).timelinePath).toBe("video-recaps/radio/work/timeline.json");
+    expect(summarizeVideoProject("video-recaps/radio", saved.slice(0, 2)).timelinePath).toBe("video-recaps/radio/work/timeline_backup.json");
     // The only film there is stays the film, whatever it is called.
     const only = file("video-recaps/radio/work/out/old_radio.mp4", "media", "video/mp4");
     expect(finalOf(summarizeVideoProject("video-recaps/radio", [only]))).toBe("old_radio.mp4");

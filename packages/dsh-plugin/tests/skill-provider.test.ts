@@ -77,7 +77,7 @@ describe("rules the plugin adds where the pinned Skills leave a gap", () => {
     expect(skills.get("story-import")).toContain("Leave the author's own files unchanged, and tell the author that the 小说 view shows the copies in 正文/ (正文.md for a short story), that a long book's copies are listed as 第001章, 第002章 … while titles and headings stay as written");
     await expect(readFile(resolve(skillRoot, "story-import/references/structure-mapping-long.md"), "utf8")).resolves.toContain("`正文/第{三位补零}章_{章名}.md`");
     for (const [name, content] of skills) {
-      const listed = /The 小说 view lists only (.+?) in the workspace root or a book folder, and a short story's ([^ ]+), ([^ ]+) and ([^ ]+\.md)\. New chapters belong at 正文\/第NNN章_标题\.md\. .*never read plugin code to find this out\./u.exec(content);
+      const listed = /The 小说 view lists only (.+?) in the workspace root or a book folder, and a short story's ([^ ]+), ([^ ]+) and ([^ ]+\.md), plus 发布资料-\*\.md\. New chapters belong at 正文\/第NNN章_标题\.md\. .*never read plugin code to find this out\./u.exec(content);
       expect(listed, name).not.toBeNull();
       expect(listed![1]!.split(/, | and /u).map((folder) => folder.replace("/", "")).sort()).toEqual([...STORY_DIRECTORIES].sort());
       expect(listed!.slice(2)).toEqual([...SHORT_STORY_FILES]);

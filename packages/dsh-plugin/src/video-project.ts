@@ -795,8 +795,10 @@ export function summarizeVideoProject(
     ?? newestReport((item) => edited !== undefined && item.media?.path === edited.path && item.current !== false)
     ?? newestReport(() => true);
   const reportedFilm = report !== undefined && report.media !== undefined && (report.media.path === final?.path || report.media.path === edited?.path);
+  const timelines = projectFiles.filter((file) => videoRecordName(fileName(file.path)) === "timeline.json");
+  const keptTimelines = timelines.filter((file) => !isVideoBackup(file.path.slice(root.length + 1)));
   const timelineFile = chooseTimeline(
-    projectFiles.filter((file) => videoRecordName(fileName(file.path)) === "timeline.json"),
+    keptTimelines.length > 0 ? keptTimelines : timelines,
     final ?? edited, reportedFilm && report.current !== false ? report : undefined, reports, root, metadata.workspaceRoot
   );
   const timeline = record(metadata.timelines?.find((entry) => entry.path === timelineFile?.path)?.value);

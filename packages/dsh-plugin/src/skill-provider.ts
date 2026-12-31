@@ -33,7 +33,7 @@ const CHECK_NEW_PROSE = "Before handing over new or rewritten prose, even one pa
 export const FINISHED_PROSE_ONLY = "Settings and the author's constraints shape events: never recite them in the prose; explain a fact to the reader once. 正文 gets finished story text only, never notes, drafts or leftover tool text.";
 const AUTHOR_CHAPTER_NAMES = "Keep the author's chapter titles and headings; ask before renaming existing chapter files.";
 /** Names from `STORY_DIRECTORIES` and `SHORT_STORY_FILES` (creative-paths.ts). */
-const STORY_VIEW_FILES = "The 小说 view lists only 大纲/, 设定/, 追踪/, 正文/, 拆文库/, 扫榜/, 封面/, 对标/ and 参考资料/ in the workspace root or a book folder, and a short story's 正文.md, 设定.md and 小节大纲.md. New chapters belong at 正文/第NNN章_标题.md. Tell the author when text kept elsewhere does not show there; never read plugin code to find this out.";
+const STORY_VIEW_FILES = "The 小说 view lists only 大纲/, 设定/, 追踪/, 正文/, 拆文库/, 扫榜/, 封面/, 对标/ and 参考资料/ in the workspace root or a book folder, and a short story's 正文.md, 设定.md and 小节大纲.md, plus 发布资料-*.md. New chapters belong at 正文/第NNN章_标题.md. Tell the author when text kept elsewhere does not show there; never read plugin code to find this out.";
 const CREDENTIAL_FILES = "Never open or search DSH's credential files (.credentials.yaml, .env), not even for variable names or to see whether a service is connected.";
 const CONNECTED_SERVICES = "The user sees that in 制作详情.";
 const ASK_FIRST = "Run test browsers headless. Ask before you start a program that opens a window, and before you download a model or another large file, giving its size.";

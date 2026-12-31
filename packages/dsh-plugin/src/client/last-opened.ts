@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { episodeDirectoryForPath } from "./drama-production.js";
 import { workbenchModeForPath, workbenchWithWork, type WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
@@ -88,19 +88,19 @@ export function useLastOpened({ sessionId, workspace, firstVisit, session, shown
   readonly actions: WorkbenchActions;
 }): void {
   const [storage] = useState(workbenchPreferenceStorage);
-  const settled = useRef(!firstVisit);
+  // State, so that what stands on screen once the restoring below is done gets recorded, also when it changed nothing.
+  const [settled, setSettled] = useState(!firstVisit);
 
-  // Before the restoring below: what stands there in the same commit is only the default.
   useEffect(() => {
-    if (!settled.current || workspace === undefined) return;
+    if (!settled || workspace === undefined) return;
     // A look at a workbench without work must not become what the next visit opens.
     if (workbenchWithWork(workbench, workspace.files, workspace.games, workspace.videos) !== workbench) return;
     rememberLastOpened(storage, sessionId, workspace.cwd, { workbench, path, project, intentSeq });
-  }, [intentSeq, path, project, sessionId, storage, workbench, workspace]);
+  }, [intentSeq, path, project, sessionId, settled, storage, workbench, workspace]);
 
   useEffect(() => {
-    if (settled.current || workspace === undefined) return;
-    settled.current = true;
+    if (settled || workspace === undefined) return;
+    setSettled(true);
     const work = session ?? folderLastOpened(storage, workspace.cwd);
     if (work === undefined || writing || asked.current || !workbenchModes.includes(work.workbench)) return;
     if (workbenchWithWork(work.workbench, workspace.files, workspace.games, workspace.videos) !== work.workbench) return;
@@ -118,5 +118,5 @@ export function useLastOpened({ sessionId, workspace, firstVisit, session, shown
     }
     initialWorkbenchFor.current = workspace.cwd;
     actions.setWorkbench(work.workbench);
-  }, [actions, asked, initialWorkbenchFor, revealPath, session, storage, workbenchModes, workspace, writing]);
+  }, [actions, asked, initialWorkbenchFor, revealPath, session, settled, storage, workbenchModes, workspace, writing]);
 }
