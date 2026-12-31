@@ -4,9 +4,6 @@ import type { WorkbenchColumns } from "./workbench-columns.js";
 import type { WorkbenchActions, WorkbenchMemory, WorkbenchStore } from "./workbench-memory.js";
 import { onEscape } from "./workbench-ui.js";
 
-/** How long a new Session's Composer may take to be ready for the cursor. */
-const COMPOSER_MOUNTS_MS = 3_000;
-
 /** The pane a compact workbench shows. */
 export function compactPaneOf(memory: WorkbenchMemory, workbench: WorkbenchMode): "studio" | "chat" {
   return memory[({ story: "storyPane", drama: "dramaCompactPane", game: "gamePane", video: "videoPane" } as const)[workbench]];
@@ -44,24 +41,12 @@ export function useBlankSessionChat({ blank, unseen, open, seated, columns, focu
   }, [actions, blank, columns, open, seated]);
   useEffect(() => {
     if (!focusing.current || !seated) return;
-    // The Composer cannot take the cursor before its column has been laid out, and on a slow machine DSH
-    // mounts it later still: ask again until the cursor stays, the creator does something, or time is up.
-    const until = performance.now() + COMPOSER_MOUNTS_MS;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const done = (): void => { focusing.current = false; leave(); };
-    const place = (): void => {
-      if (document.activeElement?.matches("input, textarea, [contenteditable]") === true || performance.now() > until) { done(); return; }
-      focusChat();
-      timer = globalThis.setTimeout(place, 100);
-    };
-    const frame = globalThis.requestAnimationFrame(place);
-    const leave = (): void => {
-      globalThis.cancelAnimationFrame(frame);
-      globalThis.clearTimeout(timer);
-      for (const act of ["pointerdown", "keydown"]) globalThis.removeEventListener(act, done, true);
-    };
-    for (const act of ["pointerdown", "keydown"]) globalThis.addEventListener(act, done, true);
-    return leave;
+    // The Composer cannot take the cursor before its column has been laid out.
+    const frame = globalThis.requestAnimationFrame(() => {
+      focusing.current = false;
+      if (document.activeElement?.matches("input, textarea, [contenteditable]") !== true) focusChat();
+    });
+    return () => { globalThis.cancelAnimationFrame(frame); };
   }, [blank, focusChat, open, seated]);
 }
 

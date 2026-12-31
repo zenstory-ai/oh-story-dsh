@@ -155,11 +155,9 @@ describe("the record of what was open", () => {
 });
 
 describe("a blank Session in a folder with work", () => {
-  const composer = document.createElement("textarea");
   const focus = vi.fn();
   const conversation = { input: { requestDraftInitialization: () => "applied", for: () => ({ focus }) } };
-  beforeEach(() => { focus.mockReset().mockImplementation(() => { composer.focus(); }); document.body.append(composer); });
-  afterEach(() => { composer.remove(); });
+  beforeEach(() => { focus.mockClear(); });
   const chatShown = () => {
     const { storyChatOpen, dramaChatOpen, gameChatOpen, videoChatOpen, storyPane, dramaCompactPane, gamePane, videoPane } = page!.memory();
     return { open: [storyChatOpen, dramaChatOpen, gameChatOpen, videoChatOpen], narrow: [storyPane, dramaCompactPane, gamePane, videoPane] };
@@ -173,25 +171,6 @@ describe("a blank Session in a folder with work", () => {
     await load({ conversation }, { blank: true });
     expect(chatShown()).toEqual({ open: [true, true, true, true], narrow: ["chat", "chat", "chat", "chat"] });
     expect(focus).toHaveBeenCalledOnce();
-  });
-
-  it("asks again while the Composer is not ready, until the creator does something", async () => {
-    let ready = false;
-    focus.mockImplementation(() => { if (ready) composer.focus(); });
-    await load({ conversation }, { blank: true });
-    expect(document.activeElement).not.toBe(composer);
-    ready = true;
-    await vi.advanceTimersByTimeAsync(200);
-    expect(document.activeElement).toBe(composer);
-
-    ready = false;
-    composer.blur();
-    localStorage.clear();
-    await load({ conversation }, { blank: true });
-    globalThis.dispatchEvent(new Event("pointerdown"));
-    ready = true;
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(document.activeElement).not.toBe(composer);
   });
 
   it("shows it beside the work in a wide one, and leaves the narrow pane to the work", async () => {
