@@ -29,9 +29,9 @@ function MediaServiceRow({ service, preflight }: { readonly service: MediaServic
       <output aria-live="polite"><i aria-hidden="true" />{state.text}</output>
       {preflight.writable && <button
         ref={trigger} type="button" className="oh-media-button"
-        aria-label={`编辑 ${t(service.name)}`} aria-expanded={editing}
+        aria-label={t("media.edit.service", { name: t(service.name) })} aria-expanded={editing}
         onClick={() => { setEditing((current) => !current); }}
-      >编辑</button>}
+      >{t("media.edit")}</button>}
     </div>
     {editing && preflight.writable && <MediaServiceEditor service={service} preflight={preflight} onClose={close} />}
   </li>;
@@ -52,12 +52,10 @@ export function MediaServiceList({ label, services, preflight }: {
 export function MediaServicesHelp({ services, writable }: { readonly services: readonly MediaService[]; readonly writable: boolean }) {
   const { t } = useI18n();
   return <div className="oh-media-help">
-    <p>对话模型不会生成图片、视频和语音，这些由上面的服务完成。{writable
-      ? "密钥保存在运行 DSH 的电脑上，短剧、视频解说和用同一密钥的对话模型共用。API 地址只填你信得过的服务。"
-      : "当前 DSH 不能在这里保存，请在启动 DSH 前设置环境变量。"}</p>
+    <p>{t(writable ? "media.help.writable" : "media.help.readOnly")}</p>
     <details className="oh-media-settings">
-      <summary>高级：环境变量</summary>
-      <p>这里保存的内容立即生效，并优先于启动 DSH 时的同名环境变量；移除后恢复使用环境变量。</p>
+      <summary>{t("media.help.variables")}</summary>
+      <p>{t("media.help.variables.detail")}</p>
       <dl>{services.map((service) => <div key={service.id}>
         <dt>{t(service.name)}</dt>
         <dd>{service.fields.map((field) => <span key={field.names[0]}>{t(field.label)} <code>{field.names.join(" / ")}</code></span>)}</dd>
@@ -68,7 +66,8 @@ export function MediaServicesHelp({ services, writable }: { readonly services: r
 
 /** Whether a voice is left when no service is connected depends on the machine that runs DSH. */
 export function VoiceChoice({ preflight }: { readonly preflight: VideoPreflightStatus }) {
-  return <p className="oh-media-intro">任选一个配音服务即可。{preflight.tts.local.ok && "都不填时，用这台电脑自带的语音。"}</p>;
+  const { t } = useI18n();
+  return <p className="oh-media-intro">{t(preflight.tts.local.ok ? "media.services.anyVoice.local" : "media.services.anyVoice")}</p>;
 }
 
 export interface MediaPreflightRequest<T> {
@@ -104,8 +103,9 @@ export function useMediaPreflight<T extends MediaPreflightSettings>(route: "dram
 }
 
 export function MediaPreflightNotice({ request: { preflight, stale, refresh } }: { readonly request: MediaPreflightRequest<MediaPreflightSettings> }) {
-  if (preflight === undefined) return <p className="oh-media-intro oh-loading-state" role="status">正在读取媒体服务…</p>;
-  return stale ? <WorkbenchNotice message="暂时读不到媒体服务的状态。" action={{ label: "重试", onAction: refresh }} /> : null;
+  const { t } = useI18n();
+  if (preflight === undefined) return <p className="oh-media-intro oh-loading-state" role="status">{t("media.services.loading")}</p>;
+  return stale ? <WorkbenchNotice message={t("media.services.failed")} action={{ label: t("shared.retry"), onAction: refresh }} /> : null;
 }
 
 function AllMediaServices() {
@@ -114,14 +114,14 @@ function AllMediaServices() {
   const video = useMediaPreflight<VideoPreflightStatus>("video-preflight");
   const loaded = [drama.preflight, video.preflight].filter((item) => typeof item === "object");
   return <div className="oh-media-all">
-    <h4>短剧：图片、视频、音乐与配音</h4>
+    <h4>{t("media.services.drama.title")}</h4>
     <MediaPreflightNotice request={drama} />
     {typeof drama.preflight === "object" && <MediaServiceList label={t("media.services.drama")} services={DRAMA_MEDIA_SERVICES} preflight={drama.preflight} />}
-    <h4>视频解说：配音与转文字</h4>
+    <h4>{t("media.services.video.title")}</h4>
     <MediaPreflightNotice request={video} />
     {typeof video.preflight === "object" && <>
       <VoiceChoice preflight={video.preflight} />
-      <MediaServiceList label="视频解说的媒体服务" services={VIDEO_MEDIA_SERVICES} preflight={video.preflight} />
+      <MediaServiceList label={t("media.services.video")} services={VIDEO_MEDIA_SERVICES} preflight={video.preflight} />
     </>}
     {loaded.length > 0 && <MediaServicesHelp services={[...DRAMA_MEDIA_SERVICES, ...VIDEO_MEDIA_SERVICES]} writable={loaded.some((item) => item.writable)} />}
   </div>;
@@ -129,11 +129,12 @@ function AllMediaServices() {
 
 /** Every service, for the plugin's own page and 工作台设置. The check starts Python, so it waits until this is opened. */
 export function MediaServicesEntry() {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const panel = useId();
   return <div className="oh-media-entry">
     <button type="button" className="oh-media-entry-toggle" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => { setOpen((current) => !current); }}>
-      <span><strong>图片、视频与配音服务</strong><small>填写生成图片、视频、配乐、配音和转文字要用的密钥，所有作品共用。</small></span>
+      <span><strong>{t("media.services.all")}</strong><small>{t("media.services.all.hint")}</small></span>
       <ChevronDownIcon size={14} />
     </button>
     {open && <div id={panel}><AllMediaServices /></div>}

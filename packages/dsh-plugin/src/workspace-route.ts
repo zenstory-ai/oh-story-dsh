@@ -212,16 +212,29 @@ interface ReadFileResult {
  */
 export class WorkspaceHttpError extends Error {
   readonly code: string;
-  constructor(readonly status: number, reason: string, readonly text: string | HostText) {
-    super(typeof text === "string" ? text : text.zh);
+  constructor(readonly status: number, reason: string, readonly text: HostText) {
+    super(text.zh);
     this.code = `oh-story/${reason}`;
   }
 }
 
+// Refusals that several places give.
+const INVALID_TOKEN: HostText = { en: "The game preview token is not valid.", zh: "游戏预览令牌无效。" };
+const MALFORMED_TOKEN: HostText = { en: "The format of the game preview token is not valid.", zh: "游戏预览令牌格式无效。" };
+const REQUEST_TOO_LARGE: HostText = { en: "The request is too large.", zh: "请求内容过大。" };
+const OUTSIDE_WORKBENCH: HostText = { en: "The file path is not part of the workbench.", zh: "文件路径不在创作工作台中。" };
+const NO_SESSION: HostText = { en: "The DSH session does not exist.", zh: "DSH 会话不存在。" };
+const NO_SESSION_ID: HostText = { en: "The DSH sessionId is missing.", zh: "缺少 DSH sessionId。" };
+const NO_FILE: HostText = { en: "The file does not exist.", zh: "文件不存在。" };
+const FILE_TOO_LARGE: HostText = { en: "The file is larger than the workbench can open.", zh: "文件超过工作台大小限制。" };
+const INVALID_PREVIEW_ADDRESS: HostText = { en: "The game preview address is not valid.", zh: "游戏预览地址无效。" };
+const NO_FILE_PATH: HostText = { en: "The file path is missing.", zh: "缺少文件路径。" };
+const NO_ROUTE: HostText = { en: "This Oh Story route does not exist.", zh: "Oh Story 路由不存在。" };
+
 /** The JSON body of every error response of the plugin's routes. */
 export interface WorkspaceErrorBody {
   readonly code: string;
-  readonly message: string | HostText;
+  readonly message: HostText;
 }
 
 function errorBody(error: WorkspaceHttpError | undefined): WorkspaceErrorBody {
@@ -261,7 +274,7 @@ export function mintPreviewToken(
 ): string {
   const boundHost = normalizePreviewAuthority(input.host);
   if (input.sessionId === "" || !gameRoot(input.root) || boundHost === undefined) {
-    throw new WorkspaceHttpError(400, "preview-target-invalid", "游戏预览标识无效。");
+    throw new WorkspaceHttpError(400, "preview-target-invalid", { en: "The game preview ID is not valid.", zh: "游戏预览标识无效。" });
   }
   const nowSec = Math.floor(nowMs / 1_000);
   const exp = input.exp ?? (Math.floor(nowSec / PREVIEW_TOKEN_BUCKET_SECONDS) + 2) * PREVIEW_TOKEN_BUCKET_SECONDS;
@@ -274,28 +287,28 @@ export function mintPreviewToken(
 /** Verify a signed preview capability token with constant-time HMAC comparison and expiry check. */
 export function verifyPreviewToken(tokenValue: string, secret: Uint8Array, nowMs = Date.now()): PreviewTokenPayload {
   const parts = tokenValue.split(".");
-  if (parts.length !== 2) throw new WorkspaceHttpError(403, "preview-token-invalid", "游戏预览令牌无效。");
+  if (parts.length !== 2) throw new WorkspaceHttpError(403, "preview-token-invalid", INVALID_TOKEN);
   const [payloadB64, sigB64] = parts;
   if (
     payloadB64 === undefined || sigB64 === undefined
     || !/^[A-Za-z0-9_-]+$/u.test(payloadB64)
     || !/^[A-Za-z0-9_-]+$/u.test(sigB64)
   ) {
-    throw new WorkspaceHttpError(403, "preview-token-invalid", "游戏预览令牌无效。");
+    throw new WorkspaceHttpError(403, "preview-token-invalid", INVALID_TOKEN);
   }
   const expected = createHmac("sha256", secret).update(payloadB64).digest();
   const actual = Buffer.from(sigB64, "base64url");
   if (actual.byteLength !== expected.byteLength || !timingSafeEqual(actual, expected)) {
-    throw new WorkspaceHttpError(403, "preview-token-invalid", "游戏预览令牌签名无效。");
+    throw new WorkspaceHttpError(403, "preview-token-invalid", { en: "The signature of the game preview token is not valid.", zh: "游戏预览令牌签名无效。" });
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as unknown;
   } catch {
-    throw new WorkspaceHttpError(403, "preview-token-invalid", "游戏预览令牌格式无效。");
+    throw new WorkspaceHttpError(403, "preview-token-invalid", MALFORMED_TOKEN);
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new WorkspaceHttpError(403, "preview-token-invalid", "游戏预览令牌格式无效。");
+    throw new WorkspaceHttpError(403, "preview-token-invalid", MALFORMED_TOKEN);
   }
   const record = parsed as Record<string, unknown>;
   const sessionId = record.s;
@@ -310,13 +323,13 @@ export function verifyPreviewToken(tokenValue: string, secret: Uint8Array, nowMs
     || typeof host !== "string" || normalizePreviewAuthority(host) === undefined
     || typeof exp !== "number" || !Number.isSafeInteger(exp)
   ) {
-    throw new WorkspaceHttpError(403, "preview-token-invalid", "游戏预览令牌内容无效。");
+    throw new WorkspaceHttpError(403, "preview-token-invalid", { en: "The content of the game preview token is not valid.", zh: "游戏预览令牌内容无效。" });
   }
   if (exp * 1_000 <= nowMs) {
-    throw new WorkspaceHttpError(401, "preview-token-expired", "游戏预览令牌已过期，请刷新工作区。");
+    throw new WorkspaceHttpError(401, "preview-token-expired", { en: "The game preview token has expired. Refresh the workspace.", zh: "游戏预览令牌已过期，请刷新工作区。" });
   }
   if (exp - Math.floor(nowMs / 1_000) > PREVIEW_TOKEN_TTL_SECONDS * 2) {
-    throw new WorkspaceHttpError(403, "preview-token-invalid", "游戏预览令牌有效期异常。");
+    throw new WorkspaceHttpError(403, "preview-token-invalid", { en: "The expiry of the game preview token is not valid.", zh: "游戏预览令牌有效期异常。" });
   }
   return { sessionId, root, host, base: previewBase(record.b), exp };
 }
@@ -450,11 +463,11 @@ function createMediaPreflights(context: Context, dramaAdapterConfig?: () => stri
 
 async function updateMediaSetting(context: Context, request: Request, reset: () => void): Promise<Response> {
   if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
-    throw new WorkspaceHttpError(415, "bad-request", "请使用 JSON 提交媒体配置。");
+    throw new WorkspaceHttpError(415, "bad-request", { en: "Send media settings as JSON.", zh: "请使用 JSON 提交媒体配置。" });
   }
   const { action, name, value } = await fetchJsonBody(request, 4096 * 6 + 1024);
   if (typeof name !== "string" || (action !== "save" && action !== "remove")) {
-    throw new WorkspaceHttpError(400, "bad-request", "请指定媒体配置项和保存或移除操作。");
+    throw new WorkspaceHttpError(400, "bad-request", { en: "Name a media setting and whether to save or remove it.", zh: "请指定媒体配置项和保存或移除操作。" });
   }
   try {
     if (action === "save") await saveMediaSetting(context, name, value);
@@ -465,7 +478,7 @@ async function updateMediaSetting(context: Context, request: Request, reset: () 
   } catch (error) {
     // Provider errors may contain values. Never pass them to the generic route logger.
     if (error instanceof MediaSettingError) throw error;
-    throw new WorkspaceHttpError(500, "media-setting-failed", "无法更新 DSH 媒体配置，请检查凭据存储。");
+    throw new WorkspaceHttpError(500, "media-setting-failed", { en: "Could not update DSH's media settings. Check the credential store.", zh: "无法更新 DSH 媒体配置，请检查凭据存储。" });
   }
 }
 
@@ -629,7 +642,7 @@ async function workspaceMediaResponse(
     }
     if (range !== undefined && typeof realm.fs.readByteRange === "function") {
       const length = range.end - range.start + 1;
-      if (length > maxBytes) throw new WorkspaceHttpError(413, "too-large", "远程媒体分段超过工作台预览大小限制。");
+      if (length > maxBytes) throw new WorkspaceHttpError(413, "too-large", { en: "This part of the remote media file is larger than the workbench can preview.", zh: "远程媒体分段超过工作台预览大小限制。" });
       const rawChunk = await realm.fs.readByteRange(target, { offset: range.start, length }, signal);
       const chunk = rawChunk.byteLength > length ? rawChunk.subarray(0, length) : rawChunk;
       if (chunk.byteLength === 0) {
@@ -645,7 +658,7 @@ async function workspaceMediaResponse(
         headers: stringifyHeaders(mediaHeaders(mimeType, totalSize, actualRange, extraHeaders))
       });
     }
-    if (expectedSize > maxBytes) throw new WorkspaceHttpError(413, "too-large", "远程媒体超过工作台回退预览大小限制。");
+    if (expectedSize > maxBytes) throw new WorkspaceHttpError(413, "too-large", { en: "The remote media file is larger than the workbench can preview.", zh: "远程媒体超过工作台回退预览大小限制。" });
   }
   return mediaBytesResponse(method, rangeHeader, await realm.fs.readBytes(target, signal, maxBytes), mimeType, extraHeaders);
 }
@@ -653,7 +666,7 @@ async function workspaceMediaResponse(
 async function fetchJsonBody(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
   const declared = request.headers.get("content-length");
   if (declared !== null && Number(declared) > maxBytes) {
-    throw new WorkspaceHttpError(413, "request-too-large", "请求内容过大。");
+    throw new WorkspaceHttpError(413, "request-too-large", REQUEST_TOO_LARGE);
   }
   const chunks: Buffer[] = [];
   let size = 0;
@@ -665,7 +678,7 @@ async function fetchJsonBody(request: Request, maxBytes: number): Promise<Record
         size += value.byteLength;
         if (size > maxBytes) {
           await reader.cancel().catch(() => undefined);
-          throw new WorkspaceHttpError(413, "request-too-large", "请求内容过大。");
+          throw new WorkspaceHttpError(413, "request-too-large", REQUEST_TOO_LARGE);
         }
         chunks.push(value);
       }
@@ -678,7 +691,7 @@ async function fetchJsonBody(request: Request, maxBytes: number): Promise<Record
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error();
     return value as Record<string, unknown>;
   } catch {
-    throw new WorkspaceHttpError(400, "bad-request", "请求必须是 JSON 对象。");
+    throw new WorkspaceHttpError(400, "bad-request", { en: "The request must be a JSON object.", zh: "请求必须是 JSON 对象。" });
   }
 }
 
@@ -735,10 +748,10 @@ async function writeFetchResponseToNode(
 
 export function assertCreativePath(path: string, kind: "text" | "media"): void {
   if (kind === "text" ? !editableCreativePath(path) : !MEDIA_TYPES.has(pathExtension(path))) {
-    throw new WorkspaceHttpError(415, "unsupported-file", kind === "text" ? "工作台不支持编辑该文件类型。" : "目标不是受支持的短剧媒体文件。");
+    throw new WorkspaceHttpError(415, "unsupported-file", kind === "text" ? { en: "The workbench cannot edit this type of file.", zh: "工作台不支持编辑该文件类型。" } : { en: "This is not a supported short drama media file.", zh: "目标不是受支持的短剧媒体文件。" });
   }
   if (!safeRelativePath(path) || !isCreativeRootPath(path)) {
-    throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径不在创作工作台中。");
+    throw new WorkspaceHttpError(403, "path-outside-workbench", OUTSIDE_WORKBENCH);
   }
 }
 
@@ -757,10 +770,10 @@ export function lookupFailure(error: unknown): WorkspaceHttpError {
     ? (error as { code?: unknown }).code
     : undefined;
   switch (code) {
-    case "session/not-found": return new WorkspaceHttpError(404, "session-not-found", "DSH 会话不存在。");
-    case "session/agent-busy": return new WorkspaceHttpError(409, "session-busy", "该会话由子 Agent 占用，不开放创作编辑器。");
-    case "session/writer-held": return new WorkspaceHttpError(409, "session-writer-held", "该会话正由另一个 DSH 进程写入。");
-    default: return new WorkspaceHttpError(503, "session-unavailable", "DSH 会话暂时无法打开。");
+    case "session/not-found": return new WorkspaceHttpError(404, "session-not-found", NO_SESSION);
+    case "session/agent-busy": return new WorkspaceHttpError(409, "session-busy", { en: "A subagent is using this session, so its files cannot be edited here.", zh: "该会话由子 Agent 占用，不开放创作编辑器。" });
+    case "session/writer-held": return new WorkspaceHttpError(409, "session-writer-held", { en: "Another DSH process is writing to this session.", zh: "该会话正由另一个 DSH 进程写入。" });
+    default: return new WorkspaceHttpError(503, "session-unavailable", { en: "The DSH session cannot be opened right now.", zh: "DSH 会话暂时无法打开。" });
   }
 }
 
@@ -768,17 +781,17 @@ async function realmForAgent(rawId: string, agent: Agent, signal?: AbortSignal):
   // Subagent and side children never get the editor, with or without a recorded parent. A rewind
   // child left by DSH 0.3.0-alpha.1 names its source as parentSession but is an ordinary Session.
   if (isChildSessionHeader(agent.session.header)) {
-    throw new WorkspaceHttpError(403, "child-session", "子 Agent 会话不开放创作编辑器。");
+    throw new WorkspaceHttpError(403, "child-session", { en: "Files cannot be edited here in a subagent session.", zh: "子 Agent 会话不开放创作编辑器。" });
   }
   // The files are on the remote machine then; the local directory would show another copy as the project.
   if (agent.ctx.get("workingDirectory")?.host(agent.session) !== undefined) {
-    throw new WorkspaceHttpError(409, "session-remote-host", "该会话的命令在远程主机上运行，创作工作台暂不支持打开远程项目。");
+    throw new WorkspaceHttpError(409, "session-remote-host", { en: "This session runs its commands on a remote host. The workbench cannot open remote projects yet.", zh: "该会话的命令在远程主机上运行，创作工作台暂不支持打开远程项目。" });
   }
   const cwd = sessionWorkingDirectory(agent.ctx, agent);
-  if (cwd === undefined) throw new WorkspaceHttpError(409, "no-working-directory", "当前 DSH 会话没有工作目录。");
+  if (cwd === undefined) throw new WorkspaceHttpError(409, "no-working-directory", { en: "This DSH session has no working directory.", zh: "当前 DSH 会话没有工作目录。" });
   const fs = agent.ctx.get("fs");
   const sandboxPolicy = agent.ctx.get("sandboxPolicy");
-  if (fs === undefined || sandboxPolicy === undefined) throw new WorkspaceHttpError(503, "filesystem-unavailable", "DSH 文件系统当前不可用。");
+  if (fs === undefined || sandboxPolicy === undefined) throw new WorkspaceHttpError(503, "filesystem-unavailable", { en: "DSH's file system is not available right now.", zh: "DSH 文件系统当前不可用。" });
   return { sessionId: rawId, agent, fs, sandboxPolicy, cwd, root: await fs.resolve(cwd, signal === undefined ? undefined : { signal }) };
 }
 
@@ -787,9 +800,9 @@ async function realmForAgent(rawId: string, agent: Agent, signal?: AbortSignal):
  * a cold Session, which is what opening a Session in the workbench means.
  */
 async function workspaceRealmForSession(context: Context, rawId: string, signal?: AbortSignal): Promise<WorkspaceRealm> {
-  if (rawId === "") throw new WorkspaceHttpError(400, "bad-request", "缺少 DSH sessionId。");
+  if (rawId === "") throw new WorkspaceHttpError(400, "bad-request", NO_SESSION_ID);
   const lookup = context.typert.lookups.get("agent");
-  if (lookup === undefined) throw new WorkspaceHttpError(503, "session-lookup-unavailable", "DSH Agent lookup 当前不可用。");
+  if (lookup === undefined) throw new WorkspaceHttpError(503, "session-lookup-unavailable", { en: "DSH's Agent lookup is not available right now.", zh: "DSH Agent lookup 当前不可用。" });
   let agent: Agent | undefined;
   try {
     // `typert.lookups.get(key)` is untyped on every supported line; the `agent` key resolves an Agent.
@@ -797,7 +810,7 @@ async function workspaceRealmForSession(context: Context, rawId: string, signal?
   } catch (error) {
     throw lookupFailure(error);
   }
-  if (agent === undefined) throw new WorkspaceHttpError(404, "session-not-found", "DSH 会话不存在。");
+  if (agent === undefined) throw new WorkspaceHttpError(404, "session-not-found", NO_SESSION);
   return realmForAgent(rawId, agent, signal);
 }
 
@@ -809,15 +822,15 @@ async function workspaceRealmForSession(context: Context, rawId: string, signal?
  * 0.3.0-rc.1) serves; a Session that is not live answers 409 until the workbench opens it again.
  */
 async function liveWorkspaceRealm(context: Context, rawId: string, signal?: AbortSignal): Promise<WorkspaceRealm> {
-  if (rawId === "") throw new WorkspaceHttpError(400, "bad-request", "缺少 DSH sessionId。");
+  if (rawId === "") throw new WorkspaceHttpError(400, "bad-request", NO_SESSION_ID);
   const agent = context.get("agents")?.get(SessionId(rawId));
-  if (agent === undefined) throw new WorkspaceHttpError(409, "session-not-live", "该会话当前未打开，请在 DSH 中打开它后再试玩。");
+  if (agent === undefined) throw new WorkspaceHttpError(409, "session-not-live", { en: "This session is not open. Open it in DSH, then playtest again.", zh: "该会话当前未打开，请在 DSH 中打开它后再试玩。" });
   return realmForAgent(rawId, agent, signal);
 }
 
 async function workspaceRealm(context: Context, url: URL, signal?: AbortSignal): Promise<WorkspaceRealm> {
   const rawId = url.searchParams.get("sessionId");
-  if (rawId === null) throw new WorkspaceHttpError(400, "bad-request", "缺少 DSH sessionId。");
+  if (rawId === null) throw new WorkspaceHttpError(400, "bad-request", NO_SESSION_ID);
   return workspaceRealmForSession(context, rawId, signal);
 }
 
@@ -831,7 +844,7 @@ async function assertNoSymlinkSegments(realm: WorkspaceRealm, relativePath: stri
   }
   const results = await Promise.all(prefixes.map((prefix) => realm.fs.lstat(prefix, { cwd: realm.cwd }, signal)));
   if (results.some((info) => info?.type === "symlink")) {
-    throw new WorkspaceHttpError(403, "symlink-path", "工作台不允许访问符号链接路径。");
+    throw new WorkspaceHttpError(403, "symlink-path", { en: "The workbench does not follow symbolic links.", zh: "工作台不允许访问符号链接路径。" });
   }
 }
 
@@ -839,26 +852,26 @@ async function creativeTarget(realm: WorkspaceRealm, path: string, kind: "text" 
   assertCreativePath(path, kind);
   await assertNoSymlinkSegments(realm, path, signal);
   const creativeRootPath = creativeRootDirectory(path);
-  if (creativeRootPath === undefined) throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径不在创作工作台中。");
+  if (creativeRootPath === undefined) throw new WorkspaceHttpError(403, "path-outside-workbench", OUTSIDE_WORKBENCH);
   const resolveOpts = signal === undefined ? { cwd: realm.cwd } : { cwd: realm.cwd, signal };
   const [creativeRoot, target] = await Promise.all([
     creativeRootPath === "" ? Promise.resolve(realm.root) : realm.fs.resolve(creativeRootPath, resolveOpts),
     realm.fs.resolve(path, resolveOpts)
   ]);
   if (!realm.fs.contains(realm.root, creativeRoot) || !realm.fs.contains(creativeRoot, target)) {
-    throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径离开了创作工作台目录。");
+    throw new WorkspaceHttpError(403, "path-outside-workbench", { en: "The file path leaves the workbench's folders.", zh: "文件路径离开了创作工作台目录。" });
   }
   // The listing leaves out 我的小说/设定集/, so its files are not open to a request either.
   const folder = unprovenDramaProject(path);
   if (folder !== undefined && !isDramaProject(await realm.fs.listDir(await realm.fs.resolve(folder, resolveOpts), signal).catch(() => []))) {
-    throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径不在创作工作台中。");
+    throw new WorkspaceHttpError(403, "path-outside-workbench", OUTSIDE_WORKBENCH);
   }
   return target;
 }
 
 function requireRegularFile(info: FsInfo | undefined): FsInfo {
-  if (info === undefined) throw new WorkspaceHttpError(404, "not-found", "文件不存在。");
-  if (info.type !== "file") throw new WorkspaceHttpError(415, "unsupported-file", "目标不是可编辑的普通文件。");
+  if (info === undefined) throw new WorkspaceHttpError(404, "not-found", NO_FILE);
+  if (info.type !== "file") throw new WorkspaceHttpError(415, "unsupported-file", { en: "This is not a regular file that can be edited.", zh: "目标不是可编辑的普通文件。" });
   return info;
 }
 
@@ -876,7 +889,7 @@ async function byteOrderMark(fs: FileSystem, target: FsTarget, maxBytes: number,
 async function readVersionedFile(fs: FileSystem, target: FsTarget, maxBytes: number, signal?: AbortSignal): Promise<ReadFileResult> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const before = requireRegularFile(await fs.stat(target, signal));
-    if (before.size !== undefined && before.size > maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
+    if (before.size !== undefined && before.size > maxBytes) throw new WorkspaceHttpError(413, "too-large", FILE_TOO_LARGE);
     const bytes = await fs.readBytes(target, signal, maxBytes);
     const after = requireRegularFile(await fs.stat(target, signal));
     if (before.version !== after.version) continue;
@@ -884,11 +897,11 @@ async function readVersionedFile(fs: FileSystem, target: FsTarget, maxBytes: num
     try {
       content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
-      throw new WorkspaceHttpError(415, "unsupported-file", "文件不是有效的 UTF-8 文本。");
+      throw new WorkspaceHttpError(415, "unsupported-file", { en: "The file is not valid UTF-8 text.", zh: "文件不是有效的 UTF-8 文本。" });
     }
     return { content, bytes: bytes.byteLength, version: after.version };
   }
-  throw new WorkspaceHttpError(409, "file-busy", "文件正在被修改，请重试。");
+  throw new WorkspaceHttpError(409, "file-busy", { en: "The file is being changed. Try again.", zh: "文件正在被修改，请重试。" });
 }
 
 async function isNovelBook(realm: WorkspaceRealm, entries: readonly FsDirEntry[], signal?: AbortSignal): Promise<boolean> {
@@ -1441,12 +1454,12 @@ function parsePreviewTarget(pathname: string, previewSecret: Uint8Array): Parsed
   try {
     segments = pathname.split("/").slice(3).map((segment) => decodeURIComponent(segment));
   } catch {
-    throw new WorkspaceHttpError(400, "preview-target-invalid", "游戏预览地址无效。");
+    throw new WorkspaceHttpError(400, "preview-target-invalid", INVALID_PREVIEW_ADDRESS);
   }
   const signedToken = segments.shift();
   const path = segments.join("/") || "index.html";
   if (signedToken === undefined || signedToken === "" || !safeRelativePath(path)) {
-    throw new WorkspaceHttpError(400, "preview-target-invalid", "游戏预览地址无效。");
+    throw new WorkspaceHttpError(400, "preview-target-invalid", INVALID_PREVIEW_ADDRESS);
   }
   const verified = verifyPreviewToken(signedToken, previewSecret);
   return { verified, path };
@@ -1468,7 +1481,7 @@ async function resolvePreviewAsset(
     realm.fs.resolve(fullRelative, resolveOpts)
   ]);
   if (!realm.fs.contains(realm.root, appRoot) || !realm.fs.contains(appRoot, target)) {
-    throw new WorkspaceHttpError(403, "path-outside-workbench", "预览资源离开了游戏目录。");
+    throw new WorkspaceHttpError(403, "path-outside-workbench", { en: "The preview file is outside the game's folder.", zh: "预览资源离开了游戏目录。" });
   }
   const info = requireRegularFile(await realm.fs.stat(target, signal));
   const mimeType = previewContentType(path);
@@ -1501,7 +1514,7 @@ async function sendPreviewAsset(
     return;
   }
   if (asset.info.size !== undefined && asset.info.size > PREVIEW_FILE_LIMIT) {
-    throw new WorkspaceHttpError(413, "too-large", "预览资源过大。");
+    throw new WorkspaceHttpError(413, "too-large", { en: "The preview file is too large.", zh: "预览资源过大。" });
   }
   if (request.method === "HEAD" && !asset.mimeType.startsWith("text/html") && asset.info.size !== undefined) {
     response.writeHead(200, {
@@ -1533,16 +1546,16 @@ async function sendPreviewAsset(
 function mapFsError(error: unknown): WorkspaceHttpError | undefined {
   if (!(error instanceof FsError)) return undefined;
   switch (error.code) {
-    case "FS_NOT_FOUND": return new WorkspaceHttpError(404, "not-found", "文件不存在。");
-    case "FS_TOO_LARGE": return new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
+    case "FS_NOT_FOUND": return new WorkspaceHttpError(404, "not-found", NO_FILE);
+    case "FS_TOO_LARGE": return new WorkspaceHttpError(413, "too-large", FILE_TOO_LARGE);
     case "FS_NOT_TEXT":
-    case "FS_NOT_REGULAR_FILE": return new WorkspaceHttpError(415, "unsupported-file", "目标不是可编辑的文本文件。");
-    case "FS_PERMISSION_DENIED": return new WorkspaceHttpError(403, "permission-denied", "系统没有允许读写这个文件，请检查文件和所在文件夹的访问权限。");
-    case "FS_SANDBOX_DENIED": return new WorkspaceHttpError(403, "sandbox-denied", "这个会话的权限模式不允许写入这个文件，切换权限模式后可以再试。");
+    case "FS_NOT_REGULAR_FILE": return new WorkspaceHttpError(415, "unsupported-file", { en: "This is not a text file that can be edited.", zh: "目标不是可编辑的文本文件。" });
+    case "FS_PERMISSION_DENIED": return new WorkspaceHttpError(403, "permission-denied", { en: "The system did not allow access to this file. Check the permissions of the file and its folder.", zh: "系统没有允许读写这个文件，请检查文件和所在文件夹的访问权限。" });
+    case "FS_SANDBOX_DENIED": return new WorkspaceHttpError(403, "sandbox-denied", { en: "This session's permission mode does not allow writing this file. Switch the permission mode and try again.", zh: "这个会话的权限模式不允许写入这个文件，切换权限模式后可以再试。" });
     case "FS_STALE_VERSION":
-    case "FS_NOT_OBSERVED": return new WorkspaceHttpError(412, "stale-version", "文件已在磁盘上更新。请处理冲突后再保存。");
-    case "FS_ABORTED": return new WorkspaceHttpError(409, "aborted", "文件操作已取消。");
-    default: return new WorkspaceHttpError(500, "filesystem-failed", "DSH 文件系统操作失败。");
+    case "FS_NOT_OBSERVED": return new WorkspaceHttpError(412, "stale-version", { en: "The file has changed on disk. Resolve the conflict before you save.", zh: "文件已在磁盘上更新。请处理冲突后再保存。" });
+    case "FS_ABORTED": return new WorkspaceHttpError(409, "aborted", { en: "The file operation was cancelled.", zh: "文件操作已取消。" });
+    default: return new WorkspaceHttpError(500, "filesystem-failed", { en: "The DSH file system operation failed.", zh: "DSH 文件系统操作失败。" });
   }
 }
 
@@ -1625,14 +1638,14 @@ async function handleApiFetch(
     if (routeName === "file" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
       const path = url.searchParams.get("path");
-      if (path === null) throw new WorkspaceHttpError(400, "bad-request", "缺少文件路径。");
+      if (path === null) throw new WorkspaceHttpError(400, "bad-request", NO_FILE_PATH);
       const file = await readVersionedFile(realm.fs, await creativeTarget(realm, path, "text", signal), maxBytes, signal);
       return jsonResponse(200, { path, ...file });
     }
     if (routeName === "media" && (request.method === "GET" || request.method === "HEAD")) {
       const realm = await workspaceRealm(context, url, signal);
       const path = url.searchParams.get("path");
-      if (path === null) throw new WorkspaceHttpError(400, "bad-request", "缺少媒体文件路径。");
+      if (path === null) throw new WorkspaceHttpError(400, "bad-request", { en: "The media file path is missing.", zh: "缺少媒体文件路径。" });
       const target = await creativeTarget(realm, path, "media", signal);
       const info = requireRegularFile(await realm.fs.stat(target, signal));
       return await workspaceMediaResponse(
@@ -1648,17 +1661,17 @@ async function handleApiFetch(
     if (routeName === "file" && (request.method === "PUT" || request.method === "POST")) {
       const realm = await workspaceRealm(context, url, signal);
       const path = url.searchParams.get("path");
-      if (path === null) throw new WorkspaceHttpError(400, "bad-request", "缺少文件路径。");
+      if (path === null) throw new WorkspaceHttpError(400, "bad-request", NO_FILE_PATH);
       const input = await fetchJsonBody(request, maxBytes * 6 + 1_024);
-      if (typeof input.content !== "string") throw new WorkspaceHttpError(400, "bad-request", "content 必须是字符串。");
+      if (typeof input.content !== "string") throw new WorkspaceHttpError(400, "bad-request", { en: "content must be a string.", zh: "content 必须是字符串。" });
       // `create` writes back a file that is gone; one that came back meanwhile answers as a changed file does.
       const create = input.create === true;
-      if (!create && (typeof input.baseVersion !== "string" || input.baseVersion === "")) throw new WorkspaceHttpError(400, "bad-request", "baseVersion 必须是有效版本。");
+      if (!create && (typeof input.baseVersion !== "string" || input.baseVersion === "")) throw new WorkspaceHttpError(400, "bad-request", { en: "baseVersion must be a valid version.", zh: "baseVersion 必须是有效版本。" });
       const target = await creativeTarget(realm, path, "text", signal);
       const content = input.content.startsWith(BYTE_ORDER_MARK) ? input.content.slice(1) : input.content;
       const text = (create ? "" : await byteOrderMark(realm.fs, target, maxBytes, signal)) + content;
       const bytes = Buffer.byteLength(text);
-      if (bytes > maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
+      if (bytes > maxBytes) throw new WorkspaceHttpError(413, "too-large", FILE_TOO_LARGE);
       const writer: VersionedTextWriter = realm.fs;
       const outcome = await writer.writeText(
         target,
@@ -1670,7 +1683,7 @@ async function handleApiFetch(
       // Not `outcome.after`: DSH normalizes its line endings, and the editor restores them from this text.
       return jsonResponse(200, { path, content, bytes, version: outcome.version });
     }
-    return jsonResponse(404, errorBody(new WorkspaceHttpError(404, "route-not-found", "Oh Story 路由不存在。")));
+    return jsonResponse(404, errorBody(new WorkspaceHttpError(404, "route-not-found", NO_ROUTE)));
   } catch (error) {
     return errorToFetchResponse(context, error);
   }
@@ -1688,17 +1701,17 @@ async function handleGamePreview(
   try {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (!url.pathname.startsWith("/oh-story/game-preview/")) {
-      send(response, 404, errorBody(new WorkspaceHttpError(404, "route-not-found", "Oh Story 路由不存在。")));
+      send(response, 404, errorBody(new WorkspaceHttpError(404, "route-not-found", NO_ROUTE)));
       return;
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
-      send(response, 405, errorBody(new WorkspaceHttpError(405, "method-not-allowed", "游戏预览只接受 GET 与 HEAD。")));
+      send(response, 405, errorBody(new WorkspaceHttpError(405, "method-not-allowed", { en: "The game preview accepts only GET and HEAD.", zh: "游戏预览只接受 GET 与 HEAD。" })));
       return;
     }
     const parsed = parsePreviewTarget(url.pathname, previewSecret);
     const { protocol } = context.webServer;
     if (!isBoundPreviewAssetRequest(request, parsed.verified.host, protocol)) {
-      throw new WorkspaceHttpError(403, "untrusted-origin", "请求来源不受信任。");
+      throw new WorkspaceHttpError(403, "untrusted-origin", { en: "The request comes from an untrusted origin.", zh: "请求来源不受信任。" });
     }
     const asset = await resolvePreviewAsset(context, parsed, signal);
     await sendPreviewAsset(request, response, asset, signal, parsed.verified.base, isLoopbackAliasRequest(request, parsed.verified.host, protocol), protocol);

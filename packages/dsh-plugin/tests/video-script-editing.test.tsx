@@ -8,6 +8,7 @@ import { editTimelineLine } from "../src/client/video-documents.js";
 import { VideoStudio, type VideoProject, type VideoStudioProps } from "../src/client/video-studio.js";
 import { videoRevoicePrompt } from "../src/client/video-workspace-model.js";
 import { summarizeVideoProject } from "../src/video-project.js";
+import { zhI18n } from "./support/i18n.js";
 
 const ROOT = "video-recaps/老收音机";
 const TIMELINE = `${ROOT}/work/timeline_v2.json`;
@@ -121,7 +122,7 @@ describe("改稿 in a timeline.json project", () => {
   });
 
   it("never asks for a new voice without saying for which lines", () => {
-    expect(videoRevoicePrompt(projectWith(SAVED), [])).toContain("告诉我哪几段的文字和配音不一样，再只重做那几段配音");
+    expect(videoRevoicePrompt(zhI18n, projectWith(SAVED), [])).toContain("告诉我哪几段的文字和配音不一样，再只重做那几段配音");
   });
 
   it("stays on the revised script when it is saved before its film was checked", () => {
