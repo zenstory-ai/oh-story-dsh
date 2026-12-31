@@ -20,7 +20,8 @@ function referenceParagraph(kind: ProductionJob["kind"]): string {
   return kind === "image" ? `${referenceRules}${shotStartFrameNote}` : referenceRules;
 }
 
-function resolveSourceEntry(production: DramaEpisodeProduction, targetId: string, kind: ProductionJob["kind"]): string {
+/** What a target is generated from: a shot's video comes from its group or motion prompt. */
+export function resolveSourceEntry(production: DramaEpisodeProduction, targetId: string, kind: ProductionJob["kind"]): string {
   if (kind !== "video") return targetId;
   if (targetId.startsWith("GROUP-") || targetId.startsWith("MOTION-")) return targetId;
   const shot = production.shots.find((item) => item.id === targetId);
@@ -103,7 +104,7 @@ ${resolved.map((item) => `## ${item.id}${item.shotContext === undefined ? "" : `
 
 ${referenceParagraph(job.kind)}
 
-把数量、逐项输出和成本边界完整展示给创作者。此按钮只表达“准备预览”，不构成看到预览后的生产确认；不得 confirm 或 run。用户在后续消息明确确认这份预览后，才可调用 oh_story_production track_job 登记同一个批次任务 ID，并运行 Provider。${authorityBoundary}`;
+把数量、逐项输出和成本边界完整展示给创作者。此按钮只表达“准备预览”，不构成看到预览后的生产确认；不得 confirm 或 run。用户在后续消息明确确认这份预览后，才可调用 oh_story_production track_job 登记同一个批次任务 ID（targetId 填 ${job.targetId}，expectedOutputs 填确认生成的数量），并运行 Provider。${authorityBoundary}`;
 }
 
 /**
