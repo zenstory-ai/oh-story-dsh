@@ -93,7 +93,8 @@ describe("oh_story_media_run as a DSH background job", () => {
     await vi.waitFor(async () => { expect(seen.at(-1)).toContain(`background job ${id} (`); }, { timeout: 5_000 });
     await agent.whenIdle();
     const notice = (await delivered(agent)).find((message) => message.kind === "tool-jobs")!;
-    expect(notice.text.replaceAll("\r\n", "\n")).toBe(`background job ${id} (${MEDIA_JOB_KIND}: fake_provider.py gate) finished [status: completed, exit code: 0]. Output:\nMedia settings passed from DSH: ARK_API_KEY.\nsubmitted [ARK_API_KEY redacted]\nsaved clip.mp4`);
+    // DSH cuts the last line feed only, which leaves a Windows script's carriage return.
+    expect(notice.text.replaceAll("\r\n", "\n").trimEnd()).toBe(`background job ${id} (${MEDIA_JOB_KIND}: fake_provider.py gate) finished [status: completed, exit code: 0]. Output:\nMedia settings passed from DSH: ARK_API_KEY.\nsubmitted [ARK_API_KEY redacted]\nsaved clip.mp4`);
     // Nothing DSH stored holds the key, not even the half the script printed first.
     expect(JSON.stringify(await agent.session.readEvents())).not.toContain("ark-");
     expect(await starts(host)).toBe(1);

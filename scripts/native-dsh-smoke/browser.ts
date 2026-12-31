@@ -181,6 +181,14 @@ export async function expandTurnProcesses(page: Page): Promise<void> {
   }
 }
 
+/** Empty DSH's Composer. Its editor can miss a clear that comes before it has taken up the selection. */
+export async function clearComposer(composer: Locator): Promise<void> {
+  await expect(async () => {
+    await composer.fill("");
+    expect(await composer.evaluate((element) => element instanceof HTMLTextAreaElement ? element.value : element.textContent)).toBe("");
+  }).toPass({ timeout: 10_000 });
+}
+
 export async function selectFile(page: Page, path: string): Promise<void> {
   const button = page.locator(`button[data-file-path=${JSON.stringify(path)}]`);
   await button.waitFor({ state: "visible", timeout: 10_000 });
