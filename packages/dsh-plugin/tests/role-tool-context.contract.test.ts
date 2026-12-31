@@ -1,329 +1,318 @@
 import { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
-import type { SessionEvent, SessionId } from "@deepseek-ai/dsh-session";
+import { createScope, type ScopeKey } from "@deepseek-ai/dsh-scope";
+import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type { SubagentActivationSpec, SubagentResult, SubagentRuntime } from "@deepseek-ai/dsh-subagent";
-import type { ToolDefinition, ToolRunContext, ToolRuntime } from "@deepseek-ai/dsh-tools";
-import { describe, expect, it, vi } from "vitest";
+import { PERSONA_PREFIX_SECTION, type SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
+import ToolsService, { defineTool, type ToolDefinition, type ToolRunContext } from "@deepseek-ai/dsh-tools";
+import { AgentToolRegistry } from "@deepseek-ai/dsh-tools/pipeline";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OH_STORY_REFERENCE_TOOL_NAME } from "../src/reference-tool.js";
 import { createOhStoryRoleTool, OH_STORY_ROLE_TOOL_NAME, registerOhStoryRoleTool } from "../src/role-tool.js";
-import { agentEffect } from "./support/agent-effect.js";
 
-type RoleStart = ReturnType<typeof vi.fn<(spec: SubagentActivationSpec) => Promise<unknown>>>;
-
-interface RoleContextTopology {
-  readonly root: Context;
-  readonly agent: Agent;
-  readonly guard: ReturnType<typeof vi.fn>;
-  readonly registeredDefinition: () => ToolDefinition | undefined;
-}
-
-function completedRoleStart(root: Context, runId: string): RoleStart {
-  return vi.fn(async (spec: SubagentActivationSpec) => {
-    const child = managedChild(spec.childId!);
-    await root.serial("agent/created", { agent: child.agent, source: "startup" });
-    return {
-      childId: runId as SessionId,
-      result: Promise.resolve({
-        output: [{ type: "text", text: "架构结果" }],
-        stopReason: "completed" as const
-      }),
-      dispose: vi.fn(async () => {})
-    };
+function stubTool(name: string): ToolDefinition {
+  return defineTool({
+    name,
+    description: name,
+    parameters: {},
+    output: { schema: { type: "object", additionalProperties: false, properties: {} }, render: () => [] },
+    execute: () => Promise.resolve({})
   });
 }
 
-async function createRoleContextTopology(start?: RoleStart): Promise<RoleContextTopology> {
-  const root = new Context();
-  const guard = vi.fn(() => () => {});
-  let definition: ToolDefinition | undefined;
-  let agentContext: Context | undefined;
+const FILE_TOOLS = ["read", "glob", "grep", "write", "edit", "apply_patch", "bash"];
+const WEB_TOOLS = ["web_search", "web_fetch"];
+const EVERY_TOOL = [...FILE_TOOLS, ...WEB_TOOLS, OH_STORY_REFERENCE_TOOL_NAME, OH_STORY_ROLE_TOOL_NAME];
 
-  await root.plugin({
-    name: "tools-provider",
-    apply(context) {
-      context.provide("tools", {
-        register(value: ToolDefinition) {
-          definition = value;
-          return () => { definition = undefined; };
-        },
-        getRegistration: vi.fn(() => ({})),
-        guard
-      } as unknown as ToolRuntime);
-    }
-  });
-  if (start !== undefined) {
-    await root.plugin({
-      name: "subagents-provider",
-      apply(context) {
-        context.provide("subagents", {
-          getProvider: vi.fn((name: string) => name === "spawn" ? { name } : undefined),
-          startActivation: start
+type Start = (spec: SubagentActivationSpec) => Promise<unknown>;
+
+/**
+ * DSH's real tool service composed as DSH Web composes it: file and shell tools registered in the
+ * Agent preset's scope, web tools included there from an `AgentToolRegistry`, and every Agent bound
+ * under the preset. The prompt, subagent and Agent services are stand-ins.
+ */
+class Host {
+  readonly root = new Context();
+  readonly web = new AgentToolRegistry();
+  readonly startActivation = vi.fn<Start>();
+  readonly agents: Agent[] = [];
+  maxDepth = 1;
+  subagentRoute: { readonly provider: string; readonly model: string } | undefined;
+  parent!: Agent;
+  private readonly sections: { readonly name: string; readonly text: string }[] = [];
+  private readonly preset: ScopeKey = {};
+  private presetContext!: Context;
+
+  static async start(options: { readonly subagents?: boolean; readonly presetTools?: readonly string[] } = {}): Promise<Host> {
+    const host = new Host();
+    hosts.push(host);
+    await host.root.plugin({
+      name: "host-services",
+      apply(context: Context) {
+        context.provide("systemPrompt", {
+          tools: () => () => {},
+          getSectionOrder: () => 10,
+          section: (section: { readonly name: string; readonly text: string }) => {
+            host.sections.push(section);
+            return () => { host.sections.splice(host.sections.indexOf(section), 1); };
+          }
+        } as unknown as SystemPrompt);
+        context.provide("agents", { list: () => host.agents } as unknown as Context["agents"]);
+        context.provide("subagentModelSelection" as never, { defaultRoute: () => host.subagentRoute } as never);
+        if (options.subagents !== false) context.provide("subagents", {
+          getProvider: (name: string) => name === "spawn" ? { name } : undefined,
+          resolveMaxDepth: () => host.maxDepth,
+          startActivation: host.startActivation
         } as unknown as SubagentRuntime);
       }
     });
+    await host.root.plugin(ToolsService);
+    await host.root.plugin({
+      name: "preset",
+      inject: ["tools"],
+      apply(context: Context) {
+        host.presetContext = createScope(context, host.preset).ctx;
+        for (const name of options.presetTools ?? FILE_TOOLS) host.presetContext.tools.register(stubTool(name));
+        for (const name of WEB_TOOLS) host.web.register(stubTool(name));
+        host.presetContext.tools.include(host.web);
+      }
+    });
+    host.parent = host.agent("parent", undefined);
+    return host;
   }
-  await root.plugin({
-    name: "agent-scope",
-    inject: ["tools"],
-    apply(context) {
-      agentContext = context;
-    }
-  });
-  if (agentContext === undefined) throw new Error("agent Context did not initialize");
 
-  return {
-    root,
-    agent: { ctx: agentContext } as unknown as Agent,
-    guard,
-    registeredDefinition: () => definition
-  };
-}
-
-/** A spawn child as DSH records it: a subagent-origin Session whose log holds its descriptor. */
-function managedChild(id: SessionId, label = "oh-story:story-architect") {
-  const section = vi.fn();
-  const restrict = vi.fn();
-  const systemPrompt = { section, getSectionOrder: vi.fn(() => 10) };
-  const tools = { restrict, getRegistration: vi.fn(() => ({})) };
-  const agent = {
-    id,
-    session: {
+  /** An Agent under the preset. A label makes it a spawn child, whose log holds DSH's descriptor. */
+  agent(id: string, label: string | undefined): Agent {
+    const agent = {
       id,
-      header: { origin: "subagent", parentSession: "parent-session" },
-      ownEvents: () => [{ type: "subagent/descriptor", data: { version: 3, mode: "one-shot", provider: "spawn", label } } as SessionEvent]
-    },
-    ctx: { effect: agentEffect().effect, get: (name: string) => name === "systemPrompt" ? systemPrompt : name === "tools" ? tools : undefined }
-  } as unknown as Agent;
-  return { agent, section, restrict };
+      session: {
+        id,
+        header: label === undefined ? {} : { origin: "subagent", parentSession: "parent" },
+        inheritedEventCount: 0,
+        readEvents: () => Promise.resolve([{ type: "subagent/descriptor", data: { version: 3, mode: "one-shot", provider: "spawn", label } } as SessionEvent])
+      }
+    } as unknown as { ctx: Context };
+    agent.ctx = createScope(this.presetContext, agent, { parent: this.preset }).ctx;
+    this.agents.push(agent as unknown as Agent);
+    return agent as unknown as Agent;
+  }
+
+  async created(agent: Agent): Promise<Agent> {
+    await this.root.serial("agent/created", { agent, source: "startup" });
+    return agent;
+  }
+
+  loadPlugin() {
+    return this.root.plugin({ name: "oh-story-test", inject: ["tools", "subagents"], apply: registerOhStoryRoleTool });
+  }
+
+  /** Every tool this Agent can reach, directly or in an Agent Mode program. */
+  offered(agent: Agent): string[] {
+    return EVERY_TOOL.filter((name) => this.root.tools.getRegistration(name, agent) !== undefined);
+  }
+
+  personas(): string[] {
+    return this.sections.filter((section) => section.name === PERSONA_PREFIX_SECTION).map((section) => /OH_STORY_DSH_ROLE:([\w-]+)/u.exec(section.text)?.[1] ?? "");
+  }
+
+  get tool(): ToolDefinition {
+    return this.root.tools.getRegistration(OH_STORY_ROLE_TOOL_NAME)!;
+  }
+
+  /** Answer startActivation as DSH does: create the child, then run it to this result. */
+  answer(result: Promise<SubagentResult>, dispose = vi.fn(async () => {})): typeof dispose {
+    this.startActivation.mockImplementation(async (spec) => {
+      await this.created(this.agent(spec.childId!, spec.label));
+      return { childId: spec.childId, result, dispose };
+    });
+    return dispose;
+  }
 }
 
-function runContext(agent: Agent, id: string): ToolRunContext {
-  const callId = id as ToolRunContext["callId"];
-  return {
-    agent,
-    signal: new AbortController().signal,
-    callId,
-    rootCallId: callId,
-    name: OH_STORY_ROLE_TOOL_NAME,
-    arguments: {},
-    token: Symbol("tool") as ToolRunContext["token"],
-    deferContext: vi.fn(),
-    concludeTurn: vi.fn()
-  };
-}
+const hosts: Host[] = [];
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map((host) => host.root.fiber.dispose()));
+});
 
-async function executeStoryArchitect(definition: ToolDefinition, agent: Agent, callId: string): Promise<unknown> {
-  const execute = definition.execute as (
-    args: { readonly role: "story-architect"; readonly prompt: string },
-    exec: ToolRunContext
-  ) => Promise<unknown>;
-  return execute({ role: "story-architect", prompt: "检查故事架构" }, runContext(agent, callId));
+const completed = (text: string): Promise<SubagentResult> => Promise.resolve({ output: [{ type: "text", text }], stopReason: "completed" });
+
+function run(definition: ToolDefinition, agent: Agent | undefined, role = "story-architect", signal = new AbortController().signal): Promise<unknown> {
+  const callId = "call" as ToolRunContext["callId"];
+  return definition.execute({ role, prompt: "检查故事架构" }, {
+    agent, signal, callId, rootCallId: callId, name: OH_STORY_ROLE_TOOL_NAME, arguments: {},
+    token: Symbol("tool") as ToolRunContext["token"], deferContext: vi.fn(), concludeTurn: vi.fn()
+  } as ToolRunContext);
 }
 
 describe("oh_story_role Cordis Context contract", () => {
   it("initializes a managed child once before execution and returns its result to the caller", async () => {
-    let child: ReturnType<typeof managedChild> | undefined;
-    const dispose = vi.fn(async () => {});
-    const start = vi.fn(async (spec: SubagentActivationSpec) => {
-      child = managedChild(spec.childId!);
-      await topology.root.serial("agent/created", { agent: child.agent, source: "startup" });
-      expect(child.section).toHaveBeenCalledOnce();
-      expect(child.restrict).toHaveBeenCalledWith({ allow: ["oh_story_bundled_reference", "read", "glob", "grep", "write", "edit", "apply_patch"] });
-      return { childId: spec.childId, result: Promise.resolve({ output: [{ type: "text", text: "受限角色结果" }], stopReason: "completed" }), dispose };
+    const host = await Host.start();
+    await host.loadPlugin();
+    const dispose = host.answer(completed("受限角色结果"));
+    await expect(run(host.tool, host.parent)).resolves.toMatchObject({
+      role: "story-architect", runId: expect.any(String), content: [{ type: "text", text: "受限角色结果" }]
     });
-    const topology = await createRoleContextTopology(start);
-    try {
-      await topology.root.plugin({ name: "oh-story-managed-test", inject: ["tools", "subagents"], apply: registerOhStoryRoleTool });
-      const definition = topology.registeredDefinition()!;
-      await expect(executeStoryArchitect(definition, topology.agent, "call-managed"))
-        .resolves.toMatchObject({ role: "story-architect", runId: expect.any(String), content: [{ type: "text", text: "受限角色结果" }] });
-      const spec = start.mock.calls[0]![0] as unknown as Record<string, unknown>;
-      expect({ provider: spec.provider, label: spec.label, delivery: spec.delivery })
-        .toEqual({ provider: "spawn", label: "oh-story:story-architect", delivery: "caller" });
-      expect(spec.parent).toBe(topology.agent);
-      expect(spec.prompt).toEqual([{ type: "text", text: "检查故事架构" }]);
-      expect(spec.maxDepth).toBe(1);
-      expect(child!.section).toHaveBeenCalledWith(expect.objectContaining({
-        name: "deployment:persona-prefix", text: expect.stringContaining("OH_STORY_DSH_ROLE:story-architect")
-      }));
-      expect(dispose).toHaveBeenCalledOnce();
-    } finally { await topology.root.fiber.dispose(); }
+    const spec = host.startActivation.mock.calls[0]![0];
+    expect(spec).toMatchObject({ provider: "spawn", label: "oh-story:story-architect", delivery: "caller", maxDepth: 1, prompt: [{ type: "text", text: "检查故事架构" }] });
+    expect(spec.parent).toBe(host.parent);
+    expect(spec).not.toHaveProperty("agentOptions");
+    expect(host.personas()).toEqual(["story-architect"]);
+    expect(host.offered(host.agents.at(-1)!)).toEqual(["read", "glob", "grep", "write", "edit", "apply_patch", OH_STORY_REFERENCE_TOOL_NAME]);
+    expect(dispose).toHaveBeenCalledOnce();
   });
 
-  it("cancels an admitted managed child when its calling tool is canceled", async () => {
+  it("offers the reference tool to Roles that cite it and to no other Agent", async () => {
+    const host = await Host.start();
+    await host.loadPlugin();
+    const explorer = await host.created(host.agent("explorer", "oh-story:story-explorer"));
+    const extractor = await host.created(host.agent("extractor", "oh-story:chapter-extractor"));
+    expect(host.offered(explorer)).toContain(OH_STORY_REFERENCE_TOOL_NAME);
+    expect(host.offered(extractor)).not.toContain(OH_STORY_REFERENCE_TOOL_NAME);
+    expect(host.offered(host.parent)).toEqual([...FILE_TOOLS, OH_STORY_ROLE_TOOL_NAME]);
+  });
+
+  it("lets a researcher inherit web tools that DSH adds to it after the Role is set up", async () => {
+    const host = await Host.start();
+    await host.loadPlugin();
+    const researcher = await host.created(host.agent("researcher", "oh-story:story-researcher"));
+    const writer = await host.created(host.agent("writer", "oh-story:narrative-writer"));
+    // dsh-tool-web shows its tools to an Agent once a provider is ready.
+    host.web.set(researcher, WEB_TOOLS);
+    host.web.set(writer, WEB_TOOLS);
+    expect(host.offered(researcher)).toEqual(["read", "glob", "grep", "write", "bash", ...WEB_TOOLS]);
+    expect(host.offered(writer)).not.toContain("web_search");
+  });
+
+  it("follows the user's subagent depth and default model", async () => {
+    const host = await Host.start();
+    host.maxDepth = 0;
+    host.subagentRoute = { provider: "deepseek", model: "cheap" };
+    await host.loadPlugin();
+    host.answer(completed("ok"));
+    await run(host.tool, host.parent);
+    // The chosen model runs at its own default effort, not at the parent's.
+    expect(host.startActivation.mock.calls[0]![0]).toMatchObject({ maxDepth: 0, agentOptions: { provider: "deepseek", model: "cheap", reasoningEffort: undefined } });
+  });
+
+  it("reports a canceled call as canceled, not as a failed Role", async () => {
+    const host = await Host.start();
+    await host.loadPlugin();
     let settle!: (value: SubagentResult) => void;
-    const result = new Promise<SubagentResult>((accept) => { settle = accept; });
-    const dispose = vi.fn(async () => { settle({ output: [], stopReason: "aborted" }); });
-    const start = vi.fn(async (spec: SubagentActivationSpec) => {
-      const child = managedChild(spec.childId!);
-      await topology.root.serial("agent/created", { agent: child.agent, source: "startup" });
-      return { childId: spec.childId, result, dispose };
-    });
-    const topology = await createRoleContextTopology(start);
+    const dispose = host.answer(new Promise((accept) => { settle = accept; }), vi.fn(async () => { settle({ output: [], stopReason: "aborted" }); }));
     const controller = new AbortController();
     const addListener = vi.spyOn(controller.signal, "addEventListener");
-    try {
-      const definition = await createOhStoryRoleTool(topology.agent.ctx.get("subagents"));
-      const execution = definition.execute({ role: "story-architect", prompt: "检查故事架构" }, {
-        ...runContext(topology.agent, "call-cancel"), signal: controller.signal
-      });
-      const rejection = expect(execution).rejects.toThrow(/ended with aborted/u);
-      await vi.waitFor(() => { expect(addListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true }); });
-      controller.abort();
-      await rejection;
-      expect(dispose).toHaveBeenCalledOnce();
-    } finally { await topology.root.fiber.dispose(); }
+    const rejection = expect(run(host.tool, host.parent, "story-architect", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => { expect(addListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true }); });
+    controller.abort();
+    await rejection;
+    expect(dispose).toHaveBeenCalledOnce();
   });
 
   it("rejects a managed backend that never initializes the reserved Role child", async () => {
+    const host = await Host.start();
     const dispose = vi.fn(async () => {});
-    const start = vi.fn(async (spec: SubagentActivationSpec) => ({
-      childId: spec.childId, result: Promise.resolve({ output: [], stopReason: "completed" }), dispose
-    }));
-    const topology = await createRoleContextTopology(start);
-    try {
-      const definition = await createOhStoryRoleTool(topology.agent.ctx.get("subagents"));
-      await expect(executeStoryArchitect(definition, topology.agent, "call-uninitialized"))
-        .rejects.toThrow("DSH did not initialize the Oh Story Role child before publication.");
-      expect(dispose).toHaveBeenCalledOnce();
-    } finally { await topology.root.fiber.dispose(); }
+    host.startActivation.mockImplementation(async (spec) => ({ childId: spec.childId, result: completed(""), dispose }));
+    await expect(run(await createOhStoryRoleTool(), host.parent)).rejects.toMatchObject({
+      message: "DSH did not initialize the Oh Story Role child before publication.", code: "OH_STORY_ROLE_START_FAILED"
+    });
+    expect(dispose).toHaveBeenCalledOnce();
   });
 
   it("restores the persona and tool restriction when DSH resumes a cataloged Role child", async () => {
-    const topology = await createRoleContextTopology(vi.fn());
-    try {
-      await topology.root.plugin({ name: "oh-story-resume-test", inject: ["tools", "subagents"], apply: registerOhStoryRoleTool });
-      const child = managedChild("resumed-role" as SessionId);
-      const other = managedChild("unrelated-child" as SessionId, "ordinary task");
-      await topology.root.serial("agent/created", { agent: child.agent, source: "resume" });
-      await topology.root.serial("agent/created", { agent: other.agent, source: "resume" });
-      expect(child.section).toHaveBeenCalledOnce();
-      expect(child.restrict).toHaveBeenCalledWith({ allow: ["oh_story_bundled_reference", "read", "glob", "grep", "write", "edit", "apply_patch"] });
-      expect(other.section).not.toHaveBeenCalled();
-      expect(other.restrict).not.toHaveBeenCalled();
-    } finally { await topology.root.fiber.dispose(); }
+    const host = await Host.start();
+    await host.loadPlugin();
+    const child = await host.created(host.agent("resumed-role", "oh-story:story-explorer"));
+    const other = await host.created(host.agent("unrelated-child", "ordinary task"));
+    expect(host.personas()).toEqual(["story-explorer"]);
+    expect(host.offered(child)).toEqual(["read", "glob", "grep", OH_STORY_REFERENCE_TOOL_NAME]);
+    expect(host.offered(other)).toEqual([...FILE_TOOLS, OH_STORY_ROLE_TOOL_NAME]);
+  });
+
+  it("releases running Roles when the plugin unloads and restores them when it loads again", async () => {
+    const host = await Host.start();
+    const plugin = await host.loadPlugin();
+    const child = await host.created(host.agent("running-role", "oh-story:story-explorer"));
+    const restricted = host.offered(child);
+    await plugin.dispose();
+    expect(host.personas()).toEqual([]);
+    expect(host.offered(child)).toEqual(FILE_TOOLS);
+
+    // One unreadable Session does not keep the others from being restored.
+    const broken = host.agent("broken", "oh-story:story-explorer");
+    broken.session.readEvents = () => Promise.reject(new Error("unreadable"));
+    host.agents.unshift(host.agents.pop()!);
+    await host.loadPlugin();
+    expect(host.personas()).toEqual(["story-explorer"]);
+    expect(host.offered(child)).toEqual(restricted);
+  });
+
+  it("does not wire a Role whose log is still being read when the plugin unloads", async () => {
+    const host = await Host.start();
+    const plugin = await host.loadPlugin();
+    const child = host.agent("late-role", "oh-story:story-explorer");
+    const events = await child.session.readEvents();
+    let release!: () => void;
+    child.session.readEvents = () => new Promise((accept) => { release = () => { accept(events); }; });
+    const creating = host.created(child);
+    await vi.waitFor(() => { expect(release).toBeTypeOf("function"); });
+    const unloading = plugin.dispose();
+    release();
+    await Promise.all([creating, unloading]);
+    expect(host.personas()).toEqual([]);
   });
 
   it("uses the plugin runtime when the Agent Fiber intentionally does not inject subagents", async () => {
-    const runtime: { start?: RoleStart } = {};
-    const topology = await createRoleContextTopology(vi.fn(async (spec: SubagentActivationSpec) => runtime.start!(spec)));
-    runtime.start = completedRoleStart(topology.root, "role-run-plugin");
-    try {
-      expect(() => topology.agent.ctx.subagents).toThrow('cannot get property "subagents" without inject');
-      await topology.root.plugin({
-        name: "oh-story-test",
-        inject: ["tools", "subagents"],
-        apply: registerOhStoryRoleTool
-      });
-      const definition = topology.registeredDefinition();
-      if (definition === undefined) throw new Error("role tool did not register");
-      expect(topology.guard).toHaveBeenCalledOnce();
-
-      await expect(executeStoryArchitect(definition, topology.agent, "call-plugin"))
-        .resolves.toMatchObject({ role: "story-architect", runId: "role-run-plugin" });
-      expect(runtime.start).toHaveBeenCalledOnce();
-    } finally {
-      await topology.root.fiber.dispose();
-    }
+    const host = await Host.start();
+    await host.loadPlugin();
+    host.answer(completed("架构结果"));
+    expect(() => host.parent.ctx.subagents).toThrow('cannot get property "subagents" without inject');
+    await expect(run(host.tool, host.parent)).resolves.toMatchObject({ role: "story-architect" });
   });
 
   it("resolves the runtime with Context.get when a standalone tool has no captured runtime", async () => {
-    const runtime: { start?: RoleStart } = {};
-    const topology = await createRoleContextTopology(vi.fn(async (spec: SubagentActivationSpec) => runtime.start!(spec)));
-    runtime.start = completedRoleStart(topology.root, "role-run-fallback");
-    try {
-      const definition = await createOhStoryRoleTool();
-
-      await expect(executeStoryArchitect(definition, topology.agent, "call-fallback"))
-        .resolves.toMatchObject({ role: "story-architect", runId: "role-run-fallback" });
-      expect(runtime.start).toHaveBeenCalledOnce();
-    } finally {
-      await topology.root.fiber.dispose();
-    }
+    const host = await Host.start();
+    host.answer(completed("架构结果"));
+    await expect(run(await createOhStoryRoleTool(), host.parent)).resolves.toMatchObject({ role: "story-architect" });
+    expect(host.startActivation).toHaveBeenCalledOnce();
   });
 
-  it("fails with the plugin contract error when no subagent runtime exists", async () => {
-    const topology = await createRoleContextTopology();
-    try {
-      const definition = await createOhStoryRoleTool();
-
-      await expect(executeStoryArchitect(definition, topology.agent, "call-missing"))
-        .rejects.toThrow("oh_story_role requires the DSH subagent runtime.");
-    } finally {
-      await topology.root.fiber.dispose();
-    }
+  it("names the missing DSH context with DSH's own error code", async () => {
+    const host = await Host.start({ subagents: false });
+    const definition = await createOhStoryRoleTool();
+    await expect(run(definition, host.parent)).rejects.toMatchObject({
+      message: "oh_story_role requires the DSH subagent runtime.", code: "TOOL_CONTEXT_UNAVAILABLE"
+    });
+    await expect(run(definition, undefined)).rejects.toMatchObject({ code: "TOOL_CONTEXT_UNAVAILABLE" });
   });
 
-  it("aborts registration cleanly if the Cordis fiber disposes while loading bundled personas", async () => {
+  it("refuses to start a Role when the Agent preset gives no read tool", async () => {
+    const host = await Host.start({ presetTools: ["bash"] });
+    await expect(run(await createOhStoryRoleTool(), host.parent, "consistency-checker")).rejects.toMatchObject({
+      message: expect.stringMatching(/consistency-checker needs DSH's read tool/u), code: "OH_STORY_ROLE_TOOLS_UNAVAILABLE"
+    });
+    expect(host.startActivation).not.toHaveBeenCalled();
+  });
+
+  // Cordis 4.3.0 (DSH 0.4.0) clears `uid`; Cordis 4.3.1 (DSH 0.4.1) reports `isLive`.
+  it.each([
+    [{ uid: 1 }, { uid: null }],
+    [{ isLive: true }, { isLive: false }]
+  ])("aborts registration cleanly if the Cordis fiber %o unloads while loading bundled personas", async (fiber, unloaded) => {
     const register = vi.fn(() => () => {});
-    const guard = vi.fn(() => () => {});
     const on = vi.fn(() => () => {});
-    const fiber = { uid: 1 as number | null };
-    const disposedContext = {
+    const effect = vi.fn();
+    const pending = registerOhStoryRoleTool({
       fiber,
       logger: () => ({ warn: vi.fn() }),
-      effect: vi.fn(),
-      tools: { register, guard, getRegistration: vi.fn(() => ({})) },
-      subagents: {
-        startActivation: vi.fn(),
-        getProvider: vi.fn(() => ({ name: "spawn" }))
-      },
+      effect,
+      tools: { register },
+      subagents: { getProvider: vi.fn(() => ({ name: "spawn" })) },
       on
-    } as unknown as Context;
-    const pending = registerOhStoryRoleTool(disposedContext);
-    // Simulate fiber disposal during async persona/reference loading.
-    fiber.uid = null;
+    } as unknown as Context);
+    Object.assign(fiber, unloaded);
     await pending;
     expect(register).not.toHaveBeenCalled();
-    expect(guard).not.toHaveBeenCalled();
     expect(on).not.toHaveBeenCalled();
-    expect(disposedContext.effect).not.toHaveBeenCalled();
-  });
-
-  it("excludes scope-local-only tools from tools.restrict allow lists so DSH never throws", async () => {
-    let childRestrict: ReturnType<typeof vi.fn> | undefined;
-    const start = vi.fn(async (spec: SubagentActivationSpec) => {
-      const restrict = vi.fn();
-      childRestrict = restrict;
-      // Simulate `write` registered only on the child's local scope (absent from global `tools.getRegistration("write")`).
-      const tools = {
-        restrict,
-        getRegistration: vi.fn((name: string, scope?: Agent) => {
-          if (name === "write" && scope === undefined) return undefined;
-          return {};
-        })
-      };
-      const agent = {
-        id: spec.childId!,
-        session: {
-          header: { origin: "subagent", parentSession: "parent-session" },
-          ownEvents: () => [{ type: "subagent/descriptor", data: { version: 3, mode: "one-shot", provider: "spawn", label: "oh-story:story-architect" } } as SessionEvent]
-        },
-        ctx: {
-          effect: agentEffect().effect,
-          get: (name: string) => name === "systemPrompt"
-            ? { section: vi.fn(), getSectionOrder: vi.fn(() => 10) }
-            : name === "tools"
-              ? tools
-              : undefined
-        }
-      } as unknown as Agent;
-      await topology.root.serial("agent/created", { agent, source: "startup" });
-      return {
-        childId: spec.childId,
-        result: Promise.resolve({ output: [{ type: "text", text: "ok" }], stopReason: "completed" as const }),
-        dispose: vi.fn(async () => {})
-      };
-    });
-    const topology = await createRoleContextTopology(start);
-    try {
-      await topology.root.plugin({ name: "oh-story-restrict-scope-test", inject: ["tools", "subagents"], apply: registerOhStoryRoleTool });
-      const definition = topology.registeredDefinition()!;
-      await executeStoryArchitect(definition, topology.agent, "call-scope-local");
-      expect(childRestrict).toHaveBeenCalledWith({
-        allow: ["oh_story_bundled_reference", "read", "glob", "grep", "edit", "apply_patch"]
-      });
-    } finally {
-      await topology.root.fiber.dispose();
-    }
+    expect(effect).not.toHaveBeenCalled();
   });
 });

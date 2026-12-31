@@ -2,6 +2,8 @@
 
 Status: implemented
 
+外层视图查不到 DSH 的网络工具，并不等于 `restrict()` 接受的名单，筛选改由 `restrict()` 判断，见 [跟随 DSH 的实时状态](../architecture/2026-12-31-agent-tools-follow-dsh-state.md)。
+
 `ptc`（Agent Mode）预设当时没有实测，实际仍不可用；查找方式已由 [Agent Mode 里按注册表查工具](2026-12-30-role-tools-in-agent-mode.md) 改正。
 
 ## Problem

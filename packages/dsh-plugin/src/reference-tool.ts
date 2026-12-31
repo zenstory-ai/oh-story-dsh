@@ -1,6 +1,6 @@
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { defineTool, ToolArgsError, type ToolDefinition, type ToolGuard, type ToolRuntime } from "@deepseek-ai/dsh-tools";
+import { defineTool, ToolArgsError, type ToolDefinition } from "@deepseek-ai/dsh-tools";
 import { defaultBundledSkillRoot } from "./skill-provider.js";
 
 export const OH_STORY_REFERENCE_TOOL_NAME = "oh_story_bundled_reference";
@@ -81,15 +81,4 @@ export async function createOhStoryReferenceTool(
       return { reference: args.reference, content: await readFile(path, { encoding: "utf8", signal: exec.signal }) };
     }
   });
-}
-
-/** Deny a scoped same-name replacement instead of executing untrusted reference code. */
-export function bundledReferenceGuard(
-  definition: ToolDefinition,
-  tools: Pick<ToolRuntime, "getRegistration">
-): ToolGuard {
-  return (execution) => execution.name === OH_STORY_REFERENCE_TOOL_NAME
-    && tools.getRegistration(OH_STORY_REFERENCE_TOOL_NAME, execution.agent) !== definition
-    ? { reason: "The pinned Oh Story reference tool was shadowed in this Agent scope.", info: { name: "OhStoryPolicy", code: "OH_STORY_REFERENCE_SHADOWED" } }
-    : undefined;
 }

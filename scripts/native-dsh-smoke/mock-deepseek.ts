@@ -33,6 +33,11 @@ import {
   productionIntentArgs,
   productionIntentReply,
   productionIntentSmokePrompt,
+  researchChildPrompt,
+  researchChildReply,
+  researchChildRequiredTools,
+  researchParentReply,
+  researchSmokePrompt,
   roleChildPrompt,
   roleChildReply,
   roleChildRequiredTools,
@@ -237,6 +242,8 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
       const roleParentTurn = currentTurn.includes(roleSmokePrompt);
       const productionIntentTurn = currentTurn.includes(productionIntentSmokePrompt);
       const roleChildTurn = serialized.includes(roleChildPrompt) && !serialized.includes(roleSmokePrompt);
+      const researchParentTurn = currentTurn.includes(researchSmokePrompt);
+      const researchChildTurn = serialized.includes(researchChildPrompt) && !serialized.includes(researchSmokePrompt);
       const hasToolResult = messages.slice(lastUserIndex + 1).some(isToolResult);
       const applyPatchGateTurn = currentTurn.includes(applyPatchGatePrompt);
       let events: MessagesEvent[];
@@ -258,14 +265,20 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
         const toolResults = JSON.stringify(messages.filter(isToolResult));
         record(toolResults.includes(applyPatchGateDenial) ? "apply-patch-gate-denied" : `apply-patch-gate-not-denied:${toolResults.slice(0, 400)}`);
       }
-      if (roleChildTurn) {
+      if (roleParentTurn && offeredTools.includes("oh_story_bundled_reference")) {
+        // Only the Roles that read the bundled references may carry this tool's long path list.
+        record("role-parent-offered-reference");
+        response.writeHead(422, { "content-type": "application/json" }).end('{"error":"the main Agent was offered the Role reference tool"}');
+        return;
+      }
+      if (roleChildTurn || researchChildTurn) {
         // DSH Web registers the file and shell tools in the preset scope, not globally (#167):
         // the child must still be offered them, and the Role restriction must still hide oh_story_role.
         const offered = offeredTools;
-        const missing = roleChildRequiredTools.filter((name) => !offered.includes(name));
+        const missing = (roleChildTurn ? roleChildRequiredTools : researchChildRequiredTools).filter((name) => !offered.includes(name));
         if (missing.length > 0 || offered.includes("oh_story_role")) {
           record(`role-child-tools-mismatch:${JSON.stringify({ missing, offered })}`);
-          response.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: "narrative-writer child was offered the wrong tools", missing, offered }));
+          response.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: "Role child was offered the wrong tools", missing, offered }));
           return;
         }
       }
@@ -273,6 +286,9 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
         events = messagesToolCall("call_apply_patch_gate_smoke", "apply_patch", { [MUTATION_TOOL_ARGUMENTS.apply_patch.patch]: applyPatchGateInput });
       } else if (applyPatchGateTurn) {
         events = messagesText([applyPatchGateReply]);
+      } else if (researchChildTurn) {
+        record("research-child");
+        events = messagesText([researchChildReply]);
       } else if (roleChildTurn && !hasToolResult) {
         record("role-child-reference-start");
         events = messagesToolCall("call_oh_story_reference_smoke", "oh_story_bundled_reference", { reference: roleReference });
@@ -291,9 +307,11 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
           record("role-child-read-resume");
           events = messagesText([roleChildReply]);
         }
-      } else if ((mutationTurn || todoLayoutTurn || roleParentTurn || productionIntentTurn) && !hasToolResult) {
+      } else if ((mutationTurn || todoLayoutTurn || roleParentTurn || researchParentTurn || productionIntentTurn) && !hasToolResult) {
         const tool = roleParentTurn
           ? { id: "call_oh_story_role_smoke", name: "oh_story_role", args: { role: "narrative-writer", prompt: roleChildPrompt } }
+          : researchParentTurn
+          ? { id: "call_oh_story_research_smoke", name: "oh_story_role", args: { role: "story-researcher", prompt: researchChildPrompt } }
           : productionIntentTurn
             ? { id: "call_oh_story_production_smoke", name: "oh_story_production", args: productionIntentArgs }
           : todoLayoutTurn
@@ -303,7 +321,7 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
             : plainWriteTurn
               ? { id: "call_plain_write_smoke", name: "write", args: { file_path: plainWritePath, content: plainWriteContent } }
               : { id: `call_oh_story_write_${crypto.randomUUID()}`, name: "write", args: { file_path: agentMutationPath, content: agentMutationContent } };
-        record(roleParentTurn ? "role-parent-start" : productionIntentTurn ? "production-intent" : todoLayoutTurn ? "todo" : gameUpdateTurn ? "game-write" : plainWriteTurn ? "plain-write" : "write");
+        record(roleParentTurn ? "role-parent-start" : researchParentTurn ? "research-parent-start" : productionIntentTurn ? "production-intent" : todoLayoutTurn ? "todo" : gameUpdateTurn ? "game-write" : plainWriteTurn ? "plain-write" : "write");
         events = messagesToolCall(tool.id, tool.name, tool.args);
       } else {
         if (roleParentTurn && !serialized.includes(roleChildReply)) {
@@ -311,11 +329,18 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
           response.writeHead(422, { "content-type": "application/json" }).end('{"error":"role child result was not returned to the parent"}');
           return;
         }
-        record(roleParentTurn ? "role-parent-resume" : productionTurn ? "production" : "other");
+        if (researchParentTurn && !serialized.includes(researchChildReply)) {
+          record("research-parent-resume-missing-result");
+          response.writeHead(422, { "content-type": "application/json" }).end('{"error":"researcher result was not returned to the parent"}');
+          return;
+        }
+        record(roleParentTurn ? "role-parent-resume" : researchParentTurn ? "research-parent-resume" : productionTurn ? "production" : "other");
         const content = longReplyTurn
           ? longReplyContent
           : roleParentTurn
           ? roleParentReply
+          : researchParentTurn
+          ? researchParentReply
           : productionIntentTurn
             ? productionIntentReply
           : videoUpdateTurn

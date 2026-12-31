@@ -72,13 +72,20 @@ export const roleReferenceExcerpt = "日更批次控制（串行逐章，单轮�
 export const roleSmokePrompt = "ROLE_RUNTIME_SMOKE：必须调用 oh_story_role 的 narrative-writer，并返回子角色结果。";
 export const roleProjectFile = "正文/第001章_军宣新星.md";
 export const roleProjectExcerpt = "江晨同志，欢迎你加入我们文工团。";
-// Every tool the narrative-writer Role lists must resolve on the real Standard preset, so a DSH
-// rename cannot shrink the Role unnoticed; only the other platform's shell is absent by design.
-export const roleChildRequiredTools = roleToolFilter("narrative-writer").allow
-  .filter((name) => name !== (process.platform === "win32" ? "bash" : "pwsh") && name !== "apply_patch");
+// Every tool a Role lists must resolve on the real Standard preset, so a DSH rename cannot shrink
+// the Role unnoticed; only the other platform's shell is absent by design.
+const requiredTools = (role: Parameters<typeof roleToolFilter>[0]): readonly string[] => roleToolFilter(role).allow
+  .filter((name) => name !== (process.platform === "win32" ? "bash" : "pwsh"));
+export const roleChildRequiredTools = requiredTools("narrative-writer");
+/** Includes DSH's web tools, which reach an Agent another way than the preset's file and shell tools. */
+export const researchChildRequiredTools = requiredTools("story-researcher");
 export const roleChildPrompt = `ROLE_CHILD_SMOKE：必须先调用 oh_story_bundled_reference 读取 ${roleReference}，再用 read 读取项目里的 ${roleProjectFile}，再回复指定验证文本。`;
 export const roleChildReply = "ROLE_CHILD_RESULT：narrative-writer 子 Agent 已读取打包参考与项目正文并完成。";
 export const roleParentReply = "ROLE_PARENT_RESULT：已收到 narrative-writer 子 Agent 结果。";
+export const researchSmokePrompt = "RESEARCH_RUNTIME_SMOKE：必须调用 oh_story_role 的 story-researcher，并返回子角色结果。";
+export const researchChildPrompt = "RESEARCH_CHILD_SMOKE：不用联网，直接回复指定验证文本。";
+export const researchChildReply = "RESEARCH_CHILD_RESULT：story-researcher 子 Agent 已就绪。";
+export const researchParentReply = "RESEARCH_PARENT_RESULT：已收到 story-researcher 子 Agent 结果。";
 export const productionIntentSmokePrompt = "PRODUCTION_INTENT_SMOKE：必须调用 oh_story_production，聚焦 EP001 的 SHOT-EP001-008 生产目标。";
 export const productionIntentReply = "PRODUCTION_INTENT_RESULT：生产目标聚焦意图已发送。";
 export const productionIntentArgs = { action: "focus_target", episode: "剧集/EP001", targetId: "SHOT-EP001-008", section: "shots" } as const;

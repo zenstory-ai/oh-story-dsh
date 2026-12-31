@@ -1,14 +1,14 @@
 import { SessionId, type SessionEvent } from "@deepseek-ai/dsh-session";
 import { foldSubagentDescriptor, snapshotSubagentDescriptor } from "@deepseek-ai/dsh-subagent";
 import { describe, expect, it } from "vitest";
-import { ohStoryRoleLabel, ohStoryRoleOfSession, UNRECOGNIZED_OH_STORY_ROLE } from "../src/role-identity.js";
+import { ohStoryRoleLabel, resolveOhStoryRole, UNRECOGNIZED_OH_STORY_ROLE } from "../src/role-identity.js";
 import { createTestSession, createTestSessionStore } from "./support/session-store.js";
 
 /**
  * The Role identity of a child must survive DSH persisting and resuming it. These tests write the
  * descriptor with DSH's own `snapshotSubagentDescriptor` (as the spawn manager does for a
  * continuable child), replay the log into a new Session the way a store restore does, and read the
- * Role back with no help from the live `session/event` listener.
+ * Role back from that log alone.
  */
 describe("Role identity resume round trip", () => {
   it("reads the Role from a resumed child's own log with DSH's descriptor fold", async () => {
@@ -27,7 +27,7 @@ describe("Role identity resume round trip", () => {
 
       const resumed = await createTestSession(context, SessionId("child-resumed"), { seed: persisted, meta });
       expect(resumed).not.toBe(original);
-      expect(ohStoryRoleOfSession(resumed)).toBe("chapter-extractor");
+      expect(await resolveOhStoryRole(resumed)).toBe("chapter-extractor");
     } finally {
       await context.fiber.dispose();
     }
@@ -41,7 +41,7 @@ describe("Role identity resume round trip", () => {
       const seed = await createTestSession(context, SessionId("child-seed"), { meta });
       seed.append("subagent/descriptor", { version: 3, mode: "one-shot", provider: "spawn", label: "oh-story:retired-role" });
       const resumed = await createTestSession(context, SessionId("child-retired"), { seed: seed.ownEvents(), meta });
-      expect(ohStoryRoleOfSession(resumed)).toBe(UNRECOGNIZED_OH_STORY_ROLE);
+      expect(await resolveOhStoryRole(resumed)).toBe(UNRECOGNIZED_OH_STORY_ROLE);
     } finally {
       await context.fiber.dispose();
     }
@@ -53,7 +53,7 @@ describe("Role identity resume round trip", () => {
       const main = await createTestSession(context);
       main.append("subagent/descriptor", { version: 3, mode: "one-shot", provider: "spawn", label: "oh-story:chapter-extractor" });
       const reopened = await createTestSession(context, SessionId("main-reopened"), { seed: main.ownEvents() });
-      expect(ohStoryRoleOfSession(reopened)).toBeUndefined();
+      expect(await resolveOhStoryRole(reopened)).toBeUndefined();
     } finally {
       await context.fiber.dispose();
     }
