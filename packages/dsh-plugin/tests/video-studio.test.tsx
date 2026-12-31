@@ -517,12 +517,14 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       onRefresh={vi.fn()}
       workspaceError="工作区同步失败（502）"
       truncated
+      fileLimit={10_000}
     />);
     expect(html).toContain('role="alert"');
     expect(html).toContain("工作区同步失败（502）");
     expect(html).toContain(">重试</button>");
     expect(html).toContain("oh-story-truncated-banner");
-    expect(html).toContain("工作区文件数已达上限");
+    expect(html).toContain("工作区超过 10000 个文件");
+    expect(html).toContain("工作区文件上限");
   });
 
   it("supports custom *.srt export button in docs tab", () => {

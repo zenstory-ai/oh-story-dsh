@@ -6,6 +6,8 @@ import {
   dramaPrompt,
   productionIntentReply,
   productionIntentSmokePrompt,
+  researchParentReply,
+  researchSmokePrompt,
   roleChildPrompt,
   roleChildReply,
   roleParentReply,
@@ -56,6 +58,23 @@ async function runAgentTools(world: SmokeWorld, s: ToolSessions): Promise<void> 
     || !serializedRoleEvents.includes(roleParentReply)
     || JSON.stringify(roleTrace) !== JSON.stringify(["role-parent-start", "role-child-reference-start", "role-child-read-start", "role-child-read-resume", "role-parent-resume"])) {
     throw new Error(`Packaged oh_story_role contract failed: ${JSON.stringify({ roleCalls, roleArguments, roleResult, roleTrace, eventTypes: roleEvents.map((event) => event.type), hasChildReply: serializedRoleEvents.includes(roleChildReply), hasParentReply: serializedRoleEvents.includes(roleParentReply) })}`);
+  }
+
+  // The researcher's web tools reach a child another way than its file tools; the fixture checks what it is offered.
+  const requestsBeforeResearch = world.mock?.requests.length ?? 0;
+  await rpc(origin, "session/prompt", {
+    request: {
+      requestId: crypto.randomUUID(),
+      sessionId: s.storySession,
+      mode: "queue",
+      content: [{ type: "text", text: researchSmokePrompt }]
+    }
+  });
+  const researchEvents = await waitForCompletedTurn(origin, s.storySession, roleEvents.at(-1)?.seq ?? afterSeq, world.turnTimeout);
+  const researchTrace = world.mock?.requests.slice(requestsBeforeResearch).filter((kind) => kind.startsWith("research-") || kind.startsWith("role-")) ?? [];
+  if (!JSON.stringify(researchEvents).includes(researchParentReply)
+    || JSON.stringify(researchTrace) !== JSON.stringify(["research-parent-start", "research-child", "research-parent-resume"])) {
+    throw new Error(`Packaged story-researcher contract failed: ${JSON.stringify({ researchTrace, eventTypes: researchEvents.map((event) => event.type) })}`);
   }
 
   const dramaEventsBeforeIntent = await sessionEvents(origin, s.dramaSession);

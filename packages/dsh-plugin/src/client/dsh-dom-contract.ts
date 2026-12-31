@@ -1,40 +1,42 @@
 /**
  * The single ledger of every DSH DOM hook the plugin touches: selectors, `data-*` attributes and
- * `--dsh-*` CSS variables that DSH renders, with the DSH source that renders each one on every
+ * `--dsh-*` CSS variables that DSH renders, with the DSH file that renders each one on every
  * supported host line. `scripts/check-dsh-boundary.ts` fails `pnpm verify` when such a literal
- * appears anywhere else in the plugin source, its stylesheets or the packaged smoke, so a DSH
- * structure change has exactly one place to be re-verified.
+ * appears anywhere else in the plugin source, its stylesheets or the packaged smoke, when the
+ * lines recorded here are not those of `dsh-hosts.json`, or when an installed DSH package no
+ * longer names the hook in the recorded file.
  *
  * The plugin's own stylesheets never name a DSH selector. The workbench bridge tags the few DSH
  * elements it lays out with plugin-owned attributes ({@link OWNED}); `plugin.css` selects those.
- *
- * Line keys: `rc4` = 0.3.0-rc.4. Paths are relative to
- * the DeepSeek Harness repository at the matching `dsh-v<version>` tag.
  */
-
-/** Where one hook is rendered (or documented) on each host line; `null` means the line lacks it. */
-export interface DshDomSource {
-  readonly rc4: string | null;
-  /** Whether DSH documents the hook as a styling or scripting contract (README/docs), not just renders it. */
-  readonly documented: boolean;
-}
 
 /** One ledger row: the literal exactly as the plugin writes it, and where DSH renders it. */
 export interface DshDomHook {
   readonly literal: string;
   readonly kind: "selector" | "attribute" | "css-variable";
-  readonly source: DshDomSource;
+  /**
+   * Per `dsh-hosts.json` line id, the file that renders the hook, as a path inside the `@deepseek-ai`
+   * scope (`<package>/src/…`); `null` when the line lacks the hook.
+   */
+  readonly source: Readonly<Record<string, string | null>>;
+  /** Whether DSH documents the hook as a styling or scripting contract (README/docs), not just renders it. */
+  readonly documented: boolean;
   /** Only the packaged smoke reads it; the shipped plugin does not. */
   readonly smokeOnly?: true;
 }
 
-const CONTENT_TSX = "packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx";
+/** The hook is in the same file on every supported line. */
+function sameFile(path: string): DshDomHook["source"] {
+  return { default: path, alpha: path };
+}
+
+const CONTENT_TSX = "dsh-client-ui-conversation/src/client/skeleton/ConversationContent.tsx";
 
 /** The Conversation body; one per Conversation occurrence (main column or an embedded chat). */
 export const CONVERSATION_CONTENT = "[data-conversation-content]";
-/** The Session id on the Conversation body. Not documented on any line; DSH's own e2e harness reads it. */
+/** The Session id on the Conversation body. Not documented; DSH's own e2e harness reads it. */
 export const CONVERSATION_SESSION_ATTRIBUTE = "data-conversation-session";
-/** `main` or `embedded` on the Conversation body (documented from 0.2.3-alpha.4, absent on 0.2.2-rc.5). */
+/** `main` or `embedded` on the Conversation body (documented). */
 export const CONVERSATION_VARIANT_ATTRIBUTE = "data-conversation-variant";
 /** The Conversation body's own scrollport. */
 export const CONVERSATION_SCROLL = "[data-conversation-scroll]";
@@ -54,13 +56,13 @@ export const COMPOSER_HEIGHT_VARIABLE = "--dsh-composer-height";
  * (`ui-conversation/README.md#end-reserve`). The docked Session panel asks for it by default
  * (`dsh.sessionPanel.pinned` defaults to on), which shifts the centred transcript into the start
  * gutter. The workbench replaces that column geometry, so its open scrollport cancels the inset
- * for itself and every descendant (the Chat aside layer reaches back across it). Absent on 0.2.2-rc.5.
+ * for itself and every descendant (the Chat aside layer reaches back across it).
  */
 export const CHAT_END_INSET_VARIABLE = "--dsh-chat-end-inset";
 
 /**
  * The renderer's `<style>` for one `meta().stylesheets` entry: `data-plugin` names the package and
- * `data-path` the stylesheet key (ui-renderer README "module styles", 0.2.3-alpha.4 and later).
+ * `data-path` the stylesheet key (ui-renderer README "module styles").
  */
 export const MODULE_STYLE_PLUGIN_ATTRIBUTE = "data-plugin";
 export const MODULE_STYLE_PATH_ATTRIBUTE = "data-path";
@@ -72,28 +74,28 @@ export const STEP_PROCESS = "[data-step-process]";
 /** An Agent Mode program's row, which folds the rows of the calls it made. */
 export const PROGRAM_CALL = "[data-program-call]";
 export const ONBOARDING_OVERLAY = "[class*=\"onboardingOverlay\"]";
-/** The docked Session panel's probe while it asks the Conversation body for an end reserve (0.2.3-alpha.4+). */
+/** The docked Session panel's probe while it asks the Conversation body for an end reserve. */
 export const SESSION_PANEL_RESERVE_PROBE = "[data-session-panel-reserve]";
 
 export const DSH_DOM_CONTRACT: readonly DshDomHook[] = [
-  { literal: CONVERSATION_CONTENT, kind: "selector", source: { rc4: `${CONTENT_TSX}:219`, documented: true } },
-  { literal: CONVERSATION_SESSION_ATTRIBUTE, kind: "attribute", source: { rc4: `${CONTENT_TSX}:221`, documented: false } },
-  { literal: CONVERSATION_VARIANT_ATTRIBUTE, kind: "attribute", source: { rc4: `${CONTENT_TSX}:220 (ui-conversation/README.md#end-reserve)`, documented: true } },
-  { literal: CONVERSATION_SCROLL, kind: "selector", source: { rc4: `${CONTENT_TSX}:228`, documented: true } },
-  { literal: SESSION_SLOT, kind: "selector", source: { rc4: "packages/client/ui-renderer/src/client/scoped-slots.tsx:1442", documented: true } },
-  { literal: COMPOSER_SEAT, kind: "selector", source: { rc4: `${CONTENT_TSX}:210`, documented: false } },
-  { literal: CHAT_FLOW, kind: "selector", source: { rc4: "packages/client/ui-chat/src/client/chat/ChatView.tsx:260", documented: false } },
-  { literal: STEP_PROCESS_CONTENT, kind: "selector", source: { rc4: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:206", documented: false } },
-  { literal: COMPOSER_HEIGHT_VARIABLE, kind: "css-variable", source: { rc4: "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css:526 (@property)", documented: true } },
-  { literal: CHAT_END_INSET_VARIABLE, kind: "css-variable", source: { rc4: "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css:510 (@property), :610 (scrollport padding-inline-end); ui-session-panel/src/client/SessionPanel.module.css:59 (reserve request)", documented: true } },
-  { literal: MODULE_STYLE_PLUGIN_ATTRIBUTE, kind: "attribute", source: { rc4: "packages/client/ui-renderer/src/client/styles/document-styles.ts:169 (ui-renderer/README.md:63)", documented: true } },
-  { literal: MODULE_STYLE_PATH_ATTRIBUTE, kind: "attribute", source: { rc4: "packages/client/ui-renderer/src/client/styles/document-styles.ts:170 (ui-renderer/README.md:63)", documented: true } },
-  { literal: CHAT_FLOW_KEY, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx:167", documented: false } },
-  { literal: CHAT_RUNNING, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/RunningStatus.tsx:37", documented: false } },
-  { literal: STEP_PROCESS, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-chat/src/client/chat/ChatGroupSeat.tsx:198", documented: false } },
-  { literal: PROGRAM_CALL, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-tool/src/client/tool/components/ProgramCallRow.tsx:99", documented: false } },
-  { literal: SESSION_PANEL_RESERVE_PROBE, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-session-panel/src/client/SessionPanel.tsx:289", documented: false } },
-  { literal: ONBOARDING_OVERLAY, kind: "selector", smokeOnly: true, source: { rc4: "packages/client/ui-settings-account/src/client/OnboardingSurface.tsx:37", documented: false } }
+  { literal: CONVERSATION_CONTENT, kind: "selector", source: sameFile(CONTENT_TSX), documented: true },
+  { literal: CONVERSATION_SESSION_ATTRIBUTE, kind: "attribute", source: sameFile(CONTENT_TSX), documented: false },
+  { literal: CONVERSATION_VARIANT_ATTRIBUTE, kind: "attribute", source: sameFile(CONTENT_TSX), documented: true },
+  { literal: CONVERSATION_SCROLL, kind: "selector", source: sameFile(CONTENT_TSX), documented: true },
+  { literal: SESSION_SLOT, kind: "selector", source: sameFile("dsh-client-ui-renderer/src/client/scoped-slots.tsx"), documented: true },
+  { literal: COMPOSER_SEAT, kind: "selector", source: sameFile(CONTENT_TSX), documented: false },
+  { literal: CHAT_FLOW, kind: "selector", source: sameFile("dsh-client-ui-chat/src/client/chat/ChatView.tsx"), documented: false },
+  { literal: STEP_PROCESS_CONTENT, kind: "selector", source: sameFile("dsh-client-ui-chat/src/client/chat/ChatGroupSeat.tsx"), documented: false },
+  { literal: COMPOSER_HEIGHT_VARIABLE, kind: "css-variable", source: sameFile("dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css"), documented: true },
+  { literal: CHAT_END_INSET_VARIABLE, kind: "css-variable", source: sameFile("dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css"), documented: true },
+  { literal: MODULE_STYLE_PLUGIN_ATTRIBUTE, kind: "attribute", source: sameFile("dsh-client-ui-renderer/src/client/styles/document-styles.ts"), documented: true },
+  { literal: MODULE_STYLE_PATH_ATTRIBUTE, kind: "attribute", source: sameFile("dsh-client-ui-renderer/src/client/styles/document-styles.ts"), documented: true },
+  { literal: CHAT_FLOW_KEY, kind: "selector", smokeOnly: true, source: sameFile("dsh-client-ui-chat/src/client/chat/ChatNodeSeat.tsx"), documented: false },
+  { literal: CHAT_RUNNING, kind: "selector", smokeOnly: true, source: sameFile("dsh-client-ui-chat/src/client/chat/RunningStatus.tsx"), documented: false },
+  { literal: STEP_PROCESS, kind: "selector", smokeOnly: true, source: sameFile("dsh-client-ui-chat/src/client/chat/ChatGroupSeat.tsx"), documented: false },
+  { literal: PROGRAM_CALL, kind: "selector", smokeOnly: true, source: sameFile("dsh-client-ui-tool/src/client/tool/components/ProgramCallRow.tsx"), documented: false },
+  { literal: SESSION_PANEL_RESERVE_PROBE, kind: "selector", smokeOnly: true, source: sameFile("dsh-client-ui-session-panel/src/client/SessionPanel.tsx"), documented: false },
+  { literal: ONBOARDING_OVERLAY, kind: "selector", smokeOnly: true, source: sameFile("dsh-client-ui-settings-account/src/client/OnboardingSurface.tsx"), documented: false }
 ];
 
 /**
@@ -133,7 +135,7 @@ export function conversationSessionOf(element: Element): string | undefined {
 
 /**
  * The `conversation.session` slot anchor inside this Session's main Conversation scrollport.
- * 0.2.2-rc.2 and later wrap the scrollport in the `conversation.hero.frame` slot, so it is a
+ * DSH wraps the scrollport in the `conversation.hero.frame` slot, so it is a
  * descendant of the body, not a child.
  */
 export function findSessionSlot(root: ParentNode, sessionId: string): HTMLElement | undefined {

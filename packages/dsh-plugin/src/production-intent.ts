@@ -1,3 +1,5 @@
+import type { SessionProjectionSummaryExcluded } from "@deepseek-ai/dsh-session-projection/types";
+
 export const OH_STORY_PRODUCTION_TOOL_NAME = "oh_story_production";
 
 export const PRODUCTION_INTENT_ACTIONS = [
@@ -52,6 +54,19 @@ export type ValidatedProductionIntent =
       readonly expectedOutputs?: number | undefined;
       readonly prompt?: string | undefined;
     };
+
+/** One intent still in effect, at the Session event that settled its call. */
+export interface ProductionIntentEntry {
+  readonly seq: number;
+  readonly intent: ValidatedProductionIntent;
+}
+
+declare module "@deepseek-ai/dsh-session-projection/types" {
+  interface SessionProjectionMap {
+    /** Production intents in effect in this Session, oldest first (see production-projection.ts). */
+    ohStoryProduction: SessionProjectionSummaryExcluded<readonly ProductionIntentEntry[]>;
+  }
+}
 
 /**
  * An invalid production intent. This module is shared with the browser bundle, so it cannot import

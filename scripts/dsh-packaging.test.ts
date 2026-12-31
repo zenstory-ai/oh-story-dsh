@@ -94,7 +94,7 @@ test("the plugin manifest declares only value-imported peers and a consistent cl
   const manifest = JSON.parse(await readFile(resolve(root, "packages/dsh-plugin/package.json"), "utf8")) as PluginManifest & { devDependencies: Record<string, string> };
   const peers = Object.keys(manifest.peerDependencies ?? {}).sort();
   assert.deepEqual(peers, [
-    "@deepseek-ai/dsh-fs", "@deepseek-ai/dsh-llm", "@deepseek-ai/dsh-scope", "@deepseek-ai/dsh-session",
+    "@deepseek-ai/dsh-fs", "@deepseek-ai/dsh-home-paths", "@deepseek-ai/dsh-llm", "@deepseek-ai/dsh-scope", "@deepseek-ai/dsh-session",
     "@deepseek-ai/dsh-skill", "@deepseek-ai/dsh-subagent", "@deepseek-ai/dsh-subprocess", "@deepseek-ai/dsh-system-prompt",
     "@deepseek-ai/dsh-tools",
     "@deepseek-ai/schemastery"

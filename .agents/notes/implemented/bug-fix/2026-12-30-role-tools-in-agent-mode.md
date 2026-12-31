@@ -2,6 +2,8 @@
 
 Status: implemented
 
+筛选方式与参考工具的防冒名检查已被 [跟随 DSH 的实时状态](../architecture/2026-12-31-agent-tools-follow-dsh-state.md) 取代。
+
 改正 [Role 子代理按自身作用域继承工具](2026-12-07-role-tools-from-preset-scope.md) 里的查找方式，外层作用域的判断不变。
 
 ## Problem

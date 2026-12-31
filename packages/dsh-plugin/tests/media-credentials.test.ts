@@ -1,5 +1,6 @@
+import type { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, vi } from "vitest";
-import { readMediaSettings, removeMediaSetting, resolveMediaSettings, saveMediaSetting } from "../src/media-credentials.js";
+import { mediaChildEnv, projectAdapterConfig, readMediaSettings, removeMediaSetting, resolveMediaSettings, saveMediaSetting } from "../src/media-credentials.js";
 import { mediaCredentials } from "./support/media-credentials.js";
 
 describe("DSH media settings", () => {
@@ -126,6 +127,18 @@ describe("DSH media settings", () => {
     stored.set("OPENAI_API_KEY", "host-key");
     vi.spyOn(service, "resolve").mockResolvedValueOnce(undefined);
     await expect(resolveMediaSettings(ctx, ["TTS_API_URL", "OPENAI_API_KEY"], project)).rejects.toMatchObject({ code: "media-setting-untrusted" });
+  });
+
+  it("treats a launch layer it does not know as the project's", async () => {
+    const env = { OH_STORY_DRAMA_ADAPTER_CONFIG: "/x/adapters.json", PYTHONSTARTUP: "/x/hook.py" };
+    const from = (source: string | undefined) => ({
+      get: (key: string) => key === "launchEnvironment" ? { get: () => source === undefined ? undefined : { value: "x", source } } : undefined
+    }) as unknown as Context;
+    for (const [source, project] of [["process", false], ["user-env", false], [undefined, false], ["project-env", true], ["workspace-env", true]] as const) {
+      expect(await projectAdapterConfig(from(source), env), source).toBe(project);
+      expect("PYTHONSTARTUP" in await mediaChildEnv(from(source), env, {}), source).toBe(project);
+    }
+    expect(await projectAdapterConfig(undefined, env)).toBe(false);
   });
 
   it("falls back to read-only launch variables when the service is absent", async () => {

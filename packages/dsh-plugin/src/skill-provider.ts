@@ -75,9 +75,9 @@ const DSH_DRAMA_BRIDGE = [
   "When load_workspace_dependencies is visible, run the bundled Python scripts with the interpreter it returns instead of looking for a system python3.",
   "</short-drama-dsh-integration>"
 ].join("\n");
-const DSH_DRAMA_OVERRIDES: Readonly<Partial<Record<string, string | ((skillRoot: string) => string)>>> = {
+const DSH_DRAMA_OVERRIDES: Readonly<Partial<Record<string, string | ((skillRoot: string, adapterConfig?: string) => string)>>> = {
   "short-drama": "A dashboard request means focus or use the native 短剧 tab in this DSH Session: upstream's dashboard_server.py and its assets are not bundled, so never try to run them, even where the Skill says to. New projects follow only the v0.6 creator-first contract and create only documents required by the current request.",
-  "short-drama-produce": (skillRoot) => `Use an upstream adapter only after the creator explicitly confirms the exact current job. Its source must be the current creator-first Markdown and its output belongs under 剧集/<EP>/制作成果/. DSH permissions and approval UI remain authoritative. When oh_story_production is visible, register a previewed image or video job with track_job after the confirmation is valid and before run — never at prepare time — passing the same job ID, target, modality and count the creator just approved. track_job's jobKind is image, video or composition (the assembled cut), so from this Skill it registers image and video jobs only: speech (tts) and music jobs pass through the same prepare → explicit creator confirmation → run gate but are never registered with track_job or relabelled as another kind, and their audio results stay under 剧集/<EP>/制作成果/. Optional voice references belong on the MOTION entry's separate 参考音频 line, never in 输入参考图 or the workbench image picker. Compile them as reference_audio bindings, preserve character exactly from 角色, and match the project-local audio path to that character's single 声音参考 in 视觉设定.md. 控制 and 不得控制 must both be non-empty and non-overlapping (keep sample emotion, line delivery, and room reverb in 不得控制). The bundled seedance and minimax-h3 profiles accept reference_audio by default when the configured model supports it; a custom external adapter in ${DRAMA_ADAPTER_CONFIG_ENV} must explicitly declare reference_audio in reference_roles, and any unsupported role must reject before paid submission, never drop or substitute the binding. DeepSeek generates no media: every image, video, speech, or music result comes from a provider adapter. The bundled adapters are ${dramaAdapterSummary()}; they are registered for this DSH host in ${dramaAdapterConfigPath(skillRoot).path} — pass that file as --adapter-config unless the creator names another config (${DRAMA_ADAPTER_CONFIG_ENV}). Media settings saved in DSH override the launch environment. DSH removes every *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variable from shell commands, so production_tool.py run, run-batch and collect started in the shell never see the creator's key: run those three through ${OH_STORY_MEDIA_RUN_TOOL_NAME} (script short-drama-produce/production_tool.py, the same arguments), which passes the resolved settings and always uses the registered adapter config; prepare, confirm, status and audit stay in the shell. When ${OH_STORY_MEDIA_RUN_TOOL_NAME} is not visible, tell the creator that paid generation is unavailable in this DSH instead of running it in the shell. Before preparing a paid job, name the adapter that will run it; if its variables are missing, tell the creator exactly which ones to set in 制作详情 or export before starting DSH instead of failing inside run. Never read, print, or write credential values. A submitted video job is already billed, so an interrupted run is recovered, not resubmitted: when audit reports orphaned_provider_job, recover it with collect, passing --job-id — the drama job the finding names, not its provider_job_id, which collect reads from the run handle itself. collect spends nothing and does not need the confirmation gate — the gate exists to stop unintended spending — but re-running the same job does, and would charge the creator twice.`,
+  "short-drama-produce": (skillRoot, adapterConfig) => `Use an upstream adapter only after the creator explicitly confirms the exact current job. Its source must be the current creator-first Markdown and its output belongs under 剧集/<EP>/制作成果/. DSH permissions and approval UI remain authoritative. When oh_story_production is visible, register a previewed image or video job with track_job after the confirmation is valid and before run — never at prepare time — passing the same job ID, target, modality and count the creator just approved. track_job's jobKind is image, video or composition (the assembled cut), so from this Skill it registers image and video jobs only: speech (tts) and music jobs pass through the same prepare → explicit creator confirmation → run gate but are never registered with track_job or relabelled as another kind, and their audio results stay under 剧集/<EP>/制作成果/. Optional voice references belong on the MOTION entry's separate 参考音频 line, never in 输入参考图 or the workbench image picker. Compile them as reference_audio bindings, preserve character exactly from 角色, and match the project-local audio path to that character's single 声音参考 in 视觉设定.md. 控制 and 不得控制 must both be non-empty and non-overlapping (keep sample emotion, line delivery, and room reverb in 不得控制). The bundled seedance and minimax-h3 profiles accept reference_audio by default when the configured model supports it; a custom external adapter in ${DRAMA_ADAPTER_CONFIG_ENV} must explicitly declare reference_audio in reference_roles, and any unsupported role must reject before paid submission, never drop or substitute the binding. DeepSeek generates no media: every image, video, speech, or music result comes from a provider adapter. The bundled adapters are ${dramaAdapterSummary()}; they are registered for this DSH host in ${dramaAdapterConfigPath(skillRoot, { configured: adapterConfig }).path} — pass that file as --adapter-config unless the creator names another config (${DRAMA_ADAPTER_CONFIG_ENV}). Media settings saved in DSH override the launch environment. DSH removes every *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variable from shell commands, so production_tool.py run, run-batch and collect started in the shell never see the creator's key: run those three through ${OH_STORY_MEDIA_RUN_TOOL_NAME} (script short-drama-produce/production_tool.py, the same arguments), which passes the resolved settings and always uses the registered adapter config; prepare, confirm, status and audit stay in the shell. When ${OH_STORY_MEDIA_RUN_TOOL_NAME} is not visible, tell the creator that paid generation is unavailable in this DSH instead of running it in the shell. Before preparing a paid job, name the adapter that will run it; if its variables are missing, tell the creator exactly which ones to set in 制作详情 or export before starting DSH instead of failing inside run. Never read, print, or write credential values. A submitted video job is already billed, so an interrupted run is recovered, not resubmitted: when audit reports orphaned_provider_job, recover it with collect, passing --job-id — the drama job the finding names, not its provider_job_id, which collect reads from the run handle itself. collect spends nothing and does not need the confirmation gate — the gate exists to stop unintended spending — but re-running the same job does, and would charge the creator twice.`,
   "short-drama-edit": [
     "Assembly runs inside this DSH Session. Write 剧集/<EP>/剪辑单.md first, then run edit_tool.py check and render through the current DSH execution world; before media is generated, edit_tool.py check --plan-only can pre-check the cut list on paper; the rendered cut belongs under 剧集/<EP>/制作成果/成片/ and the 短剧 tab shows it there. ffmpeg and ffprobe come from the DSH host — when one is missing, say so instead of approximating or reporting an untested measurement as a pass.",
     // edit_tool.py 0.12.0 `_parse_excused_item`: `- 未采用镜头：` is read before the first `## CUT-`, split on `；`, and each item matches `(MOTION|GROUP|SHOT|IMG)-…（理由：<non-empty>）`.
@@ -345,7 +345,7 @@ export function defaultNovelToGameSkillRoot(): string {
   return bundledKnowledgePath(import.meta.url, "novel-to-game/skills");
 }
 
-/** Called once per listing for a bundled SKILL.md the provider skipped, with the reason. */
+/** Called once per distinct failure for a bundled SKILL.md the provider skipped, with the reason. */
 export type SkippedSkillReporter = (path: string, error: unknown) => void;
 
 export interface BundledSkillProviderOptions {
@@ -358,6 +358,12 @@ interface BundledSkillShape {
   readonly description?: (name: string, upstream: string) => string;
 }
 
+/** An installed file that is missing or invalid stays so; other read errors, such as locks, may clear. */
+function clearsLater(error: unknown): boolean {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  return code !== "ENOENT" && code !== "ENOTDIR";
+}
+
 function createBundledSkillProvider(
   providerName: string,
   skillRoot: string,
@@ -366,21 +372,39 @@ function createBundledSkillProvider(
 ): SkillProvider {
   const root = resolve(skillRoot);
   const describe = shape.description ?? ((_name: string, upstream: string) => upstream);
+  const reported = new Map<string, string>();
+  const report = (path: string, error: unknown): void => {
+    const failure = String(error);
+    if (reported.get(path) === failure) return;
+    reported.set(path, failure);
+    options.onSkip?.(path, error);
+  };
   return {
     name: providerName,
-    // One unreadable or malformed SKILL.md skips that Skill only: the others still publish, and the
-    // observation is marked incomplete so DSH does not cache the partial catalog (registry
-    // `collectLayer` on every supported line).
-    async list(): Promise<readonly SkillCandidate[] | SkillProviderObservation> {
+    // One unreadable or malformed SKILL.md skips that Skill only; the others still publish. DSH never
+    // caches an incomplete catalog and reads it again on every model step, so only a failure that may
+    // clear marks it incomplete.
+    async list({ signal }): Promise<readonly SkillCandidate[] | SkillProviderObservation> {
+      let complete = true;
       const directories = (await readdir(root, { withFileTypes: true }))
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name)
         .sort();
       const listed = await Promise.all(directories.map(async (directory): Promise<SkillCandidate | undefined> => {
         const path = join(root, directory, "SKILL.md");
+        let source: string;
         try {
-          const parsed = parseBundledSkill(await readFile(path, "utf8"));
+          source = await readFile(path, { encoding: "utf8", signal });
+        } catch (error) {
+          if (signal?.aborted === true) throw error;
+          if (clearsLater(error)) complete = false;
+          report(path, error);
+          return undefined;
+        }
+        try {
+          const parsed = parseBundledSkill(source);
           if (parsed.name !== directory) throw new Error(`Bundled skill directory "${directory}" does not match name "${parsed.name}".`);
+          reported.delete(path);
           return {
             name: parsed.name,
             description: describe(parsed.name, parsed.description),
@@ -393,21 +417,21 @@ function createBundledSkillProvider(
             path
           };
         } catch (error) {
-          options.onSkip?.(path, error);
+          report(path, error);
           return undefined;
         }
       }));
       const candidates = listed.filter((candidate): candidate is SkillCandidate => candidate !== undefined);
-      return candidates.length === listed.length ? candidates : { candidates, complete: false };
+      return complete ? candidates : { candidates, complete };
     },
-    async get(candidate): Promise<SkillDefinition | undefined> {
+    async get(candidate, { signal }): Promise<SkillDefinition | undefined> {
       if (candidate.provider !== providerName || typeof candidate.path !== "string") return undefined;
       const path = resolve(candidate.path);
       const relativePath = relative(root, path);
       if (relativePath === "" || relativePath.startsWith("..") || isAbsolute(relativePath)) {
         throw new Error("Bundled skill locator escaped the packaged skill root.");
       }
-      const parsed = parseBundledSkill(await readFile(path, "utf8"));
+      const parsed = parseBundledSkill(await readFile(path, { encoding: "utf8", signal }));
       if (parsed.name !== candidate.name) return undefined;
       return {
         name: parsed.name,
@@ -427,24 +451,44 @@ export function createOhStorySkillProvider(skillRoot = defaultBundledSkillRoot()
   return createBundledSkillProvider(STORY_PROVIDER_NAME, skillRoot, { content: dshSkillContent, description: dshSkillDescription }, options);
 }
 
-export function dshDramaSkillContent(name: string, content: string, skillRoot = defaultDramaSkillRoot()): string {
+export function dshDramaSkillContent(name: string, content: string, skillRoot = defaultDramaSkillRoot(), adapterConfig?: string): string {
   const entry = DSH_DRAMA_OVERRIDES[name];
-  // Resolved per read, not at import: the config path follows the environment
+  // Resolved per read, not at import: the config path follows the setting and the environment
   // the host actually runs with, and matches what /oh-story/drama-preflight reports.
-  const override = typeof entry === "function" ? entry(skillRoot) : entry;
+  const override = typeof entry === "function" ? entry(skillRoot, adapterConfig) : entry;
   return `${DSH_DRAMA_BRIDGE}${override === undefined ? "" : `\n<skill-specific-dsh-override>${override}</skill-specific-dsh-override>`}\n\n${content}`;
 }
 
-export function createDramaSkillProvider(skillRoot = defaultDramaSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
-  return createBundledSkillProvider(DRAMA_PROVIDER_NAME, skillRoot, { content: (name, content) => dshDramaSkillContent(name, content, skillRoot) }, options);
+export function createDramaSkillProvider(
+  skillRoot = defaultDramaSkillRoot(),
+  options?: BundledSkillProviderOptions & { readonly adapterConfig?: () => string | undefined }
+): SkillProvider {
+  return createBundledSkillProvider(DRAMA_PROVIDER_NAME, skillRoot, {
+    content: (name, content) => dshDramaSkillContent(name, content, skillRoot, options?.adapterConfig?.())
+  }, options);
 }
+
+/**
+ * DSH shows the model at most 500 characters of a description, and upstream's run past that with the
+ * Chinese half last. These say the same in less, Chinese first.
+ */
+const DSH_GAME_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
+  "novel-to-game": "小说改编游戏总入口：把任意语言的小说、拆文库或写作工程做成可玩的游戏，支持网页、桌面、移动端、微信/抖音小游戏与 TapTap 制造；串联需求确认、通读拆书、玩法与美术策划、构建和盲玩验收。触发：「小说改游戏」「做成游戏」「互动小说」「文字冒险」「影游」。Turn a novel in any language into a playable game. Use for novel-to-game, story-to-game, RPG, interactive story, text adventure, interactive film, or mini-game requests.",
+  "novel-game-analyze": "小说游戏化拆书：通读原始小说、拆文库或写作工程，写出带原文出处的 SOURCE_BIBLE，理清主线、高光冲突桥段、人物关系与盘算、秘密与信息差、世界规矩、代表场景器物和改编红线，不提前锁死品类。触发：「改编游戏前先拆书」「提取可玩的桥段」。Read and map a novel for game adaptation into a cited SOURCE_BIBLE. Use for novel-to-game analysis or extracting story arcs, key scenes, characters, and world rules.",
+  "game-design": "游戏策划与美术方向：依据 SOURCE_BIBLE 与 PRODUCT_BRIEF 分阶段写出玩法选型（CONCEPT）、世界与叙事设计（GAME_DESIGN）和美术视听方案（ART_DIRECTION），不写代码。触发：「这本书适合做什么游戏」「比较玩法方向」「写游戏策划案」「关卡设计」「分支剧情」「影游分镜」「定美术风格」。Choose a playable concept, design rules, systems, levels and branching narrative, and set visual and audio direction before any code.",
+  "game-build": "游戏构建执行：把已定稿的 GAME_DESIGN 与 ART_DIRECTION 先做成可玩灰盒，再完成网页、2D/2.5D/3D、微信/抖音小游戏或 TapTap 制造的正式构建，调用本机可用的 Three.js、UrhoX+Lua、Blender、图生 3D、音视频工具，并做文案审校、规则回归和端到端验证。触发：「开始做游戏」「做灰盒」「接着构建」。Build an approved game spec into a complete runnable game: graybox first, then the finished build, rule regressions and a verify command.",
+  "game-qa": "游戏盲玩与通关验收：先以没看过源码和策划案的新玩家身份从头盲玩，排查上手引导、交互卡点、视听穿帮和手机视口问题，再对照策划案区分缺陷与设计边界，实跑一次完整通关并写下验收记录。触发：「试玩一下」「盲玩」「测试游戏」「通关验收」。Blind-playtest and verify a game on its target runtime as a first-time player, then record one complete run. Use for playtests, first-run audits, or end-to-end game QA."
+};
 
 export function dshNovelToGameSkillContent(_name: string, content: string): string {
   return `${DSH_GAME_BRIDGE}\n\n${content}`;
 }
 
 export function createNovelToGameSkillProvider(skillRoot = defaultNovelToGameSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
-  return createBundledSkillProvider(GAME_PROVIDER_NAME, skillRoot, { content: dshNovelToGameSkillContent }, options);
+  return createBundledSkillProvider(GAME_PROVIDER_NAME, skillRoot, {
+    content: dshNovelToGameSkillContent,
+    description: (name, upstream) => DSH_GAME_DESCRIPTIONS[name] ?? upstream
+  }, options);
 }
 
 export function defaultVideoRecapSkillRoot(): string {

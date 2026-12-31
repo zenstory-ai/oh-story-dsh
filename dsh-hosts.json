@@ -29,6 +29,7 @@
   "peers": {
     "dsh": [
       "@deepseek-ai/dsh-fs",
+      "@deepseek-ai/dsh-home-paths",
       "@deepseek-ai/dsh-llm",
       "@deepseek-ai/dsh-scope",
       "@deepseek-ai/dsh-session",

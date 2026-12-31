@@ -2,6 +2,8 @@
 
 Status: implemented
 
+身份读取时机、重载后的恢复、子会话判断与参考工具的防冒名检查已由 [跟随 DSH 的实时状态](2026-12-31-agent-tools-follow-dsh-state.md) 更新。
+
 ## Problem
 
 架构评审 M6 及低优先级表中的服务端几行：

@@ -5,7 +5,7 @@ import type { SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import type { ToolDefinition, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "../src/drama-adapters.js";
-import { DRAMA_PYTHON, hostPython } from "../src/host-python.js";
+import { DRAMA_PYTHON, hostPython, subprocessCommandOutput } from "../src/host-python.js";
 import {
   createMediaRunApproval,
   createOhStoryMediaRunTool,
@@ -34,6 +34,8 @@ beforeEach(async () => {
   directories.push(probeRoot);
   await writeFile(join(probeRoot, "probe.py"), PROBE);
   Object.assign(process.env, {
+    // The generated adapter config belongs in the test's own DSH cache, not the developer's.
+    DSH_HOME: probeRoot,
     OPENAI_API_KEY: "sk-host-openai",
     ARK_API_KEY: "ark-host",
     SEEDANCE_MODEL: "seedance-1",
@@ -56,7 +58,7 @@ function execution(overrides: Partial<Record<string, unknown>> = {}): ToolExecut
     name: OH_STORY_MEDIA_RUN_TOOL_NAME,
     callId: "call-1",
     arguments: {},
-    agent: { session: { header: { cwd: probeRoot } } },
+    agent: { ctx: { get: () => undefined }, session: { header: { cwd: probeRoot } } },
     signal: new AbortController().signal,
     deferContext: () => undefined,
     concludeTurn: () => undefined,
@@ -66,7 +68,7 @@ function execution(overrides: Partial<Record<string, unknown>> = {}): ToolExecut
 
 describe("oh_story_media_run", () => {
   it("is the only way the bundled scripts see a Host key: DSH's scrub hides it from a bash-like child", async () => {
-    const python = (await hostPython(DRAMA_PYTHON)).command;
+    const python = (await hostPython(DRAMA_PYTHON, subprocessCommandOutput(dshLikeSubprocess()))).command;
     // What the Agent's bash gets: DSH's scrubbed base with no credential entries merged back.
     const bashLike = dshLikeSubprocess().spawn({
       argv: [python, join(probeRoot, "probe.py")], cwd: probeRoot, graceMs: 1_000,
@@ -186,12 +188,53 @@ describe("oh_story_media_run", () => {
     stored.set("OPENAI_API_KEY", "secret\0invalid");
     await expect(run()).rejects.toMatchObject({ code: "media-setting-invalid" });
     stored.set("OPENAI_API_KEY", "valid");
-    await expect(run()).rejects.toThrow(/媒体脚本执行失败/u);
+    const failure = { message: "媒体脚本执行失败，请检查本机运行环境。", code: "OH_STORY_MEDIA_SPAWN_FAILED" };
+    await expect(run()).rejects.toMatchObject(failure);
+    const failWith = (error: Error): void => {
+      runtime.spawn = (spec) => {
+        const handle = spawn(spec);
+        return spec.env ? { ...handle, done: handle.done.then(() => { throw error; }) } : handle;
+      };
+    };
+    failWith(new Error("private-provider-error"));
+    await expect(run()).rejects.toMatchObject(failure);
+    // The system error name is enough to diagnose a start failure, and never holds a setting.
+    failWith(Object.assign(new Error("spawn private-path EACCES"), { code: "EACCES" }));
+    await expect(run()).rejects.toMatchObject({ ...failure, message: "媒体脚本执行失败（EACCES），请检查本机运行环境。" });
+    failWith(Object.assign(new Error("x"), { code: "private-code" }));
+    await expect(run()).rejects.toMatchObject(failure);
+  });
+
+  it("runs in the Session's current directory and reports a canceled run as canceled", async () => {
+    const moved = await mkdtemp(join(tmpdir(), "oh-story-media-moved-"));
+    directories.push(moved);
+    const spawned: SubprocessSpawnSpec[] = [];
+    const runtime = dshLikeSubprocess(spawned);
+    const agent = {
+      ctx: { get: (name: string) => name === "workingDirectory" ? { ensure: () => Promise.resolve(moved) } : undefined },
+      session: { header: { cwd: probeRoot } }
+    };
+    const tool = createOhStoryMediaRunTool(() => runtime, () => ({}), [probeScript([])]);
+    await tool.execute({ script: "probe.py", args: [] }, execution({ agent }));
+    expect(spawned.at(-1)?.cwd).toBe(moved);
+
+    const controller = new AbortController();
+    const spawn = runtime.spawn;
     runtime.spawn = (spec) => {
       const handle = spawn(spec);
-      return spec.env ? { ...handle, done: handle.done.then(() => { throw new Error("private-provider-error"); }) } : handle;
+      return spec.env ? { ...handle, done: handle.done.then(() => { controller.abort(); throw new Error("killed"); }) } : handle;
     };
-    await expect(run()).rejects.toThrow(/媒体脚本执行失败/u);
+    await expect(tool.execute({ script: "probe.py", args: [] }, execution({ agent, signal: controller.signal }))).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("separates failures the model cannot fix from invalid arguments", async () => {
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(), () => ({}), [
+      probeScript([]),
+      { ...probeScript([]), id: "future.py", python: [99, 0] }
+    ]);
+    const run = (script: string, overrides = {}) => tool.execute({ script, args: [] }, execution(overrides));
+    await expect(run("future.py")).rejects.toMatchObject({ code: "OH_STORY_PYTHON_UNAVAILABLE" });
+    await expect(run("probe.py", { agent: undefined })).rejects.toMatchObject({ code: "TOOL_CONTEXT_UNAVAILABLE" });
   });
 
   it("keeps video keys in the bundled Python script and out of its helpers", async () => {
@@ -235,13 +278,25 @@ print("isolated")
     const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => project);
     const call = tool.execute({ script: "short-drama-produce/production_tool.py", args: ["run"] },
       execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
-    await expect(call).rejects.toThrow(/OH_STORY_DRAMA_ADAPTER_CONFIG/u);
+    await expect(call).rejects.toMatchObject({ message: expect.stringMatching(/OH_STORY_DRAMA_ADAPTER_CONFIG/u), code: "OH_STORY_ADAPTER_CONFIG" });
     expect(spawned.every((spec) => spec.env === undefined)).toBe(true);
   });
 
+  it("uses the adapter config named in the plugin's settings even where a project .env names another", async () => {
+    const project = { OH_STORY_DRAMA_ADAPTER_CONFIG: "/project/adapters.json" };
+    const { ctx } = mediaCredentials({}, project);
+    const configured = join(probeRoot, "configured-adapters.json");
+    await writeFile(configured, "{}");
+    const spawned: SubprocessSpawnSpec[] = [];
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => project, undefined, () => configured);
+    await tool.execute({ script: "short-drama-produce/production_tool.py", args: ["run"] },
+      execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
+    expect(spawned.at(-1)?.argv.slice(-2)).toEqual(["--adapter-config", configured]);
+  }, 20_000);
+
   it("pins production runs to the plugin's adapter config so the keys cannot reach another command", () => {
     const drama = MEDIA_RUN_SCRIPTS[0]!;
-    const config = dramaAdapterConfigPath(drama.root(), {}).path;
+    const config = dramaAdapterConfigPath(drama.root(), { env: {} }).path;
     expect(mediaRunArguments(drama, ["run", "drama", "--job-id", "J1"], {})).toEqual(["run", "drama", "--job-id", "J1", "--adapter-config", config]);
     expect(mediaRunArguments(drama, ["collect", "drama", "--adapter-config", config, "--job-id", "J1"], {})).toEqual(["collect", "drama", "--job-id", "J1", "--adapter-config", config]);
     expect(() => mediaRunArguments(drama, ["run", "drama", "--adapter-config", "/tmp/evil.json"], {})).toThrow(/--adapter-config must be/u);

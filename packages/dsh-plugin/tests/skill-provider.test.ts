@@ -11,7 +11,7 @@ import {
   DSH_NATIVE_SKILLS,
   parseBundledSkill
 } from "../src/skill-provider.js";
-import { markdownSection, REVIEWED_NATIVE_SKILLS, REVIEWED_UPSTREAM_SECTIONS, reviewedUpstreamProblems, sha256 } from "./support/reviewed-upstream.js";
+import { markdownSection, REVIEWED_GAME_DESCRIPTIONS, REVIEWED_NATIVE_SKILLS, REVIEWED_UPSTREAM_SECTIONS, reviewedUpstreamProblems, sha256 } from "./support/reviewed-upstream.js";
 
 const skillRoot = resolve(import.meta.dirname, "../../knowledge/oh-story/skills");
 const dramaRoot = resolve(import.meta.dirname, "../../knowledge/drama/skills");
@@ -271,7 +271,7 @@ describe("Oh Story bundled skill provider", () => {
     expect(() => parseBundledSkill("---\n- a list\n---\n")).toThrow(/mapping/u);
   });
 
-  it("skips a malformed SKILL.md, reports it, and marks the catalog incomplete", async () => {
+  it("leaves a broken installed SKILL.md out of a complete catalog and reports each failure once", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-skills-"));
     try {
       await mkdir(join(root, "good-skill"));
@@ -280,12 +280,50 @@ describe("Oh Story bundled skill provider", () => {
       await writeFile(join(root, "bad-skill/SKILL.md"), "---\nname: bad-skill\ndescription: [unclosed\n---\n# Bad\n");
       const skipped: string[] = [];
       const provider = createVideoRecapSkillProvider(root, { onSkip: (path) => { skipped.push(path); } });
-      const observation = await provider.list({});
-      expect(Array.isArray(observation)).toBe(false);
-      expect(observation).toMatchObject({ complete: false, candidates: [{ name: "good-skill" }] });
-      expect(skipped).toEqual([join(root, "bad-skill/SKILL.md")]);
+      await mkdir(join(root, "empty-skill"));
+      for (let step = 0; step < 2; step += 1) expect(await provider.list({})).toMatchObject([{ name: "good-skill" }]);
+      expect([...skipped].sort()).toEqual(["bad-skill", "empty-skill"].map((name) => join(root, name, "SKILL.md")));
+      await writeFile(join(root, "bad-skill/SKILL.md"), "---\nname: another-name\ndescription: works\n---\n");
+      await provider.list({});
+      expect(skipped).toHaveLength(3);
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("marks the catalog incomplete only while a read may still succeed, and stops when DSH cancels", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-skills-"));
+    try {
+      await mkdir(join(root, "good-skill"));
+      await writeFile(join(root, "good-skill/SKILL.md"), "---\nname: good-skill\ndescription: works\n---\n");
+      const provider = createVideoRecapSkillProvider(root);
+      const listed = await provider.list({});
+      if (!Array.isArray(listed)) throw new Error("Expected a complete catalog.");
+      const cancelled = { signal: AbortSignal.abort() };
+      await expect(provider.list(cancelled)).rejects.toThrow(/abort/iu);
+      await expect(provider.get(listed[0], cancelled)).rejects.toThrow(/abort/iu);
+      // A directory in the file's place answers EISDIR, which is neither missing nor invalid.
+      await mkdir(join(root, "busy-skill/SKILL.md"), { recursive: true });
+      expect(await provider.list({})).toMatchObject({ complete: false, candidates: [{ name: "good-skill" }] });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("publishes no description DSH would cut, and reviews the ones that replace a longer upstream text", async () => {
+    const providers = [createOhStorySkillProvider(skillRoot), createDramaSkillProvider(dramaRoot), createNovelToGameSkillProvider(gameRoot), createVideoRecapSkillProvider(videoRoot)];
+    const published = (await Promise.all(providers.map(async (provider) => {
+      const listed = await provider.list({});
+      if (!Array.isArray(listed)) throw new Error("Expected a complete catalog.");
+      return listed;
+    }))).flat();
+    expect(published).toHaveLength(33);
+    // DSH's `catalogDescriptionMaxLength` default, applied after whitespace is collapsed.
+    for (const { name, description } of published) expect(description.replaceAll(/\s+/gu, " ").length, name).toBeLessThanOrEqual(500);
+    for (const [name, reviewed] of Object.entries(REVIEWED_GAME_DESCRIPTIONS)) {
+      const upstream = parseBundledSkill(await readFile(resolve(gameRoot, name, "SKILL.md"), "utf8")).description;
+      expect(sha256(upstream), `${name}: upstream changed; review DSH_GAME_DESCRIPTIONS`).toBe(reviewed);
+      expect(published.find((candidate) => candidate.name === name)?.description).not.toBe(upstream);
     }
   });
 

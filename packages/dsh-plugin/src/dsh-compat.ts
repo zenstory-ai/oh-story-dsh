@@ -1,4 +1,5 @@
 /** Host differences between the declared DSH lines (`dsh-hosts.json`). Browser side: `client/dsh-compat.ts`. */
+import type { Context } from "@deepseek-ai/cordis";
 import * as dshFs from "@deepseek-ai/dsh-fs";
 import type { FileSystem, FsTarget, FsVersion, FsWriteIntent, FsWriteOutcome } from "@deepseek-ai/dsh-fs";
 
@@ -19,4 +20,14 @@ export interface VersionedTextWriter {
 export function replaceIfVersion(version: FsVersion): VersionGuard {
   const expected: FsWriteIntent = { kind: "replaceIfVersion", version };
   return "isFsCreateMode" in dshFs ? { createMode: 0o644, expected } : expected;
+}
+
+/**
+ * Whether a plugin is still loaded after an await in its `apply`.
+ *
+ * Cordis 4.3.1 (DSH 0.4.1) answers with `fiber.isLive` and deprecates `uid`. Cordis 4.3.0 (DSH 0.4.0)
+ * has only `uid`, which it clears on unload. Read `isLive` alone when 0.4.0 is no longer supported.
+ */
+export function isFiberLive(fiber: Context["fiber"]): boolean {
+  return (fiber as { readonly isLive?: boolean }).isLive ?? fiber.uid !== null;
 }

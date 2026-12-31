@@ -58,15 +58,12 @@ export function workbenchPreferenceStorage(): WorkbenchPreferenceStorage | undef
 
 export const WELCOME_GUIDE_STORAGE_KEY = "oh-story.welcome-guide";
 
-export type WelcomeConfigFormStatus = "absent" | "loading" | "ready" | "unavailable";
-
 export interface WelcomeGuideResolutionInput {
-  readonly formStatus: WelcomeConfigFormStatus;
+  /** `welcomeGuide` from the Host config; undefined until DSH has delivered it. */
   readonly hostValue: boolean | undefined;
   readonly writable: boolean;
   readonly optimisticValue: boolean | undefined;
   readonly localPreference: WorkbenchPreference | undefined;
-  readonly workspaceWelcomeGuide?: boolean | undefined;
 }
 
 export function readWelcomeGuidePreference(storage: WorkbenchPreferenceStorage | undefined): WorkbenchPreference | undefined {
@@ -84,17 +81,12 @@ export function writeWelcomeGuidePreference(storage: WorkbenchPreferenceStorage 
 }
 
 /**
- * Resolve whether the blank-session welcome guide may appear:
- * - Wait while the Host settings form is still loading so `welcomeGuide: false` never flashes.
- * - When DSH's profile settings form is ready and writable, its `welcomeGuide` value is authoritative.
- * - On read-only or profileless hosts, honor static Host `welcomeGuide: false`, then browser storage.
+ * Whether the blank-session welcome guide may appear. The Host's `welcomeGuide` decides, and an
+ * undelivered value keeps the guide hidden so a disabled one never flashes. Only where this browser
+ * cannot write the Host setting does its own stored choice also count.
  */
 export function resolveWelcomeGuideEnabled(input: WelcomeGuideResolutionInput): boolean {
   if (input.optimisticValue !== undefined) return input.optimisticValue;
-  if (input.formStatus === "loading") return false;
-  if (input.formStatus === "ready" && input.writable) return input.hostValue !== false;
-  if (input.hostValue === false || input.workspaceWelcomeGuide === false) return false;
-  if (input.localPreference !== undefined) return input.localPreference === "open";
-  if (input.hostValue === undefined && input.workspaceWelcomeGuide === undefined) return false;
-  return true;
+  if (input.hostValue !== true) return false;
+  return input.writable || input.localPreference !== "closed";
 }

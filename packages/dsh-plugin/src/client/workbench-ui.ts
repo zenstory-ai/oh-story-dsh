@@ -23,6 +23,24 @@ export function handleTabKey<T extends string>(
 }
 
 /**
+ * Close transient workbench UI on Escape. DSH stops the running Turn on two Escapes that reach its
+ * bubbling `window` listener without `preventDefault`, so this listens on `document`, which runs first.
+ * An open modal owns Escape, so `panel` ignores it unless it is inside that modal.
+ */
+export function onEscape(panel: () => Element | null, close: () => void): () => void {
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const element = panel();
+    const modals = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
+    if (modals.length > 0 && !modals.some((modal) => modal.contains(element))) return;
+    event.preventDefault();
+    close();
+  };
+  document.addEventListener("keydown", onKeyDown);
+  return () => { document.removeEventListener("keydown", onKeyDown); };
+}
+
+/**
  * Resolve a canonical `/api/oh-story/*` endpoint relative to `document.baseURI` when running on
  * HTTP(S) so mount-prefix proxies, Electron IPC, and Web Workers work natively, falling back
  * cleanly to a root-relative path in non-HTTP / jsdom environments.
@@ -56,6 +74,16 @@ export function ohStoryEndpointUrl(path: string): string {
     }
   }
   return `/${relative}`;
+}
+
+/**
+ * The listing request. A proxy that serves DSH under a path strips that path before the Host sees the
+ * request, so the browser reports it: a game preview's Content-Security-Policy must name it.
+ */
+export function workspaceEndpoint(sessionId: string): string {
+  const { pathname } = new URL(ohStoryEndpointUrl("workspace"), "http://localhost");
+  const base = pathname.slice(0, -"api/oh-story/workspace".length);
+  return `${endpoint("workspace", sessionId)}${base === "/" ? "" : `&base=${encodeURIComponent(base)}`}`;
 }
 
 export function endpoint(path: string, sessionId: string, file?: string, version?: string): string {

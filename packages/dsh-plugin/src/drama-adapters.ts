@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { access, lstat, mkdir, rename, unlink, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { dshPath } from "@deepseek-ai/dsh-home-paths";
 import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
 import type { MediaSettingState } from "./media-credentials.js";
 
@@ -199,27 +199,25 @@ export const DRAMA_ADAPTER_ALIASES: Readonly<Record<string, string>> = {
   "gpt-image-2": "openai-image"
 };
 
-// A project .env may choose TMPDIR/TEMP/TMP. Never take an executable adapter config from there.
-// DSH protects HOME, USERPROFILE and XDG_* at launch. The user cache is also visible inside bwrap.
-export function defaultAdapterConfigRoot(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  const cache = env.XDG_CACHE_HOME ?? "";
-  return platform === "linux" && cache.startsWith("/") ? cache : join(homedir(), ".cache");
-}
-
-function generatedDirectory(temporaryRoot: string): string {
-  const uid = process.getuid?.();
-  return join(temporaryRoot, uid === undefined ? "oh-story-dsh" : `oh-story-dsh-${String(uid)}`);
+export interface DramaAdapterConfigOptions {
+  /** The plugin's `dramaAdapterConfig` setting; it wins over `OH_STORY_DRAMA_ADAPTER_CONFIG`. */
+  readonly configured?: string | undefined;
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  /** Where the generated file goes; tests name a temporary directory. */
+  readonly cacheRoot?: string | undefined;
 }
 
 /**
- * The generated file is keyed by the skill root so two DSH profiles running
- * different plugin installs never overwrite each other's registration.
+ * The creator's own config when one is named, else the generated file in DSH's cache directory. A
+ * project `.env` cannot move that directory (DSH refuses `DSH_*` names there), and DSH's bwrap
+ * sandbox can read it, unlike `/tmp`. The file is keyed by the skill root so two plugin installs
+ * never overwrite each other's registration.
  */
-export function dramaAdapterConfigPath(skillRoot: string, env: NodeJS.ProcessEnv = process.env, temporaryRoot = defaultAdapterConfigRoot(env)): DramaAdapterConfigLocation {
-  const custom = env[DRAMA_ADAPTER_CONFIG_ENV] ?? "";
+export function dramaAdapterConfigPath(skillRoot: string, options: DramaAdapterConfigOptions = {}): DramaAdapterConfigLocation {
+  const custom = options.configured ?? (options.env ?? process.env)[DRAMA_ADAPTER_CONFIG_ENV] ?? "";
   if (custom !== "") return { path: resolve(custom), generated: false };
   const key = createHash("sha256").update(resolve(skillRoot)).digest("hex").slice(0, 12);
-  return { path: join(generatedDirectory(temporaryRoot), `drama-adapters-${key}.json`), generated: true };
+  return { path: join(options.cacheRoot ?? dshPath("cache", "oh-story"), `drama-adapters-${key}.json`), generated: true };
 }
 
 /**
@@ -263,10 +261,9 @@ const adapterWrites = new Map<string, Promise<boolean>>();
  */
 export async function ensureDramaAdapterConfig(
   skillRoot: string,
-  options: { readonly python?: string; readonly env?: NodeJS.ProcessEnv; readonly temporaryRoot?: string } = {}
+  options: DramaAdapterConfigOptions & { readonly python?: string } = {}
 ): Promise<DramaAdapterConfigLocation & { readonly ok: boolean }> {
-  const env = options.env ?? process.env;
-  const location = dramaAdapterConfigPath(skillRoot, env, options.temporaryRoot ?? defaultAdapterConfigRoot(env));
+  const location = dramaAdapterConfigPath(skillRoot, options);
   if (!location.generated) {
     return { ...location, ok: await access(location.path).then(() => true, () => false) };
   }

@@ -1,9 +1,9 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { FileSystem, FsDirEntry, FsTarget } from "@deepseek-ai/dsh-fs";
-import { boundContextSummary, createUserMessage, type ContextFormed } from "@deepseek-ai/dsh-llm";
-import type {} from "@deepseek-ai/dsh-session";
+import { boundContextSummary, createUserMessage, type ContextFormed, type Message } from "@deepseek-ai/dsh-llm";
+import type { Session } from "@deepseek-ai/dsh-session";
 import type { PostToolDecision, PreToolDecision, ToolErrorInfo, ToolExecution, ToolGuardDenial } from "@deepseek-ai/dsh-tools";
-import { observeOhStoryRoleDescriptor, ohStoryRoleOfSession, UNRECOGNIZED_OH_STORY_ROLE } from "./role-identity.js";
+import { resolvedOhStoryRole, resolveOhStoryRole, UNRECOGNIZED_OH_STORY_ROLE, type OhStoryRoleIdentity } from "./role-identity.js";
 import {
   baseToolName,
   isMutationToolName,
@@ -11,12 +11,20 @@ import {
   STR_REPLACE_EDITOR_VIEW_COMMAND,
   STR_REPLACE_EDITOR_WRITE_COMMANDS
 } from "./tool-arguments.js";
+import { ensureSessionWorkingDirectory, sessionWorkingDirectory } from "./working-directory.js";
 
 declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
     /** DSH 0.1.7 dropped the shared `plugin` kind: each producer declares its own. */
-    "oh-story-post-write": { kind: "oh-story-post-write" } & ContextFormed;
+    "oh-story-post-write": { kind: "oh-story-post-write"; tracking?: TrackingNotice } & ContextFormed;
   }
+}
+
+/** Which book a message's Tracking instructions are for, and the state they were written for. */
+interface TrackingNotice {
+  /** The book's workspace-relative directory; "" when the workspace is the book. */
+  readonly book: string;
+  readonly uninitialized: boolean;
 }
 
 export interface StoryMutation {
@@ -41,7 +49,8 @@ function argumentRecord(args: unknown): Record<string, unknown> | undefined {
 function patchTargetPaths(patch: string): string[] {
   const paths: string[] = [];
   for (const rawLine of patch.split(/\r?\n/u)) {
-    const match = /^\*\*\*\s+(?:(?:Add|Update|Delete)\s+File|Move\s+to):\s*(.+?)\s*$/u.exec(rawLine);
+    // DSH trims a header line before it reads it, so an indented header names a file too.
+    const match = /^\s*\*\*\*\s+(?:(?:Add|Update|Delete)\s+File|Move\s+to):\s*(.+?)\s*$/u.exec(rawLine);
     if (match?.[1] !== undefined && match[1] !== "") paths.push(match[1]);
   }
   return paths;
@@ -149,10 +158,8 @@ export function detectStoryMutation(name: string, args: unknown, cwd: string | u
 
 type StoryFileSystem = Pick<FileSystem, "resolve" | "contains" | "stat" | "listDir"> & Partial<Pick<FileSystem, "readBytes">>;
 
-async function storyMutations(exec: ToolExecution, fs: StoryFileSystem): Promise<ResolvedStoryMutation[]> {
-  const cwd = exec.agent?.session.header.cwd;
+async function storyMutations(exec: ToolExecution, fs: StoryFileSystem, cwd: string): Promise<ResolvedStoryMutation[]> {
   const paths = mutationPaths(baseToolName(exec), exec.arguments);
-  if (cwd === undefined || paths.length === 0) return [];
   const results: ResolvedStoryMutation[] = [];
   const seen = new Set<string>();
   for (const path of paths) {
@@ -420,12 +427,15 @@ export async function decideStoryMutation(
   next: () => Promise<PreToolDecision>
 ): Promise<PreToolDecision> {
   // Host outlines and Tracking say nothing about a remote execution host's files.
-  if (exec.host !== undefined) return next();
-  const fs = exec.agent?.ctx.get("fs");
-  if (fs === undefined) return next();
-  const resolvedList = await storyMutations(exec, fs);
-  for (const resolved of resolvedList) {
+  const { agent } = exec;
+  if (exec.host !== undefined || agent === undefined || mutationPaths(baseToolName(exec), exec.arguments).length === 0) return next();
+  const fs = agent.ctx.get("fs");
+  const cwd = fs === undefined ? undefined : await ensureSessionWorkingDirectory(agent.ctx, agent, exec.signal);
+  if (fs === undefined || cwd === undefined) return next();
+  for (const resolved of await storyMutations(exec, fs, cwd)) {
     const reason = await validateStoryMutation(fs, resolved.mutation, exec.signal);
+    // Canceled file reads look like missing files.
+    exec.signal.throwIfAborted();
     if (reason !== undefined) return { kind: "deny", reason, info: PROSE_GATE_DENIAL };
   }
   return next();
@@ -508,11 +518,9 @@ export async function validateAnalysisInputWrite(
   return reasons.length === 0 ? undefined : analysisInputDenial(path, reasons);
 }
 
-/** Whether this call is a file mutation by a child the extractor fence covers. */
-function fencedExtractorMutation(exec: Readonly<ToolExecution>): "chapter-extractor" | "unrecognized" | undefined {
-  const role = ohStoryRoleOfSession(exec.agent?.session);
-  if (role !== "chapter-extractor" && role !== UNRECOGNIZED_OH_STORY_ROLE) return undefined;
-  return isFileMutationCall(baseToolName(exec), exec.arguments) ? role : undefined;
+/** Whether the extractor fence covers file mutations by a child with this Role. */
+function isFencedRole(role: OhStoryRoleIdentity | undefined): boolean {
+  return role === "chapter-extractor" || role === UNRECOGNIZED_OH_STORY_ROLE;
 }
 
 const UNRECOGNIZED_ROLE_DENIAL = "Oh Story 阻止写入：这个子 Agent 带有 oh-story Role 标记，但插件无法确认它是哪个 Role，因此不允许它改动文件。请在主会话中完成写入，或重新调用 oh_story_role。";
@@ -532,11 +540,13 @@ export async function decideChapterExtractorWrite(
   exec: ToolExecution,
   next: () => Promise<PreToolDecision>
 ): Promise<PreToolDecision> {
-  const fenced = fencedExtractorMutation(exec);
-  if (fenced === undefined) return next();
-  if (fenced === UNRECOGNIZED_OH_STORY_ROLE) return { kind: "deny", reason: UNRECOGNIZED_ROLE_DENIAL, info: EXTRACTOR_FENCE_DENIAL };
-  const fs = exec.host !== undefined ? undefined : exec.agent?.ctx.get("fs");
-  const cwd = exec.agent?.session.header.cwd;
+  const { agent } = exec;
+  if (agent === undefined || !isFileMutationCall(baseToolName(exec), exec.arguments)) return next();
+  const role = await resolveOhStoryRole(agent.session);
+  if (!isFencedRole(role)) return next();
+  if (role === UNRECOGNIZED_OH_STORY_ROLE) return { kind: "deny", reason: UNRECOGNIZED_ROLE_DENIAL, info: EXTRACTOR_FENCE_DENIAL };
+  const fs = exec.host !== undefined ? undefined : agent.ctx.get("fs");
+  const cwd = fs === undefined ? undefined : await ensureSessionWorkingDirectory(agent.ctx, agent, exec.signal);
   // A remote environment's batch inputs cannot be confirmed from the host: keep the fence closed.
   if (fs === undefined || cwd === undefined) {
     return { kind: "deny", reason: `Oh Story 阻止 chapter-extractor 写入：无法确认项目目录。${ANALYSIS_INPUT_RULE}`, info: EXTRACTOR_FENCE_DENIAL };
@@ -544,6 +554,7 @@ export async function decideChapterExtractorWrite(
   const paths = mutationPaths(baseToolName(exec), exec.arguments);
   for (const path of paths.length === 0 ? [undefined] : paths) {
     const reason = await validateAnalysisInputWrite(fs, cwd, path, exec.signal);
+    exec.signal.throwIfAborted();
     if (reason !== undefined) return { kind: "deny", reason, info: EXTRACTOR_FENCE_DENIAL };
   }
   return next();
@@ -557,11 +568,12 @@ export async function decideChapterExtractorWrite(
  * `_analysis_cache/`. Resolution can change neither the file name nor its parent's name, so the guard
  * agrees with {@link decideChapterExtractorWrite} except for a bare relative file name written from a
  * Session whose cwd is itself `_analysis_cache/`: the guard sees no lexical parent and denies it.
+ * The Role is known here because the plugin reads it when DSH creates the child.
  */
 export function extractorFenceGuard(exec: Readonly<ToolExecution>): ToolGuardDenial | undefined {
-  const fenced = fencedExtractorMutation(exec);
-  if (fenced === undefined) return undefined;
-  if (fenced === UNRECOGNIZED_OH_STORY_ROLE) return { reason: UNRECOGNIZED_ROLE_DENIAL, info: EXTRACTOR_FENCE_DENIAL };
+  const role = exec.agent === undefined ? undefined : resolvedOhStoryRole(exec.agent.session);
+  if (!isFencedRole(role) || !isFileMutationCall(baseToolName(exec), exec.arguments)) return undefined;
+  if (role === UNRECOGNIZED_OH_STORY_ROLE) return { reason: UNRECOGNIZED_ROLE_DENIAL, info: EXTRACTOR_FENCE_DENIAL };
   const paths = mutationPaths(baseToolName(exec), exec.arguments);
   if (paths.length === 0) return { reason: analysisInputDenial("（未给出路径）", ["写入没有给出文件路径"]), info: EXTRACTOR_FENCE_DENIAL };
   for (const path of paths) {
@@ -704,7 +716,7 @@ export interface PostWriteReminderOptions {
   readonly trackingUninitialized?: boolean;
   /** Deterministic hard-defect findings from the just-written prose file. */
   readonly hardDefects?: readonly string[];
-  /** Omit long-form Tracking commit instructions (short stories or setup-only books). */
+  /** Omit the Tracking instructions: the book does not use them, or the model already has them. */
   readonly hardDefectsOnly?: boolean;
 }
 
@@ -723,7 +735,7 @@ export function postWriteReminderText(path: string, options: PostWriteReminderOp
     ...(options.hardDefects !== undefined && options.hardDefects.length > 0
       ? [`检测到疑似硬伤（${options.hardDefects.join("；")}），请在收尾或继续前核查并修正正文，勿将占位词或工程词留到成稿。`]
       : []),
-    "每次写入正文都会出现这条提醒，一章写到一半时也会；它不表示本章已经完成，也不是作者的新写作要求，继续当前步骤即可。",
+    "这条提醒在会话里第一次写到这本书的正文时出现，追踪状态变化后会再出现一次；它不表示本章已经完成，也不是作者的新写作要求，继续当前步骤即可。",
     ...options.trackingUninitialized === true
       ? [
           "本书还没有 追踪/_tracking-state.json。新书写第一章时，draft 之前先按 story-long-write references/flow-drafting.md 与 references/tracking-protocol.md 的初始化步骤，构造 last_chapter=0 的初始化事务存书目录 .story/work/init.json，运行 scripts/tracking_commit.js init，再运行 tracking_commit.js check，通过后删掉 init.json；",
@@ -737,27 +749,62 @@ export function postWriteReminderText(path: string, options: PostWriteReminderOp
   ].join("");
 }
 
+/** Notices attached to tool results of the current model step, which are not in the history yet. */
+const sentThisStep = new WeakMap<Session, { readonly step: Message["id"] | undefined; readonly notices: Map<string, boolean> }>();
+
+/**
+ * Whether the model still needs this book's Tracking instructions. They stay in the history, so they
+ * are sent again only when the Tracking state changed or compaction removed them.
+ */
+function needsTrackingNotice(session: Session, { book, uninitialized }: TrackingNotice): boolean {
+  const messages = session.deriveMessages();
+  const step = messages.findLast((message) => message.role === "assistant")?.id;
+  let sent = sentThisStep.get(session);
+  if (sent === undefined || sent.step !== step) sentThisStep.set(session, sent = { step, notices: new Map() });
+  const inHistory = messages.map((message) => message.source.kind === "oh-story-post-write" ? message.source.tracking : undefined)
+    .findLast((notice) => notice?.book === book);
+  if ((sent.notices.get(book) ?? inHistory?.uninitialized) === uninitialized) return false;
+  sent.notices.set(book, uninitialized);
+  return true;
+}
+
 /**
  * Native DSH equivalents of the upstream prose guards. They join DSH's typed
  * tool waterfall, so decisions remain visible in the official approval/tool UI.
  */
+/**
+ * DSH records an error thrown by a gate as an ordinary failure, even when the user's Stop caused it.
+ * Its `cancel` decision keeps the call's canceled identity.
+ */
+function canceledAsCancel(gate: typeof decideStoryMutation): typeof decideStoryMutation {
+  return async (exec, next) => {
+    try {
+      return await gate(exec, next);
+    } catch (error: unknown) {
+      if (exec.signal.aborted) return { kind: "cancel" };
+      throw error;
+    }
+  };
+}
+
 export function registerOhStoryHooks(context: Context): void {
-  context.on("session/event", (session, event) => { observeOhStoryRoleDescriptor(session, event); });
-  context.on("tools/pre-execute", decideChapterExtractorWrite);
-  context.on("tools/pre-execute", decideStoryMutation);
+  context.on("tools/pre-execute", canceledAsCancel(decideChapterExtractorWrite));
+  context.on("tools/pre-execute", canceledAsCancel(decideStoryMutation));
   context.tools.guard(extractorFenceGuard);
 
   context.on("tools/post-execute", async (exec, result, next): Promise<PostToolDecision> => {
     const downstream = await next();
     if (result.isError || downstream.kind !== "accept") return downstream;
+    const { agent } = exec;
+    const fs = agent?.ctx.get("fs");
+    if (agent === undefined || fs === undefined || exec.host !== undefined || mutationPaths(baseToolName(exec), exec.arguments).length === 0) return downstream;
     // Tracking is committed by the main session. oh_story_role children never
     // get the reminder: narrative-writer's Role body forbids writing Tracking.
-    if (ohStoryRoleOfSession(exec.agent?.session) !== undefined || exec.host !== undefined) return downstream;
-    const fs = exec.agent?.ctx.get("fs");
-    const resolvedList = fs === undefined ? [] : await storyMutations(exec, fs);
-    if (fs === undefined || resolvedList.length === 0) return downstream;
+    if (await resolveOhStoryRole(agent.session) !== undefined) return downstream;
+    const cwd = sessionWorkingDirectory(agent.ctx, agent);
+    if (cwd === undefined) return downstream;
     const reminders = [];
-    for (const resolved of resolvedList) {
+    for (const resolved of await storyMutations(exec, fs, cwd)) {
       const { mutation, book, kind } = resolved;
       const { root } = mutation;
       if (!(await isPostWriteProseBook(fs, root, book, kind, exec.signal))) continue;
@@ -767,20 +814,22 @@ export function registerOhStoryHooks(context: Context): void {
         longFormTrackingBook ? hasImportSignal(fs, root, book, exec.signal) : Promise.resolve(false),
         inspectWrittenProse(fs, root, book, mutation.path, kind, exec.signal)
       ]);
-      if (!longFormTrackingBook && hardDefects.length === 0) continue;
-      const trackingUninitialized = longFormTrackingBook && !trackingPresent && !importing;
+      const tracking: TrackingNotice = { book, uninitialized: longFormTrackingBook && !trackingPresent && !importing };
+      const instruct = longFormTrackingBook && needsTrackingNotice(agent.session, tracking);
+      if (!instruct && hardDefects.length === 0) continue;
       reminders.push(createUserMessage({
         source: {
           kind: "oh-story-post-write",
+          ...instruct ? { tracking } : {},
           form: "notice",
           summary: boundContextSummary(hardDefects.length > 0 ? `正文 ${mutation.path} 已变更（含硬伤提醒）` : `正文 ${mutation.path} 已变更`)
         },
         content: [{
           type: "text",
           text: postWriteReminderText(mutation.path, {
-            trackingUninitialized,
+            trackingUninitialized: tracking.uninitialized,
             hardDefects,
-            hardDefectsOnly: !longFormTrackingBook
+            hardDefectsOnly: !instruct
           })
         }]
       }));

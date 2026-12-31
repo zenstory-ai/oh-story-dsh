@@ -9,6 +9,7 @@ import {
   validateProductionIntent,
   type ValidatedProductionIntent
 } from "./production-intent.js";
+import { productionProjection } from "./production-projection.js";
 
 function intentMessage(intent: ValidatedProductionIntent): string {
   if (intent.action === "track_job") return `已把 ${intent.targetId} 的 ${intent.jobKind} 任务同步到 ${intent.episode} 的任务板。`;
@@ -62,4 +63,7 @@ export function createOhStoryProductionTool(): ToolDefinition {
 
 export function registerOhStoryProductionTool(context: Context): void {
   context.tools.register(createOhStoryProductionTool());
+  void context.inject(["sessionProjections"], async (child) => {
+    await child.sessionProjections.register(productionProjection);
+  });
 }

@@ -142,6 +142,15 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
     if (/welcomeGuide:\s*false\b/u.test(reenabledPatch)) {
       throw new Error(`Expected welcomeGuide to be re-enabled in ${profilePatchPath}, found:\n${reenabledPatch}`);
     }
+    const pluginDetail = firstRunPage.locator('[data-plugin-detail="@oh-story/dsh"]');
+    const fileLimit = pluginDetail.getByRole("spinbutton", { name: /^工作区文件上限/u });
+    await fileLimit.fill("20000");
+    await fileLimit.press("Enter");
+    await waitForValue(() => readFile(profilePatchPath, "utf8").catch(() => ""), (patch) => /workspaceFileLimit:\s*20000\b/u.test(patch),
+      `Expected workspaceFileLimit: 20000 in ${profilePatchPath}`, 5_000);
+    // The page's document is the packaged guide, not the README with its install commands.
+    await pluginDetail.getByRole("tab", { name: /^(?:Overview|概述)$/u }).click();
+    await pluginDetail.getByText(/^(?:Where to start|从哪里开始)$/u).waitFor({ state: "visible", timeout: 10_000 });
 
     await firstRunPage.getByRole("treeitem").filter({ hasText: /^(?:Default workspace|默认工作区)/u }).first().hover();
     await firstRunPage.getByRole("button", { name: /^(?:New session in Default workspace|在“默认工作区”中新建会话)$/u }).click();

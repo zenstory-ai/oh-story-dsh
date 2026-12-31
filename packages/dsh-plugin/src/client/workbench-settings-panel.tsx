@@ -88,6 +88,10 @@ export function WorkbenchSettingsPanel({ modes, onChange, onClose }: SettingsPro
   return <dialog
     ref={dialog}
     className="oh-workbench-settings"
+    // DSH recognises an open modal by these two attributes and then leaves Escape to it; a native
+    // <dialog> carries neither, and without them Escape would stop the running Turn instead.
+    role="dialog"
+    aria-modal="true"
     aria-labelledby={titleId}
     onClose={onClose}
     onPointerDown={(event) => {

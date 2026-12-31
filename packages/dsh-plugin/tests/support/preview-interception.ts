@@ -24,7 +24,7 @@ export async function previewInterceptionProblems(): Promise<string[]> {
   await new Promise<void>((accept, reject) => {
     const timer = setTimeout(() => { reject(new Error("the webServer service did not start")); }, 10_000);
     void ctx.inject(["webServer"], (child) => {
-      registerWorkspaceRoute(child, { maxBytes: 65_536, previewTokenSecret: secret });
+      registerWorkspaceRoute(child, { maxBytes: () => 65_536, fileLimit: () => 1_000, previewTokenSecret: secret });
       clearTimeout(timer);
       accept();
     });

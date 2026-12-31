@@ -1,6 +1,6 @@
 # Validation
 
-The current release candidate is `@oh-story/dsh` 0.2.2 on DeepSeek Harness `0.4.0-rc.2` (default / `latest` and `next`), the only declared line.
+The current release candidate is `@oh-story/dsh` 0.2.2 on DeepSeek Harness `0.4.0-rc.2` (default / `latest` and `next`), the only line it declares. The unreleased changes also declare `0.4.1-alpha.1`.
 
 ## 0.2.2 release evidence
 
@@ -446,7 +446,7 @@ The deterministic packaged Role path is part of every release gate. Paid real-pr
 | Capability catalog | Native DSH Session exposes 14 Oh Story Skills, 12 Drama Skills, 5 NovelToGame Skills, and the 2 user-invocable video Skills (`video-recap` and `video-reference`), all verified to resolve from `@oh-story/dsh/lib/` |
 | Upstream integrity | Four `manifest.json` checks verify pinned commits, catalogs, per-file SHA-256 hashes, excluded scrapers and standalone dashboards, all 7 scripted-Skill Drama selftests (bytecode-free), the five `EP001` demo documents, NovelToGame's 5-Skill example-free bundle, and `video-recap` + `video-reference` parity |
 | Plugin boundary | Recursive source and bundle checks confirm all `@deepseek-ai/*` imports remain inside `@oh-story/dsh` |
-| Workspace safety | Unit tests cover Host/`Origin`/Fetch Metadata checks, `welcomeGuide` config endpoints, and media allowlists; packaged Chrome verifies traversal rejection, session-scoped reads, HTTP byte ranges, atomic CAS writes, and generated-game CSP script blocking |
+| Workspace safety | Unit tests cover Host/`Origin`/Fetch Metadata checks, the live file limits, and media allowlists; packaged Chrome verifies traversal rejection, session-scoped reads, HTTP byte ranges, atomic CAS writes, and generated-game CSP script blocking |
 | Editor concurrency | Versioned `GET`/`PUT` rejects stale saves; Chrome edits, saves, re-reads, resolves conflicts, and restores a real workspace file |
 | File following | Tests cover DSH Step location data, nested running calls, streamed write/edit previews, pre-dispatch calls, creative path classification, periodic live workspace refreshes, and workbench switching |
 | Markdown & JSONL | Component tests cover tables, task lists, fenced code, hidden HTML comments outside code, inert raw HTML, safe external links, and line-indexed JSONL summaries with per-line parse isolation |
@@ -457,8 +457,8 @@ The deterministic packaged Role path is part of every release gate. Paid real-pr
 | Video Studio | Unit and smoke tests cover project discovery, high-volume directory exclusions, segmented narration and preserved original-audio projection, validated source-range jumps, source/edited/final switching, explicit new-version loading, CAS narration edits, and host runtime preflight |
 | Short-drama production | Unit and Chrome tests cover five-document parsing, `EP001` ↔ `EP002` episode isolation, infinite-canvas pan/zoom/fit/keyboard movement, cross-episode media reuse, prepare-only `/short-drama-produce` dispatch, Queue removal and active-Turn cancellation, `dispatched_unknown` handling, mixed still/video `/short-drama-edit` composition, and 500 px layout bounds |
 | Media adapters | Unit tests pin the five bundled adapters against upstream `provider_adapters.py` and `builtin-providers.md`, verify `seedance`/`minimax-h3` default `reference_audio` admission versus explicit `reference_roles` on custom configs, and confirm preflight endpoints expose variable presence only |
-| Agent production intents | Packaged smoke executes `oh_story_production` in a live DSH turn, renders its compact tool card, and replays semantic target focus without granting cosmetic canvas control |
-| Roles and hooks | Real Cordis Fiber contract tests and packaged DSH runs verify `oh_story_role` dual-shape child activation, `oh_story_bundled_reference` allowlist reads and shadow rejection, outline pre-write guards, `chapter-extractor` write fencing, and Tracking reminders |
+| Agent production intents | Packaged smoke executes `oh_story_production` in a live DSH turn, renders its compact tool card, and follows its semantic target focus without granting cosmetic canvas control |
+| Roles and hooks | Real Cordis Fiber contract tests and packaged DSH runs verify `oh_story_role` dual-shape child activation, `oh_story_bundled_reference` allowlist reads (offered only to Roles that need it), outline pre-write guards, `chapter-extractor` write fencing, and Tracking reminders |
 | Package contents | Build and tarball checks confirm all four knowledge sets, CommonJS checker compatibility, metadata, and license are packed while excluding tests, upstream examples, scrapers, and standalone dashboards |
 
 `pnpm verify` discovers all `*.test.ts`, `*.test.tsx`, and `*.contract.test.ts(x)` files automatically rather than relying on hardcoded test counts.

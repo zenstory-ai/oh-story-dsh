@@ -4,7 +4,6 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type { FileSystem, FsDirEntry, FsInfo, FsTarget } from "@deepseek-ai/dsh-fs";
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
-import { createTestSession, createTestSessionStore } from "./support/session-store.js";
 import type { PostToolDecision, PreToolDecision, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -21,7 +20,7 @@ import {
   validateAnalysisInputWrite,
   validateStoryMutation
 } from "../src/native-hooks.js";
-import { observeOhStoryRoleDescriptor, ohStoryRoleFromEvents, ohStoryRoleOfSession, UNRECOGNIZED_OH_STORY_ROLE } from "../src/role-identity.js";
+import { ohStoryRoleFromEvents, resolvedOhStoryRole, resolveOhStoryRole, UNRECOGNIZED_OH_STORY_ROLE } from "../src/role-identity.js";
 
 const roots: string[] = [];
 type StoryFileSystem = Pick<FileSystem, "resolve" | "contains" | "stat" | "listDir" | "readBytes">;
@@ -73,8 +72,12 @@ async function project(): Promise<string> {
   return root;
 }
 
-function agentOn(root: string, fs: StoryFileSystem, session = { header: { cwd: root } } as unknown as Session): ToolExecution["agent"] {
-  return { session, ctx: { get: vi.fn((name: string) => name === "fs" ? fs : undefined) } } as unknown as ToolExecution["agent"];
+function mainSession(root: string, messages: () => readonly unknown[] = () => []): Session {
+  return { header: { cwd: root }, deriveMessages: messages } as unknown as Session;
+}
+
+function agentOn(root: string, fs: StoryFileSystem, session = mainSession(root), workingDirectory?: unknown): ToolExecution["agent"] {
+  return { session, ctx: { get: vi.fn((name: string) => name === "fs" ? fs : name === "workingDirectory" ? workingDirectory : undefined) } } as unknown as ToolExecution["agent"];
 }
 
 function execution(name: string, args: unknown, agent: ToolExecution["agent"]): ToolExecution {
@@ -90,10 +93,12 @@ function descriptor(label: string | undefined): SessionEvent {
   } as unknown as SessionEvent;
 }
 
+function childSession(root: string, events: readonly SessionEvent[]): Session {
+  return { header: { cwd: root, origin: "subagent", parentSession: "parent" }, inheritedEventCount: 0, readEvents: vi.fn(async () => events) } as unknown as Session;
+}
+
 function roleSession(root: string, label: string | undefined): Session {
-  const session = { header: { cwd: root } } as unknown as Session;
-  observeOhStoryRoleDescriptor(session, descriptor(label));
-  return session;
+  return childSession(root, [descriptor(label)]);
 }
 
 const allow = async (): Promise<PreToolDecision> => ({ kind: "allow" });
@@ -120,6 +125,9 @@ describe("native DSH prose guards", () => {
       command: "view",
       path: "/books/demo/正文/第003章.md"
     }, "/books/demo")).toBeUndefined();
+    // DSH accepts an indented patch header.
+    expect(detectStoryMutation("apply_patch", { input: "*** Begin Patch\n  *** Add File: 正文/第006章.md\n+x\n*** End Patch" }, "/books/demo"))
+      .toMatchObject({ path: "正文/第006章.md", chapter: 6 });
     expect(detectStoryMutation("write", { file_path: "正文/第004章.md" }, "dsh://workspace/story"))
       .toMatchObject({ root: "dsh://workspace/story", path: "正文/第004章.md", chapter: 4 });
     expect(detectStoryMutation("write", { file_path: "c:/books/demo/正文/分卷/../第005章.md" }, "C:\\books\\demo"))
@@ -346,17 +354,17 @@ describe("native DSH prose guards", () => {
   });
 });
 
-describe("chapter-extractor write fence", () => {
-  async function analysisProject(): Promise<string> {
-    const root = await workspace("oh-story-extractor-");
-    await mkdir(join(root, "拆文库", "某书", "_analysis_cache"), { recursive: true });
-    await writeFile(join(root, "拆文库", "某书", "_progress.md"), "# 进度\n");
-    await mkdir(join(root, "拆文库", "无索引", "_analysis_cache"), { recursive: true });
-    await mkdir(join(root, "大纲"));
-    await writeFile(join(root, "大纲", "细纲_第001章.md"), OUTLINE);
-    return root;
-  }
+async function analysisProject(): Promise<string> {
+  const root = await workspace("oh-story-extractor-");
+  await mkdir(join(root, "拆文库", "某书", "_analysis_cache"), { recursive: true });
+  await writeFile(join(root, "拆文库", "某书", "_progress.md"), "# 进度\n");
+  await mkdir(join(root, "拆文库", "无索引", "_analysis_cache"), { recursive: true });
+  await mkdir(join(root, "大纲"));
+  await writeFile(join(root, "大纲", "细纲_第001章.md"), OUTLINE);
+  return root;
+}
 
+describe("chapter-extractor write fence", () => {
   it("accepts only 输入-{RAW|REUSE}-{起章}-{止章}.md inside a real 拆文目录's _analysis_cache", async () => {
     const root = await analysisProject();
     const fs = localDshFs();
@@ -478,7 +486,7 @@ describe("chapter-extractor write fence", () => {
     const fs = localDshFs();
     const write = { file_path: "正文/第001章.md", content: "x" };
     for (const session of [
-      { header: { cwd: root } } as unknown as Session,
+      mainSession(root),
       roleSession(root, "oh-story:narrative-writer"),
       roleSession(root, "summarize the codebase"),
       roleSession(root, undefined)
@@ -494,18 +502,16 @@ describe("chapter-extractor write fence", () => {
     const root = await analysisProject();
     const fs = localDshFs();
     const batch = { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" };
-    const malformed = { header: { cwd: root } } as unknown as Session;
     // A current-version descriptor with a field DSH's fold rejects, still carrying our label.
-    observeOhStoryRoleDescriptor(malformed, {
+    const malformed = childSession(root, [{
       type: "subagent/descriptor", seq: 0, time: 0,
       data: { version: 3, mode: "one-shot", provider: "spawn", label: "oh-story:chapter-extractor", extra: true }
-    } as unknown as SessionEvent);
-    const future = { header: { cwd: root } } as unknown as Session;
-    observeOhStoryRoleDescriptor(future, {
+    } as unknown as SessionEvent]);
+    const future = childSession(root, [{
       type: "subagent/descriptor", seq: 0, time: 0, data: { version: 4, mode: "one-shot", provider: "spawn", label: "oh-story:narrative-writer" }
-    } as unknown as SessionEvent);
+    } as unknown as SessionEvent]);
     for (const session of [roleSession(root, "oh-story:unknown-role"), malformed, future]) {
-      expect(ohStoryRoleOfSession(session)).toBe(UNRECOGNIZED_OH_STORY_ROLE);
+      await expect(resolveOhStoryRole(session)).resolves.toBe(UNRECOGNIZED_OH_STORY_ROLE);
       const agent = agentOn(root, fs, session);
       const next = vi.fn(allow);
       for (const call of [execution("write", batch, agent), execution("apply_patch", { input: "*** Begin Patch\n*** Add File: 正文/第002章.md\n+x\n*** End Patch" }, agent)]) {
@@ -517,21 +523,20 @@ describe("chapter-extractor write fence", () => {
     }
   });
 
-  it("reads a child's Role from its own log when the descriptor event was never observed", async () => {
-    const root = await analysisProject();
-    const events: SessionEvent[] = [];
-    const child = { header: { cwd: root, origin: "subagent", parentSession: "parent" }, ownEvents: () => events } as unknown as Session;
-    expect(ohStoryRoleOfSession(child)).toBeUndefined();
-    // DSH appends the descriptor later; the plugin was not listening (or listened late).
-    events.push(descriptor("oh-story:chapter-extractor"));
-    expect(ohStoryRoleOfSession(child)).toBe("chapter-extractor");
-    await expect(decideChapterExtractorWrite(execution("write", { file_path: "正文/第001章.md", content: "x" }, agentOn(root, localDshFs(), child)), vi.fn(allow)))
-      .resolves.toMatchObject({ kind: "deny", info: EXTRACTOR_FENCE_DENIAL });
-    // A main Session's log is never folded.
-    const main = { header: { cwd: root }, ownEvents: vi.fn(() => [descriptor("oh-story:chapter-extractor")]) } as unknown as Session;
-    expect(ohStoryRoleOfSession(main)).toBeUndefined();
-    expect(main.ownEvents).not.toHaveBeenCalled();
-    expect(ohStoryRoleFromEvents([descriptor("review the diff")])).toBeUndefined();
+  it("reads each child's log once and never a main Session's", async () => {
+    const extractor = roleSession("/books/demo", "oh-story:chapter-extractor");
+    const ordinary = roleSession("/books/demo", "review the diff");
+    expect(resolvedOhStoryRole(extractor)).toBeUndefined();
+    for (let call = 0; call < 2; call += 1) {
+      await expect(resolveOhStoryRole(extractor)).resolves.toBe("chapter-extractor");
+      await expect(resolveOhStoryRole(ordinary)).resolves.toBeUndefined();
+    }
+    expect(resolvedOhStoryRole(extractor)).toBe("chapter-extractor");
+    expect(extractor.readEvents).toHaveBeenCalledOnce();
+    expect(ordinary.readEvents).toHaveBeenCalledOnce();
+    const main = { header: { cwd: "/books/demo" }, readEvents: vi.fn() } as unknown as Session;
+    await expect(resolveOhStoryRole(main)).resolves.toBeUndefined();
+    expect(main.readEvents).not.toHaveBeenCalled();
     expect(ohStoryRoleFromEvents([])).toBeUndefined();
   });
 
@@ -540,8 +545,12 @@ describe("chapter-extractor write fence", () => {
     const fs = localDshFs();
     const extractor = agentOn(root, fs, roleSession(root, "oh-story:chapter-extractor"));
     const batch = "拆文库/某书/_analysis_cache/输入-RAW-4-6.md";
+    // The plugin reads the Role when DSH creates the child, before its first tool call.
+    await resolveOhStoryRole(extractor!.session);
     for (const call of [
       execution("write", { file_path: "正文/第001章.md", content: "x" }, extractor),
+      // DSH accepts an indented patch header.
+      execution("apply_patch", { input: "*** Begin Patch\n  *** Update File: 正文/第001章.md\n@@\n-a\n+b\n*** End Patch" }, extractor),
       execution("write", { content: "x" }, extractor),
       execution("edit", { file_path: "拆文库/某书/_analysis_cache/输入-RAW-6-4.md", old_string: "a", new_string: "b" }, extractor),
       execution("str_replace_editor", { command: "create", path: "拆文库/某书/输入-RAW-4-6.md", file_text: "x" }, extractor)
@@ -561,12 +570,9 @@ describe("chapter-extractor write fence", () => {
     expect(extractorFenceGuard(execution("write", { file_path: "正文/第001章.md", content: "x" }, agentOn(root, fs)))).toBeUndefined();
   });
 
-  it("treats the first descriptor as authoritative", () => {
-    const session = roleSession("/books/demo", "oh-story:chapter-extractor");
-    observeOhStoryRoleDescriptor(session, descriptor("oh-story:narrative-writer"));
-    expect(ohStoryRoleOfSession(session)).toBe("chapter-extractor");
-    observeOhStoryRoleDescriptor(session, { type: "user/message", seq: 1, time: 0, data: {} } as unknown as SessionEvent);
-    expect(ohStoryRoleOfSession(session)).toBe("chapter-extractor");
+  it("treats the first descriptor as authoritative", async () => {
+    await expect(resolveOhStoryRole(childSession("/books/demo", [descriptor("oh-story:chapter-extractor"), descriptor("oh-story:narrative-writer")])))
+      .resolves.toBe("chapter-extractor");
   });
 });
 
@@ -602,21 +608,49 @@ describe("registered native hooks", () => {
     return decision;
   }
 
-  it("records Role identity from committed session events before fencing tool calls", async () => {
+  it("ends a canceled write as canceled instead of blaming the missing file it could not read", async () => {
     const handlers = registered();
-    expect([...handlers.keys()]).toEqual(["session/event", "tools/pre-execute", "guard", "tools/post-execute"]);
+    const root = await analysisProject();
+    const stopping = (path: string, method: "stat" | "listDir", header?: Parameters<typeof agentOn>[2]) => {
+      const controller = new AbortController();
+      // DSH's Stop aborts with a plain object, not an Error.
+      const fs = { ...localDshFs(), [method]: vi.fn(async () => { controller.abort({ kind: "user" }); throw new Error("canceled"); }) };
+      return { ...execution("write", { file_path: path, content: "x" }, agentOn(root, fs, header)), signal: controller.signal };
+    };
+    await expect(preExecute(handlers, stopping("拆文库/某书/_analysis_cache/输入-RAW-4-6.md", "stat", roleSession(root, "oh-story:chapter-extractor"))))
+      .resolves.toEqual({ kind: "cancel" });
+    await expect(preExecute(handlers, stopping("正文/第001章.md", "listDir"))).resolves.toEqual({ kind: "cancel" });
+  });
+
+  it("joins DSH's tool pipeline with two pre-execute gates, one guard and one post-execute reminder", () => {
+    const handlers = registered();
+    expect([...handlers.keys()]).toEqual(["tools/pre-execute", "guard", "tools/post-execute"]);
     expect(handlers.get("tools/pre-execute")).toHaveLength(2);
     expect(handlers.get("guard")).toEqual([extractorFenceGuard]);
+  });
 
-    const root = await project();
-    await writeFile(join(root, "大纲", "细纲_第001章.md"), OUTLINE);
-    const fs = localDshFs();
-    const session = { header: { cwd: root } } as unknown as Session;
-    const write = execution("write", { file_path: "正文/第001章.md", content: "x" }, agentOn(root, fs, session));
+  it("follows the Session to the directory it was moved to", async () => {
+    const handlers = registered();
+    const original = await workspace("oh-story-hook-original-");
+    const moved = await project();
+    await writeFile(join(moved, "追踪", "_tracking-state.json"), VALID_TRACKING_STATE);
+    const workingDirectory = { get: () => moved, ensure: vi.fn(async () => moved) };
+    const main = agentOn(original, localDshFs(), mainSession(original), workingDirectory);
+    const write = execution("write", { file_path: "正文/第001章.md", content: "x" }, main);
+    await expect(preExecute(handlers, write)).resolves.toEqual({ kind: "deny", reason: outlineDenial(1, "大纲"), info: PROSE_GATE_DENIAL });
+    expect(workingDirectory.ensure).toHaveBeenCalledWith(main, write.signal);
+    const accept = async (): Promise<PostToolDecision> => ({ kind: "accept" } as PostToolDecision);
+    await mkdir(join(moved, "正文"));
+    await writeFile(join(moved, "正文", "第001章.md"), CLEAN_CHAPTER);
+    await expect(handlers.get("tools/post-execute")![0]!(write, { isError: false }, accept))
+      .resolves.toMatchObject({ additionalContexts: [expect.anything()] });
 
-    await expect(preExecute(handlers, write)).resolves.toEqual({ kind: "allow" });
-    handlers.get("session/event")![0]!(session, descriptor("oh-story:chapter-extractor"));
-    await expect(preExecute(handlers, write)).resolves.toMatchObject({ kind: "deny", reason: expect.stringContaining("chapter-extractor") });
+    const analysis = await workspace("oh-story-hook-analysis-");
+    await mkdir(join(analysis, "拆文库", "某书", "_analysis_cache"), { recursive: true });
+    await writeFile(join(analysis, "拆文库", "某书", "_progress.md"), "x");
+    const extractor = agentOn(original, localDshFs(), roleSession(original, "oh-story:chapter-extractor"), { get: () => analysis, ensure: async () => analysis });
+    await expect(preExecute(handlers, execution("write", { file_path: "拆文库/某书/_analysis_cache/输入-RAW-4-6.md", content: "x" }, extractor)))
+      .resolves.toEqual({ kind: "allow" });
   });
 
   it("keeps the extractor fenced when an earlier pre-execute listener allows without asking the rest", async () => {
@@ -624,6 +658,7 @@ describe("registered native hooks", () => {
     const root = await workspace();
     const extractor = agentOn(root, localDshFs(), roleSession(root, "oh-story:chapter-extractor"));
     const permissive: Handler = async () => ({ kind: "allow" });
+    await resolveOhStoryRole(extractor!.session);
     await expect(preExecute(handlers, execution("write", { file_path: "正文/第001章.md", content: "x" }, extractor), [permissive]))
       .resolves.toMatchObject({ kind: "deny", reason: expect.stringContaining("chapter-extractor"), info: EXTRACTOR_FENCE_DENIAL });
   });
@@ -653,27 +688,6 @@ describe("registered native hooks", () => {
       .resolves.toMatchObject({ kind: "deny", reason: expect.stringContaining("无法确认项目目录") });
   });
 
-  it("hears a child's subagent descriptor through DSH's real session store", async () => {
-    const context = await createTestSessionStore();
-    await context.plugin({
-      name: "tools-provider",
-      apply(child: Context) { child.provide("tools", { guard: vi.fn(() => () => {}) } as unknown as Context["tools"]); }
-    });
-    registerOhStoryHooks(context);
-    try {
-      const child = await createTestSession(context);
-      expect(ohStoryRoleOfSession(child)).toBeUndefined();
-      // The in-process spawn driver appends exactly this inside the child's first step.
-      child.append("subagent/descriptor", { version: 3, mode: "one-shot", provider: "spawn", label: "oh-story:chapter-extractor" });
-      expect(ohStoryRoleOfSession(child)).toBe("chapter-extractor");
-      const other = await createTestSession(context);
-      other.append("subagent/descriptor", { version: 3, mode: "one-shot", provider: "spawn", label: "review the diff" });
-      expect(ohStoryRoleOfSession(other)).toBeUndefined();
-    } finally {
-      await context.fiber.dispose();
-    }
-  });
-
   it("skips the post-write reminder for writes bound to a remote host", async () => {
     const handlers = registered();
     const postExecute = handlers.get("tools/post-execute")![0]!;
@@ -685,7 +699,6 @@ describe("registered native hooks", () => {
     const agent = agentOn(book, localDshFs());
     const bound = { ...execution("write", { file_path: "正文/第001章.md", content: "x" }, agent), host: { id: "remote" } } as ToolExecution;
     await expect(postExecute(bound, { isError: false }, async () => downstream)).resolves.toBe(downstream);
-    expect(agent?.ctx.get).not.toHaveBeenCalled();
   });
 
   it("reminds the writer to commit Tracking with upstream scripts at chapter close, never by hand", async () => {
@@ -749,6 +762,51 @@ describe("registered native hooks", () => {
     expect(committed).not.toContain("tracking-protocol.md");
   });
 
+  it("gives the Tracking instructions once per book, and again after compaction or a Tracking change", async () => {
+    const postExecute = registered().get("tools/post-execute")![0]!;
+    const accept = async (): Promise<PostToolDecision> => ({ kind: "accept" } as PostToolDecision);
+    const root = await workspace();
+    for (const book of ["甲", "乙"]) {
+      await mkdir(join(root, book, "大纲"), { recursive: true });
+      await mkdir(join(root, book, "正文"));
+      await writeFile(join(root, book, "正文", "第001章.md"), CLEAN_CHAPTER);
+    }
+    const history: { id: string; role: string; source: { kind: string } }[] = [];
+    const agent = agentOn(root, localDshFs(), mainSession(root, () => [...history]));
+    let steps = 0;
+    /** One model step that writes these books, whose notices join the history when it ends. */
+    const step = async (...books: string[]): Promise<string[]> => {
+      steps += 1;
+      history.push({ id: `step-${String(steps)}`, role: "assistant", source: { kind: "model" } });
+      const notices: { content: { text: string }[] }[] = [];
+      for (const book of books) {
+        const decision = await postExecute(execution("edit", { file_path: `${book}/正文/第001章.md`, old_string: "a", new_string: "b" }, agent), { isError: false }, accept);
+        notices.push(...(decision as { additionalContexts?: never[] }).additionalContexts ?? []);
+      }
+      history.push(...notices as never[]);
+      return notices.map((notice) => notice.content[0]!.text);
+    };
+    const uninitialized = (book: string): string => postWriteReminderText(`${book}/正文/第001章.md`, { trackingUninitialized: true });
+
+    // Two edits in one step, and one run_code program, both run before their notices are in the history.
+    expect(await step("甲", "甲")).toEqual([uninitialized("甲")]);
+    expect(await step("甲", "乙")).toEqual([uninitialized("乙")]);
+    expect(await step("甲", "乙")).toEqual([]);
+
+    // Hard defects are always reported, without the instructions the model already has.
+    await writeFile(join(root, "甲", "正文", "第001章.md"), `${CLEAN_CHAPTER}\n此处待填。\n`);
+    expect(await step("甲")).toEqual([postWriteReminderText("甲/正文/第001章.md", { hardDefectsOnly: true, hardDefects: ["出现未完成占位词"] })]);
+    await writeFile(join(root, "甲", "正文", "第001章.md"), CLEAN_CHAPTER);
+
+    await mkdir(join(root, "甲", "追踪"));
+    await writeFile(join(root, "甲", "追踪", "_tracking-state.json"), VALID_TRACKING_STATE);
+    expect(await step("甲")).toEqual([postWriteReminderText("甲/正文/第001章.md")]);
+    expect(await step("甲")).toEqual([]);
+
+    history.length = 0;
+    expect(await step("甲")).toEqual([postWriteReminderText("甲/正文/第001章.md")]);
+  });
+
   it("keeps the reminder out of oh_story_role children", async () => {
     const handlers = registered();
     const postExecute = handlers.get("tools/post-execute")![0]!;
@@ -770,7 +828,7 @@ describe("registered native hooks", () => {
     expect(text.startsWith("<oh-story-post-write>正文 正文/第003章.md 已变更。")).toBe(true);
     expect(text.endsWith("</oh-story-post-write>")).toBe(true);
     for (const rule of [
-      "每次写入正文都会出现这条提醒，一章写到一半时也会",
+      "第一次写到这本书的正文时出现",
       "不是作者的新写作要求",
       "等本章写完收尾时再提交追踪",
       "scripts/tracking_commit.js draft",

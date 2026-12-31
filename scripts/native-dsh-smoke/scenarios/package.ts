@@ -18,6 +18,7 @@ export const packageScenario = apiScenario<SmokeWorld>("package", async (world) 
   for (const required of [
     "package/LICENSE", "package/README.md", "package/cordis.patch.yml", "package/package.json",
     "package/icon.svg", "package/locale/en.json", "package/locale/zh.json",
+    "package/docs/DETAIL.md", "package/docs/DETAIL.zh.md", "package/docs/story-workbench.webp",
     "package/lib/index.js", "package/lib/client.js", "package/lib/oh-story/manifest.json", "package/lib/drama/manifest.json",
     "package/lib/novel-to-game/manifest.json",
     "package/lib/video-recap/manifest.json",

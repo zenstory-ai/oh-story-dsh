@@ -10,7 +10,8 @@ import { VideoDocuments, type VideoEditTarget } from "./video-documents.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
-import { endpoint, handleTabKey } from "./workbench-ui.js";
+import { TruncatedBanner } from "./workbench-limits.js";
+import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 import { routeErrorBody } from "./request-error.js";
 import {
   videoDiscussPrompt,
@@ -738,6 +739,7 @@ export interface VideoStudioProps {
   readonly onRetryRead?: (() => void) | undefined;
   readonly workspaceError?: string | null | undefined;
   readonly truncated?: boolean | undefined;
+  readonly fileLimit?: number | undefined;
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
   readonly justSaved?: boolean | undefined;
 }
@@ -808,11 +810,7 @@ export function VideoStudio(props: VideoStudioProps) {
         {props.onRefresh !== undefined && <button type="button" onClick={props.onRefresh}>重试</button>}
       </div>
     )}
-    {props.truncated === true && (
-      <div className="oh-story-warning oh-story-truncated-banner" role="status">
-        工作区文件数已达上限，部分文件未列出；请清理临时目录或刷新。
-      </div>
-    )}
+    {props.truncated === true && <TruncatedBanner limit={props.fileLimit} />}
     {project === undefined
       ? <EmptyVideo onChat={props.onContinueInChat} />
       : <VideoWorkspace key={project.id} {...props} project={project} tabsId={tabsId} narrow={narrow} detailsOpen={details} onCloseDetails={() => { setDetails(false); }} />}
@@ -905,8 +903,8 @@ function VideoWorkspace(props: VideoStudioProps & {
   const scriptList = useRef<HTMLDivElement>(null);
   const scriptScrolledAt = useRef(0);
   const playerShell = useRef<HTMLDivElement>(null);
-  const pendingSeek = useRef<VideoSeekRequest>();
-  const editRow = useRef<VideoEditTarget>();
+  const pendingSeek = useRef<VideoSeekRequest | undefined>(undefined);
+  const editRow = useRef<VideoEditTarget | undefined>(undefined);
   const currentAsset = project.previews.find((asset) => asset.role === loaded?.asset.role);
   const pending = loaded !== undefined && currentAsset !== undefined && !sameAsset(loaded.asset, currentAsset);
   // check.json has no output fingerprint. Keep the versions seen with this report
@@ -950,7 +948,7 @@ function VideoWorkspace(props: VideoStudioProps & {
   useEffect(() => { setNotice(undefined); }, [effectiveTab]);
   useEffect(() => { if (props.chatOpen) setShowScript(false); }, [props.chatOpen]);
   useEffect(() => { if (!narrow && !props.chatOpen) setShowScript(false); }, [narrow, props.chatOpen]);
-  useEffect(() => { if (!showScript) return; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setShowScript(false); }; globalThis.addEventListener("keydown", escape); return () => { globalThis.removeEventListener("keydown", escape); }; }, [showScript]);
+  useEffect(() => showScript ? onEscape(() => playerShell.current, () => { setShowScript(false); }) : undefined, [showScript]);
   useEffect(() => {
     if (loaded === undefined && initial !== undefined) {
       acknowledgePreviewVersion(acknowledgedVersions.current, project.previews, initial);

@@ -46,44 +46,23 @@ export function ohStoryRoleFromEvents(events: readonly SessionEvent[]): OhStoryR
   return identityFromLabel(raw) === undefined ? undefined : UNRECOGNIZED_OH_STORY_ROLE;
 }
 
-// Keyed by the live Session object: a one-shot child keeps one Session for its
-// whole life, and a WeakMap releases the entry with the child.
-const roleSessions = new WeakMap<Session, OhStoryRoleIdentity>();
-// Sessions whose own log was folded without finding a Role, so the fold runs once per Session.
-const foldedSessions = new WeakSet<Session>();
+// Keyed by the live Session object: a child keeps one Session while it runs, and a WeakMap releases
+// the entry with it. A child that is not a Role is recorded too, so its log is read once.
+const roleSessions = new WeakMap<Session, OhStoryRoleIdentity | undefined>();
 
 /**
- * Record the Role of a child whose Session DSH has just stamped with its
- * `subagent/descriptor`. The in-process spawn driver appends that event inside
- * the child's first step, before its first model request, so the identity is
- * known before the child can call any tool.
+ * Read the Oh Story Role of a Session from its own log, once. DSH appends `subagent/descriptor`
+ * while it sets the child up, before `agent/created`, so the answer is settled for every live child.
  */
-export function observeOhStoryRoleDescriptor(session: Session, event: SessionEvent): void {
-  if (event.type !== "subagent/descriptor" || roleSessions.has(session)) return;
-  const role = ohStoryRoleFromEvents([event]);
-  if (role !== undefined) roleSessions.set(session, role);
+export async function resolveOhStoryRole(session: Session): Promise<OhStoryRoleIdentity | undefined> {
+  if (!isChildSessionHeader(session.header)) return undefined;
+  if (!roleSessions.has(session)) {
+    roleSessions.set(session, ohStoryRoleFromEvents(await session.readEvents(session.inheritedEventCount)));
+  }
+  return roleSessions.get(session);
 }
 
-/** Record a Role for a child Session the Role tool started itself. */
-export function markOhStoryRoleSession(session: Session, role: OhStoryRoleName): void {
-  if (!roleSessions.has(session)) roleSessions.set(session, role);
-}
-
-/**
- * The Oh Story Role running in this Session, if it is an oh_story_role child. A child Session the
- * plugin has not recorded yet — a resumed child, or one whose descriptor arrived before the plugin
- * listened — is folded from its own log on first use, so the answer never depends on when DSH
- * appends the descriptor relative to the plugin's listeners.
- */
-export function ohStoryRoleOfSession(session: Session | undefined): OhStoryRoleIdentity | undefined {
-  if (session === undefined) return undefined;
-  const recorded = roleSessions.get(session);
-  if (recorded !== undefined || foldedSessions.has(session)) return recorded;
-  if (session.header === undefined || !isChildSessionHeader(session.header) || typeof session.ownEvents !== "function") return undefined;
-  const events = session.ownEvents();
-  const role = ohStoryRoleFromEvents(events);
-  if (role !== undefined) roleSessions.set(session, role);
-  // A child without a descriptor yet may still receive one; only a settled answer is remembered.
-  else if (events.some((event) => event.type === "subagent/descriptor")) foldedSessions.add(session);
-  return role;
+/** The Role {@link resolveOhStoryRole} found, for callers that cannot await. */
+export function resolvedOhStoryRole(session: Session): OhStoryRoleIdentity | undefined {
+  return roleSessions.get(session);
 }

@@ -25,7 +25,6 @@ export class FileReadOrder {
 /** What one Session's workbench tells the blank-home welcome guide rendered in its Conversation. */
 export interface HeroWelcomeEntry {
   readonly suppress: boolean;
-  readonly workspaceWelcomeGuide?: boolean | undefined;
   readonly focusChat?: ((prompt: string) => boolean) | undefined;
 }
 
@@ -51,8 +50,7 @@ export class HeroWelcomeRegistry {
 
   set(sessionId: string, entry: HeroWelcomeEntry): void {
     const current = this.entries.get(sessionId);
-    if (current !== undefined && current.suppress === entry.suppress
-      && current.workspaceWelcomeGuide === entry.workspaceWelcomeGuide && current.focusChat === entry.focusChat) return;
+    if (current !== undefined && current.suppress === entry.suppress && current.focusChat === entry.focusChat) return;
     this.entries.set(sessionId, entry);
     this.notify();
   }

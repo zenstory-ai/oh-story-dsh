@@ -27,6 +27,11 @@ function projectCopies(entries: readonly { readonly name: string; readonly path:
   };
 }
 
+/** An Agent created in this directory, with DSH's `workingDirectory` service when one is given. */
+function localAgent(cwd: string, workingDirectory?: unknown): Agent {
+  return { session: { header: { cwd } }, ctx: { get: (name: string) => name === "workingDirectory" ? workingDirectory : undefined } } as unknown as Agent;
+}
+
 const disposers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const dispose of disposers.splice(0)) await dispose();
@@ -51,10 +56,10 @@ async function layeredRegistry(presetCopies: SkillProvider) {
     }
   });
   // An Agent is its own scope key; DSH binds a preset's Agents under the preset's scope.
-  const presetAgent = { session: { header: { cwd: "/book" } } };
+  const presetAgent = localAgent("/book");
   bindScopeParent(presetAgent, preset);
-  const plainAgent = { session: { header: { cwd: "/book" } } };
-  return { skills: context.skills, published: new PublishedSkills(providers), presetAgent: presetAgent as Agent, plainAgent: plainAgent as Agent };
+  const plainAgent = localAgent("/book");
+  return { skills: context.skills, published: new PublishedSkills(providers), presetAgent, plainAgent };
 }
 
 describe("shadowed plugin Skills", () => {
@@ -101,8 +106,17 @@ describe("shadowed plugin Skills", () => {
     await expect(check(exec(42), allow)).resolves.toEqual({ kind: "allow" });
     const deny = { kind: "deny", reason: "policy" } as const;
     await expect(check(exec("story"), async () => deny)).resolves.toBe(deny);
-    // A remote execution host reads its own project Skills; the host catalog cannot speak for it.
-    await expect(check({ ...exec("story"), host: { id: "remote" } } as unknown as ToolExecution, allow)).resolves.toEqual({ kind: "allow" });
+  });
+
+  it("looks where DSH's skill tool looks: the Session's current directory, on its selected host", async () => {
+    const snapshot = vi.fn<SkillCatalogReader["snapshot"]>(() => Promise.resolve({ skills: [], complete: true }));
+    const check = createSkillShadowCheck({ snapshot }, new PublishedSkills([createOhStorySkillProvider()]));
+    const load = (agent: Agent) => check({ name: "skill", arguments: { name: "story" }, agent, signal: new AbortController().signal } as unknown as ToolExecution, allow);
+    await load(localAgent("/book", { get: () => "/book-worktree", host: () => undefined }));
+    expect(snapshot.mock.lastCall?.[0]).toMatchObject({ cwd: "/book-worktree" });
+    expect(snapshot.mock.lastCall?.[0]).not.toHaveProperty("host");
+    await load(localAgent("/book", { get: () => "/book", host: () => ({ id: "build", cwd: "/srv/book" }) }));
+    expect(snapshot.mock.lastCall?.[0]).toMatchObject({ cwd: "/srv/book", host: "build" });
   });
 
   it("allows the load and logs when the catalog read fails, but propagates cancellation", async () => {
@@ -110,7 +124,7 @@ describe("shadowed plugin Skills", () => {
     const failing: SkillCatalogReader = { snapshot: vi.fn(() => Promise.reject(new Error("catalog down"))) };
     const warn = vi.fn();
     const check = createSkillShadowCheck(failing, new PublishedSkills(providers), { warn });
-    const agent = { session: { header: { cwd: "/book" } } } as unknown as Agent;
+    const agent = localAgent("/book");
     const exec = { name: "skill", arguments: { name: "story" }, agent, signal: new AbortController().signal } as unknown as ToolExecution;
     await expect(check(exec, allow)).resolves.toEqual({ kind: "allow" });
     expect(warn).toHaveBeenCalledWith(expect.any(String), "story", expect.any(Error));
@@ -123,6 +137,6 @@ describe("shadowed plugin Skills", () => {
   it("passes DSH's partial-discovery flag through to the banner", async () => {
     const providers = [createOhStorySkillProvider()];
     const partial: SkillCatalogReader = { snapshot: () => Promise.resolve({ skills: [], complete: false }) };
-    await expect(skillShadows(partial, new PublishedSkills(providers), {} as Agent, "/book")).resolves.toEqual({ shadows: [], complete: false });
+    await expect(skillShadows(partial, new PublishedSkills(providers), localAgent("/book"), "/book")).resolves.toEqual({ shadows: [], complete: false });
   });
 });
