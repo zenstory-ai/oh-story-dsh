@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileReadOrder } from "./client-runtime.js";
 import { isHumanDraft, type GameDocumentBuffer as FileBuffer } from "./game-workspace-types.js";
-import { json } from "./request-error.js";
+import { failureDetail, json } from "./request-error.js";
 import { useStableCallback } from "./use-stable-callback.js";
 import type { WorkspaceFile, WorkspacePayload } from "./use-workspace.js";
 import { endpoint } from "./workbench-ui.js";
@@ -23,6 +23,7 @@ export function useDocumentBuffers(useStore: WorkbenchStore, actions: WorkbenchA
   const buffersRef = useRef<Record<string, FileBuffer>>({});
   const [creativeLoadAttempt, setCreativeLoadAttempt] = useState(0);
   const [fileReadAttempts, setFileReadAttempts] = useState<Readonly<Record<string, number>>>({});
+  /** Why each document could not be read, in the technical words shown behind 详情. */
   const [fileReadErrors, setFileReadErrors] = useState<Readonly<Record<string, string>>>({});
   const retryReadFile = useCallback((path: string): void => {
     setFileReadErrors((current) => {
@@ -153,13 +154,13 @@ export function useDocumentLoading({ buffersRef, setBuffers, fileReadErrors, set
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted || saveLocks.current.has(selected) || !acceptRead()) return;
-        const message = reason instanceof Error ? reason.message : String(reason);
-        setFileReadErrors((current) => ({ ...current, [selected]: message }));
+        const detail = failureDetail(reason);
+        setFileReadErrors((current) => ({ ...current, [selected]: detail }));
         setBuffers((current) => {
           const existing = current[selected];
           return existing === undefined ? current : {
             ...current,
-            [selected]: { ...existing, error: READ_FAILED_MESSAGE, errorDetail: message }
+            [selected]: { ...existing, error: READ_FAILED_MESSAGE, errorDetail: detail }
           };
         });
       });
@@ -184,7 +185,7 @@ export function useDocumentLoading({ buffersRef, setBuffers, fileReadErrors, set
         const file = await json<FilePayload>(await fetch(endpoint("file", sessionId, path), { signal: controller.signal }));
         if (!controller.signal.aborted && !saveLocks.current.has(path) && acceptRead()) acceptFile(file);
       } catch (reason) {
-        if (!controller.signal.aborted && !saveLocks.current.has(path) && acceptRead()) setFileReadErrors((current) => ({ ...current, [path]: reason instanceof Error ? reason.message : String(reason) }));
+        if (!controller.signal.aborted && !saveLocks.current.has(path) && acceptRead()) setFileReadErrors((current) => ({ ...current, [path]: failureDetail(reason) }));
       }
     }));
     return () => { controller.abort(); };
