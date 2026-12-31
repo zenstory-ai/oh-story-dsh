@@ -90,6 +90,8 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 
 DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 Agent 的 shell 里清掉，所以 Agent 在终端里看不到这些 Key。生成媒体时，Agent 改用插件的 `oh_story_media_run` 工具：它只运行内置的生成脚本，把对应 Key 直接传给这一个子进程，Key 不进对话或项目文件，输出里出现的 Key 也会被遮去；每次运行都要你确认（「完全访问」模式除外）；它只在运行 DSH 的本机运行，会话选了远程执行主机时 DSH 会拒绝它。短剧「制作详情」会列出本机各供应商是否就绪和缺少的配置。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义适配器、超时或外部 `reference_roles`，在 `cordis.patch.yml` 里把插件设置 `dramaAdapterConfig` 填成配置文件的绝对路径，或用环境变量 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向它；两者都有时以插件设置为准。参数范围见内置的 `short-drama-produce/references/builtin-providers.md`。
 
+确认后，生成任务在 DSH 后台运行，对话可以继续；按「停止」或结束当前回复不会中断它，完成后 Agent 会收到通知并核对文件。要停止任务，短剧可以在工作台「生成记录」里点「停止本机任务」，也可以在 DSH 的后台任务列表里结束它。结束任务只停本机进程，不会取消供应商已接收的任务，也不会退款。如果 DSH 在任务完成前关闭，重新打开会话并继续对话即可：插件会要求 Agent 先核对已有文件，短剧视频任务可以用 `collect` 找回结果；重新提交前要先征得你同意。
+
 </details>
 
 <details>

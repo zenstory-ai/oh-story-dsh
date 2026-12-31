@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useLiveRefresh } from "./background-work.js";
 import type { GameProject } from "./game-workspace-types.js";
 import { json } from "./request-error.js";
 import type { VideoProject } from "./video-studio.js";
@@ -83,15 +84,13 @@ export function useWorkspace(sessionId: string, live: boolean): {
   }, [sessionId, version]);
   // Writes by Role subagents, background jobs and scripts happen outside this Session's own tool
   // calls, so nothing here settles until the whole run ends (a Role can write for ten minutes).
-  // While the Session runs, re-list the workspace quietly so new files reach the tree.
-  useEffect(() => {
-    if (!live) return;
-    const timer = globalThis.setInterval(() => {
-      if (inFlight.current !== undefined || globalThis.document.visibilityState === "hidden") return;
-      setVersion((value) => value + 1);
-    }, LIVE_WORKSPACE_REFRESH_MS);
-    return () => { globalThis.clearInterval(timer); };
-  }, [live]);
+  // While the Session or its background work runs, re-list the workspace quietly so new files reach
+  // the tree.
+  const refreshLive = useCallback((ended: boolean) => {
+    if (!ended && (inFlight.current !== undefined || globalThis.document.visibilityState === "hidden")) return;
+    setVersion((value) => value + 1);
+  }, []);
+  useLiveRefresh(live, LIVE_WORKSPACE_REFRESH_MS, refreshLive);
   useEffect(() => {
     let lastFocusRefresh = 0;
     const refreshQuietly = (): void => {

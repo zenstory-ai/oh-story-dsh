@@ -1,1 +1,3 @@
 packages: []
+allowBuilds:
+  koffi: false

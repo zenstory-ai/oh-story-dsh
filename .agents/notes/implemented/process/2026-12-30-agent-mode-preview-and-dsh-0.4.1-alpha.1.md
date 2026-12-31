@@ -29,7 +29,7 @@ DSH `0.4.1-alpha.1` 与插件有两处契约不同，且新会话默认进入 Ag
 
 - 先声明变量再写入时，文件名出现前没有可显示的内容；`apply_patch` 和循环里的写入也不预览。
 - 程序可以用 `node:fs` 直接写文件，绕过大纲检查与拆文批次限制。插件的工具守卫拦不住，只有 DSH 沙箱能限制。
-- 单个 Role 或媒体脚本在 Agent Mode 里最长 10 分钟，这是 DSH 的上限。
+- 顶层会话派出的 Role 和媒体脚本在后台运行，不受 Agent Mode 的 10 分钟上限影响，见 [Role 与媒体任务在后台运行](../feature/2026-12-31-background-roles-and-media-runs.md)。只有必须原地等结果时（例如 Role 自己调用媒体脚本）才受限。
 - 真实模型实际会写出什么形式的程序尚未验证，`pnpm test:dsh:real` 没有运行。
 
 ## Verification

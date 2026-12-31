@@ -24,14 +24,16 @@
  * project files may live on the remote host, so the tool must never run under a remote selection.
  * 0.2.2-rc.5 has no execution hosts, so every call there is local.
  */
-import { join, win32 } from "node:path";
+import { basename, join, win32 } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
+import type { Agent } from "@deepseek-ai/dsh-agent";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
-import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
+import type { SubprocessHandle, SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME, redactCredentials } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, ensureDramaAdapterConfig } from "./drama-adapters.js";
 import { DRAMA_PYTHON, mediaPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
+import { backgroundJobs, reportLostMediaRuns, startMediaJob } from "./media-run-jobs.js";
 import { ASR_SETTINGS, mediaChildEnv, projectAdapterConfig, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
 import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
 import { OhStoryToolError } from "./tool-error.js";
@@ -190,8 +192,56 @@ export interface MediaRunResult {
   readonly forwarded: string[];
 }
 
+export type MediaRunOutput =
+  | { readonly kind: "background"; readonly jobId: string; readonly script: string; readonly label: string; readonly alreadyRunning: boolean }
+  | { readonly kind: "foreground" } & MediaRunResult;
+
 function tail(text: string, lossy: boolean): string {
   return lossy ? `[earlier output truncated]\n${text}` : text;
+}
+
+function renderMediaRun(value: MediaRunOutput): string {
+  if (value.kind === "background") {
+    const state = value.alreadyRunning ? `This command is already running as background job ${value.jobId}; nothing new was started.` : `started background job ${value.jobId}.`;
+    return `${state} The provider may already be charging for it. A notice arrives when it finishes; do not run the same command again. If nothing else is left to do, end your turn.`;
+  }
+  return [
+    `${value.script} exited with ${value.exitCode === undefined ? `signal ${value.signal ?? "unknown"}` : String(value.exitCode)}.`,
+    `Media settings passed from DSH: ${value.forwarded.length === 0 ? "none set" : value.forwarded.join(", ")}.`,
+    value.stdout === "" ? "" : `stdout:\n${value.stdout}`,
+    value.stderr === "" ? "" : `stderr:\n${value.stderr}`
+  ].filter((line) => line !== "").join("\n");
+}
+
+/** A checked run that has not started yet. */
+interface PreparedMediaRun {
+  readonly script: string;
+  readonly credentials: Readonly<Record<string, string>>;
+  readonly spawn: (signal: AbortSignal) => SubprocessHandle;
+}
+
+async function runMedia(run: PreparedMediaRun, signal: AbortSignal, onStart?: (handle: SubprocessHandle) => void): Promise<MediaRunResult> {
+  try {
+    const handle = run.spawn(signal);
+    onStart?.(handle);
+    const outcome = await handle.done;
+    const stdout = handle.collected.stdout?.readFrom(0);
+    const stderr = handle.collected.stderr?.readFrom(0);
+    return {
+      script: run.script,
+      ...(outcome.exitCode === null ? {} : { exitCode: outcome.exitCode }),
+      ...(outcome.signal === null ? {} : { signal: outcome.signal }),
+      stdout: redactCredentials(tail(stdout?.text ?? "", stdout?.lossy ?? false), run.credentials),
+      stderr: redactCredentials(tail(stderr?.text ?? "", stderr?.lossy ?? false), run.credentials),
+      forwarded: Object.keys(run.credentials)
+    };
+  } catch (error) {
+    signal.throwIfAborted();
+    // Node and provider exceptions can contain the child environment; only the system error name is safe.
+    const code = (error as { readonly code?: unknown } | null)?.code;
+    const reason = typeof code === "string" && /^E[A-Z0-9]+$/u.test(code) ? `（${code}）` : "";
+    throw new OhStoryToolError(`媒体脚本执行失败${reason}，请检查本机运行环境。`, "OH_STORY_MEDIA_SPAWN_FAILED");
+  }
 }
 
 export function createOhStoryMediaRunTool(
@@ -200,90 +250,114 @@ export function createOhStoryMediaRunTool(
   scripts: readonly MediaRunScript[] = MEDIA_RUN_SCRIPTS,
   adapterConfig: () => string | undefined = () => undefined
 ): ToolDefinition {
+  /** Every check that can refuse the run; nothing has started when this fails. */
+  const prepare = async (args: { readonly script: string; readonly args: readonly string[] }, exec: ToolExecution): Promise<PreparedMediaRun> => {
+    const cwd = exec.agent === undefined ? undefined : await ensureSessionWorkingDirectory(exec.agent.ctx, exec.agent, exec.signal);
+    if (cwd === undefined) throw new ToolContextUnavailableError(`${OH_STORY_MEDIA_RUN_TOOL_NAME} requires a Session with a working directory.`);
+    const script = scriptById(scripts, args.script);
+    const hostEnv = env();
+    const ctx = exec.agent?.ctx;
+    const { names, mode } = settingsForRun(script, args.args);
+    const configured = adapterConfig();
+    if (mode === "drama" && configured === undefined && await projectAdapterConfig(ctx, hostEnv)) {
+      throw new OhStoryToolError("请在插件配置 dramaAdapterConfig 中填写，或在启动 DSH 前显式设置 OH_STORY_DRAMA_ADAPTER_CONFIG，不能由项目 .env 指定适配器。", "OH_STORY_ADAPTER_CONFIG");
+    }
+    const video = script.id === "video-recap/tts.py" || script.id === "video-recap/transcribe.py";
+    const windowsVideo = video && process.platform === "win32";
+    const argsForScript = mediaRunArguments(script, args.args, hostEnv, configured);
+    const argv = windowsVideo ? windowsVideoArguments(argsForScript, cwd) : argsForScript;
+    const runtime = subprocess();
+    const python = await mediaPython(script.python, subprocessCommandOutput(runtime, cwd));
+    const { command } = python;
+    if (!python.probe.ok || command === undefined) {
+      throw new OhStoryToolError(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`, "OH_STORY_PYTHON_UNAVAILABLE");
+    }
+    if (mode === "drama") {
+      const config = await ensureDramaAdapterConfig(script.root(), { python: command, env: hostEnv, configured });
+      if (!config.ok || config.path !== argv.at(-1)) throw new OhStoryToolError("无法确认短剧适配器配置。", "OH_STORY_ADAPTER_CONFIG");
+    }
+    const credentials = await resolveMediaSettings(ctx, names, hostEnv, mode);
+    const childEnv = await mediaChildEnv(ctx, hostEnv, credentials);
+    return {
+      script: script.id,
+      credentials,
+      spawn: (signal) => runtime.spawn({
+        argv: [command, ...(video ? ["-I", "-B", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
+        cwd: windowsVideo ? script.root() : cwd,
+        stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
+        graceMs: GRACE_MS,
+        signal,
+        env: childEnv
+      })
+    };
+  };
   return defineTool({
     name: OH_STORY_MEDIA_RUN_TOOL_NAME,
-    description: `Run a bundled provider script that needs the creator's API keys: short-drama-produce/production_tool.py (run, run-batch, collect), video-recap/tts.py, or video-recap/transcribe.py. DSH removes *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variables from shell commands, so these scripts cannot see the creator's keys when run in the shell; this tool starts them on the DSH machine with the media settings saved in DSH or supplied by the launch environment, in the Session's working directory. Pass the script's own arguments; production runs always use the bundled adapter config. Keys never appear in the arguments or the result. Run prepare/confirm/status/audit and every key-free script in the shell as usual. When you call this tool from a run_code program, set that program's timeoutMs to 600000 and run one script per program: its deadline includes the approval wait and the whole run, and a script cut off there may already have submitted a paid job.`,
+    description: `Run a bundled provider script that needs the creator's API keys: short-drama-produce/production_tool.py (run, run-batch, collect), video-recap/tts.py, or video-recap/transcribe.py. DSH removes *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variables from shell commands, so these scripts cannot see the creator's keys when run in the shell; this tool starts them on the DSH machine with the media settings saved in DSH or supplied by the launch environment, in the Session's working directory. Pass the script's own arguments; production runs always use the bundled adapter config. Keys never appear in the arguments or the result. Run prepare/confirm/status/audit and every key-free script in the shell as usual. The script normally runs as a background job: the call returns a job id at once and a notice arrives when it finishes. Stopping the turn does not stop it. job_kill stops only the local process; it does not cancel or refund what the provider already accepted. After a killed, failed or interrupted run, never just run it again: check the output files, and for production_tool.py run audit, then collect. A result with kind foreground is already finished; for that case, and for the approval wait, set timeoutMs to 600000 when you call this tool from a run_code program, and run one script per program.`,
     parameters: {
       script: { type: "string", required: true, enum: scripts.map((candidate) => candidate.id), description: "The bundled script to run." },
       args: { type: "array", required: true, items: { type: "string" }, description: "The script's own arguments, exactly as on its command line (project paths relative to the Session's working directory)." }
     },
     output: {
       schema: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          script: { type: "string", required: true },
-          exitCode: { type: "integer" },
-          signal: { type: "string" },
-          stdout: { type: "string", required: true },
-          stderr: { type: "string", required: true },
-          forwarded: { type: "array", required: true, items: { type: "string" } }
-        }
+        oneOf: [
+          {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              kind: { type: "string", required: true, const: "background" },
+              jobId: { type: "string", required: true },
+              script: { type: "string", required: true },
+              label: { type: "string", required: true },
+              alreadyRunning: { type: "boolean", required: true }
+            }
+          },
+          {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              kind: { type: "string", required: true, const: "foreground" },
+              script: { type: "string", required: true },
+              exitCode: { type: "integer" },
+              signal: { type: "string" },
+              stdout: { type: "string", required: true },
+              stderr: { type: "string", required: true },
+              forwarded: { type: "array", required: true, items: { type: "string" } }
+            }
+          }
+        ]
       },
-      render: (_args, value) => [{
-        type: "text",
-        text: [
-          `${value.script} exited with ${value.exitCode === undefined ? `signal ${value.signal ?? "unknown"}` : String(value.exitCode)}.`,
-          `Media settings passed from DSH: ${value.forwarded.length === 0 ? "none set" : value.forwarded.join(", ")}.`,
-          value.stdout === "" ? "" : `stdout:\n${value.stdout}`,
-          value.stderr === "" ? "" : `stderr:\n${value.stderr}`
-        ].filter((line) => line !== "").join("\n")
-      }]
+      render: (_args, value) => [{ type: "text", text: renderMediaRun(value) }],
+      // The browser gets the rendered text and this, not the value itself.
+      presentationMeta: (_args, value) => value.kind === "background"
+        ? { kind: value.kind, jobId: value.jobId, label: value.label, alreadyRunning: value.alreadyRunning }
+        : { kind: value.kind, exitCode: value.exitCode ?? null, signal: value.signal ?? null }
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec): Promise<MediaRunResult> {
-      const cwd = exec.agent === undefined ? undefined : await ensureSessionWorkingDirectory(exec.agent.ctx, exec.agent, exec.signal);
-      if (cwd === undefined) throw new ToolContextUnavailableError(`${OH_STORY_MEDIA_RUN_TOOL_NAME} requires a Session with a working directory.`);
-      const script = scriptById(scripts, args.script);
-      const hostEnv = env();
-      const ctx = exec.agent?.ctx;
-      const { names, mode } = settingsForRun(script, args.args);
-      const configured = adapterConfig();
-      if (mode === "drama" && configured === undefined && await projectAdapterConfig(ctx, hostEnv)) {
-        throw new OhStoryToolError("请在插件配置 dramaAdapterConfig 中填写，或在启动 DSH 前显式设置 OH_STORY_DRAMA_ADAPTER_CONFIG，不能由项目 .env 指定适配器。", "OH_STORY_ADAPTER_CONFIG");
+    async execute(args, exec): Promise<MediaRunOutput> {
+      const run = await prepare(args, exec);
+      exec.signal.throwIfAborted();
+      const { agent } = exec;
+      const jobs = agent === undefined ? undefined : backgroundJobs(agent);
+      if (agent !== undefined && jobs !== undefined) {
+        const label = redactCredentials([basename(args.script), ...args.args].join(" ").replace(/\s+/gu, " ").trim(), run.credentials);
+        try {
+          const job = startMediaJob(jobs, {
+            label,
+            owner: agent.id,
+            toolCall: { callId: exec.callId, rootCallId: exec.rootCallId },
+            credentials: run.credentials,
+            run: (signal, onStart) => runMedia(run, signal, onStart)
+          });
+          return { kind: "background", jobId: job.jobId, script: run.script, label, alreadyRunning: job.alreadyRunning };
+        } catch (error) {
+          // An Agent preset without DSH's job tools (minimal, chat) could not report the result later.
+          if ((error as { readonly code?: unknown }).code !== "JOB_CONTROLLER_UNAVAILABLE") {
+            throw new OhStoryToolError(`${label} was not started and nothing was submitted: ${(error as Error).message}`, "OH_STORY_MEDIA_NOT_STARTED");
+          }
+        }
       }
-      const video = script.id === "video-recap/tts.py" || script.id === "video-recap/transcribe.py";
-      const windowsVideo = video && process.platform === "win32";
-      const argsForScript = mediaRunArguments(script, args.args, hostEnv, configured);
-      const argv = windowsVideo ? windowsVideoArguments(argsForScript, cwd) : argsForScript;
-      const runtime = subprocess();
-      const python = await mediaPython(script.python, subprocessCommandOutput(runtime, cwd));
-      if (!python.probe.ok || python.command === undefined) {
-        throw new OhStoryToolError(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`, "OH_STORY_PYTHON_UNAVAILABLE");
-      }
-      if (mode === "drama") {
-        const config = await ensureDramaAdapterConfig(script.root(), { python: python.command, env: hostEnv, configured });
-        if (!config.ok || config.path !== argv.at(-1)) throw new OhStoryToolError("无法确认短剧适配器配置。", "OH_STORY_ADAPTER_CONFIG");
-      }
-      const credentials = await resolveMediaSettings(ctx, names, hostEnv, mode);
-      const childEnv = await mediaChildEnv(ctx, hostEnv, credentials);
-      try {
-        const handle = runtime.spawn({
-          argv: [python.command, ...(video ? ["-I", "-B", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
-          cwd: windowsVideo ? script.root() : cwd,
-          stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
-          graceMs: GRACE_MS,
-          signal: exec.signal,
-          env: childEnv
-        });
-        const outcome = await handle.done;
-        const stdout = handle.collected.stdout?.readFrom(0);
-        const stderr = handle.collected.stderr?.readFrom(0);
-        return {
-          script: script.id,
-          ...(outcome.exitCode === null ? {} : { exitCode: outcome.exitCode }),
-          ...(outcome.signal === null ? {} : { signal: outcome.signal }),
-          stdout: redactCredentials(tail(stdout?.text ?? "", stdout?.lossy ?? false), credentials),
-          stderr: redactCredentials(tail(stderr?.text ?? "", stderr?.lossy ?? false), credentials),
-          forwarded: Object.keys(credentials)
-        };
-      } catch (error) {
-        exec.signal.throwIfAborted();
-        // Node and provider exceptions can contain the child environment; only the system error name is safe.
-        const code = (error as { readonly code?: unknown } | null)?.code;
-        const reason = typeof code === "string" && /^E[A-Z0-9]+$/u.test(code) ? `（${code}）` : "";
-        throw new OhStoryToolError(`媒体脚本执行失败${reason}，请检查本机运行环境。`, "OH_STORY_MEDIA_SPAWN_FAILED");
-      }
+      return { kind: "foreground", ...await runMedia(run, exec.signal) };
     }
   });
 }
@@ -317,6 +391,16 @@ export function createMediaRunApproval() {
 
 /** Register the tool and its approval while DSH's subprocess service is composed. */
 export function registerOhStoryMediaRunTool(context: Context, adapterConfig?: () => string | undefined): void {
+  const logger = context.logger("oh-story");
+  const report = (agent: Agent): Promise<void> => reportLostMediaRuns(agent).catch((error: unknown) => {
+    logger.warn("checking Session %s for lost media runs failed: %s", agent.session.id, error);
+  });
+  context.on("agent/created", async ({ agent, source }) => {
+    if (source !== "startup") await report(agent);
+    return undefined;
+  });
+  // Sessions DSH opened before the plugin was loaded.
+  for (const agent of context.get("agents")?.list() ?? []) void report(agent);
   void context.inject(["subprocess"], (child) => {
     child.tools.register(createOhStoryMediaRunTool(() => child.subprocess, undefined, undefined, adapterConfig));
     child.on("tools/pre-execute", createMediaRunApproval());

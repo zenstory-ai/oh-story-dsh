@@ -1,4 +1,5 @@
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
+import type { IJobs } from "@deepseek-ai/dsh-api-job-controller/client";
 import type {} from "@deepseek-ai/dsh-api-remote-access/client";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
@@ -9,6 +10,7 @@ import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
+import type { ToolCallViewProps } from "@deepseek-ai/dsh-client-ui-tool/client";
 import type { PropsRenderSlots, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { useEffect, type ReactNode } from "react";
 import type { ClientConfig } from "../config.js";
@@ -18,7 +20,7 @@ import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache } from ".
 import { isHumanDraft } from "./game-workspace-types.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { CreativeSplitBridge } from "./session-workbench.js";
-import { ProductionToolView, RoleToolView } from "./tool-cards.js";
+import { MediaRunToolView, ProductionToolView, RoleToolView } from "./tool-cards.js";
 import { ReconnectSignalContext, WorkspaceReconnectSignal } from "./use-workspace.js";
 import { OhStoryPluginConfig } from "./welcome-guide.js";
 import { createWorkbenchStore, useWorkbenchMemoryCache, WorkbenchMemoryContext, type WorkbenchMemory, type WorkbenchSlotProps } from "./workbench-memory.js";
@@ -52,6 +54,10 @@ export function apply(context: ClientContext, config: ClientConfig): void {
   context.on("connection/reset", () => { reconnect.emit(); });
   const controller = runtime.welcome;
   context.effect(() => controller.connectHost(config.welcomeGuide));
+  context.inject(["jobs"], (child) => {
+    // One Context type serves both sides here, and there `jobs` is the Host's registry.
+    child.effect(() => runtime.jobs.connect(child.jobs as unknown as IJobs));
+  });
   const withRuntime = (node: ReactNode): ReactNode => <ClientRuntimeContext.Provider value={runtime}>
     <ReconnectSignalContext.Provider value={reconnect}>
       <WorkbenchMemoryContext.Provider value={memory}>{node}</WorkbenchMemoryContext.Provider>
@@ -110,6 +116,10 @@ export function apply(context: ClientContext, config: ClientConfig): void {
     name: "tool.call.toolview",
     key: "oh_story_role"
   }, RoleToolView));
+  context.slots.inject("tool.call.toolview", () => context.slots.register({
+    name: "tool.call.toolview",
+    key: "oh_story_media_run"
+  }, (props: ToolCallViewProps) => withRuntime(<MediaRunToolView {...props} />)));
   context.slots.inject("tool.call.toolview", () => context.slots.register({
     name: "tool.call.toolview",
     key: OH_STORY_PRODUCTION_TOOL_NAME

@@ -8,8 +8,8 @@ const ROLE_LABEL_PREFIX = "oh-story:";
 /**
  * A child labelled `oh-story:` whose Role the plugin cannot establish: an unknown Role name, or a
  * descriptor DSH's own fold rejects (another format version, or a malformed payload). Such a child
- * gets no persona, and the extractor fence denies its file mutations — the plugin fails closed
- * rather than treating it as an ordinary child.
+ * may not run: `role-tool.ts` refuses its creation, and the extractor fence denies its file mutations
+ * — the plugin fails closed rather than treating it as an ordinary child.
  */
 export const UNRECOGNIZED_OH_STORY_ROLE = "unrecognized";
 

@@ -16,6 +16,8 @@ import {
   agentMutationPath,
   agentMutationPrompt,
   agentMutationReply,
+  backgroundRoles,
+  backgroundRolesPrompt,
   dramaReply,
   gameReply,
   gameUpdateContent,
@@ -24,6 +26,9 @@ import {
   gameUpdateReply,
   longReplyContent,
   longReplyPrompt,
+  mediaJobNoticeReply,
+  mediaJobs,
+  mediaJobWaitingReply,
   plainPrompt,
   plainReply,
   plainWriteContent,
@@ -47,6 +52,7 @@ import {
   roleReference,
   roleReferenceExcerpt,
   roleSmokePrompt,
+  roleWaitingReply,
   storyProjectName,
   storyReply,
   todoLayoutItems,
@@ -56,8 +62,8 @@ import {
   videoUpdateReply
 } from "./fixtures.js";
 
-/** Turns a test can hold open: the drama production stages and the Agent's streamed `write`. */
-export type HeldTurn = "production" | "write";
+/** Turns a test can hold open: the drama production stages, the Agent's streamed `write`, and a Role's closing answer. */
+export type HeldTurn = "production" | "write" | "role";
 
 /** A caller's own answer to a prompt containing `prompt`, for surfaces that are shown rather than asserted. */
 export interface ScriptedReply {
@@ -75,8 +81,8 @@ export interface MockDeepSeek {
   /** Every model request, by kind, in arrival order. */
   readonly requests: string[];
   /**
-   * Hold the next turns of `kind` open at their hold point — a production stage after its first
-   * text delta, an Agent `write` halfway through its streamed arguments — until {@link release}.
+   * Hold the next turns of `kind` open at their hold point — a production stage or a Role's
+   * closing answer after its first text delta, an Agent `write` halfway through its streamed arguments — until {@link release}.
    * The Session stays running for exactly as long as the test needs, instead of for a fixed timer.
    */
   hold(kind: HeldTurn): void;
@@ -101,28 +107,32 @@ interface WireMessage {
 /**
  * DSH 0.1.7's DeepSeek provider speaks the Anthropic-compatible Messages API
  * (`<base>/v1/messages`), so the fixture streams Messages events rather than
- * chat-completion chunks. Every response is one block: text or a single tool call.
+ * chat-completion chunks. A response is one text block or its tool calls.
  */
-export function messagesStream(block: MessagesEvent, deltas: readonly MessagesEvent[], stopReason: "end_turn" | "tool_use"): MessagesEvent[] {
+function messagesStream(blocks: readonly { readonly block: MessagesEvent; readonly deltas: readonly MessagesEvent[] }[], stopReason: "end_turn" | "tool_use"): MessagesEvent[] {
   return [
     { type: "message_start", message: { id: `msg_${crypto.randomUUID()}`, type: "message", role: "assistant", model: "deepseek-fixture", content: [], stop_reason: null, usage: { input_tokens: 12, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: block },
-    ...deltas.map((delta) => ({ type: "content_block_delta", index: 0, delta })),
-    { type: "content_block_stop", index: 0 },
+    ...blocks.flatMap(({ block, deltas }, index) => [
+      { type: "content_block_start", index, content_block: block },
+      ...deltas.map((delta) => ({ type: "content_block_delta", index, delta })),
+      { type: "content_block_stop", index }
+    ]),
     { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 20 } },
     { type: "message_stop" }
   ];
 }
 
 export function messagesText(chunks: readonly string[]): MessagesEvent[] {
-  return messagesStream({ type: "text", text: "" }, chunks.map((text) => ({ type: "text_delta", text })), "end_turn");
+  return messagesStream([{ block: { type: "text", text: "" }, deltas: chunks.map((text) => ({ type: "text_delta", text })) }], "end_turn");
 }
 
 /** Arguments arrive as small JSON deltas so the workbench sees a call before it can run. */
-export function directToolCall(id: string, name: string, args: unknown): MessagesEvent[] {
-  const argumentsJson = JSON.stringify(args);
-  const chunks = argumentsJson.match(/.{1,14}/gu) ?? [argumentsJson];
-  return messagesStream({ type: "tool_use", id, name, input: {} }, chunks.map((json) => ({ type: "input_json_delta", partial_json: json })), "tool_use");
+function directToolCalls(calls: readonly { readonly id: string; readonly name: string; readonly args: unknown }[]): MessagesEvent[] {
+  return messagesStream(calls.map(({ id, name, args }) => {
+    const argumentsJson = JSON.stringify(args);
+    const chunks = argumentsJson.match(/.{1,14}/gu) ?? [argumentsJson];
+    return { block: { type: "tool_use", id, name, input: {} }, deltas: chunks.map((json) => ({ type: "input_json_delta", partial_json: json })) };
+  }), "tool_use");
 }
 
 /** An Agent Mode program making one call, with file contents the way DSH's prompt asks for them: an array of lines, joined. */
@@ -221,8 +231,8 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
       const ptc = direct.includes("run_code") && !direct.includes("write");
       const offeredTools = ptc ? [...serialized.matchAll(/Available `run_code` tool `([^`]+)`/gu)].map((match) => match[1]!) : direct;
       const messagesToolCall = (id: string, name: string, args: unknown): MessagesEvent[] => ptc
-        ? directToolCall(id, "run_code", { code: toolProgram(name, args), description: name })
-        : directToolCall(id, name, args);
+        ? directToolCalls([{ id, name: "run_code", args: { code: toolProgram(name, args), description: name } }])
+        : directToolCalls([{ id, name, args }]);
       const messages = (payload as { readonly messages?: readonly WireMessage[] }).messages ?? [];
       const lastUserIndex = messages.findLastIndex((message) => message.role === "user" && !isToolResult(message));
       const currentTurn = JSON.stringify(messages.slice(Math.max(lastUserIndex, 0)));
@@ -244,7 +254,16 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
       const roleChildTurn = serialized.includes(roleChildPrompt) && !serialized.includes(roleSmokePrompt);
       const researchParentTurn = currentTurn.includes(researchSmokePrompt);
       const researchChildTurn = serialized.includes(researchChildPrompt) && !serialized.includes(researchSmokePrompt);
+      const backgroundRolesTurn = currentTurn.includes(backgroundRolesPrompt);
+      const backgroundRoleChild = serialized.includes(backgroundRolesPrompt) ? undefined : backgroundRoles.find((entry) => serialized.includes(entry.prompt));
+      const mediaJob = mediaJobs.find((entry) => currentTurn.includes(entry.prompt));
       const hasToolResult = messages.slice(lastUserIndex + 1).some(isToolResult);
+      // What reached the Agent since its last answer, tool results aside. DSH reports a finished Role
+      // or job there, in a turn of its own.
+      const arrived = messages.slice(messages.findLastIndex((message) => message.role === "assistant") + 1).map(promptText).join("\n");
+      const roleReported = /Background subagent [\w-]+ /u.test(arrived);
+      const mediaReported = /background job [\w-]+ \(oh-story-media: /u.test(arrived);
+      const currentToolResults = JSON.stringify(messages.slice(lastUserIndex + 1).filter(isToolResult));
       const applyPatchGateTurn = currentTurn.includes(applyPatchGatePrompt);
       let events: MessagesEvent[];
       if (scripted !== undefined) {
@@ -282,7 +301,50 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
           return;
         }
       }
-      if (applyPatchGateTurn && !hasToolResult) {
+      const refuse = (kind: string, error: string): void => {
+        record(kind);
+        response.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error, arrived, currentToolResults }));
+      };
+      if (roleReported) {
+        // The Role's own words must be in the message itself: the main Agent has nothing else to read.
+        const findings = backgroundRoles.filter((entry) => arrived.includes(entry.reply)).map((entry) => entry.reply);
+        const [kind, reply] = arrived.includes(roleChildReply) ? ["role-parent-resume", roleParentReply]
+          : arrived.includes(researchChildReply) ? ["research-parent-resume", researchParentReply]
+            : ["background-roles-resume", findings.join(" ")];
+        if (reply === "") {
+          refuse("role-notice-missing-result", "a finished Role was reported without its result");
+          return;
+        }
+        record(kind!);
+        events = messagesText([reply!]);
+      } else if (mediaReported) {
+        record("media-job-notice");
+        events = messagesText([mediaJobNoticeReply]);
+      } else if ((roleParentTurn || researchParentTurn || backgroundRolesTurn) && hasToolResult) {
+        // The rendered result, or the value a `run_code` program printed.
+        if (!/Started Role|kind\W{1,8}started/u.test(currentToolResults)) {
+          refuse("role-parent-not-started", "oh_story_role did not report a started Role");
+          return;
+        }
+        record(roleParentTurn ? "role-parent-started" : researchParentTurn ? "research-parent-started" : "background-roles-started");
+        events = messagesText([roleWaitingReply]);
+      } else if (mediaJob !== undefined && hasToolResult) {
+        if (!currentToolResults.includes("started background job ")) {
+          refuse("media-job-not-started", "oh_story_media_run did not start a background job");
+          return;
+        }
+        record("media-job-started");
+        events = messagesText([mediaJobWaitingReply]);
+      } else if (backgroundRolesTurn) {
+        record("background-roles-start");
+        events = directToolCalls(backgroundRoles.map(({ role, prompt }, index) => ({ id: `call_background_role_${String(index)}`, name: "oh_story_role", args: { role, prompt } })));
+      } else if (mediaJob !== undefined) {
+        record("media-job-start");
+        events = messagesToolCall(`call_media_job_${mediaJob.name}`, "oh_story_media_run", { script: "video-recap/tts.py", args: mediaJob.args });
+      } else if (backgroundRoleChild !== undefined) {
+        record("background-role-child");
+        events = messagesText([backgroundRoleChild.reply]);
+      } else if (applyPatchGateTurn && !hasToolResult) {
         events = messagesToolCall("call_apply_patch_gate_smoke", "apply_patch", { [MUTATION_TOOL_ARGUMENTS.apply_patch.patch]: applyPatchGateInput });
       } else if (applyPatchGateTurn) {
         events = messagesText([applyPatchGateReply]);
@@ -324,23 +386,9 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
         record(roleParentTurn ? "role-parent-start" : researchParentTurn ? "research-parent-start" : productionIntentTurn ? "production-intent" : todoLayoutTurn ? "todo" : gameUpdateTurn ? "game-write" : plainWriteTurn ? "plain-write" : "write");
         events = messagesToolCall(tool.id, tool.name, tool.args);
       } else {
-        if (roleParentTurn && !serialized.includes(roleChildReply)) {
-          record("role-parent-resume-missing-result");
-          response.writeHead(422, { "content-type": "application/json" }).end('{"error":"role child result was not returned to the parent"}');
-          return;
-        }
-        if (researchParentTurn && !serialized.includes(researchChildReply)) {
-          record("research-parent-resume-missing-result");
-          response.writeHead(422, { "content-type": "application/json" }).end('{"error":"researcher result was not returned to the parent"}');
-          return;
-        }
-        record(roleParentTurn ? "role-parent-resume" : researchParentTurn ? "research-parent-resume" : productionTurn ? "production" : "other");
+        record(productionTurn ? "production" : "other");
         const content = longReplyTurn
           ? longReplyContent
-          : roleParentTurn
-          ? roleParentReply
-          : researchParentTurn
-          ? researchParentReply
           : productionIntentTurn
             ? productionIntentReply
           : videoUpdateTurn
@@ -366,10 +414,13 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
       response.flushHeaders();
       response.socket?.setNoDelay(true);
       const closed = new Promise<void>((accept) => { response.once("close", () => { accept(); }); });
-      // A production stage parks after its first text delta, so DSH reports the Session running;
+      // A production stage or a Role parks after its first text delta, so DSH reports the Session running;
       // an Agent write parks halfway through its arguments, so the editor shows partial content.
-      const heldKind: HeldTurn | undefined = productionTurn ? "production" : agentWriteTurn && !hasToolResult ? "write" : undefined;
-      const holdAt = heldKind === "production" ? 3 : heldKind === "write" ? 2 + Math.floor((events.length - 5) / 2) : -1;
+      const roleAnswer = (roleChildTurn || researchChildTurn || backgroundRoleChild !== undefined)
+        && (events[1]?.content_block as { readonly type?: string } | undefined)?.type === "text";
+      const heldKind: HeldTurn | undefined = productionTurn ? "production" : agentWriteTurn && !hasToolResult ? "write"
+        : roleAnswer ? "role" : undefined;
+      const holdAt = heldKind === "production" || heldKind === "role" ? 3 : heldKind === "write" ? 2 + Math.floor((events.length - 5) / 2) : -1;
       for (const [index, event] of events.entries()) {
         if (index === holdAt && heldKind !== undefined) {
           const gate = gates.get(heldKind);

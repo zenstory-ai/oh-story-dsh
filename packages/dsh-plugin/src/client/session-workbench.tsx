@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from "rea
 import { createPortal } from "react-dom";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import { useAgentWrites } from "./agent-follow.js";
+import { childWorking, isLiveRun, useMediaRuns } from "./background-work.js";
 import { useClientRuntime } from "./client-runtime.js";
 import { CreativeWorkbench } from "./creative-workbench.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
@@ -64,7 +65,10 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     queue ?? inboxRows,
     new Set(pendingSubmissions?.filter((item) => item.placement === "transcript").map((item) => item.requestId))
   ), [queue, inboxRows, pendingSubmissions]);
-  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning);
+  const mediaRuns = useMediaRuns(runtime.jobs, sessionId, useProjection("ohStoryBackground"));
+  const roleWorking = useSessions((sessions) => childWorking(sessions, sessionId));
+  const stopMediaRun = useCallback((jobId: string) => runtime.jobs.stop(sessionId, jobId), [runtime.jobs, sessionId]);
+  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning || roleWorking || mediaRuns.some(isLiveRun));
   const modesStore = runtime.workbenchModes;
   const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(workspace?.cwd, notify), [modesStore, workspace?.cwd]);
   const getModes = useCallback(() => modesStore.get(workspace?.cwd), [modesStore, workspace?.cwd]);
@@ -95,6 +99,8 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       sessionId={sessionId}
       agentWrites={agentWrites}
       sessionRunning={sessionRunning}
+      mediaRuns={mediaRuns}
+      stopMediaRun={stopMediaRun}
       productionQueue={productionQueue}
       productionIntents={productionIntents}
       workspace={workspace}

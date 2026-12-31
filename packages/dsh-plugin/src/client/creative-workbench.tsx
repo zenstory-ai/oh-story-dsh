@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ProductionIntentEntry } from "../production-intent.js";
+import type { MediaRun } from "./background-work.js";
 import { useAgentActivity, useAgentFollow, useDocumentMode, type AgentWrites } from "./agent-follow.js";
 import { AgentWritingStrip } from "./agent-writing-strip.js";
 import { ChatDiscussionFallback, useChatDiscussion } from "./chat-discussion.js";
@@ -43,13 +44,15 @@ import { useImageSrc } from "./workspace-images.js";
  * effects write the selection in one commit, and the last write wins.
  */
 export function CreativeWorkbench({
-  sessionId, agentWrites, sessionRunning, productionQueue, productionIntents, workspace, workbench, workbenchModes, error,
+  sessionId, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, workbench, workbenchModes, error,
   workspaceLoading, reload, open, onOpenChange, compactLayout, creativeProject,
   sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction, useStore, actions
 }: {
   readonly sessionId: string;
   readonly agentWrites: AgentWrites;
   readonly sessionRunning: boolean;
+  readonly mediaRuns: readonly MediaRun[];
+  readonly stopMediaRun: (jobId: string) => Promise<boolean>;
   readonly productionQueue: readonly ProductionQueueEntry[];
   readonly productionIntents: readonly ProductionIntentEntry[];
   readonly workspace: WorkspacePayload | undefined;
@@ -385,6 +388,8 @@ export function CreativeWorkbench({
             useStore={useStore}
             actions={actions}
             sessionRunning={sessionRunning}
+            mediaRuns={mediaRuns}
+            onStopMediaRun={stopMediaRun}
             queue={productionQueue}
             onNavigate={navigateProductionTarget}
             onOpenMedia={openDramaDocument}

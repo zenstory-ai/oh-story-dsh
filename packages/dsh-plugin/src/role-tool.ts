@@ -9,6 +9,7 @@ import { PERSONA_PREFIX_SECTION } from "@deepseek-ai/dsh-system-prompt";
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolDefinition, type ToolRuntime } from "@deepseek-ai/dsh-tools";
 import { isFiberLive } from "./dsh-compat.js";
+import { extractorFenceGuard } from "./native-hooks.js";
 import { createOhStoryReferenceTool, OH_STORY_REFERENCE_TOOL_NAME } from "./reference-tool.js";
 import { ohStoryRoleLabel, resolveOhStoryRole, UNRECOGNIZED_OH_STORY_ROLE } from "./role-identity.js";
 import { OH_STORY_ROLE_NAMES, loadBundledRolePersonas, type OhStoryRoleName } from "./role-provider.js";
@@ -27,24 +28,31 @@ interface RoleStartRequest {
 
 interface RoleRun {
   readonly id: string;
+  readonly name: string;
   readonly result: Promise<SubagentResult>;
   dispose(): Promise<void>;
 }
+
+/** Who gets the Role's result: DSH messages the calling Agent later, or this call waits for it. */
+type RoleDelivery = "parent" | "caller";
 
 interface ManagedRoleSpec extends Pick<RoleStartRequest, "parent" | "prompt" | "maxDepth" | "agentOptions"> {
   readonly provider: string;
   readonly label: string;
   readonly childId: SessionId;
   readonly signal: AbortSignal;
-  readonly delivery: "caller";
+  readonly delivery: RoleDelivery;
 }
 
 /** Structural contract for DSH `>=0.2.2-rc.5` managed subagent activation. */
 export interface OhStoryRoleSubagents {
   /** The user's delegation depth from DSH's Subagent settings; 0 turns delegation off. */
   resolveMaxDepth(): number | undefined;
+  /** The top Agent of this Agent's tree; throws when it cannot be established. */
+  rootOf(agent: Agent): Agent;
   startActivation(spec: ManagedRoleSpec): Promise<{
     readonly childId: SessionId;
+    readonly name: string;
     readonly result: Promise<SubagentResult>;
     dispose(): Promise<void>;
   }>;
@@ -61,6 +69,9 @@ export interface RoleToolLogger {
  * behaviour on `agent.ctx` inside one `agent.ctx.effect()`, so the Agent's disposal removes it, and
  * keep that disposer, keyed by Agent, in the plugin's own effect, because unloading the plugin does
  * not dispose `agent.ctx` registrations by itself. {@link dispose} is that plugin-side release.
+ *
+ * The tool restriction is the exception: it stays until the Agent is disposed, because a Role that is
+ * still running while the plugin reloads must not regain the tools it was denied.
  */
 export class RoleAgents {
   private readonly configured = new Map<Agent, () => Promise<void>>();
@@ -92,15 +103,19 @@ export class RoleAgents {
     return allowed;
   }
 
-  /** Wire a Role child once. Returns false after {@link dispose}: a child created then must not run as a Role. */
-  configure(agent: Agent, role: OhStoryRoleName, persona: string): boolean {
-    if (this.released) return false;
-    if (this.configured.has(agent)) return true;
+  /** Wire a Role child once. Throws when it cannot, also after {@link dispose}: the child must not run then. */
+  configure(agent: Agent, role: OhStoryRoleName, persona: string): void {
+    if (this.released) throw new OhStoryToolError(`The Oh Story plugin was unloaded while Role ${role} was starting.`, "OH_STORY_ROLE_START_FAILED");
+    if (this.configured.has(agent)) return;
     const systemPrompt = agent.ctx.get("systemPrompt");
     const tools = agent.ctx.get("tools");
     if (systemPrompt === undefined || tools === undefined) throw new ToolContextUnavailableError("Oh Story Role requires the DSH prompt and tool services.");
     const requested = roleTools[role];
     const restriction = this.inherited(tools, role, requested.filter((name) => name !== OH_STORY_REFERENCE_TOOL_NAME));
+    agent.ctx.effect(function* roleLimits() {
+      yield tools.restrict({ allow: restriction });
+      if (role === "chapter-extractor") yield tools.guard(extractorFenceGuard);
+    }, `oh-story: ${role} Role limits`);
     const { configured, reference } = this;
     const dispose = agent.ctx.effect(function* roleWiring() {
       yield systemPrompt.section({
@@ -110,16 +125,14 @@ export class RoleAgents {
         // Role bodies are upstream Markdown taken verbatim, never a prompt-variable template.
         interpolate: false
       });
-      yield tools.restrict({ allow: restriction });
       // In the child's own scope: no other Agent carries its long path list, and nothing can shadow it.
       if (requested.includes(OH_STORY_REFERENCE_TOOL_NAME)) yield tools.register(reference);
       yield () => { configured.delete(agent); };
     }, `oh-story: ${role} Role`);
     this.configured.set(agent, dispose);
-    return true;
   }
 
-  /** Release every live Role's persona, restriction and reference tool (plugin unload or hot replacement). */
+  /** Release every live Role's persona and reference tool (plugin unload or hot replacement). */
   async dispose(): Promise<void> {
     this.released = true;
     const disposers = [...this.configured.values()];
@@ -139,10 +152,23 @@ function assertRoleCanReadProject(role: OhStoryRoleName, parent: Agent): void {
   throw new OhStoryToolError(`Oh Story Role ${role} needs DSH's read tool, but this Session's Agent preset does not provide it. Switch to a preset with file tools and retry.`, "OH_STORY_ROLE_TOOLS_UNAVAILABLE");
 }
 
+/**
+ * DSH can message the caller later when it persists Sessions. A subagent caller waits instead: it may
+ * finish before its own Role does, and the message would have nobody to reach.
+ */
+function roleDelivery(runtime: OhStoryRoleSubagents, caller: Agent): RoleDelivery {
+  try {
+    return caller.ctx.get("sessionPersistence" as never) !== undefined && runtime.rootOf(caller) === caller ? "parent" : "caller";
+  } catch {
+    return "caller";
+  }
+}
+
 async function startRole(
   runtime: OhStoryRoleSubagents,
   roleAgents: RoleAgents,
   role: OhStoryRoleName,
+  delivery: RoleDelivery,
   request: RoleStartRequest,
   logger?: RoleToolLogger
 ): Promise<RoleRun> {
@@ -151,7 +177,8 @@ async function startRole(
   let configured = false;
   const unobserve = request.parent.ctx.on("agent/created", ({ agent }) => {
     if (agent.id !== childId) return;
-    configured = roleAgents.configure(agent, role, request.persona);
+    roleAgents.configure(agent, role, request.persona);
+    configured = true;
   }, { global: true });
   try {
     const activation = await runtime.startActivation({
@@ -163,11 +190,23 @@ async function startRole(
       ...request.maxDepth === undefined ? {} : { maxDepth: request.maxDepth },
       ...request.agentOptions === undefined ? {} : { agentOptions: request.agentOptions },
       signal: request.signal,
-      delivery: "caller"
+      delivery
+    }).catch((error: unknown) => {
+      if ((error as { readonly code?: unknown } | null)?.code !== "ACTIVATION_LIMIT_REACHED") throw error;
+      throw new OhStoryToolError(`Role ${role} was not started because the maximum number of subagents is already running. Wait until one of them finishes, then start it.`, "OH_STORY_ROLE_LIMIT");
     });
     if (!configured) {
       await activation.dispose();
       throw new OhStoryToolError("DSH did not initialize the Oh Story Role child before publication.", "OH_STORY_ROLE_START_FAILED");
+    }
+    const { childId: id, name, result } = activation;
+    if (delivery === "parent") {
+      // From here the Role belongs to the Session: stopping the turn no longer stops it.
+      if (request.signal.aborted) {
+        await activation.dispose();
+        request.signal.throwIfAborted();
+      }
+      return { id, name, result, dispose: () => activation.dispose() };
     }
     let disposal: Promise<void> | undefined;
     const dispose = (): Promise<void> => {
@@ -180,7 +219,7 @@ async function startRole(
     };
     request.signal.addEventListener("abort", cancel, { once: true });
     if (request.signal.aborted) cancel();
-    return { id: activation.childId, result: activation.result, dispose };
+    return { id, name, result, dispose };
   } finally { unobserve(); }
 }
 
@@ -232,7 +271,7 @@ export async function createOhStoryRoleTool(
   return defineTool({
     name: OH_STORY_ROLE_TOOL_NAME,
     host: "independent",
-    description: "Run one focused Oh Story specialist as a child of the current DSH Agent. The child runs in the current DSH workspace with the same permissions, on the model the user set for subagents or else the current one. A Role often works for several minutes. When you call it from a run_code program, set that program's timeoutMs to 600000, because its deadline includes the Role's whole run, and do not wait for several Roles one after another in one program.",
+    description: "Run one focused Oh Story specialist as a child of the current DSH Agent. The child runs in the current DSH workspace with the same permissions, on the model the user set for subagents or else the current one. The call normally returns as soon as the Role has started (kind started), and the Role's result arrives later as a separate message. Start independent Roles together in one step. From a run_code program, start them and return; never wait or poll for them in the program. A result with kind finished already holds the Role's answer; because such a call lasts as long as the Role, set timeoutMs to 600000 when you call this tool from a run_code program.",
     parameters: {
       role: {
         type: "string",
@@ -248,15 +287,39 @@ export async function createOhStoryRoleTool(
     },
     output: {
       schema: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          role: { type: "string", required: true, enum: OH_STORY_ROLE_NAMES },
-          runId: { type: "string", required: true },
-          content: { type: "array", required: true, items: { type: "json" } }
-        }
+        oneOf: [
+          {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              kind: { type: "string", required: true, const: "started" },
+              role: { type: "string", required: true, enum: OH_STORY_ROLE_NAMES },
+              runId: { type: "string", required: true },
+              name: { type: "string", required: true }
+            }
+          },
+          {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              kind: { type: "string", required: true, const: "finished" },
+              role: { type: "string", required: true, enum: OH_STORY_ROLE_NAMES },
+              runId: { type: "string", required: true },
+              content: { type: "array", required: true, items: { type: "json" } }
+            }
+          }
+        ]
       },
-      render: (_args, value) => [{ type: "text", text: resultText(value.content as unknown as ContentBlock[]) }]
+      render: (_args, value) => [{
+        type: "text",
+        text: value.kind === "started"
+          ? `Started Role ${value.role} as ${value.name}. Its result is not in this reply: it arrives in a later message that begins "Background subagent ${value.name}". Do not start the same work again. When only waiting is left, end your turn.`
+          : resultText(value.content as unknown as ContentBlock[])
+      }],
+      // The browser gets the rendered text and this, not the value itself.
+      presentationMeta: (_args, value) => value.kind === "started"
+        ? { kind: value.kind, runId: value.runId, name: value.name }
+        : { kind: value.kind, runId: value.runId }
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
@@ -268,7 +331,8 @@ export async function createOhStoryRoleTool(
       if (runtime === undefined) throw new ToolContextUnavailableError("oh_story_role requires the DSH subagent runtime.");
       const maxDepth = runtime.resolveMaxDepth();
       const agentOptions = subagentModel(exec.agent);
-      const run = await startRole(runtime, roleAgents, args.role, {
+      const delivery = roleDelivery(runtime, exec.agent);
+      const run = await startRole(runtime, roleAgents, args.role, delivery, {
         // DSH persists this label in the child's subagent/descriptor; the
         // native hooks read the Role back from it before the child's first tool call.
         label: ohStoryRoleLabel(args.role),
@@ -279,6 +343,7 @@ export async function createOhStoryRoleTool(
         ...agentOptions === undefined ? {} : { agentOptions },
         signal: exec.signal
       }, options.logger);
+      if (delivery === "parent") return { kind: "started" as const, role: args.role, runId: run.id, name: run.name };
       try {
         const result = await run.result;
         // A canceled call ends as canceled, not as a failed Role.
@@ -287,6 +352,7 @@ export async function createOhStoryRoleTool(
           throw new OhStoryToolError(`Oh Story Role ${args.role} ended with ${result.stopReason}${result.diagnostic === undefined ? "" : `: ${result.diagnostic}`}`, "OH_STORY_ROLE_INCOMPLETE");
         }
         return {
+          kind: "finished" as const,
           role: args.role,
           runId: run.id,
           content: result.output as unknown as JsonValue[]
@@ -311,21 +377,22 @@ export async function registerOhStoryRoleTool(context: Context): Promise<void> {
   const attach = async (agent: Agent): Promise<void> => {
     const role = await resolveOhStoryRole(agent.session);
     if (role === undefined) return;
-    if (role === UNRECOGNIZED_OH_STORY_ROLE) {
-      logger.warn("child Session %s carries an oh-story Role label the plugin does not recognize; its file mutations are denied.", agent.session.id);
-      return;
+    const persona = role === UNRECOGNIZED_OH_STORY_ROLE ? undefined : personas.get(role);
+    if (role === UNRECOGNIZED_OH_STORY_ROLE || persona === undefined) {
+      throw new OhStoryToolError("This child is an Oh Story Role that the installed plugin cannot identify, so it may not run without its tool limits. Start the work again with oh_story_role.", "OH_STORY_ROLE_START_FAILED");
     }
-    const persona = personas.get(role);
-    if (persona !== undefined) roleAgents.configure(agent, role, persona);
+    roleAgents.configure(agent, role, persona);
   };
-  // Managed children stay in DSH's durable catalog, so this also restores a resumed child.
+  // Managed children stay in DSH's durable catalog, so this also restores a resumed child. DSH awaits
+  // this listener before the child's first request, and a rejection fails the creation.
   context.on("agent/created", async ({ agent }) => {
     await attach(agent);
     return undefined;
   });
   // Unloading the plugin released the Roles that were running; a reload must wire them again.
   await Promise.all((context.get("agents")?.list() ?? []).map((agent) => attach(agent).catch((error: unknown) => {
-    logger.warn("restoring the Role of child Session %s failed: %s", agent.session.id, error);
+    logger.warn("restoring the Role of child Session %s failed, so it was stopped: %s", agent.session.id, error);
+    agent.cancel({ kind: "parent" });
   })));
   let dispose: (() => void) | undefined;
   const mount = (): void => { dispose ??= context.tools.register(definition); };

@@ -33,7 +33,7 @@ Status: implemented
 
 ## Consequences
 
-- 重载期间角色设定要重新读取，这一小段时间 Role 没有限制。
+- 重载期间 Role 的工具限制和 chapter-extractor 的写入限制一直有效，只有角色设定和内置参考工具要等重载完成后恢复。chapter-extractor 需要读取工作区的检查在这段时间不生效，文件名和目录检查仍然生效。
 - 压缩后第一次写正文会再收到一次完整说明。
 
 ## Verification
