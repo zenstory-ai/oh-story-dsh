@@ -18,7 +18,7 @@ import { useEffect, type ReactNode } from "react";
 import type { ClientConfig } from "../config.js";
 import { OH_STORY_PRODUCTION_TOOL_NAME } from "../production-intent.js";
 import { focusChatContext, onNextReference } from "./chat-context.js";
-import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache, type DshNotifications } from "./client-runtime.js";
+import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache, type DshNotifications, type DshSidebar } from "./client-runtime.js";
 import { isHumanDraft } from "./game-workspace-types.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { CreativeSplitBridge } from "./session-workbench.js";
@@ -63,6 +63,9 @@ export function apply(context: ClientContext, config: ClientConfig): void {
   });
   context.inject(["contextMenus"], (child) => {
     child.effect(() => runtime.notifications.connect((child as unknown as { readonly contextMenus: DshNotifications }).contextMenus));
+  });
+  context.inject(["sidebarRight"], (child) => {
+    child.effect(() => runtime.fileViewer.connect((child as unknown as { readonly sidebarRight: DshSidebar }).sidebarRight));
   });
   const withRuntime = (node: ReactNode): ReactNode => <ClientRuntimeContext.Provider value={runtime}>
     <ReconnectSignalContext.Provider value={reconnect}>

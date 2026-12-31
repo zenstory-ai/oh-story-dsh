@@ -577,6 +577,54 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(payload.truncated).toBe(false);
   });
 
+  it("lists short-drama projects in folders of the workspace beside one at its root, and guards their paths", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-drama-")));
+    const outside = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-outside-")));
+    tempDirs.push(root, outside);
+    const put = async (path: string, content = "x"): Promise<void> => {
+      await mkdir(join(root, path, ".."), { recursive: true });
+      await writeFile(join(root, path), content);
+    };
+    await put("short-drama.json", "{}");
+    await put("剧集/EP001/剧本.md");
+    await put("替嫁夜/short-drama.json", "{ broken");
+    await put("替嫁夜/剧集/EP001/剧本.md", "第一集");
+    await put("替嫁夜/剧集/EP001/制作成果/SHOT-1/a.png");
+    await put("替嫁夜/交付/甲方版.pdf");
+    await put("替嫁夜/交付/甲方版.docx");
+    await put("替嫁夜/输入/原著.pdf");
+    await put("替嫁夜/.short-drama/state.json", "{}");
+    await put("替嫁夜/备忘.md");
+    // Started without upstream's settings file: its episodes say what it is.
+    await put("第二部/剧集/EP001/剧本.md");
+    // A folder that only shares a common name is not a project.
+    await put("普通资料/输入/a.md");
+    await put("合集/更深/剧集/EP001/剧本.md");
+    await symlink(join(outside), join(root, "替嫁夜", "设定集"));
+    await writeFile(join(outside, "secret.md"), "secret");
+
+    const harness = createHarness(root, makeLocalFs(root));
+    const payload = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    expect(payload.files.map((file) => file.path).sort()).toEqual([
+      "short-drama.json", "剧集/EP001/剧本.md",
+      "替嫁夜/short-drama.json", "替嫁夜/剧集/EP001/剧本.md", "替嫁夜/剧集/EP001/制作成果/SHOT-1/a.png", "替嫁夜/交付/甲方版.pdf", "替嫁夜/交付/甲方版.docx",
+      "第二部/剧集/EP001/剧本.md"
+    ].sort());
+    expect(payload.files.find((file) => file.path.endsWith(".pdf"))).toMatchObject({ kind: "media", mimeType: "application/pdf" });
+    expect(payload.metadataErrors).toEqual(["替嫁夜/short-drama.json 不是有效的 JSON。"]);
+
+    const read = async (route: "file" | "media", path: string) => (await harness.invokeApi("GET", `/api/oh-story/${route}?sessionId=sess-1&path=${encodeURIComponent(path)}`)).status;
+    expect(await read("file", "替嫁夜/剧集/EP001/剧本.md")).toBe(200);
+    expect(await read("file", "替嫁夜/short-drama.json")).toBe(200);
+    expect(await read("media", "替嫁夜/剧集/EP001/制作成果/SHOT-1/a.png")).toBe(200);
+    for (const path of [
+      "替嫁夜/备忘.md", "替嫁夜/.short-drama/state.json", "替嫁夜/设定集/secret.md", "替嫁夜/剧集/../备忘.md", "node_modules/剧集/EP001/剧本.md",
+      ".hidden/剧集/EP001/剧本.md", "合集/更深/剧集/EP001/剧本.md", "../剧集/EP001/剧本.md"
+    ]) expect(await read("file", path), path).toBe(403);
+    // DSH's viewer reads a delivery itself.
+    expect(await read("media", "替嫁夜/交付/甲方版.pdf")).toBe(415);
+  });
+
   // Every refresh runs the real Host probes (python, ffmpeg, whisper…) again, nine rounds in all; a
   // busy macOS or Windows runner has needed more than Vitest's default 5 seconds for that.
   it("refreshes both preflights immediately after an authenticated change or a DSH credential event", async () => {

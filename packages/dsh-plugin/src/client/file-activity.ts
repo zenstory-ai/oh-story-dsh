@@ -6,10 +6,12 @@ import type {
   ToolCallBlock
 } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import {
+  DRAMA_PROJECT_FILE,
+  dramaPath,
   editableCreativePath,
   GAME_DIRECTORY,
   isCreativeRootPath,
-  isDramaDirectory,
+  isDeliveryDocument,
   isMultiBookStoryPath,
   isPublishRootFile,
   isStoryDirectory,
@@ -420,11 +422,10 @@ export function creativeRelativePath(path: string | undefined, cwd: string | und
 
 export function workbenchModeForPath(path: string | undefined): WorkbenchMode | undefined {
   if (path === undefined || path === "") return undefined;
-  if (path === "short-drama.json") return "drama";
   if (SHORT_STORY_FILE_SET.has(path) || isPublishRootFile(path) || isMultiBookStoryPath(path)) return "story";
   const directory = path.split("/", 1)[0];
   if (directory !== undefined && isStoryDirectory(directory)) return "story";
-  if (directory !== undefined && isDramaDirectory(directory)) return "drama";
+  if (dramaPath(path) !== undefined) return "drama";
   if (directory === GAME_DIRECTORY) return "game";
   if (directory === VIDEO_DIRECTORY) return "video";
   return undefined;
@@ -515,7 +516,8 @@ export function fileActivityLabel(path: string | undefined): string | undefined 
   }
 
   if (mode === "drama") {
-    if (normalized === "short-drama.json") return "短剧项目配置";
+    const inProject = dramaPath(normalized)?.inProject;
+    if (inProject === DRAMA_PROJECT_FILE) return "短剧项目配置";
     if (parts.some((segment) => /^MUSIC-/u.test(segment))) return "配乐素材";
     if (parts.some((segment) => /^GROUP-/u.test(segment))) return "镜头组素材";
     if (AUDIO_EXTENSIONS.has(ext)) return "音频素材";
@@ -525,7 +527,7 @@ export function fileActivityLabel(path: string | undefined): string | undefined 
     if (name === "图片提示词.md") return "图片提示词";
     if (name === "视频提示词.md") return "视频提示词";
     if (name === "剪辑单.md") return "剪辑单";
-    switch (parts[0]) {
+    switch (inProject?.split("/", 1)[0]) {
       case "项目开发": return "项目开发";
       case "设定集": return "设定集";
       case "审查": return "审查记录";
@@ -580,6 +582,9 @@ export function preferredWorkbenchFile(
   mode: WorkbenchMode
 ): string | undefined {
   const matching = files.filter((file) => workbenchModeForPath(file.path) === mode);
+  // Short dramas compare within their project, one that is the workspace itself first.
+  if (mode === "drama") matching.sort((left, right) => Number(dramaPath(left.path)?.project !== "") - Number(dramaPath(right.path)?.project !== ""));
+  const compared = (path: string): string => mode === "drama" ? dramaPath(path)?.inProject ?? path : path;
   const preferences = mode === "story"
     ? [
         /^正文\/.*\.md$/u,
@@ -626,10 +631,10 @@ export function preferredWorkbenchFile(
         /^video-recaps\/[^/]+\/.*\.srt$/iu
       ];
   for (const pattern of preferences) {
-    const match = matching.find((file) => pattern.test(file.path));
+    const match = matching.find((file) => pattern.test(compared(file.path)));
     if (match !== undefined) return match.path;
   }
-  return matching[0]?.path;
+  return (matching.find((file) => !isDeliveryDocument(file.path)) ?? matching[0])?.path;
 }
 
 export interface AdjacentStoryChapters {

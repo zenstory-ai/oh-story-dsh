@@ -1,4 +1,5 @@
 import type { SessionProjectionSummaryExcluded } from "@deepseek-ai/dsh-session-projection/types";
+import { dramaPath } from "./creative-paths.js";
 
 export const OH_STORY_PRODUCTION_TOOL_NAME = "oh_story_production";
 
@@ -92,6 +93,11 @@ function requiredText(value: string | undefined, field: string): string {
   return normalized;
 }
 
+/** `剧集/EP001`, or the same below the folder of a project that shares its workspace. */
+export function isEpisodeDirectory(path: string): boolean {
+  return /^剧集\/EP\d{3,}$/u.test(dramaPath(path)?.inProject ?? "");
+}
+
 /** Validate the cross-runtime UI intent without reading or mutating workspace state. */
 export function validateProductionIntent<A extends ProductionIntentAction>(
   args: ProductionIntentArgs & { readonly action: A }
@@ -99,8 +105,8 @@ export function validateProductionIntent<A extends ProductionIntentAction>(
 export function validateProductionIntent(args: ProductionIntentArgs): ValidatedProductionIntent;
 export function validateProductionIntent(args: ProductionIntentArgs): ValidatedProductionIntent {
   const episode = args.episode.trim().replaceAll("\\", "/").replace(/\/$/u, "");
-  if (!/^剧集\/EP\d{3,}$/u.test(episode)) {
-    throw new ProductionIntentError("oh_story_production episode must use the creator path form 剧集/EP001.");
+  if (!isEpisodeDirectory(episode)) {
+    throw new ProductionIntentError("oh_story_production episode must use the creator path form 剧集/EP001, or <project folder>/剧集/EP001 when the project is a folder in the workspace.");
   }
   if (args.action === "open_section") {
     if (args.section === undefined) throw new ProductionIntentError("oh_story_production section is required for open_section.");

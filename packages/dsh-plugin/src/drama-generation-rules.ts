@@ -6,6 +6,12 @@
 export const DRAMA_AUTHORITY_RULE = "只使用当前 DSH Preset 可见的工具；所有文件、网络、生成和命令操作继续遵守 DSH 权限与审批。";
 
 /**
+ * Where a project is, for every drama Skill. Upstream's scripts take paths from the project root and
+ * refuse others, while the workbench and DSH's file tools name them from the workspace.
+ */
+export const DRAMA_PROJECT_RULE = "一个短剧项目的根目录放着 short-drama.json，它是工作区本身，或者工作区下面第一层的一个文件夹；再深的位置「短剧」工作台认不出来，新项目不要建在那里。一个工作区里可以有几个项目：动手前先确认是哪一个，不要把一个项目的文件写进另一个，也不要在工作区根目录另建一份「剧集/」。工作台消息和 DSH 文件工具里的路径从工作区算起，例如「我的短剧/剧集/EP001」；前面多出的那层文件夹就是项目根目录：运行上游脚本时把它作为项目目录，job、剪辑单和文档里的路径从项目根目录写起（剧集/EP001/…）；oh_story_production 的 episode 照抄消息里带文件夹的写法。";
+
+/**
  * Upstream `prepare` requires `reference_bindings` to equal the source entry's own declaration slot for
  * slot, and a frame's role comes from the 用途 recorded there, never from a list in the message. How a
  * 结束帧 travels depends on the dialect: MiniMax H3 cannot mix frame and reference inputs, so a mixed

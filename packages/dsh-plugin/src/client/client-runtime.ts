@@ -152,6 +152,35 @@ export class NotificationsLink {
   }
 }
 
+/** The one method used of DSH's `sidebarRight` service, the same on every supported line. */
+export interface DshSidebar {
+  /** Throws for a file no viewer opens. */
+  openResource(address: string): void;
+}
+
+/** DSH's own viewer for files the workbench does not show; absent where DSH does not mount it. */
+export class FileViewerLink {
+  private service: DshSidebar | undefined;
+
+  connect(service: DshSidebar): () => void {
+    this.service = service;
+    return () => { this.service = undefined; };
+  }
+
+  /** False when DSH cannot show the file, so the caller names its place instead. */
+  open(sessionId: string, cwd: string, path: string): boolean {
+    if (this.service === undefined) return false;
+    // DSH's file address (`dsh-util-workspace-path`), absolute like the ones Chat opens so both share a tab.
+    const segments = [sessionId, ...`${cwd.replaceAll("\\", "/").replace(/\/$/u, "")}/${path}`.split("/")];
+    try {
+      this.service.openResource(`dsh-resource://file/session/${segments.map((segment) => encodeURIComponent(segment).replace(/%3A/giu, ":")).join("/")}`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 /** Every piece of client state that outlives one render, created once per `apply`. */
 export interface ClientRuntime {
   readonly workbenchModes: ReturnType<typeof createWorkbenchModesStore>;
@@ -164,6 +193,7 @@ export interface ClientRuntime {
   readonly columns: WorkbenchColumns;
   readonly jobs: JobsLink;
   readonly notifications: NotificationsLink;
+  readonly fileViewer: FileViewerLink;
   readonly shortcuts: WorkbenchShortcuts;
 }
 
@@ -177,6 +207,7 @@ export function createClientRuntime(): ClientRuntime {
     columns: new WorkbenchColumns(workbenchPreferenceStorage()),
     jobs: new JobsLink(),
     notifications: new NotificationsLink(),
+    fileViewer: new FileViewerLink(),
     shortcuts: new WorkbenchShortcuts()
   };
 }

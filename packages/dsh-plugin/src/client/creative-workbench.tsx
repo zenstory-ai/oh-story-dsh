@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { isDeliveryDocument } from "../creative-paths.js";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
 import { useAgentActivity, useAgentFollow, useAgentFollowing, useDocumentMode, type AgentWrites } from "./agent-follow.js";
@@ -283,6 +284,7 @@ export function CreativeWorkbench({
     }
     actions.setTreeDrawerOpen(false);
     choosePath(path);
+    if (isDeliveryDocument(path) && workspace !== undefined) runtime.fileViewer.open(sessionId, workspace.cwd, path);
   };
   const gameEditor: GameDocumentEditor = {
     selected, buffers: documents.buffers, mode: editorMode, textareaRef: reading.textareaRef, errors: documents.fileReadErrors,
@@ -472,6 +474,7 @@ export function CreativeWorkbench({
               ? createEmpty
               : <DocumentContent
                 sessionId={sessionId}
+                cwd={cwd}
                 selected={selected}
                 file={selectedFile}
                 buffer={buffer}

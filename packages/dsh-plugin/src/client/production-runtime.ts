@@ -1,3 +1,4 @@
+import { dramaPath, inDramaProject } from "../creative-paths.js";
 import type { PreparationEnded, ValidatedProductionIntent } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
 import { endedEarly, generatingRun, listedTargets, mayBeComplete, mediaVersionMatchesJob, namesJob } from "./production-media-runs.js";
@@ -304,8 +305,9 @@ export function referencesForTarget(
 export function mediaBelongsToEpisode(path: string | undefined, episodeDirectory: string): boolean {
   if (path === undefined) return true;
   if (path.startsWith(`${episodeDirectory}/`)) return true;
-  const episodeName = episodeDirectory.split("/").at(-1);
-  return episodeName !== undefined && path.startsWith(`交付/${episodeName}/`);
+  // `我的短剧/剧集/EP001` is delivered to `我的短剧/交付/EP001`.
+  const drama = dramaPath(episodeDirectory);
+  return drama !== undefined && path.startsWith(`${inDramaProject(drama.project, drama.inProject.replace(/^剧集\//u, "交付/"))}/`);
 }
 
 export function sequenceSourceEligible(shotId: string, version: ProductionMediaVersion): boolean {

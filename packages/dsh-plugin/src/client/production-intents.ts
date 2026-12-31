@@ -1,9 +1,21 @@
 import { useEffect, type RefObject } from "react";
+import { dramaPath } from "../creative-paths.js";
 import type { ProductionIntentEntry } from "../production-intent.js";
+import { episodeDirectoryForPath, episodeProject, isCreatorDocumentPath } from "./drama-production.js";
 import { endPreparation, trackJob } from "./production-runtime.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
+
+/**
+ * The episode the Agent means. It may leave out the folder of the project, as upstream's scripts do,
+ * or name the folder of a project that is the workspace itself.
+ */
+export function intentEpisode(episode: string, episodes: readonly string[]): string {
+  if (episodes.some((directory) => episodeProject(directory) === episodeProject(episode))) return episode;
+  const candidates = episodes.filter((directory) => dramaPath(directory)?.inProject === dramaPath(episode)?.inProject);
+  return candidates.length === 1 ? candidates[0]! : episode;
+}
 
 /** Applies what the Agent asked of the drama workbench through the production tool, each intent once. */
 export function useProductionIntents({ productionIntents, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions }: {
@@ -22,7 +34,9 @@ export function useProductionIntents({ productionIntents, workspace, workbenchMo
     const pending = productionIntents.filter(({ seq }) => seq > productionIntentSeq);
     const latest = pending.at(-1);
     if (latest === undefined) return;
-    for (const { intent, inherited } of pending) {
+    const episodes = [...new Set(workspace.files.flatMap(({ path }) => isCreatorDocumentPath(path) ? episodeDirectoryForPath(path) ?? [] : []))];
+    for (const { intent: asked, inherited } of pending) {
+      const intent = asked.action === "preparation_ended" ? asked : { ...asked, episode: intentEpisode(asked.episode, episodes) };
       if (intent.action === "open_section" || intent.action === "focus_target") {
         const documentPath = ["分镜.md", "图片提示词.md", "视觉设定.md", "剧本.md", "视频提示词.md"]
           .map((name) => `${intent.episode}/${name}`)

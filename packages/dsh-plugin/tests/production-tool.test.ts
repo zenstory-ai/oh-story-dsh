@@ -21,6 +21,15 @@ describe("native short-drama production intent tool", () => {
     expect(() => validateProductionIntent({ action: "set_sequence", episode: "剧集/EP001", shotIds: ["SHOT-A", "SHOT-A"] })).toThrow(/unique/u);
   });
 
+  it("takes the episode of a project in a folder of the workspace, and nothing deeper or outside", () => {
+    const open = (episode: string) => validateProductionIntent({ action: "open_section", episode, section: "shots" }).episode;
+    expect(open("替嫁夜/剧集/EP001/")).toBe("替嫁夜/剧集/EP001");
+    expect(open("剧集/EP001")).toBe("剧集/EP001");
+    for (const episode of ["合集/替嫁夜/剧集/EP001", "../剧集/EP001", "./剧集/EP001", "/剧集/EP001", ".git/剧集/EP001", "交付/剧集/EP001", "替嫁夜/EP001", "替嫁夜/剧集/EP001/分镜.md"]) {
+      expect(() => open(episode), episode).toThrow("<project folder>/剧集/EP001");
+    }
+  });
+
   it("reports an invalid intent as correctable tool arguments", async () => {
     const tool = createOhStoryProductionTool();
     const rejected = tool.execute({ action: "focus_target", episode: "../EP001", targetId: "SHOT-001" }, {} as ToolRunContext);

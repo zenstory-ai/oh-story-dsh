@@ -8,7 +8,9 @@ export const CREATIVE_DIRECTORIES = [VIDEO_DIRECTORY, GAME_DIRECTORY, ...STORY_D
 /** Oh Story short fiction keeps one book as three files at the book root (DSH: the workspace root). */
 export const SHORT_STORY_FILES = ["正文.md", "设定.md", "小节大纲.md"] as const;
 export const SHORT_STORY_FILE_SET: ReadonlySet<string> = new Set<string>(SHORT_STORY_FILES);
-export const ROOT_FILES: ReadonlySet<string> = new Set<string>(["short-drama.json", ...SHORT_STORY_FILES]);
+/** Upstream's settings file; the folder that holds it is a short-drama project. */
+export const DRAMA_PROJECT_FILE = "short-drama.json";
+export const ROOT_FILES: ReadonlySet<string> = new Set<string>([DRAMA_PROJECT_FILE, ...SHORT_STORY_FILES]);
 /** High-volume build/dependency/VCS directories never scanned or surfaced by creative routes. */
 export const SKIPPED_SCAN_DIRECTORIES: ReadonlySet<string> = new Set([
   "node_modules",
@@ -26,6 +28,7 @@ const CREATIVE_DIRECTORY_SET: ReadonlySet<string> = new Set<string>(CREATIVE_DIR
 const EDITABLE_EXTENSIONS = new Set([".md", ".txt", ".json", ".jsonl"]);
 const GAME_EDITABLE_EXTENSIONS = new Set([...EDITABLE_EXTENSIONS, ".html", ".css", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx"]);
 const VIDEO_EDITABLE_EXTENSIONS = new Set([...EDITABLE_EXTENSIONS, ".srt", ".ass"]);
+const DELIVERY_DOCUMENT_EXTENSIONS = new Set([".pdf", ".docx"]);
 const PUBLISH_ROOT_FILE_PATTERN = /^发布资料(?:-[^/]+)?\.md$/u;
 export const MAX_BOOK_PREFIX_DEPTH = 4;
 
@@ -78,18 +81,56 @@ export function isMultiBookStoryPath(path: string): boolean {
   return multiBookCreativeRoot(path) !== undefined;
 }
 
+/** A path below its short-drama project. */
+export interface DramaPath {
+  /** The project's folder in the workspace, or `""` for a project that is the workspace itself. */
+  readonly project: string;
+  /** The rest of the path, such as `剧集/EP001/剧本.md`. */
+  readonly inProject: string;
+}
+
+/**
+ * Splits a short-drama path at its project. A project is the workspace itself or a folder directly in
+ * it, which is where upstream's `project_tool.py init ./my-drama` puts one.
+ */
+export function dramaPath(path: string | undefined): DramaPath | undefined {
+  if (path === undefined) return undefined;
+  const [first = "", second, ...rest] = path.split("/");
+  if (path === DRAMA_PROJECT_FILE || DRAMA_DIRECTORY_SET.has(first)) return { project: "", inProject: path };
+  if (second === undefined || !isDramaProjectFolder(first)) return undefined;
+  if (rest.length === 0 ? second !== DRAMA_PROJECT_FILE : !DRAMA_DIRECTORY_SET.has(second)) return undefined;
+  return { project: first, inProject: path.slice(first.length + 1) };
+}
+
+/** Whether a folder directly in the workspace may hold a short-drama project, by its name alone. */
+export function isDramaProjectFolder(name: string): boolean {
+  return name !== "" && !name.startsWith(".") && !name.includes("\\") && !SKIPPED_SCAN_DIRECTORIES.has(name) && !CREATIVE_DIRECTORY_SET.has(name);
+}
+
+/** A path of the project as a path of the workspace. */
+export function inDramaProject(project: string, path: string): string {
+  return project === "" ? path : `${project}/${path}`;
+}
+
+/** A delivery the workbench cannot show itself, such as the screenplay as a PDF: DSH's viewer opens it. */
+export function isDeliveryDocument(path: string): boolean {
+  return DELIVERY_DOCUMENT_EXTENSIONS.has(pathExtension(path)) && dramaPath(path)?.inProject.startsWith("交付/") === true;
+}
+
 export function isCreativeRootPath(path: string): boolean {
   const root = path.split("/", 1)[0];
   return (root !== undefined && CREATIVE_DIRECTORY_SET.has(root))
     || ROOT_FILES.has(path)
     || isPublishRootFile(path)
-    || isMultiBookStoryPath(path);
+    || isMultiBookStoryPath(path)
+    || dramaPath(path) !== undefined;
 }
 
 /**
  * The authoritative creative root directory that must contain `path` after resolution.
  * Returns `""` for workspace-root creative files (such as `正文.md`, `short-drama.json`,
- * or `发布资料*.md`), which are confined to the workspace root itself.
+ * or `发布资料*.md`), which are confined to the workspace root itself. The settings file of a
+ * short-drama project in its own folder is confined to that folder.
  */
 export function creativeRootDirectory(path: string): string | undefined {
   if (!safeRelativePath(path)) return undefined;
@@ -97,6 +138,8 @@ export function creativeRootDirectory(path: string): string | undefined {
   const parts = path.split("/");
   const first = parts[0];
   if (first !== undefined && CREATIVE_DIRECTORY_SET.has(first)) return first;
+  const drama = dramaPath(path);
+  if (drama !== undefined) return drama.inProject === DRAMA_PROJECT_FILE ? drama.project : inDramaProject(drama.project, drama.inProject.split("/", 1)[0]!);
   return multiBookCreativeRoot(path);
 }
 
@@ -109,8 +152,4 @@ export function editableCreativePath(path: string): boolean {
 
 export function isStoryDirectory(directory: string): boolean {
   return STORY_DIRECTORY_SET.has(directory);
-}
-
-export function isDramaDirectory(directory: string): boolean {
-  return DRAMA_DIRECTORY_SET.has(directory);
 }

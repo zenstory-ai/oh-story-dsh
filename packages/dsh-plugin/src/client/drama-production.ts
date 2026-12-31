@@ -1,3 +1,5 @@
+import { dramaPath, inDramaProject } from "../creative-paths.js";
+
 export type DramaProductionSection = "overview" | "shots" | "assets" | "tasks" | "sequence" | "canvas";
 
 export type DramaAssetKind = "character" | "scene" | "prop" | "state" | "unknown";
@@ -119,9 +121,23 @@ interface MarkdownSection {
 const CREATOR_DOCUMENT_NAMES = new Set(["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md"]);
 
 export function episodeDirectoryForPath(path: string | undefined): string | undefined {
-  if (path === undefined) return undefined;
-  const match = /^(剧集\/[^/]+)\/[^/]+$/u.exec(path);
-  return match?.[1];
+  const drama = dramaPath(path);
+  const match = /^(剧集\/[^/]+)\/[^/]+$/u.exec(drama?.inProject ?? "");
+  return drama === undefined || match === null ? undefined : inDramaProject(drama.project, match[1]!);
+}
+
+/** The project an episode belongs to; `""` when it is the workspace itself. */
+export function episodeProject(episodeDirectory: string): string {
+  return dramaPath(episodeDirectory)?.project ?? "";
+}
+
+/** How the creator tells episodes apart: `EP001`, with its project in front when there are several. */
+export function episodeLabels(episodes: readonly string[]): readonly { readonly value: string; readonly label: string }[] {
+  const several = new Set(episodes.map(episodeProject)).size > 1;
+  return episodes.map((directory) => {
+    const name = directory.split("/").at(-1) ?? directory;
+    return { value: directory, label: several ? `${episodeProject(directory) || "当前文件夹"} · ${name}` : name };
+  });
 }
 
 /**
@@ -135,7 +151,7 @@ export function episodeDocumentToReveal(
   selected: string | undefined
 ): string | undefined {
   if (directory === undefined) return undefined;
-  if (selected !== undefined && (selected.startsWith(`${directory}/`) || !selected.startsWith("剧集/"))) return undefined;
+  if (selected !== undefined && (selected.startsWith(`${directory}/`) || dramaPath(selected)?.inProject.startsWith("剧集/") !== true)) return undefined;
   const texts = files.filter((file) => file.kind === "text" && file.path.startsWith(`${directory}/`)).map((file) => file.path);
   const sameDocument = `${directory}/${selected?.split("/").at(-1) ?? ""}`;
   return [sameDocument, `${directory}/剧本.md`].find((path) => texts.includes(path)) ?? texts[0];

@@ -25,7 +25,7 @@ export function createOhStoryProductionTool(): ToolDefinition {
     description: "Operate the native oh-story short-drama production projection in the current DSH Session. It can open or focus semantic production targets, set an explicit shot order, or track a job the Agent is actually executing. It never controls cosmetic canvas layout, generates media, changes creator documents, or counts as creator confirmation for paid production.",
     parameters: {
       action: { type: "string", required: true, enum: PRODUCTION_INTENT_ACTIONS, description: "The exact production UI/task projection operation." },
-      episode: { type: "string", required: true, description: "Creator-first episode directory, for example 剧集/EP001." },
+      episode: { type: "string", required: true, description: "Creator-first episode directory relative to the workspace: 剧集/EP001, or <project folder>/剧集/EP001 when the project is a folder in the workspace. Copy the form the workbench message uses." },
       section: { type: "string", enum: PRODUCTION_INTENT_SECTIONS },
       targetId: { type: "string" },
       shotIds: { type: "array", items: { type: "string" } },
