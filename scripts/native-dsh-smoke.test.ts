@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { compareVersions, dshAtLeast, dshInstallWorkspace, parseDshWebEntry } from "./native-dsh-helpers.js";
+import { compareVersions, dshAtLeast, dshInstallWorkspace, inactiveDshEntries, parseDshWebEntry } from "./native-dsh-helpers.js";
 import {
   DSH_CONSOLE_TRIPWIRE,
   apiScenario,
@@ -24,6 +24,19 @@ test("parseDshWebEntry reads the port DSH bound for --port 0 from its signed ent
   assert.deepEqual(entry, { origin: "http://127.0.0.1:53817", tokenUrl: "http://127.0.0.1:53817/?token=abc_DEF-1.2" });
 });
 
+test("inactiveDshEntries reads which DSH plugins did not start, without the stack", () => {
+  assert.deepEqual(inactiveDshEntries("dsh web: http://127.0.0.1:53817/?token=abc\n"), []);
+  assert.deepEqual(inactiveDshEntries(`dsh: warning: 2 entries did not activate
+approval (@deepseek-ai/dsh-user-approval): FiberError: fiber is pending: missing systemPrompt
+    at file:///home/runner/dsh/node_modules/@deepseek-ai/cordis/lib/index.js:910:80
+permission (@deepseek-ai/dsh-permission-presets): pending (waiting for service: approval)
+dsh web: http://127.0.0.1:38925/?token=abc
+`), [
+    "approval (@deepseek-ai/dsh-user-approval): FiberError: fiber is pending: missing systemPrompt",
+    "permission (@deepseek-ai/dsh-permission-presets): pending (waiting for service: approval)"
+  ]);
+});
+
 test("version boundaries order prereleases numerically and put a release after its prereleases", () => {
   assert.ok(compareVersions("0.2.3-alpha.4", "0.2.3-alpha.10") < 0);
   assert.ok(compareVersions("0.2.2-rc.5", "0.2.2") < 0);
@@ -37,9 +50,14 @@ test("version boundaries order prereleases numerically and put a release after i
 });
 
 test("the temporary DSH install keeps pnpm's release cooldown and exempts only DeepSeek Harness", () => {
-  const workspace = dshInstallWorkspace();
+  const workspace = dshInstallWorkspace("0.4.0-rc.2");
   assert.doesNotMatch(workspace, /minimumReleaseAge:/u);
   assert.match(workspace, /minimumReleaseAgeExclude:\n {2}- '@deepseek-ai\/\*'\n/u);
+  assert.doesNotMatch(workspace, /overrides:/u);
+  // This DSH's own ranges accept the later alpha.2 family, which breaks its approval plugin.
+  const alpha = dshInstallWorkspace("0.4.1-alpha.1");
+  assert.match(alpha, /\noverrides:\n {2}'@deepseek-ai\/cordis': 4\.3\.1-alpha\.1\n/u);
+  assert.match(alpha, /\n {2}'@deepseek-ai\/cordis-plugin-loader': 1\.3\.1-alpha\.1\n/u);
 });
 
 test("the console tripwire is DSH's own and fails a scenario at the first warning", async () => {
