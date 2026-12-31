@@ -768,7 +768,7 @@ export function VideoStudio(props: VideoStudioProps) {
           }}
           onChange={props.onProject}
         />}
-        {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={watchable ? "working" : project.state}>{watchable ? t("video.project.watchable") : text(project.stageLabel)}</span>}
+        {project !== undefined && project.stageLabel !== "" && <span className="oh-toolbar-spare"><span className="oh-video-stage-pill" data-state={watchable ? "working" : project.state}>{watchable ? t("video.project.watchable") : text(project.stageLabel)}</span></span>}
       </div>
       {project !== undefined && <div className="oh-video-tabs" role="tablist" aria-label={t("shared.workbench.video")}>{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={effectiveTab === item} tabIndex={effectiveTab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, props.onTab); }} onClick={() => { props.onTab(item); }}>{labels[item]}</button>)}</div>}
       <div className="oh-toolbar-actions oh-video-workspace-actions">

@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { MAX_SEGMENTS, type VideoNarrativeSegment } from "../video-narrative.js";
 import type { VideoArtifactSummary } from "../video-project.js";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
-import { ConflictNotice } from "./conflict-notice.js";
+import { StudioNotices } from "./conflict-notice.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { useI18n, type I18n, type PlainKey, type UiText } from "./i18n.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import { MissingDraft } from "./missing-draft.js";
 import { SaveButton } from "./save-button.js";
+import { textHeight } from "./text-height.js";
 import { editTimelineLine, narrationTextRange, timelineRows, type NarrationRow } from "./timeline-lines.js";
 import { CheckIcon } from "./workbench-icons.js";
 import { WorkbenchSelect } from "./workbench-select.js";
@@ -116,7 +117,7 @@ export function VideoDocuments({
   readonly running?: boolean | undefined;
 }) {
   const i18n = useI18n();
-  const { t, text } = i18n;
+  const { t } = i18n;
   const creative: VideoArtifactSummary[] = [...videoCreativeDocuments(project)];
   const records: VideoArtifactSummary[] = [...videoProductionRecords(project)];
   const files: VideoArtifactSummary[] = [...creative, ...records];
@@ -202,14 +203,7 @@ export function VideoDocuments({
       if (range === undefined) { setUnmatchedPath(path); return; }
       box.setSelectionRange(...range);
       box.focus();
-      // Include soft wraps in compact JSON. Measure once, only on an explicit 改稿 jump.
-      const prefix = box.cloneNode(false) as HTMLTextAreaElement;
-      prefix.removeAttribute("aria-label");
-      prefix.style.cssText = `position:absolute;visibility:hidden;width:${String(box.offsetWidth)}px;height:0;min-height:0;`;
-      prefix.value = box.value.slice(0, range[0]);
-      box.after(prefix);
-      box.scrollTop = prefix.scrollHeight - box.clientHeight / 2;
-      prefix.remove();
+      box.scrollTop = textHeight(box, range[0]) - box.clientHeight / 2;
       return;
     }
     const box = rowList.current?.querySelector<HTMLTextAreaElement>(`[data-row="${String(row)}"]`);
@@ -282,10 +276,7 @@ export function VideoDocuments({
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
                       : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={t("shared.document.source", { title })}>{buffer.content}</pre>
                         : <div className="oh-game-design-empty"><p>{t("video.documents.unstructured")}</p><button type="button" onClick={() => { editor.onMode("source"); }}>{t("shared.document.viewSource")}</button></div>}
-            <div className="oh-game-document-notices">
-              {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
-              <ConflictNotice key={path} title={title} buffer={buffer} words={raw ? undefined : narration ? narrationWords : timeline ? timelineWords : undefined} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
-            </div>
+            <StudioNotices key={path} title={title} buffer={buffer} words={raw ? undefined : narration ? narrationWords : timeline ? timelineWords : undefined} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
           </>}
     </section>
   </div>;

@@ -2,6 +2,35 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { diffParagraphs } from "./document-conflict.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { useI18n } from "./i18n.js";
+import { textHeight } from "./text-height.js";
+
+/** What needs the creator's answer in a game or video document. It stays over the end of the scrolling page. */
+export function StudioNotices(props: Parameters<typeof ConflictNotice>[0]) {
+  const { text } = useI18n();
+  const { error, conflict } = props.buffer;
+  const notices = useRef<HTMLDivElement>(null);
+  const asking = conflict?.theirs !== undefined;
+  useLayoutEffect(() => {
+    // The line being written must not end up under the notice, nor below the edge of a text box that made room for it.
+    const box = document.activeElement;
+    const page = notices.current?.parentElement;
+    if (notices.current === null || page == null || !(box instanceof HTMLTextAreaElement) || !page.contains(box)) return;
+    const { top, bottom, height } = notices.current.getBoundingClientRect();
+    if (height === 0) return;
+    const down = textHeight(box, box.selectionEnd);
+    const below = down - box.scrollTop - box.clientHeight;
+    const margin = Number.parseFloat(getComputedStyle(box).paddingBottom) || 0;
+    // Further down than the room the box gave up: the creator had scrolled away from the line.
+    if (below > margin && below <= margin + height) box.scrollTop += below;
+    const edges = box.getBoundingClientRect();
+    const line = Math.min(edges.bottom, edges.top + down - box.scrollTop);
+    if (line > top && edges.top < bottom) page.scrollTop += line - top + 16;
+  }, [asking, error]);
+  return <div ref={notices} className="oh-game-document-notices">
+    {error !== undefined && <div className="oh-story-error" role="alert">{text(error)}</div>}
+    <ConflictNotice {...props} />
+  </div>;
+}
 
 /** Asks which version of a document to keep when it changed under an unsaved draft, and offers to take the answer back. Key it by document. */
 export function ConflictNotice({ title, buffer, words, onResolve, onUndo }: {
@@ -24,15 +53,6 @@ export function ConflictNotice({ title, buffer, words, onResolve, onUndo }: {
     // The pressed button is gone; without this the keyboard would start again at the top of the page.
     if (keepFocus.current) firstAction.current?.focus({ preventScroll: true });
     keepFocus.current = false;
-  }, [asking]);
-  useLayoutEffect(() => {
-    // The studios keep the notice over the end of the scrolling document; the line being written must not be under it.
-    const notice = question.current?.parentElement?.getBoundingClientRect();
-    const box = document.activeElement;
-    const page = box?.closest(".oh-game-document-body");
-    if (notice === undefined || !(box instanceof HTMLTextAreaElement) || page == null || !page.contains(question.current)) return;
-    const { top, bottom } = box.getBoundingClientRect();
-    if (bottom > notice.top && top < notice.bottom) page.scrollTop += bottom - notice.top + 16;
   }, [asking]);
   // A save has to wait for the answer, so 保存 leads here.
   useEffect(() => { if (conflict?.savePressed !== undefined) question.current?.focus({ preventScroll: true }); }, [conflict?.savePressed]);

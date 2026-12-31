@@ -138,6 +138,21 @@ describe("workbench stylesheet contracts", () => {
     expect(css("plugin.css")).not.toMatch(/\.oh-story-production-bar \{[^}]*nowrap/u);
   });
 
+  it("gives the project's name its room before the stage beside it", () => {
+    const sheet = css("workbench-layout.css");
+    // The slot asks for no width of its own, so it only gets what the whole name leaves over.
+    expect(declarations(sheet, ".oh-toolbar-spare")).toMatch(/flex: 1 1 0; flex-wrap: wrap; overflow: hidden/u);
+    expect(source("video-studio.tsx")).toContain('<span className="oh-toolbar-spare"><span className="oh-video-stage-pill"');
+  });
+
+  it("keeps the question about two versions within reach in a short window", () => {
+    const notices = declarations(css("workbench-documents.css"), ".oh-game-document-notices");
+    expect(notices).toContain("max-height: 100%");
+    expect(notices).toContain("overflow: auto");
+    const layer = (rules: string): number => Number(/z-index: (\d+)/u.exec(rules)?.[1] ?? 0);
+    expect(layer(notices)).toBeGreaterThan(layer(declarations(css("plugin.css"), ".oh-game-document-body > header")));
+  });
+
   it("keeps the toolbar clear of the narrow layout's switch by the width the switch has", () => {
     const sheet = css("workbench-layout.css");
     const narrow = sheet.slice(sheet.indexOf('[data-oh-story-layout="compact"] .oh-game-mobile-switcher {'), sheet.indexOf(".oh-workbench-header-toggle {"));
@@ -203,7 +218,7 @@ describe("workbench stylesheet contracts", () => {
       ".oh-story-canvas .oh-story-canvas-version-badge",
       ".oh-story-canvas-edge-label",
       ".oh-story-canvas .oh-drama-service-note > span",
-      ".oh-story-production .oh-drama-service-note > button"
+      ".oh-story-production .oh-drama-service-note button"
     ]) {
       const size = Number(/(?:font-size:|font:[^;]*?)\s*([\d.]+)px/u.exec(declarations(sheet, selector))?.[1]);
       expect(size * READABLE_ZOOM, selector).toBeGreaterThanOrEqual(11);

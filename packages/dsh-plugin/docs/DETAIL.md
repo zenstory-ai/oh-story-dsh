@@ -2,6 +2,8 @@ Once the plugin is on, open a folder that holds your work and a creative workben
 
 ![The novel workbench: chapters on the left, the text in the middle, the conversation with the Agent on the right](story-workbench.webp)
 
+This picture was taken with DSH in Chinese. With DSH in English, the buttons and messages are in English.
+
 **Where to start**
 
 In a blank Session, pick Write a novel, Make a short drama, Make an interactive game, or Make a video recap on the welcome card, finish the sentence it fills in, and send it. You can also just say what you want to make, or start with a command:

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
-import { ConflictNotice } from "./conflict-notice.js";
+import { StudioNotices } from "./conflict-notice.js";
 import { KNOWN_CREATIVE_DOCUMENTS } from "./game-canvas-model.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import type { GameDocumentBuffer, GameProject, GameWorkspaceFile } from "./game-workspace-types.js";
@@ -49,7 +49,7 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
   readonly justSaved?: boolean | undefined;
 }) {
-  const { t, text } = useI18n();
+  const { t } = useI18n();
   const available = files.filter((file) => file.kind === "text" && file.path.startsWith(`${project.root}/`));
   const availablePaths = new Set(available.map((file) => file.path));
   const missingDrafts: GameWorkspaceFile[] = Object.entries(editor.buffers)
@@ -111,10 +111,7 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
             {buffer.missing === true ? <MissingDraft key={selected} title={title} buffer={buffer} onRecreate={editor.onRecreate === undefined ? undefined : () => { editor.onRecreate?.(selected); }} onDiscard={() => { editor.onDiscard(selected); }} />
               : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={selected} value={editorText(buffer.content)} spellCheck={selected.endsWith(".md")} onChange={(event) => { editor.onEdit(selected, event.target.value); }} onBlur={editor.onRememberPosition} onScroll={editor.onRememberPosition} onSelect={editor.onRememberPosition} />
                 : selected.toLocaleLowerCase().endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} /> : <pre className="oh-game-source" aria-label={t("shared.document.source", { title })}>{buffer.content}</pre>}
-            <div className="oh-game-document-notices">
-              {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
-              <ConflictNotice key={selected} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
-            </div>
+            <StudioNotices key={selected} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
           </>}
     </section>
   </div>;

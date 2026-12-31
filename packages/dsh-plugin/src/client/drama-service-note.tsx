@@ -61,8 +61,10 @@ export function ServiceNote({ message, away, trigger, onConnect, onProceed, onCa
     onPointerDown={(event) => { event.stopPropagation(); }}
   >
     <span>{message}</span>
-    <button type="button" onClick={onConnect}>{t("drama.service.connect")}</button>
-    <button type="button" onClick={onProceed}>{t("drama.service.proceed")}</button>
-    {away && <button type="button" onClick={cancel}>{t("shared.cancel")}</button>}
+    <div>
+      <button type="button" onClick={onConnect}>{t("drama.service.connect")}</button>
+      <button type="button" onClick={onProceed}>{t("drama.service.proceed")}</button>
+      {away && <button type="button" onClick={cancel}>{t("shared.cancel")}</button>}
+    </div>
   </div>;
 }

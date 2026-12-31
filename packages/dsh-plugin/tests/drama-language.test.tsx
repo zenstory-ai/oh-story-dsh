@@ -77,7 +77,7 @@ const chineseIn = (html: string): readonly string[] =>
 
 const views: ReadonlyArray<readonly [string, () => ReactNode, string]> = [
   ["概况", () => <DramaProductionView {...viewProps("overview")} />, "Episode progress"],
-  ["概况 without media", () => <DramaProductionView {...viewProps("overview", { versions: [], libraryVersions: [] })} />, "No image yet"],
+  ["概况 without media", () => <DramaProductionView {...viewProps("overview", { versions: [], libraryVersions: [] })} />, "No image<"],
   ["概况 of an empty episode", () => <DramaProductionView {...viewProps("overview", { production: parseEpisodeProduction({}, episode), documents: {}, versions: [], sequence: [] })} />, "come together here"],
   ["设定", () => <DramaProductionView {...viewProps("assets")} />, "Project media library"],
   ["分镜", () => <DramaProductionView {...viewProps("shots")} />, "Regenerate keyframe"],
@@ -98,7 +98,7 @@ const views: ReadonlyArray<readonly [string, () => ReactNode, string]> = [
   ...(["shots", "assets", "canvas"] as const).flatMap((section) => [{}, { [`${episode}/分镜.md`]: "x", [`${episode}/图片提示词.md`]: "x" }].map((texts): readonly [string, () => ReactNode, string] =>
     [`${section} ${Object.keys(texts).length === 0 ? "without its document" : "with an unreadable document"}`,
       () => <DramaProductionView {...viewProps(section, { production: parseEpisodeProduction(texts, episode), documents: texts, versions: [], libraryVersions: [] })} />,
-      Object.keys(texts).length === 0 ? "Ask the AI in Chat to put it together" : "nothing in it can be shown yet"])),
+      Object.keys(texts).length === 0 ? `This episode has no ${section === "assets" ? "image prompts" : "storyboard"} yet` : "nothing in it can be shown yet"])),
   ["制作详情 after a failed check", () => <ProductionStatus sessionId="s1" initialOpen diagnostics={[]} onNavigate={nothing} initialPreflight="failed" />, "Check failed"]
 ];
 

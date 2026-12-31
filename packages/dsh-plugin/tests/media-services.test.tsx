@@ -147,7 +147,7 @@ describe("media service catalogue", () => {
     expect(mediaServiceState(enI18n, drama("openai-image"), {}).text).toBe("Not set: API key");
     const list = (language: "zh" | "en"): string => renderInLanguage(language, <MediaServiceList label="x" services={[drama("minimax-speech")]} preflight={{ settings: {}, writable: false }} />);
     expect(list("zh")).toContain("<strong>MiniMax 配音</strong><span>生成角色对白</span>");
-    expect(list("en")).toContain("<strong>MiniMax voice-over</strong><span>Generates character dialogue</span>");
+    expect(list("en")).toContain("<strong>MiniMax voice-over</strong><span>Speaks character dialogue</span>");
     const editor = (language: "zh" | "en"): string => renderInLanguage(language, <MediaServiceEditor service={drama("minimax-speech")} onClose={() => undefined}
       preflight={{ settings: { MINIMAX_API_KEY: { configured: false, secret: true }, MINIMAX_BASE_URL: { configured: false, secret: false } }, writable: true }} />);
     expect(editor("zh")).toContain("不填就用海外站。国内站账号请填 https://api.minimaxi.com/v1</small>");

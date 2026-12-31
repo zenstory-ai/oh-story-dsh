@@ -18,6 +18,8 @@ import { handleTabKey } from "./workbench-ui.js";
 function StoryWords({ manuscript, path = "", book: counted }: { readonly manuscript: string | undefined; readonly path: string | undefined; readonly book: BookWords | undefined }) {
   const { language, t, plural } = useI18n();
   const words = useMemo(() => manuscript === undefined ? undefined : countWords(manuscript, path), [manuscript, path]);
+  // The one count is of characters, as in the Skills. Who writes in English thinks in words.
+  const english = useMemo(() => manuscript?.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/gu)?.length ?? 0, [manuscript]);
   // A total of chapters none of which could be read would be 0, as if the book had been emptied.
   const book = counted === undefined || counted.unread === counted.chapters ? undefined : counted;
   if (words === undefined && book === undefined) return null;
@@ -25,7 +27,8 @@ function StoryWords({ manuscript, path = "", book: counted }: { readonly manuscr
   const rule = book === undefined ? t("shell.words.rule")
     : book.unread === 0 ? plural("shell.words.rule.book", book.chapters)
       : plural("shell.words.rule.bookPartial", book.chapters - book.unread, { unread: book.unread });
-  return <WorkbenchTooltip label={rule} opensOnClick><button type="button" className="oh-story-workspace-words">
+  const label = words !== undefined && english * 10 > words ? t("shell.words.english", { ...counts(english), rule }) : rule;
+  return <WorkbenchTooltip label={label} opensOnClick><button type="button" className="oh-story-workspace-words">
     {words !== undefined && <span>{t("shell.words.document", counts(words))}</span>}
     {book !== undefined && <span>{book.unread === 0 ? t("shell.words.book", counts(book.words)) : plural("shell.words.bookPartial", book.unread, counts(book.words))}</span>}
   </button></WorkbenchTooltip>;

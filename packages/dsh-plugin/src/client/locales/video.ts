@@ -285,7 +285,7 @@ export const en = {
   "video.notice.noFullscreen": "Full screen is not available here. You can open the video in a new window.",
 
   "video.time.script": "Script time {range}",
-  "video.time.output": "Output {range}",
+  "video.time.output": "Final cut {range}",
   "video.time.source": "Source {range}",
   "video.time.source.row": "Source time {range}",
   "video.time.unconfirmed": "Unconfirmed time {range}",

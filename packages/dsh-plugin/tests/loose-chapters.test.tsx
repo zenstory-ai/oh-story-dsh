@@ -124,6 +124,13 @@ describe("the length of a novel", () => {
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("字数含标点，不含空格、换行和标题行。全书按已保存的 2 章合计");
   });
 
+  it("says how many words a text in English has", async () => {
+    const shown = await open({ files: { "正文/第一章.md": "# One\n\nIt rained all night. She didn't sleep." } });
+    shown.find(".oh-story-workspace-words").dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    await shown.settle(600);
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("英文约 8 词。字数含标点，不含空格、换行和标题行");
+  });
+
   it("leaves the book out when the Host cannot count it", async () => {
     const shown = await open({ files });
     expect(shown.find(".oh-story-workspace-words").textContent).toBe("12 字");

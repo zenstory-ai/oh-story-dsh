@@ -2,6 +2,7 @@
 import { act, createRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StudioNotices } from "../src/client/conflict-notice.js";
 import { draftOverDisk } from "../src/client/document-conflict.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import type { GameDocumentBuffer } from "../src/client/game-workspace-types.js";
@@ -141,22 +142,60 @@ describe("改稿 in a timeline.json project", () => {
     expect((JSON.parse(draft) as typeof disk).audio.narration.map((line) => line.text)).toEqual(["新开头", "里面，留着一个人的声音。", "一修，就是半辈子"]);
   });
 
-  it("asks which version to keep in view of the line, and compares the lines' words", () => {
+  /** jsdom lays nothing out: a box is 100px high from `top`, and the notice covers the 48px above 692. */
+  const layOut = (box: HTMLTextAreaElement, top: number): void => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [from, to] = this === box ? [top, top + 100] : this.classList.contains("oh-game-document-notices") ? [644, 692] : [0, 700];
+      return { top: from, bottom: to, height: to - from, left: 0, right: 700 } as DOMRect;
+    });
+  };
+  const asksAgain = (): void => { act(() => { change((buffer) => draftOverDisk(buffer, { content: JSON.stringify(document3("AI 改的这句"), null, 1), version: "2" })); }); };
+  const failsToSave = (): void => { act(() => { change((buffer) => ({ ...buffer, error: "没保存成功" })); }); };
+
+  it.each([["the question", asksAgain], ["a failed save", failsToSave]])("keeps the line being written clear of %s", (_name, happens) => {
     show(projectWith(SAVED));
     act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
     const box = document.activeElement as HTMLTextAreaElement;
     type(box, "一修，就是半辈子");
-    const body = host.querySelector(".oh-game-document-body")!;
-    // The line stands at the lower edge, where the question comes up.
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      const [top, bottom] = this === box ? [650, 690] : this.classList.contains("oh-notice") ? [644, 692] : [0, 700];
-      return { top, bottom, left: 0, right: 700 } as DOMRect;
-    });
-    act(() => { change((buffer) => draftOverDisk(buffer, { content: JSON.stringify(document3("AI 改的这句"), null, 1), version: "2" })); });
-    const question = [...host.querySelectorAll('[role="alert"]')].find((item) => item.textContent?.endsWith("用哪一版？"))!;
-    expect(question.closest(".oh-game-document-notices")?.parentElement).toBe(body);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100);
+    vi.spyOn(box, "clientHeight", "get").mockReturnValue(100);
+    layOut(box, 590);
+    happens();
+    expect(host.querySelector(".oh-game-document-body")!.scrollTop).toBeGreaterThanOrEqual(690 - 644);
     expect(document.activeElement).toBe(box);
-    expect(body.scrollTop).toBeGreaterThanOrEqual(690 - 644);
+  });
+
+  // The text box ends where the notice begins, 48px higher than before.
+  it.each([
+    ["shows the last line again in a text box that gives the notice room", 740, 140],
+    ["leaves a text box alone whose line is still in view", 600, 100],
+    ["leaves a text box alone whose line had been scrolled away", 900, 100]
+  ])("%s", (_name, lineEnd, scrolled) => {
+    const buffer: GameDocumentBuffer = { content: "我写的", saved: "原来的", version: "1", source: "human" };
+    const draw = (now: GameDocumentBuffer): void => { act(() => { root.render(<section>
+      <textarea defaultValue="我写的" />
+      <StudioNotices title="策划案" buffer={now} onResolve={vi.fn()} onUndo={vi.fn()} />
+    </section>); }); };
+    draw(buffer);
+    const box = host.querySelector("textarea")!;
+    box.focus();
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(lineEnd);
+    vi.spyOn(box, "clientHeight", "get").mockReturnValue(600);
+    box.scrollTop = 100;
+    layOut(box, 44);
+    draw({ ...buffer, conflict: { theirs: "AI 写的", theirsVersion: "2" } });
+    expect(box.scrollTop).toBe(scrolled);
+  });
+
+  it("asks which version to keep beside the line, and compares the lines' words", () => {
+    show(projectWith(SAVED));
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
+    const box = document.activeElement as HTMLTextAreaElement;
+    type(box, "一修，就是半辈子");
+    asksAgain();
+    const question = [...host.querySelectorAll('[role="alert"]')].find((item) => item.textContent?.endsWith("用哪一版？"))!;
+    expect(question.closest(".oh-game-document-notices")?.parentElement).toBe(host.querySelector(".oh-game-document-body"));
+    expect(document.activeElement).toBe(box);
 
     press("对比两版");
     const compared = (): (string | null)[] => [...host.querySelectorAll('[role="region"][aria-label="两版对比"] p')].map((row) => row.textContent);
