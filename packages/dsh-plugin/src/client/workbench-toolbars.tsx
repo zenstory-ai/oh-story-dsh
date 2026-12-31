@@ -24,8 +24,10 @@ export interface WorkbenchToolbarActions {
   readonly onCollapse: () => void;
 }
 
+const NARROW_NAMES = { story: "小说", drama: "短剧", game: "游戏", video: "视频" } as const;
+
 /**
- * A pair of pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the
+ * Pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the
  * plugin neither owns nor relabels, so it cannot be a tabpanel of a plugin tablist. With `drama`
  * it also takes the place of the toolbar's 制作/文稿, which would repeat 制作 one row below.
  */
@@ -36,28 +38,21 @@ export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane, dr
   readonly onPane: (pane: "studio" | "chat") => void;
   readonly drama?: { readonly pane: WorkbenchMemory["dramaPane"]; readonly onPane: (pane: WorkbenchMemory["dramaPane"]) => void } | undefined;
 }) {
-  if (drama !== undefined) return <div className="oh-game-mobile-switcher" role="group" aria-label="窄屏短剧工作台" data-panes="3">
-    {(["canvas", "documents", "chat"] as const).map((pane) => <button
+  const pressed = compactPane === "studio" && drama !== undefined ? drama.pane : compactPane;
+  const panes = drama === undefined ? ["studio", "chat"] as const : ["canvas", "documents", "chat"] as const;
+  return <div className="oh-game-mobile-switcher" role="group" aria-label={`窄屏${NARROW_NAMES[workbench]}工作台`} data-panes={panes.length}>
+    {panes.map((pane) => <button
       type="button"
       key={pane}
       aria-controls={pane === "chat" ? undefined : studioId}
-      aria-pressed={pane === (compactPane === "chat" ? "chat" : drama.pane)}
+      aria-pressed={pressed === pane}
       onClick={() => {
-        if (pane === "chat") { onPane("chat"); return; }
+        if (pane === "chat" || pane === "studio") { onPane(pane); return; }
         // From 对话 the way back to 制作 keeps the section the creator left.
-        if (compactPane !== "chat" || drama.pane !== pane) drama.onPane(pane);
+        if (compactPane !== "chat" || drama?.pane !== pane) drama?.onPane(pane);
         onPane("studio");
       }}
-    >{pane === "canvas" ? "制作" : pane === "documents" ? "文稿" : "对话"}</button>)}
-  </div>;
-  return <div className="oh-game-mobile-switcher" role="group" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : workbench === "drama" ? "窄屏短剧工作台" : "窄屏小说工作台"}>
-    {(["studio", "chat"] as const).map((pane) => <button
-      type="button"
-      key={pane}
-      aria-controls={pane === "chat" ? undefined : studioId}
-      aria-pressed={compactPane === pane}
-      onClick={() => { onPane(pane); }}
-    >{pane === "studio" ? (workbench === "story" ? "文稿" : "制作") : "对话"}</button>)}
+    >{pane === "chat" ? "对话" : pane === "documents" || workbench === "story" ? "文稿" : "制作"}</button>)}
   </div>;
 }
 
