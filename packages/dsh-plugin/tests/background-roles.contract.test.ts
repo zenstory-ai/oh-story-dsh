@@ -3,6 +3,7 @@ import { createUserMessage, type GenerateOptions } from "@deepseek-ai/dsh-llm";
 import type { SessionId } from "@deepseek-ai/dsh-session";
 import ToolsService, { type ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { backgroundWorkProjection } from "../src/background-work-projection.js";
 import { OH_STORY_REFERENCE_TOOL_NAME } from "../src/reference-tool.js";
 import { OH_STORY_ROLE_TOOL_NAME, registerOhStoryRoleTool } from "../src/role-tool.js";
 import { delivered, DshHost, prompt, toolResults, type ModelTurn } from "./support/dsh-host.js";
@@ -114,7 +115,7 @@ describe("oh_story_role in the background", () => {
   }, 20_000);
 
   it("tells the main Agent when a Role fails or is stopped", async () => {
-    const { host, agent } = await start();
+    const { host, agent, release } = await start();
     const failing = await call(host, agent, "story-explorer", "task-a fails");
     await vi.waitFor(async () => { expect(await roleNotices(agent)).toHaveLength(1); });
     const stopped = await call(host, agent, "story-explorer", "task-b");
@@ -123,6 +124,12 @@ describe("oh_story_role in the background", () => {
     const [first, second] = await roleNotices(agent);
     expect(first).toMatch(new RegExp(`^Background subagent ${failing.name} failed`, "u"));
     expect(second).toMatch(new RegExp(`^Background subagent ${stopped.name} was stopped`, "u"));
+    const finished = await call(host, agent, "story-explorer", "task-c");
+    await release("task-c");
+    await vi.waitFor(async () => { expect(await roleNotices(agent)).toHaveLength(3); });
+    // The tool cards read the same three endings.
+    expect((await agent.session.readEvents()).reduce(backgroundWorkProjection.apply, backgroundWorkProjection.init()).roles)
+      .toEqual({ [failing.runId]: "failed", [stopped.runId]: "stopped", [finished.runId]: "finished" });
   }, 20_000);
 
   it("starts nothing beyond DSH's subagent limit and says so", async () => {

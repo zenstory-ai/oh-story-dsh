@@ -21,7 +21,7 @@ import type { MediaRunResult } from "./media-run-tool.js";
 import { isChildSessionHeader } from "./session-origin.js";
 
 export const MEDIA_JOB_KIND = "oh-story-media";
-const LOST_NOTICE = "oh-story-media-lost";
+export const LOST_NOTICE = "oh-story-media-lost";
 
 declare module "@deepseek-ai/dsh-jobs" {
   interface JobKindMap {

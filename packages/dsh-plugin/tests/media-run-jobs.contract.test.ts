@@ -8,6 +8,8 @@ import type { JobId, JobOutcome } from "@deepseek-ai/dsh-jobs";
 import type { SubprocessRuntime, SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import type { ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BackgroundWork } from "../src/background-work.js";
+import { backgroundWorkProjection } from "../src/background-work-projection.js";
 import { DRAMA_PYTHON } from "../src/host-python.js";
 import { MEDIA_JOB_KIND } from "../src/media-run-jobs.js";
 import { createOhStoryMediaRunTool, OH_STORY_MEDIA_RUN_TOOL_NAME, registerOhStoryMediaRunTool, type MediaRunOutput, type MediaRunScript } from "../src/media-run-tool.js";
@@ -64,6 +66,8 @@ function run(host: DshHost, agent: Agent, args: readonly string[], signal = new 
 const starts = async (host: DshHost): Promise<number> => existsSync(join(host.root, "starts.log")) ? (await readFile(join(host.root, "starts.log"), "utf8")).split("\n").length - 1 : 0;
 const open = (host: DshHost, gate: string): Promise<void> => writeFile(join(host.root, gate), "");
 const jobs = (host: DshHost, agent: Agent) => host.context.jobs.list(agent.id);
+/** What the browser is told, from the log DSH really wrote. */
+const work = async (agent: Agent): Promise<BackgroundWork> => (await agent.session.readEvents()).reduce(backgroundWorkProjection.apply, backgroundWorkProjection.init());
 
 describe("oh_story_media_run as a DSH background job", () => {
   it("returns at once, outlives the turn, and wakes the idle Session with its redacted output", async () => {
@@ -143,6 +147,8 @@ describe("oh_story_media_run as a DSH background job", () => {
     expect(await outcome(["never"], (id) => { host.context.jobs.kill(id as JobId, agent.id); })).toMatchObject({ status: "killed" });
     refuse = true;
     expect(await outcome(["none"])).toMatchObject({ status: "failed", detail: "媒体脚本执行失败（EACCES），请检查本机运行环境。" });
+    expect((await work(agent)).media).toEqual([["none 3", "failed"], ["never", "stopped"], ["none", "failed"]]
+      .map(([args, ended]) => expect.objectContaining({ label: `fake_provider.py ${args!}`, outcome: ended })));
     expect(JSON.stringify(await agent.session.readEvents())).not.toContain(KEY);
   }, 30_000);
 
@@ -244,6 +250,10 @@ describe("a media job whose end the model missed", () => {
     const [notice, ...others] = await notices(reopened);
     expect(others).toEqual([]);
     expect(notice).toContain(`how these media jobs ended: ${running} (fake_provider.py gate), interrupted. None`);
+    expect((await work(reopened)).media).toEqual([
+      { jobId: running, label: "fake_provider.py gate", outcome: "interrupted" },
+      { jobId: finished, label: "fake_provider.py none", outcome: "finished" }
+    ]);
     expect(notice).toMatch(/may already have charged.*Do not run them again yet.*audit.*collect --job-id/u);
     expect(requests.at(-1)).toContain(running);
     await third.close();
