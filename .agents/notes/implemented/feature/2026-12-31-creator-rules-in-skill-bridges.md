@@ -1,0 +1,40 @@
+# Agent Note: 桥接里补创作者规则
+
+Status: implemented
+
+## Problem
+
+四组创作者各用真实会话写长篇、短篇、短剧、游戏和视频后，问题集中在 Agent 的做法，而不是工作台：
+
+- 交稿时说「检查过没问题」，正文里却有叫错的亲戚、改掉的世界规矩、提前泄底。追问后它自己能全部查出来，说明缺的是交稿前回到原文对照这一步。上游的自检只列了要看的方面，没有要求重读原句，也没有说没查就不能说查过。
+- 设定原话和作者约束被当成正文写出来；写作过程中的英文草稿进过 `正文.md`。
+- 几分钟没有动静，容易的事排在难的后面；游戏和视频早已能玩能看，却没有说。
+- 接手散稿时走了 `story-setup`，正文没进目录；为解释目录规则去读插件的打包代码，一次多用两百多万 token。
+- 找图片服务设置时打开了 DSH 的 `.credentials.yaml`；没问就下载语音模型。
+
+上游 Skill 是逐字节固定的副本，不能在本仓库改。
+
+## Decision
+
+- 规则写成 `src/skill-provider.ts` 顶部的常量，拼进四套桥接或单个 Skill 的 override。每条只给用得上的一套或一个 Skill；`narrative-writer` Role 另带「正文只放成稿」一条，因为委派时正文由它写。
+- 每个 Skill 增加的字符控制在约 900 以内（实测 324 至 944，内容见 `git log`）。`story-long-write` 与 `story-short-write` 里和桥接重复的两句「Role 走 oh_story_role、不查平台目录」删掉，换出空间。
+- `story` 和 `story-setup` 的 DSH 版正文把「已有稿子但没进 `正文/`」直接转给 `story-import`。
+- 桥接原来把 `--provider whisper` 说成离线，这是错的：`whisper`、`faster-whisper`、`mlx_whisper` 命令首次使用会自己下载模型。改成只有 `srt`、`embedded` 离线。
+- 短剧规则里与付费生成有关的仍在 `drama-generation-rules.ts`，其余放在桥接。
+
+## Alternatives considered
+
+- **写后钩子每次提醒对照原文**：每写一章都付一次上下文，而且钩子不知道本章碰了哪些设定。
+- **直接改上游副本**：违反固定资产约定，下次同步即丢失。
+- **让桥接列出逐项核对表**：上游已有清单，重复只会变长；缺的只是「打开原文对照」和「没做就不说做过」。
+
+## Consequences
+
+- 这些是对模型的要求，不是硬性保证；是否照做只能在真实会话里观察。
+- 适合上游的规则已列给上游。上游收录后，从桥接删掉对应常量和测试。
+
+## Verification
+
+- `tests/skill-provider.test.ts`「rules the plugin adds where the pinned Skills leave a gap」逐条检查规则出现在该出现的 Skill 里，目录名与 `creative-paths.ts` 一致，`transcribe.py` 确实会调用自带下载的 Whisper 命令；`tests/role-provider.test.ts` 检查只有 `narrative-writer` 带正文规则。去掉源码改动后这八项全部失败。
+- 小节大纲阶段名后加括号说明，`check-phase2-contract.js` 的结果不变；`project_tool.py init .` 能在空目录建项目。
+- 没有调用真实模型。
