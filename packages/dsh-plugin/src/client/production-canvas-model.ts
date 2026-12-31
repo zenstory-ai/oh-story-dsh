@@ -125,7 +125,7 @@ export function productionCanvasNodes(production: DramaEpisodeProduction, docume
   const shotLayout = layoutGrid(shots.length, shotOrigin, SHOT_SIZE, gridColumns(shots.length, SHOT_SIZE, 3));
 
   return [
-    ...story.map((node, index) => ({ ...node, mark: node.title, initial: storyLayout[index]!, ...STORY_SIZE })),
+    ...story.map((node, index) => ({ ...node, mark: `场 ${String(index + 1).padStart(2, "0")}`, initial: storyLayout[index]!, ...STORY_SIZE })),
     ...assets.map((node, index) => ({ ...node, mark: node.title, initial: assetLayout[index]!, ...ASSET_SIZE })),
     ...shots.map((node, index) => ({ ...node, mark: `镜 ${String(index + 1).padStart(2, "0")}`, initial: shotLayout[index]!, ...SHOT_SIZE }))
   ];
