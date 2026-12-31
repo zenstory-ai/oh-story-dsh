@@ -346,6 +346,69 @@ describe("video recap project projection", () => {
     expect(summarizeVideoProject(root, withoutSrt, { qualityChecks: metadata.qualityChecks }).subtitle).toBeUndefined();
   });
 
+  const named = (summary: ReturnType<typeof summarizeVideoProject>) => ({ film: finalOf(summary), timeline: summary.timelinePath?.split("/").at(-1), subtitle: summary.subtitle?.path.split("/").at(-1) });
+  const at = (path: string, modified: number, bytes = 10): VideoWorkspaceFile => {
+    const type = path.endsWith(".mp4") ? "video/mp4" : path.endsWith(".mov") ? "video/quicktime" : undefined;
+    return { path: `video-recaps/片子/${path}`, bytes, modified, version: `v:${path}`, kind: type === undefined ? "text" : "media", mimeType: type };
+  };
+  const report = (path: string, media: string, size: number, timeline?: string) => ({ path: `video-recaps/片子/${path}`, value: {
+    media: `video-recaps/片子/${media}`, ...(timeline === undefined ? {} : { timeline: `video-recaps/片子/${timeline}` }), ok: true, checks: { container_valid: { status: "pass", evidence: { size_bytes: size } } }
+  } });
+  const lines = (path: string, text: string, cue = text, more: object = {}) => ({ path: `video-recaps/片子/${path}`, value: {
+    schema_version: 3, sources: {}, video: [], audio: { narration: [{ id: "n1", at: 0, duration: 2, text }] }, subtitles: [{ start: 0, end: 2, text: cue }], ...more
+  } });
+
+  it("never takes the media inside editor drafts, or a copy of an overlay, for the film", () => {
+    const draft = (name: string) => `work/out/jianying/${name}/Resources/local/video/title.mov`;
+    expect(visibleVideoPath(`video-recaps/片子/${draft("recap")}`)).toBe(false);
+    const files = [at("work/timeline.json", 90), at("work/media/title.mov", 80, 7), at("work/out/final.mp4", 100, 500), at("work/check.json", 110), at(draft("recap"), 200, 7), at(draft("recap_2"), 300, 7), at("work/out/title.mov", 400, 8)];
+    const summary = summarizeVideoProject("video-recaps/片子", files, {
+      timelines: [lines("work/timeline.json", "一句", "一句", { sources: { card: "media/title.mov" }, overlays: [{ source: "card", at: 0 }] })],
+      qualityChecks: [report("work/check.json", "work/out/final.mp4", 500, "work/timeline.json")]
+    });
+    expect(finalOf(summary)).toBe("final.mp4");
+    expect(summary).toMatchObject({ stageLabel: "成片已就绪", qualityCheck: { stale: false } });
+  });
+
+  it("keeps a film with its timeline when a line is edited after the render and no report names it", () => {
+    const first = [at("work/timeline.json", 90), at("work/out/final.mp4", 100, 500), at("work/check.json", 110)];
+    const metadata = {
+      timelines: [lines("work/timeline.json", "旧句"), lines("work/timeline_v2.json", "新句，我改过", "新句")],
+      qualityChecks: [report("work/check.json", "work/out/final.mp4", 500, "work/timeline.json")]
+    };
+    // By the number they share, with no report at all.
+    const numbered = summarizeVideoProject("video-recaps/片子", [...first, at("work/timeline_v2.json", 300), at("work/out/final_v2.mp4", 210, 600)], { timelines: metadata.timelines });
+    expect(named(numbered)).toMatchObject({ film: "final_v2.mp4", timeline: "timeline_v2.json", subtitle: "timeline_v2.json" });
+    expect(numbered.unvoiced).toEqual([0]);
+    // By what is left, when the first timeline belongs to the first film.
+    const renamed = summarizeVideoProject("video-recaps/片子", [...first, at("work/timeline_v2.json", 300), at("work/out/定稿.mp4", 210, 600)], metadata);
+    expect(named(renamed)).toMatchObject({ film: "定稿.mp4", timeline: "timeline_v2.json" });
+    // One timeline can make two films.
+    expect(summarizeVideoProject("video-recaps/片子", [...first, at("work/out/竖屏.mp4", 210, 600)], metadata).timelinePath).toBe("video-recaps/片子/work/timeline.json");
+    // `v12` is not `v2`.
+    expect(named(summarizeVideoProject("video-recaps/片子", [at("work/timeline.json", 205), at("work/timeline_v2.json", 100), at("work/out/final_v12.mp4", 210)], { timelines: metadata.timelines })).timeline).toBe("timeline.json");
+  });
+
+  it("does not export an .srt from an earlier render of the film", () => {
+    const subtitle = (srt: number, timeline: number, film: number, value = lines("work/timeline.json", "新词")) => named(summarizeVideoProject("video-recaps/片子",
+      [at("work/out/final.srt", srt), at("work/timeline.json", timeline), at("work/out/final.mp4", film, 500)], { timelines: [value] })).subtitle;
+    expect(subtitle(110, 90, 200)).toBe("final.srt");
+    expect(subtitle(100, 150, 200)).toBe("timeline.json");
+    // Words edited since are not voiced; the cues are still those of the film.
+    expect(subtitle(100, 300, 200, lines("work/timeline.json", "又改了", "新词"))).toBe("timeline.json");
+    // Voiced and synced again but not rendered yet: the cues are ahead of the film.
+    expect(subtitle(190, 300, 200)).toBe("final.srt");
+  });
+
+  it("counts a check of the delivered copy for the film it is a copy of", () => {
+    const files = [at("work/timeline.json", 90), at("work/out/final.mp4", 100, 500), at("outputs/老收音机.mp4", 120, 500), at("work/check.json", 130)];
+    const summary = summarizeVideoProject("video-recaps/片子", files, {
+      timelines: [lines("work/timeline.json", "一句")], qualityChecks: [report("work/check.json", "outputs/老收音机.mp4", 500, "work/timeline.json")]
+    });
+    expect(finalOf(summary)).toBe("final.mp4");
+    expect(summary).toMatchObject({ stageLabel: "成片已就绪", qualityCheck: { stale: false, mediaRole: "final" } });
+  });
+
   it("names the lines rewritten after the film, until it is made again", () => {
     const { root, files, metadata } = revised();
     const [first, second] = metadata.timelines;

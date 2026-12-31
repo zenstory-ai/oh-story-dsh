@@ -1,6 +1,6 @@
 import { basename, extname, posix } from "node:path";
 import { VIDEO_DIRECTORY } from "./creative-paths.js";
-import { compareVideoNames, isVideoBackup, isVideoNote, videoRecordName, videoRecordSuffix } from "./video-files.js";
+import { compareVideoNames, isEditorDraftMedia, isVideoBackup, isVideoNote, sharesVideoPass, videoRecordName, videoRecordSuffix } from "./video-files.js";
 import { projectVideoNarrative, unvoicedNarration, type VideoNarrativeProjection, type VideoTimelineClip } from "./video-narrative.js";
 
 export { VIDEO_DIRECTORY };
@@ -280,7 +280,7 @@ export function skipVideoDirectory(path: string): boolean {
 
 export function visibleVideoPath(path: string): boolean {
   const root = videoProjectRoot(path);
-  if (root === undefined || path === root) return false;
+  if (root === undefined || path === root || isEditorDraftMedia(path)) return false;
   const name = basename(path);
   const extension = extname(name).toLocaleLowerCase();
   if (VISIBLE_TEXT_FILES.has(videoRecordName(name)) || isVideoNote(path.slice(root.length + 1)) || SUBTITLE_EXTENSIONS.has(extension)) return true;
@@ -589,8 +589,26 @@ interface CheckedFilm {
   readonly current: boolean | undefined;
 }
 
-/** Which file a `check*.json` looked at, and whether that file is still the one on disk. */
-function checkedFilm(files: readonly VideoWorkspaceFile[], root: string, entry: VideoRecord, workspaceRoot: string | undefined): CheckedFilm | undefined {
+/** Whether `file` was written after `other`; false when the host cannot tell. */
+function isLater(file: VideoWorkspaceFile, other: VideoWorkspaceFile): boolean {
+  return file.modified !== undefined && other.modified !== undefined && file.modified > other.modified;
+}
+
+/** A copy has exactly the size of its film: the one the manifest names or the oldest stands for all of them. */
+function originalFilm(films: readonly VideoWorkspaceFile[], declared: VideoWorkspaceFile | undefined, file: VideoWorkspaceFile): VideoWorkspaceFile {
+  if (!films.includes(file) || films.some((film) => film.modified === undefined)) return file;
+  const same = films.filter((film) => film.bytes === file.bytes);
+  return same.find((film) => film === declared) ?? byAge(same)[0] ?? file;
+}
+
+/** Which film a `check*.json` looked at, and whether that film is still the one on disk. */
+function checkedFilm(
+  files: readonly VideoWorkspaceFile[],
+  root: string,
+  entry: VideoRecord,
+  workspaceRoot: string | undefined,
+  original: (file: VideoWorkspaceFile) => VideoWorkspaceFile
+): CheckedFilm | undefined {
   const file = files.find((candidate) => candidate.path === entry.path);
   const doc = record(entry.value);
   const checks = record(doc?.checks);
@@ -598,9 +616,9 @@ function checkedFilm(files: readonly VideoWorkspaceFile[], root: string, entry: 
   const raw = text(doc?.media);
   const checkedBytes = finiteNumber(record(record(checks.container_valid)?.evidence)?.size_bytes);
   // A film renamed after its check is still the one with exactly that many bytes.
-  const sameSize = checkedBytes === undefined ? [] : files.filter((candidate) => candidate.mimeType?.startsWith("video/") === true && candidate.bytes === checkedBytes);
-  const media = (raw === undefined ? undefined : checkedMedia(files, root, entry.path, raw, workspaceRoot))
-    ?? (sameSize.length === 1 ? sameSize[0] : undefined);
+  const sameSize = checkedBytes === undefined ? [] : [...new Set(files.filter((candidate) => candidate.mimeType?.startsWith("video/") === true && candidate.bytes === checkedBytes).map(original))];
+  const named = raw === undefined ? undefined : checkedMedia(files, root, entry.path, raw, workspaceRoot);
+  const media = named === undefined ? (sameSize.length === 1 ? sameSize[0] : undefined) : original(named);
   const current = media === undefined ? (checkedBytes === undefined ? undefined : false)
     : checkedBytes !== undefined ? checkedBytes === media.bytes
       : media.modified !== undefined && file.modified !== undefined ? media.modified <= file.modified
@@ -608,59 +626,61 @@ function checkedFilm(files: readonly VideoWorkspaceFile[], root: string, entry: 
   return { file, record: entry, media, current };
 }
 
-/**
- * The film to show and export: the one that was made or checked last. Backups never win, and
- * neither does a copy of an earlier film, which has exactly its size. A legacy assembly manifest
- * names the film it was written for.
- */
+/** Rule 1 of docs/ARCHITECTURE.md "Which files make up the film": the film made or checked last. */
 function chooseFilm(
-  candidates: readonly VideoWorkspaceFile[],
+  films: readonly VideoWorkspaceFile[],
   declared: VideoWorkspaceFile | undefined,
   declaredAt: number | undefined,
-  reports: readonly CheckedFilm[],
-  root: string
+  reports: readonly CheckedFilm[]
 ): VideoWorkspaceFile | undefined {
-  const wanted = candidates.filter((file) => file.path === declared?.path || !isVideoBackup(file.path.slice(root.length + 1)));
-  // A project whose only film is called `old_radio.mp4` has no backups, just an unlucky name.
-  const films = wanted.length > 0 ? wanted : candidates;
-  const touched = (file: VideoWorkspaceFile): number | undefined => {
-    const checked = reports.filter((report) => report.media?.path === file.path && report.current === true).flatMap((report) => report.file.modified ?? []);
-    const named = file.path === declared?.path && declaredAt !== undefined ? [declaredAt] : [];
-    return file.modified === undefined ? undefined : Math.max(file.modified, ...checked, ...named);
-  };
   if (films.every((file) => file.modified !== undefined)) {
-    const originals = films.filter((file) => file.path === declared?.path
-      || !films.some((other) => other !== file && other.bytes === file.bytes && (other.modified ?? 0) < (file.modified ?? 0)));
-    const rank = (file: VideoWorkspaceFile): number => file.path === declared?.path ? 2 : fileName(file.path) === "final.mp4" ? 1 : 0;
-    return [...originals].sort((left, right) => (touched(left) ?? 0) - (touched(right) ?? 0) || rank(left) - rank(right) || byName(left, right)).at(-1);
+    const touched = (file: VideoWorkspaceFile): number => Math.max(
+      file.modified ?? 0,
+      ...reports.filter((report) => report.media === file && report.current === true).flatMap((report) => report.file.modified ?? []),
+      ...(file === declared && declaredAt !== undefined ? [declaredAt] : [])
+    );
+    const rank = (file: VideoWorkspaceFile): number => file === declared ? 2 : fileName(file.path) === "final.mp4" ? 1 : 0;
+    return [...films].sort((left, right) => touched(left) - touched(right) || rank(left) - rank(right) || byName(left, right)).at(-1);
   }
   const checked = [...reports].sort((left, right) => byName(left.file, right.file)).reverse()
-    .find((report) => report.current !== false && films.some((file) => file.path === report.media?.path))?.media;
+    .find((report) => report.current !== false && report.media !== undefined && films.includes(report.media))?.media;
   return declared ?? checked ?? films.find((file) => fileName(file.path) === "final.mp4") ?? [...films].sort(byName).at(-1);
 }
 
-/** The timeline the film was rendered from: the one its report names, else the last one before it. */
+/**
+ * Rule 3: the timeline the film was rendered from. The film's report names it, else the shared
+ * number does, else it is the last one before the film that no report ties to another film.
+ */
 function chooseTimeline(
   timelines: readonly VideoWorkspaceFile[],
   film: VideoWorkspaceFile | undefined,
   report: CheckedFilm | undefined,
+  reports: readonly CheckedFilm[],
   root: string,
   workspaceRoot: string | undefined
 ): VideoWorkspaceFile | undefined {
-  const raw = text(record(report?.record.value)?.timeline);
-  const named = raw === undefined ? undefined : checkedMedia(timelines, root, report?.file.path, raw, workspaceRoot);
+  const namedBy = (item: CheckedFilm | undefined): VideoWorkspaceFile | undefined => {
+    const raw = text(record(item?.record.value)?.timeline);
+    return raw === undefined ? undefined : checkedMedia(timelines, root, item?.file.path, raw, workspaceRoot);
+  };
+  const named = namedBy(report);
   if (named !== undefined) return named;
-  const ordered = byAge(timelines);
-  if (timelines.every((file) => file.modified !== undefined)) {
-    const rendered = film?.modified;
-    return (rendered === undefined ? undefined : ordered.filter((file) => (file.modified ?? 0) <= rendered).at(-1)) ?? ordered.at(-1);
+  const others = new Set(reports.flatMap((item) => item.media === undefined || item.media === film ? [] : namedBy(item) ?? []));
+  // An edit saved after the render makes a timeline newer than its own film, so time decides last.
+  const narrowed = [
+    (file: VideoWorkspaceFile) => film !== undefined && sharesVideoPass(fileName(film.path), fileName(file.path)),
+    (file: VideoWorkspaceFile) => !others.has(file)
+  ].reduce((left, fits) => left.some(fits) ? left.filter(fits) : left, timelines);
+  const ordered = byAge(narrowed);
+  if (narrowed.every((file) => file.modified !== undefined)) {
+    return (film?.modified === undefined ? undefined : ordered.filter((file) => !isLater(file, film)).at(-1)) ?? ordered.at(-1);
   }
   // Without times two folders with a timeline each stay ambiguous; numbered ones in one folder do not.
-  return new Set(timelines.map((file) => posix.dirname(file.path))).size > 1 ? undefined : ordered.at(-1);
+  return new Set(narrowed.map((file) => posix.dirname(file.path))).size > 1 ? undefined : ordered.at(-1);
 }
 
 /**
- * The subtitles of `film`. A transcript under `media/` or next to the source belongs to the
+ * Rule 4: the subtitles of `film`. A transcript under `media/` or next to the source belongs to the
  * original footage, so only a file with the film's own name counts, then the lines the timeline
  * burned in, then the legacy single `subtitles.srt`.
  */
@@ -669,7 +689,8 @@ function chooseSubtitle(
   root: string,
   film: VideoWorkspaceFile | undefined,
   timeline: VideoWorkspaceFile | undefined,
-  timelineDocument: Record<string, unknown> | undefined
+  timelineDocument: Record<string, unknown> | undefined,
+  unvoiced: boolean
 ): VideoSubtitleSource | undefined {
   const own = files.filter((file) => {
     const folders = file.path.slice(root.length + 1).split("/").slice(0, -1);
@@ -679,11 +700,14 @@ function chooseSubtitle(
   const named = film === undefined ? [] : own.filter((file) => fileStem(file.path) === fileStem(film.path));
   const legacy = own.filter((file) => fileName(file.path) === "subtitles.srt");
   const file = named.find((item) => posix.dirname(item.path) === directory) ?? (named.length === 1 ? named[0] : undefined);
-  if (file !== undefined) return { path: file.path, version: file.version, from: "file" };
   const cues = timelineDocument?.subtitles;
-  if (timeline !== undefined && Array.isArray(cues) && cues.some((cue) => text(record(cue)?.text) !== undefined)) {
-    return { path: timeline.path, version: timeline.version, from: "timeline" };
-  }
+  const burned = timeline !== undefined && Array.isArray(cues) && cues.some((cue) => text(record(cue)?.text) !== undefined) ? timeline : undefined;
+  // render.py writes the .srt before the film, and only when asked to: one from before the film's
+  // timeline is from an earlier render. The timeline still holds the film's lines when nothing was
+  // written to it since, or nothing but new words that are not voiced yet.
+  const outdated = burned !== undefined && file !== undefined && film !== undefined && isLater(burned, file) && (unvoiced || !isLater(burned, film));
+  if (file !== undefined && !outdated) return { path: file.path, version: file.version, from: "file" };
+  if (burned !== undefined) return { path: burned.path, version: burned.version, from: "timeline" };
   const single = legacy.length === 1 ? legacy[0] : undefined;
   return single === undefined ? undefined : { path: single.path, version: single.version, from: "file" };
 }
@@ -709,7 +733,7 @@ export function summarizeVideoProject(
   } = {}
 ): VideoProjectSummary {
   const id = root.slice(`${VIDEO_DIRECTORY}/`.length);
-  const projectFiles = files.filter((file) => file.path.startsWith(`${root}/`));
+  const projectFiles = files.filter((file) => file.path.startsWith(`${root}/`) && !isEditorDraftMedia(file.path));
   const project = record(metadata.project);
   const manifest = record(metadata.runManifest);
   const settings = record(manifest?.settings);
@@ -718,24 +742,21 @@ export function summarizeVideoProject(
   const isVideoMedia = (file: VideoWorkspaceFile | undefined): file is VideoWorkspaceFile =>
     file !== undefined && file.kind === "media" && file.mimeType?.startsWith("video/") === true;
 
-  // Exclude packaging overlays (e.g. transparent .mov/.webm rendered by Remotion) from both
-  // source discovery and finalCandidates so overlays are never misclassified as source or final.
-  const overlayPaths = new Set<string>();
-  for (const entry of metadata.timelines ?? []) {
+  // Packaging overlays (e.g. transparent .mov/.webm rendered by Remotion) are neither source nor film,
+  // and neither is a copy of one, so their names count and not their paths.
+  const overlayNames = new Set((metadata.timelines ?? []).flatMap((entry) => {
     const document = record(entry.value);
     const sources = record(document?.sources);
-    for (const candidate of Array.isArray(document?.overlays) ? document.overlays : []) {
+    return (Array.isArray(document?.overlays) ? document.overlays : []).flatMap((candidate) => {
       const overlay = record(candidate);
-      if (overlay === undefined) continue;
-      for (const field of [overlay.source, overlay.file, overlay.path]) {
+      return [overlay?.source, overlay?.file, overlay?.path].flatMap((field) => {
         const key = text(field);
-        if (key === undefined) continue;
-        const mapped = sources !== undefined && key in sources ? sources[key] : key;
-        const resolved = referencedMedia(projectFiles, mapped) ?? referencedMedia(projectFiles, key);
-        if (resolved !== undefined) overlayPaths.add(resolved.path);
-      }
-    }
-  }
+        const path = key === undefined ? undefined : text(sources?.[key]) ?? key;
+        return path === undefined ? [] : [fileName(path.replaceAll("\\", "/"))];
+      });
+    });
+  }));
+  const isOverlay = (file: VideoWorkspaceFile): boolean => overlayNames.has(fileName(file.path));
 
   const previewFile = projectFiles.find((file) => isVideoMedia(file) && file.path.split("/").at(-1) === "preview.mp4");
   const legacyEditedFile = projectFiles.find((file) => isVideoMedia(file) && file.path.split("/").at(-1) === "edited_source.mp4");
@@ -744,7 +765,7 @@ export function summarizeVideoProject(
 
   const finalCandidates = projectFiles.filter((file) => {
     const name = file.path.split("/").at(-1) ?? "";
-    if (!isVideoMedia(file) || overlayPaths.has(file.path)) return false;
+    if (!isVideoMedia(file) || isOverlay(file)) return false;
     if (name === "preview.mp4" || name === "edited_source.mp4") return false;
     return file.path.startsWith(`${root}/outputs/`)
       || file.path.startsWith(`${root}/work/out/`)
@@ -753,13 +774,18 @@ export function summarizeVideoProject(
       || /^recap_.+\.(?:mp4|mov|webm)$/iu.test(name);
   });
   const assemblyFinal = referencedMedia(projectFiles, assembly?.final_output);
-  const declaredFilm = isVideoMedia(assemblyFinal) && !overlayPaths.has(assemblyFinal.path) ? assemblyFinal : undefined;
-  const reports = (metadata.qualityChecks ?? []).flatMap((entry) => checkedFilm(projectFiles, root, entry, metadata.workspaceRoot) ?? []);
+  const declaredFilm = isVideoMedia(assemblyFinal) && !isOverlay(assemblyFinal) ? assemblyFinal : undefined;
+  const candidates = declaredFilm === undefined || finalCandidates.includes(declaredFilm) ? finalCandidates : [...finalCandidates, declaredFilm];
+  const wanted = candidates.filter((file) => file === declaredFilm || !isVideoBackup(file.path.slice(root.length + 1)));
+  // A project whose only film is called `old_radio.mp4` has no backups, just an unlucky name.
+  const films = wanted.length > 0 ? wanted : candidates;
+  const original = (file: VideoWorkspaceFile): VideoWorkspaceFile => originalFilm(films, declaredFilm, file);
+  const reports = (metadata.qualityChecks ?? []).flatMap((entry) => checkedFilm(projectFiles, root, entry, metadata.workspaceRoot, original) ?? []);
   const final = chooseFilm(
-    declaredFilm === undefined || finalCandidates.includes(declaredFilm) ? finalCandidates : [...finalCandidates, declaredFilm],
-    declaredFilm, projectFiles.find((file) => fileName(file.path) === "assembly_manifest.json")?.modified, reports, root
+    films.filter((file) => original(file) === file),
+    declaredFilm, projectFiles.find((file) => fileName(file.path) === "assembly_manifest.json")?.modified, reports
   );
-  // The newest report on the film shown, else on the rough cut, else whatever was checked last.
+  // Rule 2: the newest report on the film shown, else on the rough cut, else whatever was checked last.
   const newestReport = (matches: (report: CheckedFilm) => boolean): CheckedFilm | undefined => {
     const matching = reports.filter(matches);
     const newest = byAge(matching.map((report) => report.file)).at(-1);
@@ -771,7 +797,7 @@ export function summarizeVideoProject(
   const reportedFilm = report !== undefined && report.media !== undefined && (report.media.path === final?.path || report.media.path === edited?.path);
   const timelineFile = chooseTimeline(
     projectFiles.filter((file) => videoRecordName(fileName(file.path)) === "timeline.json"),
-    final ?? edited, reportedFilm && report.current !== false ? report : undefined, root, metadata.workspaceRoot
+    final ?? edited, reportedFilm && report.current !== false ? report : undefined, reports, root, metadata.workspaceRoot
   );
   const timeline = record(metadata.timelines?.find((entry) => entry.path === timelineFile?.path)?.value);
   const timelineMeta = record(timeline?.meta);
@@ -785,15 +811,15 @@ export function summarizeVideoProject(
     const firstKey = text(firstClip?.source);
     if (firstKey !== undefined) {
       const candidate = referencedMedia(projectFiles, timelineSources[firstKey]);
-      if (isVideoMedia(candidate) && !overlayPaths.has(candidate.path)) {
+      if (isVideoMedia(candidate) && !isOverlay(candidate)) {
         timelineFirstSource = candidate;
       }
     }
   }
   const manifestSource = referencedMedia(projectFiles, manifest?.source_video);
-  const source = (isVideoMedia(manifestSource) && !overlayPaths.has(manifestSource.path) ? manifestSource : undefined)
+  const source = (isVideoMedia(manifestSource) && !isOverlay(manifestSource) ? manifestSource : undefined)
     ?? timelineFirstSource
-    ?? projectFiles.find((file) => isVideoMedia(file) && file.path.startsWith(`${root}/sources/`) && !overlayPaths.has(file.path));
+    ?? projectFiles.find((file) => isVideoMedia(file) && file.path.startsWith(`${root}/sources/`) && !isOverlay(file));
 
   const previews = [
     source === undefined ? undefined : previewAsset(source, "source", "原片"),
@@ -940,7 +966,7 @@ export function summarizeVideoProject(
     narrationVersion: narrationFile?.version,
     timelinePath: timelineFile?.path,
     timelineVersion: timelineFile?.version,
-    subtitle: chooseSubtitle(projectFiles, root, final, timelineFile, timeline),
+    subtitle: chooseSubtitle(projectFiles, root, final, timelineFile, timeline, unvoiced.length > 0),
     ...(unvoiced.length === 0 ? {} : { unvoiced })
   };
 }

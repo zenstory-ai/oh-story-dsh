@@ -31,6 +31,18 @@ export function isVideoBackup(relativePath: string): boolean {
   return relativePath.split("/").some((part) => BACKUP_NAME.test(part.replace(/\.[^.]+$/u, "")));
 }
 
+/** Footage, overlays and sound that `export_jianying.py` copied into an editor draft. */
+export function isEditorDraftMedia(path: string): boolean {
+  return path.includes("/Resources/local/");
+}
+
+/** Whether a film carries the number or name of a timeline: `final_v2` that of `timeline_v2.json`. */
+export function sharesVideoPass(film: string, timeline: string): boolean {
+  const words = (name: string): readonly string[] => name.toLowerCase().match(/\p{N}+|\p{L}+/gu) ?? [];
+  const pass = words(videoRecordSuffix(timeline));
+  return pass.length > 0 && words(film.replace(/\.[^.]+$/u, "")).slice(-pass.length).join(" ") === pass.join(" ");
+}
+
 /** Markdown that stands directly in the project folder or in `work/`, where the creator can find it. */
 export function isVideoNote(relativePath: string): boolean {
   return /^(?:work\/)?[^/]+\.md$/iu.test(relativePath);

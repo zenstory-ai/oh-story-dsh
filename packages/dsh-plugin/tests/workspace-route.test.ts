@@ -263,7 +263,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       schema_version: 1, media: `${project}/work/out/${film}`, timeline: `${project}/work/${timeline}`, ok: true,
       checks: { container_valid: { status: "pass", detail: "mov", evidence: { size_bytes: size } } }, review_hints: []
     });
-    const timeline = (text: string) => JSON.stringify({ schema_version: 3, sources: {}, video: [], audio: { narration: [{ id: "n1", at: 0, duration: 2, text }] } });
+    const timeline = (text: string) => JSON.stringify({ schema_version: 3, sources: {}, video: [], audio: { narration: [{ id: "n1", at: 0, duration: 2, text }] }, subtitles: [{ start: 0, end: 2, text }] });
     await put("老收音机.mp4", "source", 1);
     await put("备忘.txt", "x", 1);
     await put(`${project}/解说稿.md`, "# 解说稿", 5);
@@ -271,6 +271,8 @@ describe("workspace route security, media, scanning, and preflight", () => {
     await put(`${project}/work/timeline.json`, timeline("旧句"), 10);
     await put(`${project}/work/out/片子_预览.mp4`, "first film", 11);
     await put(`${project}/work/check.json`, check("片子_预览.mp4", "timeline.json", 10), 12);
+    // Kept from an earlier render of the second film: only its time says so.
+    await put(`${project}/work/out/片子_定稿.srt`, "1\n00:00:00,000 --> 00:00:02,000\n更早的一句\n", 15);
     await put(`${project}/work/timeline_v2.json`, timeline("新句"), 20);
     await put(`${project}/work/out/片子_定稿.mp4`, "second film!", 21);
     await put(`${project}/work/check_v2.json`, check("片子_定稿.mp4", "timeline_v2.json", 12), 22);
@@ -282,6 +284,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(payload.files.map((file) => file.path)).toContain(`${project}/解说稿.md`);
     expect(payload.videos[0]).toMatchObject({
       timelinePath: `${project}/work/timeline_v2.json`,
+      subtitle: { path: `${project}/work/timeline_v2.json`, from: "timeline" },
       qualityCheck: { path: `${project}/work/check_v2.json`, stale: false }
     });
     expect(payload.videos[0]?.previews.find((item) => item.role === "final")?.path).toBe(`${project}/work/out/片子_定稿.mp4`);

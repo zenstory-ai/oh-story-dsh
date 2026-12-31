@@ -1100,7 +1100,7 @@ async function workspaceGameProjects(
   }));
 }
 
-/** Files whose age decides which film, report and timeline belong together. */
+/** Files whose age decides, with that of films and `.srt` files, what belongs together. */
 const recordNames: ReadonlySet<string> = new Set(["timeline.json", "check.json", "assembly_manifest.json"]);
 /** How many `timeline*.json` and `check*.json` one project gets read; a pass writes one of each. */
 const MAX_VIDEO_RECORDS = 12;
@@ -1184,7 +1184,7 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       readTextFile("BRIEF.md"),
       readTextFile("EDIT_PLAN.md"),
       Promise.all(projectFiles.map(async (file) => {
-        const timed = file.mimeType?.startsWith("video/") === true || recordNames.has(videoRecordName(fileName(file.path)));
+        const timed = file.mimeType?.startsWith("video/") === true || pathExtension(file.path) === ".srt" || recordNames.has(videoRecordName(fileName(file.path)));
         const modified = timed ? await hostModified(realm, file, signal) : undefined;
         return modified === undefined ? file : { ...file, modified };
       }))
