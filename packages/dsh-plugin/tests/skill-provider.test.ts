@@ -40,6 +40,7 @@ describe("Oh Story bundled skill provider", () => {
     for (const generic of ["DSH's subagent or subagent_fork tools", "not an Agent tool", "subagent_type, agent_type, agent, or TypeName"]) {
       expect(skill?.content).toContain(generic);
     }
+    expect(skill?.content).toContain("While a Role that writes a chapter, outline or Tracking file is running, do not write that file yourself or start another Role on it.");
     expect(skill?.content).toContain("Keep the upstream writing, Tracking, lint, outline, revision, and quality workflows");
     for (const shellRule of [
       "Create and assemble 正文/ chapter files only with the write and edit tools",
@@ -51,7 +52,7 @@ describe("Oh Story bundled skill provider", () => {
     for (const candidate of candidates) {
       const bridged = await provider.get(candidate, {});
       for (const authorRule of [
-        "reply in the language the author writes in, and keep progress updates in that language while you wait for oh_story_role or any other background helper to return",
+        "reply in the language the author writes in, and keep progress updates in that language while oh_story_role or any other background helper is running",
         "reply and report in the author's writing terms (book, chapter, outline, settings), never in script, field, or state names",
         "attach a raw error only when something failed",
         "A template block marked <!-- author-report --> is only a format reference: output its text directly, without that marker and without a code fence.",
@@ -60,6 +61,15 @@ describe("Oh Story bundled skill provider", () => {
         "Never edit the bundled Skill files (SKILL.md, references/, scripts/).",
         "When a Skill script fails, stop and show the author the command you ran and its error"
       ]) expect(bridged?.content, candidate.name).toContain(authorRule);
+      for (const backgroundRule of [
+        "Its result comes later as a message that begins \"Background subagent <name>\"; only a result with kind finished already contains it.",
+        "Start independent Roles together in one step and note each name.",
+        "tell the author briefly what is running and end your turn",
+        "Do not finish the task or sum up findings before every Role you need has reported.",
+        "is not a result. Never start the same Role work twice while it may still be running; after a DSH restart, call list_agents first"
+      ]) expect(bridged?.content, candidate.name).toContain(backgroundRule);
+      // A Role no longer returns its result from the call.
+      expect(bridged?.content, candidate.name).not.toMatch(/wait for oh_story_role|one after another/u);
     }
     // Oh Story 0.12.0 folded the 细纲 plot-point table into flow-outline.md.
     const outlineTemplate = await readFile(resolve(skillRoot, "story-long-write/references/flow-outline.md"), "utf8");
@@ -149,12 +159,14 @@ describe("Oh Story bundled skill provider", () => {
         "DSH denies any other write or edit by a chapter-extractor child",
         "manage_analysis_run.js commit",
         "needs Node.js 18+",
-        "有限并行 tier: three batches per round",
-        "never promise more",
+        "有限并行 tier: three batches per round, started together in one step, the next round only after all three are committed",
+        "When a batch's receipt arrives, commit that batch",
+        "A rejected batch keeps its round open.",
+        "the state manage_analysis_run.js keeps on disk says which batches are committed, not this conversation; check list_agents before you dispatch a missing batch again",
         "copies this batch's plan fields verbatim",
         "chapter_chars, min_plot_points",
         "the plan's handoff_cache when it is not empty",
-        "dispatch the same batch to a chapter-extractor again with every field above plus the error code"
+        "dispatch only the same batch to a chapter-extractor again with every field above plus the error code"
       ]) expect(analysis?.content).toContain(rule);
     }
     const analyzeScripts = resolve(skillRoot, "story-long-analyze/scripts");
@@ -189,6 +201,8 @@ describe("Oh Story bundled skill provider", () => {
     const review = await provider.get(candidates.find((value) => value.name === "story-review")!, {});
     for (const reviewRule of [
       "When a review falls back to solo in DSH, the reason is that oh_story_role or DSH's spawn runtime is unavailable in this Session",
+      "Start all reviewers in one step and write the verdict only after every one has reported.",
+      "stopped, failed, declined the task or ran out of room, start no more reviewers and use upstream's solo fallback",
       "agent tool unavailable -> solo",
       "spawn failed -> solo",
       "Never tell the author that the reviewers are not installed, missing, or outdated, and never tell them to run /story-setup."
@@ -441,6 +455,11 @@ describe("Drama Skills bundled provider", () => {
     expect(production?.content).toContain("source must be the current creator-first Markdown");
     expect(production?.content).toContain("剧集/<EP>/制作成果/");
     expect(production?.content).toContain("orphaned_provider_job");
+    for (const backgroundRule of [
+      "the order is track_job, then oh_story_media_run, then end your turn; run-batch and collect work the same way",
+      "read the rest of the output with job_output",
+      "was killed, failed or was cut off by a closed DSH, run audit before anything else, and never run it again without a new creator confirmation"
+    ]) expect(production?.content).toContain(backgroundRule);
     expect(production?.content).toContain("collect spends nothing and does not need the confirmation gate");
     // oh_story_production's jobKind is image | video | composition: speech and music keep the gate but never reach the task board.
     expect(production?.content).toContain("from this Skill it registers image and video jobs only");
@@ -543,6 +562,10 @@ describe("video-recap bundled provider", () => {
     for (const playbook of ["montage-short", "dialogue-fastcut", "commentary-short", "long-form-recap"]) {
       await expect(stat(resolve(videoRoot, `video-recap/references/playbooks/${playbook}.md`))).resolves.toBeDefined();
     }
+    // The bridge tells the Agent which of the two is safe to repeat.
+    const videoScript = (script: string) => readFile(resolve(videoRoot, "video-recap/scripts", script), "utf8");
+    expect(await videoScript("tts.py")).toContain("cached_hit");
+    expect(await videoScript("transcribe.py")).not.toMatch(/cache/iu);
     for (const candidate of listed) {
       const skill = await provider.get(candidate, {});
       expect(skill?.content).toContain("The Video Studio is a preview and artifact surface");
@@ -559,6 +582,7 @@ describe("video-recap bundled provider", () => {
       expect(skill?.content).toContain("video-recap 1.x ships no dashboard or resource library");
       expect(skill?.content).toContain("ASR_API_KEY, FISH_API_KEY, FISH_AUDIO_API_KEY, OPENAI_API_KEY");
       expect(skill?.content).toContain("meta.voice.consent");
+      expect(skill?.content).toContain("repeating tts.py with the same arguments reuses the segments already in its cache, but repeating a remote transcribe.py is charged again");
       expect(skill?.resourceBase).toEqual({ kind: "directory", path: resolve(videoRoot, candidate.name) });
     }
   });

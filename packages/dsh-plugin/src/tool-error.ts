@@ -3,6 +3,7 @@ import { HarnessError } from "@deepseek-ai/dsh-llm";
 export type OhStoryToolErrorCode =
   | "OH_STORY_ROLE_TOOLS_UNAVAILABLE"
   | "OH_STORY_ROLE_START_FAILED"
+  | "OH_STORY_ROLE_LIMIT"
   | "OH_STORY_ROLE_INCOMPLETE"
   | "OH_STORY_PYTHON_UNAVAILABLE"
   | "OH_STORY_ADAPTER_CONFIG"
