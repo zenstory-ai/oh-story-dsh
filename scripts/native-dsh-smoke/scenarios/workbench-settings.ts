@@ -29,7 +29,7 @@ export const workbenchSettingsScenario = browserScenario<SmokeWorld>("workbench-
   const settingsButton = page.getByRole("button", { name: "工作台设置", exact: true });
   const settings = page.getByRole("dialog", { name: "工作台设置", exact: true });
   const switcher = workbenchSwitcher(page);
-  const settingsLauncher = page.getByRole("button", { name: "打开创作工作台", exact: true });
+  const settingsLauncher = page.locator(".oh-workbench-header-toggle[aria-expanded='false']");
   await settingsButton.or(settingsLauncher).waitFor({ state: "visible", timeout: 10_000 });
   if (await settingsLauncher.isVisible()) await settingsLauncher.click();
   await settingsButton.click();

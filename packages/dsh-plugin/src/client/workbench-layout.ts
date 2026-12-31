@@ -2,7 +2,6 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "reac
 import { composerSeatOf, findSessionSlot, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
 import { creativeRelativePath, workbenchModeForPath, type FileMutationActivity, type WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
-import { trackLauncherSeam } from "./workbench-launcher.js";
 import type { WorkbenchStore } from "./workbench-memory.js";
 
 /** Finds, and tags for the plugin's stylesheets, the DSH Session slot the workbench is portalled into. */
@@ -113,7 +112,7 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
     if (scroller === undefined || scroller === null) return;
     if (!open) {
       setCompactLayout(false);
-      return trackLauncherSeam(scroller);
+      return;
     }
     scroller.setAttribute(OWNED.open, "");
     const tagged = new Set<Element>();

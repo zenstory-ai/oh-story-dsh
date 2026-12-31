@@ -174,35 +174,6 @@
 .oh-story-plugin-config-error { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .oh-story-split-surface { display: contents; font-family: var(--dsw-font-family); }
 
-/* Collapsed, the plugin owns nothing but this control: DSH renders the
-   conversation exactly as it does without the plugin installed. The launcher is
-   fixed to the conversation column's own corner, which the bridge publishes,
-   because the surrounding shell is not ours to place things in. */
-.oh-story-launcher {
-  box-sizing: border-box;
-  display: flex;
-  position: fixed;
-  z-index: 9;
-  top: calc(var(--oh-story-seam-top, 0px) + 10px);
-  right: calc(var(--oh-story-seam-right, 0px) + 14px);
-  min-height: 28px;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 999px;
-  corner-shape: round;
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-base);
-  padding: 3px 11px;
-  cursor: pointer;
-  font-family: var(--dsw-font-family);
-  font-size: 12px;
-  line-height: 20px;
-}
-.oh-story-launcher b { font-weight: 500; }
-.oh-story-launcher:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
-.oh-story-launcher:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-
 /* The workbench bridge tags the DSH scrollport, the conversation.session slot
    anchor, the Composer seat and Chat's top-level column with plugin-owned
    data-oh-story-* attributes (src/client/dsh-dom-contract.ts is the ledger of
@@ -2119,6 +2090,5 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 .oh-story-error > button { cursor: pointer; flex: none; border: 1px solid currentcolor; border-radius: var(--dsw-radius-sm, 8px); padding: 2px 8px; color: inherit; background: transparent; font: inherit; }
 
 /* Safe macOS Electron frameless window clearance when host sidebar chrome is collapsed. */
-html[data-platform="darwin"] .oh-story-launcher { top: calc(max(var(--oh-story-seam-top, 0px), env(safe-area-inset-top, 0px)) + 10px); }
 html[data-platform="darwin"] [data-oh-story-scroller][data-oh-story-open][data-oh-story-sidebar="collapsed"] .oh-story-workspace-toolbar,
 html[data-platform="darwin"] [data-oh-story-scroller][data-oh-story-open][data-oh-drama-files="closed"] .oh-drama-workspace-toolbar { padding-inline-start: max(12px, env(titlebar-area-x, 0px)); padding-block-start: max(7px, env(safe-area-inset-top, 0px)); }

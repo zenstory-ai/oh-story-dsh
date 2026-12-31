@@ -23,6 +23,7 @@ import { CreativeSplitBridge } from "./session-workbench.js";
 import { MediaRunToolView, ProductionToolView, RoleToolView } from "./tool-cards.js";
 import { ReconnectSignalContext, WorkspaceReconnectSignal } from "./use-workspace.js";
 import { OhStoryPluginConfig } from "./welcome-guide.js";
+import { WorkbenchHeaderToggle } from "./workbench-launcher.js";
 import { createWorkbenchStore, useWorkbenchMemoryCache, WorkbenchMemoryContext, type WorkbenchMemory, type WorkbenchSlotProps } from "./workbench-memory.js";
 
 export const name = "oh-story";
@@ -78,6 +79,12 @@ export function apply(context: ClientContext, config: ClientConfig): void {
       name: "conversation.hero.frame",
       id: "oh-story-welcome"
     }, (props: { readonly hero: boolean; readonly children?: ReactNode }) => withRuntime(<HeroWelcomeFrame {...props} />)));
+    yield context.slots.inject("conversation.session.header.utilities", () => context.slots.register({
+      name: "conversation.session.header.utilities",
+      id: "oh-story-workbench",
+      // Right after DSH's session panel toggle (-10).
+      order: -9
+    }, ({ sessionId }) => withRuntime(<WorkbenchHeaderToggle sessionId={sessionId} />)));
     yield context.slots.inject("shell.overlay", () => {
       const disposeSeat = context.slots.register({
         name: "shell.overlay",

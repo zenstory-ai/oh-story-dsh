@@ -160,7 +160,7 @@ export function CreativeWorkbench({
     // still offers the way in, because that error is only readable inside the workbench.
     if (!creativeProject && error === undefined) return null;
     return <div ref={surfaceRef} className="oh-story-split-surface" data-open="false">
-      <WorkbenchLauncher error={error} onOpen={() => { onOpenChange("open"); }} />
+      <WorkbenchLauncher sessionId={sessionId} error={error} onOpen={() => { onOpenChange("open"); }} />
     </div>;
   }
 

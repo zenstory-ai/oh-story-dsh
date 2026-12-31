@@ -91,6 +91,13 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     });
   }, [creativeProject, heroWelcome, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { heroWelcome.delete(sessionId); }, [heroWelcome, sessionId]);
+  const { workbenchToggle } = runtime;
+  useLayoutEffect(() => {
+    // Without creative work there is nothing to open, unless the workspace could not be read:
+    // that failure is explained inside the workbench.
+    workbenchToggle.set(sessionId, open || creativeProject || error !== undefined ? { open, error, choose } : undefined);
+  }, [choose, creativeProject, error, open, sessionId, workbenchToggle]);
+  useLayoutEffect(() => () => { workbenchToggle.delete(sessionId); }, [sessionId, workbenchToggle]);
   const { marker, target } = useWorkbenchSeat(sessionId);
   const compactLayout = useWorkbenchLayout({ target, open, workbench, workspace, activities: agentWrites.activities, useStore });
   return <>

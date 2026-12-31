@@ -1,0 +1,20 @@
+/* The workbench's button in DSH's Session header. */
+
+/* DSH's small ghost button, with the session panel toggle's pressed fill. */
+.oh-workbench-header-toggle { display: inline-flex; box-sizing: border-box; height: 28px; flex: none; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; border: 0; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; font: 12px/18px var(--dsw-font-family); white-space: nowrap; }
+.oh-workbench-header-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.oh-workbench-header-toggle[aria-expanded="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.oh-workbench-header-toggle[aria-expanded="true"]:hover { background: var(--dsw-alias-interactive-bg-active); }
+.oh-workbench-header-toggle:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+/* DSH's title row is the container. */
+@container (max-width: 560px) {
+  .oh-workbench-header-toggle { width: 28px; padding: 0; }
+  .oh-workbench-header-toggle > span { display: none; }
+}
+
+/* A blank Session has no header, so the way in floats over the corner of the conversation's body. */
+.oh-story-launcher { position: absolute; z-index: 9; top: 10px; right: 14px; display: flex; box-sizing: border-box; min-height: 28px; align-items: center; gap: 6px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px; corner-shape: round; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-base); padding: 3px 11px; cursor: pointer; font: 12px/20px var(--dsw-font-family); }
+.oh-story-launcher b { font-weight: 500; }
+.oh-story-launcher:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.oh-story-launcher:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+html[data-platform="darwin"] .oh-story-launcher { top: calc(env(safe-area-inset-top, 0px) + 10px); }
