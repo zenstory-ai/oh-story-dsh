@@ -1,7 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { DramaAdapterModality } from "../drama-adapters.js";
 import type { DramaPreflight } from "./drama-production-view.js";
-import { endpoint } from "./workbench-ui.js";
+import { useStableCallback } from "./use-stable-callback.js";
+import { endpoint, onEscape } from "./workbench-ui.js";
 
 export type GenerationModality = Exclude<DramaAdapterModality, "tts">;
 
@@ -25,18 +26,31 @@ export async function generationServiceMissing(sessionId: string, modality: Gene
 /** Renders the line beside the button that was pressed, or nothing. */
 export type ServiceNoteFor = (key: string) => ReactNode;
 
-/** Away from its button the note names the order and can be put away. */
-export function ServiceNote({ modality, subject, onConnect, onProceed, onCancel }: {
+/** Away from its button the note names the order (`subject`) and has a button to put it away; Escape does so anywhere. */
+export function ServiceNote({ modality, subject, trigger, onConnect, onProceed, onCancel }: {
   readonly modality: GenerationModality;
   readonly subject?: string | undefined;
+  /** The button that was pressed, if it is still there. */
+  readonly trigger: Element | null;
   readonly onConnect: () => void;
   readonly onProceed: () => void;
-  readonly onCancel?: (() => void) | undefined;
+  readonly onCancel: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const before = useRef<Element | null>(null);
   const text = `${subject === undefined ? "" : `${subject}还没发出：`}还没连接${SERVICE_NAME[modality]}生成服务`;
   // The pressed button was disabled while the check ran, which dropped the keyboard focus.
-  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    before.current = document.activeElement;
+    ref.current?.focus({ preventScroll: true });
+  }, []);
+  const cancel = useStableCallback(() => {
+    // Safari does not focus a button on a click, which leaves the body.
+    const target = [trigger, before.current].find((element) => element instanceof HTMLElement && element.isConnected && element !== document.body);
+    onCancel();
+    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+  });
+  useEffect(() => onEscape(() => ref.current, cancel), [cancel]);
   return <div
     ref={ref}
     className="oh-drama-service-note"
@@ -48,6 +62,6 @@ export function ServiceNote({ modality, subject, onConnect, onProceed, onCancel 
     <span>{text}</span>
     <button type="button" onClick={onConnect}>去连接</button>
     <button type="button" onClick={onProceed}>仍然继续</button>
-    {onCancel !== undefined && <button type="button" onClick={onCancel}>取消</button>}
+    {subject !== undefined && <button type="button" onClick={cancel}>取消</button>}
   </div>;
 }

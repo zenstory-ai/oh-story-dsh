@@ -11,12 +11,33 @@ import type { ProductionJob, ProductionMediaVersion } from "./production-runtime
 const CONFIRM_FIRST = "先给我看参数和费用，我确认后再开始。";
 const TITLE_LIMIT = 18;
 
+/**
+ * What the workbench needs to follow a job, said in every message that has a 任务 ID, so that it holds even
+ * when the creator's own copy of the Skill leaves it out. No colon after 任务 ID here: see `earlierJobs`.
+ */
+const NAME_THE_JOB = "文件名带上任务 ID；确认后先登记任务再生成。";
+
 /** What a target is generated from: a shot's video comes from its group or motion prompt. */
 export function resolveSourceEntry(production: DramaEpisodeProduction, targetId: string, kind: ProductionJob["kind"]): string {
   if (kind !== "video") return targetId;
   if (targetId.startsWith("GROUP-") || targetId.startsWith("MOTION-")) return targetId;
   const shot = production.shots.find((item) => item.id === targetId);
   return shot?.group?.id ?? shot?.motion?.id ?? targetId;
+}
+
+/**
+ * The episode's documents the Agent reads to carry an order out. A message only names its target, and the
+ * Agent reads the text from disk: the entry itself, the entries of its references and voices, and what the
+ * bundled scripts check it against.
+ */
+export function documentsRead(kind: ProductionJob["kind"] | "music" | "prompt", targetId?: string): readonly string[] {
+  switch (kind) {
+    case "image": return targetId === undefined || targetId.startsWith("SHOT-") ? ["分镜.md", "图片提示词.md"] : ["视觉设定.md", "图片提示词.md"];
+    case "video": return ["视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md"];
+    case "music": return ["视频提示词.md"];
+    case "prompt": return ["视觉设定.md", "图片提示词.md"];
+    case "composition": return ["剧本.md", "分镜.md", "图片提示词.md", "视频提示词.md", "剪辑单.md"];
+  }
 }
 
 function episodeName(production: DramaEpisodeProduction): string {
@@ -70,7 +91,8 @@ export function nativeProductionPrompt(
 ${earlierJobs(unseen)}准备生成：${episodeName(production)} · ${name}的${output}。${CONFIRM_FIRST}
 对象：${sourceEntry}
 放到：${production.episodeDirectory}/制作成果/${sourceEntry}
-任务 ID：${job.id}${chosenReferences.length === 0 ? "" : `\n我选的参考图：\n${chosenReferences.map((item) => item.path ?? item.url).join("\n")}`}`;
+任务 ID：${job.id}
+${NAME_THE_JOB}${chosenReferences.length === 0 ? "" : `\n我选的参考图：\n${chosenReferences.map((item) => item.path ?? item.url).join("\n")}`}`;
 }
 
 export function nativeBatchPrompt(
@@ -85,6 +107,7 @@ export function nativeBatchPrompt(
 ${earlierJobs(unseen)}准备生成：${episodeName(production)} · ${String(entries.length)} 个${job.kind === "image" ? "镜头的关键帧" : "视频"}。${CONFIRM_FIRST}
 放到：${production.episodeDirectory}/制作成果
 任务 ID：${job.id}
+${NAME_THE_JOB}
 镜头：
 ${entries.map((id) => `${id} · ${entryName(production, id)}`).join("\n")}`;
 }

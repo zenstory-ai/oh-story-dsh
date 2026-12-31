@@ -19,6 +19,8 @@ export interface PageWorld {
   /** How the workspace request answers: a delay never ends while `hang`. */
   workspace: "ok" | "hang" | { readonly status: number; readonly body?: unknown };
   readonly unreadable: Set<string>;
+  /** The messages sent to Chat. Without it the page has no Chat to send to. */
+  readonly sent?: string[];
 }
 
 export const pageWorld = (over: Partial<PageWorld> = {}): PageWorld => ({ cwd: "/books/demo", files: {}, games: [], videos: [], shadows: [], workspace: "ok", unreadable: new Set(), ...over });
@@ -46,7 +48,7 @@ function selectorHook<T>(source: ReturnType<typeof observable<T>>) {
   };
 }
 
-function answer(world: PageWorld, url: URL): Response | undefined {
+function answer(world: PageWorld, url: URL, init?: RequestInit): Response | undefined {
   const reply = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const route = url.pathname.split("/").at(-1);
   const path = url.searchParams.get("path") ?? "";
@@ -61,7 +63,14 @@ function answer(world: PageWorld, url: URL): Response | undefined {
   if (route === "skill-shadows") return reply(200, { shadows: world.shadows, complete: true });
   const content = world.files[path];
   if (route !== "file" || content === undefined) return reply(404, { code: "oh-story/not-found", message: "没有这个文件。" });
-  return world.unreadable.has(path) ? new Response("boom", { status: 500 }) : reply(200, { path, content, bytes: content.length, version: String(content.length) });
+  if (world.unreadable.has(path)) return new Response("boom", { status: 500 });
+  if (init?.method === "POST") {
+    const save = JSON.parse(init.body as string) as { readonly content: string; readonly baseVersion: string };
+    if (save.baseVersion !== String(content.length)) return reply(409, { code: "oh-story/stale-version", message: "文件已经改变。" });
+    world.files[path] = save.content;
+    return reply(200, { path, content: save.content, bytes: save.content.length, version: String(save.content.length) });
+  }
+  return reply(200, { path, content, bytes: content.length, version: String(content.length) });
 }
 
 export interface Write {
@@ -100,7 +109,7 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
     effect: (callback: () => unknown) => callback(),
     inject: () => ({ dispose: () => Promise.resolve() }),
     remoteAccess: { whenAccess: (_action: string, callback: () => Iterable<unknown>) => { void [...callback()]; return () => undefined; } },
-    sessions: { binding: () => undefined },
+    sessions: { binding: () => world.sent === undefined ? undefined : { ctx: { get: () => ({ send: (prompt: string) => { world.sent?.push(prompt); return Promise.resolve(); } }) } } },
     slots: {
       inject: (_name: string, callback: () => unknown) => callback(),
       register: (spec: Record<string, unknown>, render: (props: unknown) => ReactNode) => { registered.set(String(spec.name), { spec, render }); return () => undefined; }
@@ -114,7 +123,7 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
       init?.signal?.addEventListener("abort", () => { reject(new DOMException("aborted", "AbortError")); });
       setTimeout(resolve, 20);
     });
-    return answer(world, new URL(String(input), "http://localhost")) ?? new Promise(() => undefined);
+    return answer(world, new URL(String(input), "http://localhost"), init) ?? new Promise(() => undefined);
   }) as typeof fetch;
 
   const definition = (slot.spec.store as () => { init: () => WorkbenchMemory; actions: Record<string, (draft: WorkbenchMemory, ...args: never[]) => void> })();

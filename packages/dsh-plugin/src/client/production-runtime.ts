@@ -8,7 +8,7 @@ export type ProductionJobStatus = "preparing" | "awaiting_confirmation" | "pendi
 /** One name per state, wherever a job is shown. */
 export const PRODUCTION_STATUS_LABELS: Readonly<Record<ProductionJobStatus, string>> = {
   preparing: "正在准备参数",
-  awaiting_confirmation: "等你确认",
+  awaiting_confirmation: "等你回复",
   pending: "排队中",
   running: "生成中",
   dispatched_unknown: "结果待核对",
@@ -129,7 +129,7 @@ export function createPendingJob(input: {
   };
 }
 
-/** The creator can confirm only once the turn that prepares the job has shown its parameters. */
+/** Once the turn that prepares the job is over, the creator reads it in Chat: usually the parameters to confirm, sometimes what was still missing. */
 export function endPreparation(jobs: readonly ProductionJob[], { jobId, outcome }: PreparationEnded): ProductionJob[] {
   return jobs.map((job): ProductionJob => {
     if (job.id !== jobId || job.status !== "preparing") return job;
@@ -358,10 +358,11 @@ export function reconcileProductionJobs(
     .filter((job) => job.kind === "composition" && job.status === "running")
     .reduce((current, running) => settleSupersededCompositions(current, running), [...list]);
   // The turn that prepared a job may have been cut short, and the Agent asked to go on later. A run that
-  // names the job then proves that it was started after all, also when nobody registered it.
+  // names the job then proves that it was started after all, also when nobody registered it or it is over
+  // by now. A cut is assembled without a media run.
   const resumed = (job: ProductionJob): ProductionJob => (
-    (job.status === "canceled" || job.status === "failed")
-    && (generatingRun(job, jobs, mediaRuns) !== undefined || endedEarly(job, jobs, mediaRuns) !== undefined)
+    (job.status === "canceled" || job.status === "failed") && job.kind !== "composition"
+    && mediaRuns.some((run) => namesJob(run, job.id))
       ? { ...job, status: "running", error: undefined }
       : job);
   const reconciled = settleCompositions(jobs).map(resumed).map((job): ProductionJob => {
@@ -394,7 +395,7 @@ export function reconcileProductionJobs(
       return { ...job, status: "dispatched_unknown", completedOutputs: outputs.length, error: stoppedShort };
     }
     if ((job.status === "preparing" || job.status === "awaiting_confirmation") && outputs.length === 0) return job;
-    if (job.status === "running" && queued) return { ...job, status: "pending", progress: 0 };
+    if (job.status === "running" && queued && outputs.length === 0) return { ...job, status: "pending", progress: 0 };
     if (job.status === "pending" && sessionRunning && !queued && job === latestPending) {
       return { ...job, status: "running", progress: Math.max(10, job.progress), error: undefined };
     }
@@ -418,7 +419,7 @@ export function reconcileProductionJobs(
       const settled = job.status === "failed" || job.status === "dispatched_unknown" && endedEarly(job, jobs, mediaRuns) !== undefined;
       return {
         ...job,
-        status: settled ? job.status : "running",
+        status: settled ? job.status : queued ? "pending" : "running",
         progress: Math.max(10, progressOf(job, outputs.length)),
         completedOutputs: outputs.length,
         error: settled ? job.error : undefined

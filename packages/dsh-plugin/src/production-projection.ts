@@ -2,7 +2,7 @@
  * Folds successful `oh_story_production` calls into the intents still in effect, so the workbench
  * reads the current shot order, jobs and focus from the whole Session instead of from the Chat rows
  * the browser happens to have loaded. It also records how each turn that was asked to prepare a job
- * ended: only then are the job's parameters in Chat for the creator to confirm.
+ * ended: only then is it the creator's turn, usually to confirm the job's parameters in Chat.
  */
 import type { SessionEvent, SessionHeader } from "@deepseek-ai/dsh-session";
 import type {} from "@deepseek-ai/dsh-session-projection";

@@ -136,7 +136,15 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
   const selectedNode = nodes.find((node) => node.id === props.selectedId);
   const gridSize = 20 * canvas.viewport.zoom;
 
-  return <section className="oh-story-canvas-shell" aria-label="短剧故事与镜头无限画布">
+  return <section
+    className="oh-story-canvas-shell"
+    aria-label="短剧故事与镜头无限画布"
+    onKeyDown={(event) => {
+      // The note beside a button takes Escape itself.
+      if (event.target instanceof Element && event.target.closest(".oh-drama-service-note") !== null) return;
+      canvas.onCanvasKeyDown(event);
+    }}
+  >
     <div className="oh-story-canvas-toolbar">
       <div className="oh-story-canvas-help" id="oh-story-canvas-help">拖动空白处平移 · 滚轮缩放 · 方向键移动卡片 · 双击打开原文</div>
       <div className="oh-story-canvas-filter" role="group" aria-label="筛选画布节点">

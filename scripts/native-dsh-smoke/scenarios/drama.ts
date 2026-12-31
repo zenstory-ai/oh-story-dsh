@@ -446,7 +446,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     await page.getByRole("button", { name: "适应", exact: true }).click();
     const firstShotCanvasNode = page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP001-001"]');
     await requestGeneration(firstShotCanvasNode, "重新生成关键帧", "image");
-    await firstShotCanvasNode.locator(".oh-story-canvas-node-meta").getByText(/^(?:正在准备参数|等你确认)$/u)
+    await firstShotCanvasNode.locator(".oh-story-canvas-node-meta").getByText(/^(?:正在准备参数|等你回复)$/u)
       .waitFor({ state: "visible", timeout: 10_000 });
     await panelToggle(page, "对话", true).waitFor({ state: "visible", timeout: 10_000 });
     // Preparing a shot selects it and pans the canvas to it over a few frames; wait for where it lands.
@@ -471,8 +471,8 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     await page.locator(SESSION_SLOT).getByText("/short-drama-produce", { exact: false }).last()
       .waitFor({ state: "visible", timeout: 20_000 });
     await waitForCompletedTurn(origin, s.dramaSession, beforeShotOne, world.turnTimeout);
-    // Only a finished Turn has shown the parameters the creator is asked to confirm.
-    await page.getByText("等你确认", { exact: true })
+    // Only once the Turn is over is it the creator's move.
+    await page.getByText("等你回复", { exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
 
     const taskFor = (targetId: string) => page.locator(".oh-story-task-board article").filter({ hasText: targetId }).first();
@@ -496,7 +496,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     await removeQueuedButton.click();
     await removedQueuedTask.getByText("已取消", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     mock.release("production");
-    await runningQueueRemovalTask.getByText("等你确认", { exact: true })
+    await runningQueueRemovalTask.getByText("等你回复", { exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
     // Business confirmation state is not a host Turn-completion barrier.
     await waitForCompletedTurn(origin, s.dramaSession, beforeShotTwo, world.turnTimeout);

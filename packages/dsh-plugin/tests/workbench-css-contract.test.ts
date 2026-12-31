@@ -180,6 +180,12 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(gameCanvasSheet, ".oh-game-canvas-controls span")).toBe("");
   });
 
+  it("wraps the canvas toolbar in every layout, as Chat beside the canvas may leave it narrow", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, ".oh-story-canvas-toolbar")).toContain("flex-wrap: wrap");
+    expect(declarations(sheet, ".oh-story-canvas-controls")).toMatch(/max-width: 100%.*flex-wrap: wrap/u);
+  });
+
   it("gives the welcome card room to avoid default clipping and supports compact mode", () => {
     const sheet = css("plugin.css");
     const welcome = declarations(sheet, ".oh-story-welcome");

@@ -3,6 +3,7 @@ import type { CanvasViewport } from "./canvas-viewport.js";
 import type { DocumentBuffers } from "./document-buffers.js";
 import { DramaProductionView } from "./drama-production-view.js";
 import type { DramaEpisodeProduction } from "./drama-production.js";
+import { isHumanDraft } from "./game-workspace-types.js";
 import { runsForEpisode } from "./production-media-runs.js";
 import type { CanvasPoint, ProductionJob, ProductionSequenceItem } from "./production-runtime.js";
 import type { DramaEpisode } from "./use-drama-episode.js";
@@ -11,13 +12,13 @@ import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
 import { EpisodePending } from "./workbench-states.js";
 
 /** The production view of one episode, with what the Session remembers about it. */
-export function DramaEpisodePane({ sessionId, episode, production, buffers, useStore, actions, sessionRunning, mediaRuns, onStopMediaRun, queue, onNavigate, onOpenMedia, onContinueInChat, onDispatchPrompt, onCancelTurn, onRemoveQueued, onRefresh }: {
+export function DramaEpisodePane({ sessionId, episode, production, buffers, useStore, actions, sessionRunning, mediaRuns, onStopMediaRun, queue, onNavigate, onOpenMedia, onContinueInChat, onSaveDocument, onDispatchPrompt, onCancelTurn, onRemoveQueued, onRefresh }: {
   readonly episode: DramaEpisode;
   readonly production: DramaEpisodeProduction;
   readonly buffers: DocumentBuffers["buffers"];
   readonly useStore: WorkbenchStore;
   readonly actions: WorkbenchActions;
-} & Pick<ComponentProps<typeof DramaProductionView>, "sessionId" | "sessionRunning" | "mediaRuns" | "onStopMediaRun" | "queue" | "onNavigate" | "onOpenMedia" | "onContinueInChat" | "onDispatchPrompt" | "onCancelTurn" | "onRemoveQueued" | "onRefresh">) {
+} & Pick<ComponentProps<typeof DramaProductionView>, "sessionId" | "sessionRunning" | "mediaRuns" | "onStopMediaRun" | "queue" | "onNavigate" | "onOpenMedia" | "onContinueInChat" | "onSaveDocument" | "onDispatchPrompt" | "onCancelTurn" | "onRemoveQueued" | "onRefresh">) {
   const { episodeDirectory, episodeReadPaths, episodeDocuments, pendingDocuments, episodeLoadFailure, cutListError, productionLibrary, productionVersions } = episode;
   const productionSection = useStore((memory) => memory.productionSection);
   const productionSelectedIds = useStore((memory) => memory.productionSelectedIds);
@@ -56,6 +57,10 @@ export function DramaEpisodePane({ sessionId, episode, production, buffers, useS
   const setProductionViewport = useCallback((viewport: CanvasViewport) => {
     if (episodeDirectory !== undefined) actions.setProductionViewport((current) => ({ ...current, [episodeDirectory]: viewport }));
   }, [actions, episodeDirectory]);
+  const unsaved = useMemo(() => Object.fromEntries(episodeReadPaths.flatMap((path) => {
+    const buffer = buffers[path];
+    return buffer !== undefined && isHumanDraft(buffer) ? [[path, buffer.content] as const] : [];
+  })), [buffers, episodeReadPaths]);
   return <WorkbenchErrorBoundary label="短剧生产视图">
     {pendingDocuments.length > 0
       ? <EpisodePending error={episodeLoadFailure} onRefresh={onRefresh} />
@@ -64,6 +69,8 @@ export function DramaEpisodePane({ sessionId, episode, production, buffers, useS
         production={production}
         documents={episodeDocuments}
         updatingPaths={episodeReadPaths.filter((path) => buffers[path]?.source === "agent")}
+        unsaved={unsaved}
+        onSaveDocument={onSaveDocument}
         cutListError={cutListError}
         documentError={episodeLoadFailure}
         sessionRunning={sessionRunning}

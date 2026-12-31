@@ -358,10 +358,15 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
   const onViewportKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (isInteractiveEventTarget(event.target, event.currentTarget)) return;
     const delta = arrowDelta(event.key, event.shiftKey ? 240 : 60);
-    if (delta !== undefined) {
-      event.preventDefault();
-      commitViewport({ ...viewport, x: viewport.x - delta.x, y: viewport.y - delta.y });
-    } else if (event.key === "+" || event.key === "=") {
+    if (delta === undefined) return;
+    event.preventDefault();
+    commitViewport({ ...viewport, x: viewport.x - delta.x, y: viewport.y - delta.y });
+  };
+
+  /** The keys the tooltips name, for the whole canvas: also while a card or a button has the focus. */
+  const onCanvasKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "+" || event.key === "=") {
       event.preventDefault();
       zoomIn();
     } else if (event.key === "-" || event.key === "_") {
@@ -370,7 +375,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     } else if (event.key === "0") {
       event.preventDefault();
       fitAll();
-    } else if (options.clearSelectionOnEscape === true && event.key === "Escape") {
+    } else if (event.key === "Escape" && options.clearSelectionOnEscape === true && options.selectedId !== undefined) {
       event.preventDefault();
       options.onCommit({ selectedId: null });
     }
@@ -392,6 +397,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     startPan,
     startDrag,
     onNodeKeyDown,
-    onViewportKeyDown
+    onViewportKeyDown,
+    onCanvasKeyDown
   };
 }
