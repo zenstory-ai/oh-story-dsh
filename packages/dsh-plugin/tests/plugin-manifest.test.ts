@@ -17,20 +17,19 @@ interface Manifest {
 }
 
 interface LocaleMeta {
-  readonly meta?: { readonly title?: unknown; readonly description?: unknown };
+  readonly meta?: { readonly title?: unknown; readonly description?: unknown; readonly detail?: unknown };
 }
 
 describe("Host entry", () => {
   it("exports only the Cordis plugin surface", () => {
-    expect(Object.keys(hostEntry).sort()).toEqual(["Config", "apply", "default", "inject", "name"]);
-    expect(hostEntry.default).toEqual({ name: hostEntry.name, inject: hostEntry.inject, Config: hostEntry.Config, apply: hostEntry.apply });
+    expect(Object.keys(hostEntry).sort()).toEqual(["Config", "apply", "inject", "name"]);
   });
 });
 
 describe("Config schema", () => {
   it("describes every field in English and Chinese", () => {
     const fields = Object.entries(Config.dict ?? {});
-    expect(fields.map(([key]) => key).sort()).toEqual(["editorMaxBytes", "welcomeGuide"]);
+    expect(fields.map(([key]) => key).sort()).toEqual(["dramaAdapterConfig", "editorMaxBytes", "welcomeGuide", "workspaceFileLimit"]);
     for (const [key, field] of fields) {
       const description = field.meta.description as Record<string, string> | string | undefined;
       expect(typeof description, key).toBe("object");
@@ -43,9 +42,19 @@ describe("Config schema", () => {
 
   it("resolves defaults to the typed Host values", () => {
     const resolved = Config({});
-    expect(resolved.editorMaxBytes).toBe(2_097_152);
+    expect(resolved.editorMaxBytes.get()).toBe(2_097_152);
+    // A serial of 3,000 chapters with an outline and a Tracking file each still lists whole.
+    expect(resolved.workspaceFileLimit.get()).toBe(10_000);
+    expect(resolved.dramaAdapterConfig.get()).toBeUndefined();
     expect(resolved.welcomeGuide.get()).toBe(true);
     expect(Config({ welcomeGuide: false }).welcomeGuide.get()).toBe(false);
+  });
+
+  it("takes the adapter config only as an absolute path", () => {
+    for (const path of ["/srv/adapters.json", String.raw`C:\adapters.json`, String.raw`\\server\share\adapters.json`]) {
+      expect(Config({ dramaAdapterConfig: path }).dramaAdapterConfig.get()).toBe(path);
+    }
+    for (const path of ["adapters.json", "./adapters.json", ""]) expect(() => Config({ dramaAdapterConfig: path }), path).toThrow();
   });
 });
 
@@ -64,6 +73,18 @@ describe("plugin display metadata", () => {
     // DSH display text rule: English titles use sentence case and descriptions end with punctuation.
     expect(english.meta.title.split(" ").slice(2).every((word) => word === word.toLowerCase())).toBe(true);
     expect(english.meta.description).toMatch(/[.!?]$/u);
+  });
+
+  it("packages the Plugins-page document of each language, with its image and nothing remote", async () => {
+    expect((await readJson<Manifest>("package.json")).files).toContain("docs");
+    for (const [language, detail] of [["en", "docs/DETAIL.md"], ["zh", "docs/DETAIL.zh.md"]] as const) {
+      expect((await readJson<LocaleMeta>(`locale/${language}.json`)).meta?.detail).toBe(detail);
+      const document = await readFile(resolve(packageRoot, detail), "utf8");
+      const images = [...document.matchAll(/!\[[^\]]+\]\(([^)]+)\)/gu)].map((match) => match[1]!);
+      expect(images).toHaveLength(1);
+      expect((await stat(resolve(packageRoot, "docs", images[0]!))).size).toBeLessThan(256 * 1024);
+      expect(document).not.toMatch(/https?:/u);
+    }
   });
 
   it("declares a self-contained SVG icon within DSH's size limit", async () => {

@@ -1,10 +1,7 @@
-import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { posix, win32 } from "node:path";
-import { promisify } from "node:util";
 import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
 
-const execFileAsync = promisify(execFile);
 const PROBE_TIMEOUT_MS = 5_000;
 const PROBE_OUTPUT_BYTES = 4 * 1_024 * 1_024;
 
@@ -19,14 +16,6 @@ export type PythonFloor = readonly [major: number, minor: number];
 export const DRAMA_PYTHON: PythonFloor = [3, 9];
 /** video-recap-skills documents Python 3.10 or newer. */
 export const VIDEO_PYTHON: PythonFloor = [3, 10];
-
-/** Probe with Node's `execFile`: the fallback for a Host composed without DSH's subprocess service. */
-export async function commandOutput(command: string, args: readonly string[]): Promise<string | undefined> {
-  try {
-    const { stdout, stderr } = await execFileAsync(command, [...args], { encoding: "utf8", timeout: PROBE_TIMEOUT_MS, maxBuffer: PROBE_OUTPUT_BYTES });
-    return `${stdout}${stderr}`.trim();
-  } catch { return undefined; }
-}
 
 /**
  * Probe through DSH's `ctx.subprocess`, the seam DSH's own tools spawn through: the child gets DSH's
@@ -58,9 +47,20 @@ export function subprocessCommandOutput(subprocess: SubprocessRuntime, cwd = pro
   };
 }
 
-/** The probe a Host plugin context should use: DSH's subprocess service when composed, else `execFile`. */
+/**
+ * The probe a Host plugin context should use. Without DSH's subprocess service nothing is available:
+ * `oh_story_media_run`, the only thing that starts these programs, needs the same service.
+ */
 export function hostCommandProbe(subprocess: SubprocessRuntime | undefined): CommandProbe {
-  return subprocess === undefined ? commandOutput : subprocessCommandOutput(subprocess);
+  return subprocess === undefined ? () => Promise.resolve(undefined) : subprocessCommandOutput(subprocess);
+}
+
+/** Whether a program is on the PATH that DSH gives its children, looked up without starting it. */
+export type CommandLookup = (command: string) => Promise<boolean>;
+
+export function hostCommandLookup(subprocess: SubprocessRuntime | undefined): CommandLookup {
+  return async (command) => subprocess !== undefined
+    && await subprocess.resolveExecutable(command, undefined, AbortSignal.timeout(PROBE_TIMEOUT_MS)).then(() => true, () => false);
 }
 
 /** Each upstream Skill set has its own floor, so the caller names the one it runs. */
@@ -82,7 +82,7 @@ export function pythonVersion(value: string | undefined, floor: PythonFloor): Py
  */
 export async function hostPython(
   floor: PythonFloor,
-  probe: CommandProbe = commandOutput,
+  probe: CommandProbe,
   platform: NodeJS.Platform = process.platform
 ): Promise<{ readonly command: string; readonly probe: PythonProbe }> {
   const candidates: readonly { readonly command: string; readonly args: readonly string[] }[] = platform === "win32"
@@ -118,17 +118,35 @@ export function mediaPythonPaths(name: string, searchPath: string, platform: Nod
   return [...candidates];
 }
 
-export async function mediaPython(floor: PythonFloor, probe: CommandProbe) {
+/** Where `mediaPython` looks; a test names another machine. */
+export interface PythonSearchHost {
+  readonly platform: NodeJS.Platform;
+  readonly searchPath: string;
+  readonly isFile: (path: string) => Promise<boolean>;
+}
+
+/**
+ * macOS ships `/usr/bin/python3` as a stub: without the developer tools, running it opens a system
+ * dialog that asks to install them. `xcode-select -p` fails in exactly that state and opens nothing.
+ */
+const MACOS_PYTHON_STUB = "/usr/bin/python3";
+
+export async function mediaPython(floor: PythonFloor, probe: CommandProbe, host: PythonSearchHost = {
+  platform: process.platform,
+  searchPath: process.env.PATH ?? "",
+  isFile: (path) => stat(path).then((info) => info.isFile(), () => false)
+}) {
   const resolved = new Map<string, string>();
   const result = await hostPython(floor, async (name, args) => {
-    for (const path of mediaPythonPaths(name, process.env.PATH ?? "", process.platform)) {
-      if (!await stat(path).then((info) => info.isFile(), () => false)) continue;
+    for (const path of mediaPythonPaths(name, host.searchPath, host.platform)) {
+      if (!await host.isFile(path)) continue;
+      if (host.platform === "darwin" && path === MACOS_PYTHON_STUB && await probe("/usr/bin/xcode-select", ["-p"]) === undefined) continue;
       const output = await probe(path, args);
       if (pythonVersion(output, floor).version === undefined) continue;
       resolved.set(name, path);
       return output;
     }
     return undefined;
-  });
+  }, host.platform);
   return { command: resolved.get(result.command), probe: result.probe };
 }

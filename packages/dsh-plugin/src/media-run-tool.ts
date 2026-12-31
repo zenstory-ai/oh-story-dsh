@@ -78,18 +78,19 @@ export const MEDIA_RUN_SCRIPTS: readonly MediaRunScript[] = [
 
 /**
  * The argument list the script actually receives. Drama runs are limited to the adapter-calling
- * subcommands and always use the plugin's adapter config (the creator's own config when
- * `OH_STORY_DRAMA_ADAPTER_CONFIG` names one): a model-chosen config is an argv that would run with
+ * subcommands and always use the plugin's adapter config (the creator's own config when the
+ * `dramaAdapterConfig` setting, passed as `configured`, or `OH_STORY_DRAMA_ADAPTER_CONFIG` names
+ * one): a model-chosen config is an argv that would run with
  * the credentials, so any other path is refused.
  */
-export function mediaRunArguments(script: MediaRunScript, args: readonly string[], env: NodeJS.ProcessEnv = process.env): string[] {
+export function mediaRunArguments(script: MediaRunScript, args: readonly string[], env: NodeJS.ProcessEnv = process.env, configured?: string): string[] {
   if (args.some((value) => value.includes("\0"))) throw new ToolArgsError(["Arguments may not contain NUL characters."]);
   if (script.id !== "short-drama-produce/production_tool.py") return [...args];
   const command = args[0];
   if (command === undefined || !(DRAMA_RUN_COMMANDS as readonly string[]).includes(command)) {
     throw new ToolArgsError([`${OH_STORY_MEDIA_RUN_TOOL_NAME} runs production_tool.py ${DRAMA_RUN_COMMANDS.join(" | ")} only; run prepare, confirm, status and audit in the shell.`]);
   }
-  const config = dramaAdapterConfigPath(script.root(), env).path;
+  const config = dramaAdapterConfigPath(script.root(), { env, configured }).path;
   const out: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index]!;
@@ -196,7 +197,8 @@ function tail(text: string, lossy: boolean): string {
 export function createOhStoryMediaRunTool(
   subprocess: () => SubprocessRuntime,
   env: () => NodeJS.ProcessEnv = () => process.env,
-  scripts: readonly MediaRunScript[] = MEDIA_RUN_SCRIPTS
+  scripts: readonly MediaRunScript[] = MEDIA_RUN_SCRIPTS,
+  adapterConfig: () => string | undefined = () => undefined
 ): ToolDefinition {
   return defineTool({
     name: OH_STORY_MEDIA_RUN_TOOL_NAME,
@@ -236,12 +238,13 @@ export function createOhStoryMediaRunTool(
       const hostEnv = env();
       const ctx = exec.agent?.ctx;
       const { names, mode } = settingsForRun(script, args.args);
-      if (mode === "drama" && await projectAdapterConfig(ctx, hostEnv)) {
-        throw new OhStoryToolError("请在启动 DSH 前显式设置 OH_STORY_DRAMA_ADAPTER_CONFIG，不能由项目 .env 指定适配器。", "OH_STORY_ADAPTER_CONFIG");
+      const configured = adapterConfig();
+      if (mode === "drama" && configured === undefined && await projectAdapterConfig(ctx, hostEnv)) {
+        throw new OhStoryToolError("请在插件配置 dramaAdapterConfig 中填写，或在启动 DSH 前显式设置 OH_STORY_DRAMA_ADAPTER_CONFIG，不能由项目 .env 指定适配器。", "OH_STORY_ADAPTER_CONFIG");
       }
       const video = script.id === "video-recap/tts.py" || script.id === "video-recap/transcribe.py";
       const windowsVideo = video && process.platform === "win32";
-      const argsForScript = mediaRunArguments(script, args.args, hostEnv);
+      const argsForScript = mediaRunArguments(script, args.args, hostEnv, configured);
       const argv = windowsVideo ? windowsVideoArguments(argsForScript, cwd) : argsForScript;
       const runtime = subprocess();
       const python = await mediaPython(script.python, subprocessCommandOutput(runtime, cwd));
@@ -249,7 +252,7 @@ export function createOhStoryMediaRunTool(
         throw new OhStoryToolError(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`, "OH_STORY_PYTHON_UNAVAILABLE");
       }
       if (mode === "drama") {
-        const config = await ensureDramaAdapterConfig(script.root(), { python: python.command, env: hostEnv });
+        const config = await ensureDramaAdapterConfig(script.root(), { python: python.command, env: hostEnv, configured });
         if (!config.ok || config.path !== argv.at(-1)) throw new OhStoryToolError("无法确认短剧适配器配置。", "OH_STORY_ADAPTER_CONFIG");
       }
       const credentials = await resolveMediaSettings(ctx, names, hostEnv, mode);
@@ -313,9 +316,9 @@ export function createMediaRunApproval() {
 }
 
 /** Register the tool and its approval while DSH's subprocess service is composed. */
-export function registerOhStoryMediaRunTool(context: Context): void {
+export function registerOhStoryMediaRunTool(context: Context, adapterConfig?: () => string | undefined): void {
   void context.inject(["subprocess"], (child) => {
-    child.tools.register(createOhStoryMediaRunTool(() => child.subprocess));
+    child.tools.register(createOhStoryMediaRunTool(() => child.subprocess, undefined, undefined, adapterConfig));
     child.on("tools/pre-execute", createMediaRunApproval());
   });
 }

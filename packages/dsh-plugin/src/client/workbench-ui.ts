@@ -58,6 +58,16 @@ export function ohStoryEndpointUrl(path: string): string {
   return `/${relative}`;
 }
 
+/**
+ * The listing request. A proxy that serves DSH under a path strips that path before the Host sees the
+ * request, so the browser reports it: a game preview's Content-Security-Policy must name it.
+ */
+export function workspaceEndpoint(sessionId: string): string {
+  const { pathname } = new URL(ohStoryEndpointUrl("workspace"), "http://localhost");
+  const base = pathname.slice(0, -"api/oh-story/workspace".length);
+  return `${endpoint("workspace", sessionId)}${base === "/" ? "" : `&base=${encodeURIComponent(base)}`}`;
+}
+
 export function endpoint(path: string, sessionId: string, file?: string, version?: string): string {
   const base = ohStoryEndpointUrl(path);
   const params = new URLSearchParams();

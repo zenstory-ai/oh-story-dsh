@@ -10,6 +10,7 @@ import { VideoDocuments, type VideoEditTarget } from "./video-documents.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
+import { TruncatedBanner } from "./workbench-limits.js";
 import { endpoint, handleTabKey } from "./workbench-ui.js";
 import { routeErrorBody } from "./request-error.js";
 import {
@@ -738,6 +739,7 @@ export interface VideoStudioProps {
   readonly onRetryRead?: (() => void) | undefined;
   readonly workspaceError?: string | null | undefined;
   readonly truncated?: boolean | undefined;
+  readonly fileLimit?: number | undefined;
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
   readonly justSaved?: boolean | undefined;
 }
@@ -808,11 +810,7 @@ export function VideoStudio(props: VideoStudioProps) {
         {props.onRefresh !== undefined && <button type="button" onClick={props.onRefresh}>重试</button>}
       </div>
     )}
-    {props.truncated === true && (
-      <div className="oh-story-warning oh-story-truncated-banner" role="status">
-        工作区文件数已达上限，部分文件未列出；请清理临时目录或刷新。
-      </div>
-    )}
+    {props.truncated === true && <TruncatedBanner limit={props.fileLimit} />}
     {project === undefined
       ? <EmptyVideo onChat={props.onContinueInChat} />
       : <VideoWorkspace key={project.id} {...props} project={project} tabsId={tabsId} narrow={narrow} detailsOpen={details} onCloseDetails={() => { setDetails(false); }} />}

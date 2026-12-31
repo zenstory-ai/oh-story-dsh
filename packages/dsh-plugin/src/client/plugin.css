@@ -158,6 +158,20 @@
   transition: transform .15s ease, background-color .15s ease;
 }
 .oh-story-plugin-switch[aria-checked="true"] > i { transform: translateX(16px); background: #fff; }
+.oh-story-plugin-number {
+  box-sizing: border-box;
+  flex: none;
+  width: 96px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm, 8px);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  font: inherit;
+  font-size: 13px;
+  text-align: right;
+}
 .oh-story-plugin-config-error { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .oh-story-split-surface { display: contents; font-family: var(--dsw-font-family); }
 
