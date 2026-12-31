@@ -9,9 +9,13 @@ Status: implemented
 ## Decision
 
 - `index.tsx` 只注册插件。`session-workbench.tsx` 选取 DSH 的 Session 数据，恢复工作台记忆，并把工作台放进 Session 槽位。
-- `creative-workbench.tsx` 只负责组合：按顺序调用各个 hook，再把结果传给界面组件。每类行为一个模块，例如 `agent-follow.ts`、`document-save.ts`、`workbench-panes.ts`。
+- `creative-workbench.tsx` 只负责组合：按顺序调用各个 hook，再把结果传给界面组件。每类行为一个模块，例如 `agent-follow.ts`、`document-save.ts`、`workbench-panes.ts`。完整清单见 [`docs/ARCHITECTURE.md`](../../../../docs/ARCHITECTURE.md) 的 Browser entry 一节。
 - 状态放在使用它的 hook 里，模块之间传具体的参数。跨渲染保留的选择仍在 DSH Store（`workbench-memory.ts`）。没有新增 Context。
-- `CreativeWorkbench` 里 hook 的调用顺序是行为的一部分。初始工作台、制作意图、回退选择和 Agent 跟随可能在同一次提交里写 `selected`，最后写入的生效。新 hook 要按这个顺序选位置。
+- `CreativeWorkbench` 里 hook 的调用顺序是行为的一部分。初始工作台、制作意图、回退选择和 Agent 跟随可能在同一次提交里写 `selected`，最后写入的生效。新 hook 要按这个顺序选位置。`useWritingScroll` 排在 `useReadingPosition` 之后，同一次提交里由它决定滚动位置。
+- 创作者点开的文稿走 `choosePath`，它会暂停跟随 Agent；程序自己选的走 `revealPath`。新增的点击入口用 `choosePath`。
+- DSH 分开挂载工作台和标题栏按钮，两者只通过 `client-runtime.ts` 里按 Session 存放的 `workbenchToggle` 共用状态，悬浮按钮读同一份。
+- 顶栏提示（读取失败、Skill 覆盖、写作条）由 `CreativeWorkbench` 的 `notices` 统一渲染一次，游戏与视频工作室用属性接收。
+- 服务状态只由 `mediaServiceState` 判断，清单和标题里的数量都取自它。
 - 换界面时要留住的状态由父组件持有。例如追踪文件的解锁状态在 `useDocumentPaneState`，收起工作台后仍然保留。
 
 ## Alternatives considered
