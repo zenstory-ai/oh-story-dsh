@@ -59,8 +59,8 @@ describe("the paths of a short-drama project in a folder of the workspace", () =
     expect(mediaBelongsToEpisode("交付/EP001/a.mp4", "替嫁夜/剧集/EP001")).toBe(false);
     expect(mediaBelongsToEpisode("替嫁夜/交付/EP001/a.mp4", "剧集/EP001")).toBe(false);
     expect(mediaBelongsToEpisode("交付/EP001/a.mp4", "剧集/EP001")).toBe(true);
-    expect(episodeLabels(["替嫁夜/剧集/EP001", "替嫁夜/剧集/EP002"]).map(({ label }) => label)).toEqual(["EP001", "EP002"]);
-    expect(episodeLabels(["剧集/EP001", "替嫁夜/剧集/EP001"]).map(({ label }) => label)).toEqual(["当前文件夹 · EP001", "替嫁夜 · EP001"]);
+    expect(episodeLabels(zhI18n, ["替嫁夜/剧集/EP001", "替嫁夜/剧集/EP002"]).map(({ label }) => label)).toEqual(["EP001", "EP002"]);
+    expect(episodeLabels(zhI18n, ["剧集/EP001", "替嫁夜/剧集/EP001"]).map(({ label }) => label)).toEqual(["当前文件夹 · EP001", "替嫁夜 · EP001"]);
   });
 
   it("finds the project the Agent left out, and never guesses between two", () => {

@@ -144,7 +144,7 @@ export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, shortSto
     returnFocus.current = false;
   }, [searching]);
   useRevealSelectedFile(navRef, filtered ? undefined : selected);
-  const groupName = (group: string): string => (group === ROOT_GROUPS.shortStory ? shortStoryTitle : undefined) ?? groupLabel(i18n, group);
+  const groupName = (group: string): string => (group === ROOT_GROUPS.shortStory ? shortStoryTitle : undefined) ?? groupLabel(i18n, group, groups.find(([name]) => name === group)?.[1] ?? []);
   const label = t(workbench === "story" ? "shell.tree.story" : "shell.tree.drama");
   return <aside className="oh-story-tree" hidden={hidden} aria-hidden={hidden || collapsed || undefined} onKeyDown={(event) => {
     // Before the listeners on `document`, so the same press does not also close the compact drawer.

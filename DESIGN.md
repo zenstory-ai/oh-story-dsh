@@ -8,6 +8,8 @@ Surface: DSH 插件的四合一创作工作台（小说、短剧、游戏、视�
 
 Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿用 DSH 宿主视觉语言（`--dsw-*` 设计系统）、原生会话流与主题切换；不另做独立品牌外壳、强制线性向导或第二套对话界面。设计边界遵循 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 与[无限画布决策](.agents/notes/implemented/feature/2026-10-08-infinite-drama-canvas.md)。
 
+界面跟随 DSH 的语言，有中文和英文，本文按中文界面举例。英文通常更长：按钮、页卡和窄栏里的文字在两种语言下都要放得下，不能靠截断；样式不依赖文字内容。
+
 ## Brand
 
 作品画面与正文是视觉重心，操作栏保持熟悉、克制。折叠态不在对话上放任何悬浮元素：开始后的会话由标题栏里的 `创作工作台` 按钮打开和收起（28px 高，按下底色与 DSH 会话面板开关一致，标题栏窄时只留图标和提示）；空白会话没有标题栏，才在对话区右上角保留一枚轻量启动芯片。作品没读到时，两处都写 `作品没读到，点此重试`，窄标题栏里也保留文字；展开态完全跟随宿主浅色 / 深色主题、圆角尺度、字体与幽灵按钮风格。
@@ -36,7 +38,7 @@ Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿
 ### 2. Borderless-first chrome（去重边框化）
 
 - 顶栏与次级工具栏操作（`目录`、`对话`、`生成任务`、`制作详情`、`打开文件`、图标按钮）统一采用**无边框幽灵按钮**：默认 `border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); height: 28px;`，悬停呈现 `var(--dsw-alias-interactive-bg-hover)` 与主文字色，展开/激活态（`aria-expanded="true"` / `aria-pressed="true"`）呈现 `var(--dsw-alias-button-ghost-active-fill)`，绝不在顶栏堆叠方框套方框。
-- 左右面板开关统一对称设计：左侧文件目录开关使用 `[SidebarIcon] 目录`，右侧原生对话开关统一使用 `[PanelRightIcon] 对话`（保留无障碍 `aria-label` 与中文悬停提示），替代中英混排的 `Chat` 与过长的 `文稿目录`。
+- 左右面板开关统一对称设计：左侧文件目录开关使用 `[SidebarIcon] 目录`，右侧原生对话开关统一使用 `[PanelRightIcon] 对话`（保留无障碍 `aria-label` 与悬停提示；英文界面为 `Files` 和 `Chat`），中文界面不混用 `Chat`，也不用过长的 `文稿目录`。
 - 图标按钮（`.oh-workbench-icon-btn`、`.oh-workbench-settings-toggle`）统一为 `28px × 28px`、`border: 0`、`background: transparent`、`border-radius: var(--dsw-radius-sm)`。
 - 分段切换（`.oh-drama-workspace-views`、`.oh-video-tabs`、`.oh-game-tabs`、`.oh-story-editor-tabs`）使用无边框软底托盘（`background: var(--os-surface-subtle)`）+ 抬升激活态胶囊。所有选中胶囊共用 `--os-segment-active`，不要给单个工作台另设选中色。
 - 卡片内部次要操作优先使用柔和底色（`--dsw-alias-bg-layer-1` / `var(--dsw-radius-sm)`）而非厚重边框矩形。
@@ -44,7 +46,7 @@ Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿
 ### 3. Unified linear SVG iconography
 
 - 所有界面控件图标统一从 [`packages/dsh-plugin/src/client/workbench-icons.tsx`](packages/dsh-plugin/src/client/workbench-icons.tsx) 导出（或采用同规格内联 SVG）：默认 `16px`（下拉箭头 `14px`）、`viewBox="0 0 16 16"`、`class="oh-icon"`、`stroke="currentColor"`、`strokeWidth={1.3}`（关闭、小箭头与对勾为 `1`；`.oh-icon` 让线宽不随图标尺寸缩放）、`strokeLinecap="round"`、`strokeLinejoin="round"`、`fill="none"`、`aria-hidden="true"`。
-- 禁止使用原始 Unicode 字符充当界面 chrome 图标（禁用 `↻`、`×`、`⚙`、`⛶`、`◧`、`☰`、`✓`、`›`、`+`、`−` 与各种箭头字符等），`<details>` 折叠行统一用共享的小箭头，不出现浏览器默认黑三角；每个纯图标按钮必须有清晰的中文 `aria-label`，悬停说明用共享的 `WorkbenchTooltip`（悬停 500ms 或键盘聚焦立即出现，可带快捷键），不写原生 `title`。`title` 只留给三种情况：被截断的名称、路径与错误原文，素材或来源条目的编号，以及按钮不能用的原因（禁用的按钮收不到悬停事件）。
+- 禁止使用原始 Unicode 字符充当界面 chrome 图标（禁用 `↻`、`×`、`⚙`、`⛶`、`◧`、`☰`、`✓`、`›`、`+`、`−` 与各种箭头字符等），`<details>` 折叠行统一用共享的小箭头，不出现浏览器默认黑三角；每个纯图标按钮必须有清晰的 `aria-label`，跟随界面语言，悬停说明用共享的 `WorkbenchTooltip`（悬停 500ms 或键盘聚焦立即出现，可带快捷键），不写原生 `title`。`title` 只留给三种情况：被截断的名称、路径与错误原文，素材或来源条目的编号，以及按钮不能用的原因（禁用的按钮收不到悬停事件）。
 
 ### 4. Theme-adaptive surfaces, selects & WCAG AA contrast
 
@@ -169,7 +171,7 @@ Status: Active。正式 `GameStudio` 围绕 `game-adaptations/<project>/` 提供
 - 工具栏统一使用标准 `<button>`、`<select>`、`role="tablist"` 与 `role="menu"`（`menuitemradio`），键盘焦点清晰可见。
 - 模式切换下拉支持 `ArrowDown` / `ArrowUp` / `Home` / `End` / `Escape`；分段页卡支持方向键与 `Home` / `End`；「工作台设置」使用原生 `<dialog>` 并防止框内拖选文本滑到遮罩时误关。
 - 窄屏 `文稿 / 对话` 与 `制作 / 对话` 使用 `role="group"` + `aria-pressed`；显示对话时只有一个「回到」按钮，键盘焦点留在它上面。两者都保持 DSH 原生 Chat 根节点语义不被插件改写。
-- 所有纯图标按钮（刷新、收起、设置、关闭、排序）具备完整中文 `aria-label`，SVG 图标标 `aria-hidden="true"`。
+- 所有纯图标按钮（刷新、收起、设置、关闭、排序）具备完整的 `aria-label`，中英文都有，SVG 图标标 `aria-hidden="true"`。
 
 ## Implementation constraints & architectural boundaries
 

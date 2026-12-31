@@ -1,5 +1,5 @@
 import { dramaPath, EPISODE_DOCUMENTS, inDramaProject } from "../creative-paths.js";
-import { CHINESE, message, type I18n, type UiText } from "./i18n.js";
+import { message, type I18n, type UiText } from "./i18n.js";
 
 export type DramaProductionSection = "overview" | "shots" | "assets" | "tasks" | "sequence" | "canvas";
 
@@ -135,7 +135,7 @@ export function episodeProject(episodeDirectory: string): string {
 }
 
 /** How the creator tells episodes apart: `EP001`, with its project in front when there are several. */
-export function episodeLabels(episodes: readonly string[], { t }: I18n = CHINESE): readonly { readonly value: string; readonly label: string }[] {
+export function episodeLabels({ t }: I18n, episodes: readonly string[]): readonly { readonly value: string; readonly label: string }[] {
   const several = new Set(episodes.map(episodeProject)).size > 1;
   return episodes.map((directory) => {
     const name = directory.split("/").at(-1) ?? directory;

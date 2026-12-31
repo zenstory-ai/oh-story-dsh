@@ -12,6 +12,7 @@ import { looseManuscriptScenario, narrowNewSessionScenario, nestedDramaScenario,
 import { dramaDocumentsScenario } from "./drama-documents.js";
 import { dramaLayoutScenario } from "./drama-layout.js";
 import { dramaScenario } from "./drama.js";
+import { englishUiScenario } from "./english-ui.js";
 import { firstRunScenario } from "./first-run.js";
 import { gameScenario } from "./game.js";
 import { longWriteGateScenario } from "./long-write-gate.js";
@@ -41,6 +42,7 @@ export const SCENARIOS: readonly Scenario<SmokeWorld>[] = [
   dramaLayoutScenario,
   dramaDocumentsScenario,
   workbenchSettingsScenario,
+  englishUiScenario,
   // Late: their extra workspaces and Sessions would otherwise appear in the browser scenarios' lists.
   looseManuscriptScenario,
   nestedDramaScenario,

@@ -117,10 +117,8 @@ describe("the short drama views in English", () => {
     expect(chineseIn(renderInLanguage("zh", node()))).not.toEqual([]);
   });
 
-  it("shows 制作详情 without Chinese around the media services", () => {
+  it("shows 制作详情 and its media services without Chinese", () => {
     const { host } = mount(<ProductionStatus sessionId="s1" initialOpen diagnostics={production.diagnostics} onNavigate={nothing} initialPreflight={preflight} />, "en");
-    // `media-services.test.tsx` checks these.
-    for (const part of host.querySelectorAll(".oh-media-services, .oh-media-help")) part.remove();
     for (const text of ["Source EP001-SC404 of SHOT-EP001-002 does not exist in the screenplay.", "image: missing KEY, URL", "video: set on this computer · the Agent's shell cannot see KEY",
       "Not found · the short drama scripts need 3.10+", "Media API config (custom) · name a trusted config file before starting"]) expect(host.textContent).toContain(text);
     expect(host.querySelector("p code")?.parentElement?.textContent).toMatch(/^oh_story_media_run passes the media settings in/u);
@@ -137,8 +135,8 @@ describe("the short drama views in English", () => {
 
   it("names the folder an episode without a project lies in", () => {
     const names = ["剧集/EP001", "x/剧集/EP001"];
-    expect(episodeLabels(names).map((item) => item.label)).toContain("当前文件夹 · EP001");
-    expect(episodeLabels(names, enI18n).map((item) => item.label)).toContain("Current folder · EP001");
+    expect(episodeLabels(zhI18n, names).map((item) => item.label)).toContain("当前文件夹 · EP001");
+    expect(episodeLabels(enI18n, names).map((item) => item.label)).toContain("Current folder · EP001");
   });
 
   it("shows a cut list and its sounds", () => {

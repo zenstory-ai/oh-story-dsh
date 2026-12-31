@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pendingProblems, stylesheetProblems, uiTextProblems, unusedKeys } from "./ui-text.js";
+import { dictionaryProblems, stylesheetProblems, uiTextProblems, unusedKeys } from "./ui-text.js";
 
 const found = (path: string, code: string): readonly string[] => uiTextProblems(path, code).problems.map((problem) => problem.text);
 
@@ -112,12 +112,13 @@ test("a key counts as used through its own name or, for one thing, through the c
   ]), ["shell.lone.one", "shell.old"]);
 });
 
-test("the lists of unconverted files name each file once and only while it has text", () => {
-  const counts = new Map([["client/a.ts", 2], ["client/b.ts", 0]]);
-  assert.deepEqual(pendingProblems({ "one.json": ["client/a.ts"] }, counts), []);
-  assert.deepEqual(pendingProblems({ "one.json": ["client/a.ts", "client/b.ts"], "two.json": ["client/a.ts", "client/gone.ts"] }, counts), [
-    "client/a.ts is listed more than once: one.json, two.json",
-    "client/b.ts has no text left to convert; remove it from one.json",
-    "client/gone.ts has no text left to convert; remove it from two.json"
+test("both languages have every text, with the same placeholders", () => {
+  assert.deepEqual(dictionaryProblems({ "a.b": "{title} 有 {count} 个", "a.c": "保存" }, { "a.b": "{count} in {title}, {count}", "a.c": "Save" }), []);
+  assert.deepEqual(dictionaryProblems({ "a.b": "保存", "a.c": "{n} 个", "a.d": "删除", "a.e": " " }, { "a.b": "", "a.c": "{count} files", "a.e": "Edit", "a.f": "Old" }), [
+    "a.b has no English text",
+    'a.c has the placeholders "{n}" in Chinese and "{count}" in English',
+    "a.d has no English text",
+    "a.e has no Chinese text",
+    "a.f has no Chinese text"
   ]);
 });

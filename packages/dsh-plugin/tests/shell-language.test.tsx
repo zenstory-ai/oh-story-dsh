@@ -20,7 +20,6 @@ import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
 import { I18nContext } from "../src/client/i18n.js";
 import { JsonlPreview } from "../src/client/jsonl-preview.js";
 import { MarkdownPreview } from "../src/client/markdown-preview.js";
-import { MediaServicesEntry } from "../src/client/media-services.js";
 import { SkillShadowNotice } from "../src/client/skill-shadow-banner.js";
 import { TextPreview } from "../src/client/text-preview.js";
 import { MediaRunToolView, ProductionToolView, RoleToolView } from "../src/client/tool-cards.js";
@@ -174,8 +173,8 @@ describe("the shell in English", () => {
   });
 
   it("names the groups that are no folder and leaves folders alone", () => {
-    expect(["short-drama.json", "正文.md", "发布资料-番茄.md", "正文/第1章.md", "雨夜书店/正文/第1章.md"].map((path) => groupLabel(enI18n, groupForPath(path))))
-      .toEqual(["Project", "Short story", "Publishing copy", "正文", "雨夜书店"]);
+    expect(["short-drama.json", "正文.md", "发布资料-番茄.md", "正文/第1章.md", "雨夜书店/正文/第1章.md", "短篇/雨夜.md"].map((path) => groupLabel(enI18n, groupForPath(path), [{ path }])))
+      .toEqual(["Project", "Short story", "Publishing copy", "正文", "雨夜书店", "短篇"]);
   });
 
   it("shows every state of the shell without Chinese", () => {
@@ -240,16 +239,10 @@ describe("the shell in English", () => {
     const entry = { open: false, unread: false, busy: false, choose: nothing, retry: nothing };
     runtime.workbenchToggle.set("s1", entry);
     runtime.workbenchToggle.set("s2", { ...entry, unread: true });
-    // Its own texts belong to the media services.
-    const media = show(<MediaServicesEntry />).host.textContent;
     const { host } = show(<>
       <WorkbenchHeaderToggle sessionId="s1" /><WorkbenchHeaderToggle sessionId="s2" /><WorkbenchLauncher sessionId="s3" />
       <WorkbenchSettingsForm modes={["story", "drama", "game", "video"]} onChange={nothing} />
     </>, "en", runtime);
-    for (const services of host.querySelectorAll(".oh-media-entry")) {
-      expect(services.textContent).toBe(media);
-      services.remove();
-    }
     expect(chinese(host)).toEqual([]);
     expect([...host.querySelectorAll("label")].map((label) => label.textContent)).toEqual(["Novel", "Short drama", "Game", "Video"]);
     expect(button(host, "Open the workbench").textContent).toBe("Workbench");
@@ -300,7 +293,6 @@ describe("the welcome guide in English", () => {
     await act(async () => { await controller.setEnabled(false); });
     const errors = (): (string | null)[] => [...host.querySelectorAll('[role="alert"]')].map((error) => error.textContent);
     expect(errors()).toEqual(["The welcome guide setting could not be saved. Try again later.", "Enter a whole number of files from 1000 to 30000.", "The file size limit could not be saved. Try again later."]);
-    for (const services of host.querySelectorAll(".oh-media-entry")) services.remove();
     expect(chinese(host)).toEqual([]);
     setLocale("zh");
     expect(errors()).toEqual(["未能保存欢迎引导设置，请稍后重试。", "请填写 1000 至 30000 个之间的整数。", "未能保存单个文件大小上限，请稍后重试。"]);

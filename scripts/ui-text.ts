@@ -242,18 +242,17 @@ export function unusedKeys(keys: readonly string[], sources: readonly string[]):
   });
 }
 
-/** The files one conversion still has to do, by the name of its list. */
-export type PendingLists = Readonly<Record<string, readonly string[]>>;
-
 /**
- * What the lists of unconverted files get wrong: a file with problems that is on no list or on two, and a
- * listed file that has none left. `counts` holds the number of problems of every scanned file.
+ * What two dictionaries disagree on: a key that only one of them has, a text without words, and a
+ * placeholder that is missing or unknown in English. Chinese decides the keys and the placeholders.
  */
-export function pendingProblems(lists: PendingLists, counts: ReadonlyMap<string, number>): readonly string[] {
-  const owners = new Map<string, string[]>();
-  for (const [list, files] of Object.entries(lists)) for (const file of files) owners.set(file, [...owners.get(file) ?? [], list]);
-  return [...owners].flatMap(([file, names]) => [
-    ...names.length > 1 ? [`${file} is listed more than once: ${names.join(", ")}`] : [],
-    ...(counts.get(file) ?? 0) === 0 ? [`${file} has no text left to convert; remove it from ${names.join(", ")}`] : []
-  ]);
+export function dictionaryProblems(chinese: Readonly<Record<string, string>>, english: Readonly<Record<string, string>>): readonly string[] {
+  const placeholders = (text: string): string => [...new Set([...text.matchAll(/\{\w+\}/gu)].map(([slot]) => slot))].sort().join(" ");
+  return [...new Set([...Object.keys(chinese), ...Object.keys(english)])].flatMap((key) => {
+    const [zhText, enText] = [chinese[key], english[key]];
+    if (zhText === undefined || zhText.trim() === "") return [`${key} has no Chinese text`];
+    if (enText === undefined || enText.trim() === "") return [`${key} has no English text`];
+    return placeholders(zhText) === placeholders(enText) ? []
+      : [`${key} has the placeholders "${placeholders(zhText)}" in Chinese and "${placeholders(enText)}" in English`];
+  });
 }

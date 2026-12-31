@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { renderSkillContent } from "@deepseek-ai/dsh-skill";
 import { describe, expect, it } from "vitest";
+import { en, zh } from "../src/client/locales/index.js";
 import { SHORT_STORY_FILES, STORY_DIRECTORIES } from "../src/creative-paths.js";
+import { DRAMA_EDIT_RULES, DRAMA_PRODUCE_RULES } from "../src/drama-generation-rules.js";
 import {
   createDramaSkillProvider,
   createNovelToGameSkillProvider,
@@ -29,6 +31,23 @@ async function publishedSkills(provider: BundledProvider): Promise<ReadonlyMap<s
 }
 
 describe("rules the plugin adds where the pinned Skills leave a gap", () => {
+  it("names a control as both languages of the interface show it", async () => {
+    const shown = new Set((Object.keys(zh) as (keyof typeof zh)[]).map((key) => `${zh[key]} = ${en[key]}`));
+    for (const [provider, expected] of [
+      [createOhStorySkillProvider(skillRoot), ["小说 = Novel"]],
+      [createDramaSkillProvider(dramaRoot), ["短剧 = Short drama", "制作 = Production", "画布 = Canvas", "制作详情 = Production details"]],
+      [createNovelToGameSkillProvider(gameRoot), ["游戏 = Game", "文稿 = Documents"]],
+      [createVideoRecapSkillProvider(videoRoot), ["视频 = Video", "制作详情 = Production details"]]
+    ] as const) {
+      expect(expected.filter((pair) => !shown.has(pair))).toEqual([]);
+      const rule = `The user's DSH shows the workbench in Chinese or in English: ${expected.join(", ")}. Name controls in the user's language, and give both names when unsure`;
+      for (const [name, content] of await publishedSkills(provider)) expect(content, name).toContain(rule);
+    }
+    const inPlace = [...`${DRAMA_PRODUCE_RULES}${DRAMA_EDIT_RULES}`.matchAll(/「([^「」/]+) \/ ([^「」]+)」/gu)].map((match) => `${match[1]!} = ${match[2]!}`);
+    expect(inPlace).toEqual(["短剧 = Short drama", "等你回复 = Waiting for your reply", "制作详情 = Production details", "成片 = Final cut", "合成成片 = Assemble final cut"]);
+    expect(inPlace.filter((pair) => !shown.has(pair))).toEqual([]);
+  });
+
   it("asks every Skill for a plain line before a long step, and for work in parts", async () => {
     for (const provider of [createOhStorySkillProvider(skillRoot), createDramaSkillProvider(dramaRoot), createNovelToGameSkillProvider(gameRoot), createVideoRecapSkillProvider(videoRoot)]) {
       for (const [name, content] of await publishedSkills(provider)) {
@@ -573,11 +592,11 @@ describe("Drama Skills bundled provider", () => {
     expect(production?.content).toContain("name the service and the fields as 制作详情 shows them, and give variable names only to a creator who sets them before starting DSH");
     // Written out here: compared with the catalog, the dictionary's keys would pass for names.
     expect(production?.content).toContain([
-      "「OpenAI 图片」 with 「API 密钥」 (OPENAI_API_KEY), 「模型」 (OPENAI_IMAGE_MODEL), 「API 地址」 (OPENAI_BASE_URL)",
-      "「Seedance 视频」 with 「API 密钥」 (ARK_API_KEY), 「模型」 (SEEDANCE_MODEL), 「API 地址」 (SEEDANCE_BASE_URL)",
-      "「MiniMax H3 视频」 with 「API 密钥」 (MINIMAX_API_KEY), 「模型」 (MINIMAX_VIDEO_MODEL), 「API 地址」 (MINIMAX_VIDEO_BASE_URL)",
-      "「MiniMax 音乐」 with 「API 密钥」 (MINIMAX_API_KEY), 「模型」 (MINIMAX_MUSIC_MODEL), 「API 地址」 (MINIMAX_BASE_URL)",
-      "「MiniMax 配音」 with 「API 密钥」 (MINIMAX_API_KEY), 「API 地址」 (MINIMAX_BASE_URL). Never"
+      "「OpenAI 图片 / OpenAI images」 with 「API 密钥 / API key」 (OPENAI_API_KEY), 「模型 / Model」 (OPENAI_IMAGE_MODEL), 「API 地址 / API address」 (OPENAI_BASE_URL)",
+      "「Seedance 视频 / Seedance video」 with 「API 密钥 / API key」 (ARK_API_KEY), 「模型 / Model」 (SEEDANCE_MODEL), 「API 地址 / API address」 (SEEDANCE_BASE_URL)",
+      "「MiniMax H3 视频 / MiniMax H3 video」 with 「API 密钥 / API key」 (MINIMAX_API_KEY), 「模型 / Model」 (MINIMAX_VIDEO_MODEL), 「API 地址 / API address」 (MINIMAX_VIDEO_BASE_URL)",
+      "「MiniMax 音乐 / MiniMax music」 with 「API 密钥 / API key」 (MINIMAX_API_KEY), 「模型 / Model」 (MINIMAX_MUSIC_MODEL), 「API 地址 / API address」 (MINIMAX_BASE_URL)",
+      "「MiniMax 配音 / MiniMax voice-over」 with 「API 密钥 / API key」 (MINIMAX_API_KEY), 「API 地址 / API address」 (MINIMAX_BASE_URL). Never"
     ].join("; "));
     expect(production?.content).toContain("完整展示提示词原文、adapter");
     expect(production?.content).toContain("collect spends nothing and does not need the confirmation gate");

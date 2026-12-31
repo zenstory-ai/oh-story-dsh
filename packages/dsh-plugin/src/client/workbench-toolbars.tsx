@@ -77,10 +77,11 @@ export function DramaToolbar({ workbenchModes, onWorkbench, onSettings, onRefres
   readonly onPane: (pane: WorkbenchMemory["dramaPane"]) => void;
   readonly panes: WorkbenchPanes;
 }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   return <header className="oh-workbench-toolbar oh-drama-workspace-toolbar">
     <div className="oh-toolbar-lead oh-drama-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="drama" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
-    {episodes.length > 0 && <div className="oh-toolbar-picker oh-drama-episode-picker"><WorkbenchSelect ariaLabel={t("shell.toolbar.episode")} value={episode ?? ""} options={episodeLabels(episodes)} onChange={onEpisode} /></div>}
+    {episodes.length > 0 && <div className="oh-toolbar-picker oh-drama-episode-picker"><WorkbenchSelect ariaLabel={t("shell.toolbar.episode")} value={episode ?? ""} options={episodeLabels(i18n, episodes)} onChange={onEpisode} /></div>}
     {hasFiles && <div className="oh-drama-workspace-views" role="tablist" aria-label={t("shell.toolbar.views")}>{(["canvas", "documents"] as const).map((pane) => <button type="button" role="tab" key={pane} id={`${panelId}-${pane}`} aria-controls={panelId} aria-selected={dramaPane === pane} tabIndex={dramaPane === pane ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, ["canvas", "documents"] as const, dramaPane, onPane); }} onClick={() => { onPane(pane); }}>{t(pane === "canvas" ? "shell.toolbar.production" : "shared.documents")}</button>)}</div>}
     <div className="oh-toolbar-actions oh-drama-workspace-actions">{(hasFiles || treeOpen) && <WorkbenchTooltip label={t(treeOpen ? "shell.tree.hide" : "shell.tree.show")}><button type="button" className="oh-toolbar-fold oh-drama-files-toggle" aria-label={t("shell.tree")} aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>{t("shell.tree")}</span></button></WorkbenchTooltip>}<ToolbarButtons chatClass="oh-drama-chat-toggle" chatOpen={dramaChatOpen} onChatOpen={toggleDramaChat} refreshLabel={t("shell.refresh")} onRefresh={onRefresh} onCollapse={onCollapse} /></div>
   </header>;

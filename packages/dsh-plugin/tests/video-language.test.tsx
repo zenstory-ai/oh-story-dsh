@@ -101,12 +101,8 @@ const button = (label: string): HTMLButtonElement => {
 };
 const press = (label: string) => act(async () => { button(label).click(); });
 const switchTo = (language: "zh" | "en"): void => { act(() => { locale.setLocale(language); }); };
-/** Text and attributes on screen without the creator's words. The tabs of all workbenches belong to none of these views. */
-const interfaceText = (): string => {
-  const copy = host.cloneNode(true) as HTMLElement;
-  copy.querySelector(".oh-video-mode-tabs")?.remove();
-  return [TITLE, ...LINES, FINDING].reduce((html, words) => html.replaceAll(words, ""), copy.innerHTML);
-};
+/** Text and attributes on screen without the creator's words. */
+const interfaceText = (): string => [TITLE, ...LINES, FINDING].reduce((html, words) => html.replaceAll(words, ""), host.innerHTML);
 const expectEnglish = (): void => { expect(CHINESE.exec(interfaceText())?.input?.match(/.{0,40}[\u3000-\u9fff\uff00-\uffef]+.{0,20}/gu) ?? []).toEqual([]); };
 
 const onContinueInChat = vi.fn<(prompt: string) => void>();

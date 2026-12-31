@@ -262,7 +262,8 @@ export interface PlaywrightScopeOptions {
  * `open()` signing in through the DSH entry URL. DSH keeps onboarding progress in Host settings,
  * so once the first-run scenario has accepted its notice every later page loads straight into the
  * workspace; `open()` waits for that instead of probing for steps that will not come. The browser is
- * Chinese because the scenarios find the workbench's controls by their Chinese labels.
+ * Chinese, which DSH follows while no language is set in it, because the scenarios find the workbench's
+ * controls by their Chinese labels; `english-ui` sets one and leaves the setting as it was.
  */
 export function playwrightScopes(options: PlaywrightScopeOptions): ScopeFactory {
   return async (scenario) => {

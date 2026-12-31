@@ -19,6 +19,7 @@ import {
   agentMutationPrompt,
   backgroundRoles,
   backgroundRolesPrompt,
+  dramaFixture,
   mediaJobNoticeReply,
   mediaJobs,
   mediaJobWaitingReply,
@@ -26,8 +27,10 @@ import {
   roleChildReply,
   roleParentReply,
   roleSmokePrompt,
-  roleWaitingReply
+  roleWaitingReply,
+  storyFixture
 } from "./native-dsh-smoke/fixtures.js";
+import { creatorContent, leftoverChinese, projectTexts } from "./native-dsh-smoke/interface-language.js";
 import { messagesText, startMockDeepSeek } from "./native-dsh-smoke/mock-deepseek.js";
 
 test("parseDshWebEntry reads the port DSH bound for --port 0 from its signed entry line", () => {
@@ -283,4 +286,15 @@ test("the fixture model holds a production Turn open until the test releases it"
     await mock.close();
   }
   assert.equal(messagesText(["a"]).at(-1)?.type, "message_stop");
+});
+
+test("only the workbench's own Chinese is left over in English", async () => {
+  const creator = creatorContent(["剧本.md", "# 第一场\n- 人物：江晨\n他推开门，和她对话。"]);
+  assert.deepEqual(leftoverChinese(["Episode 1", "剧本", "人物", "江晨 · Script", "推开门", ""], creator), []);
+  // Nobody wrote the first two; the third is a word of the story, but not a name in it.
+  assert.deepEqual(leftoverChinese(["制作详情", "没有保存成功：剧本", " 对话 ", "对话"], creator), ["制作详情", "没有保存成功：剧本", "对话"]);
+  // The demo projects say none of the main controls' names, so the smoke can miss none of them.
+  const demo = creatorContent(await projectTexts([storyFixture, dramaFixture]));
+  const controls = ["工作台设置", "对话", "目录", "刷新项目文件", "制作详情", "概况", "成片", "画布", "试玩", "文稿", "预览", "全屏预览"];
+  assert.deepEqual(leftoverChinese(controls, demo), controls);
 });

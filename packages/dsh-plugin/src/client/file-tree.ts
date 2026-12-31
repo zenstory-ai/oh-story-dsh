@@ -115,8 +115,8 @@ export function groupForPath(path: string): string {
   return path.split("/", 1)[0] ?? ROOT_GROUPS.other;
 }
 
-/** The name a group is shown under. A folder keeps its own in every language. */
-export function groupLabel({ t }: I18n, group: string): string {
-  const label = ROOT_GROUP_LABELS.get(group);
+/** The name a group is shown under. A folder keeps its own in every language, also one called like a group. */
+export function groupLabel({ t }: I18n, group: string, files: readonly { readonly path: string }[]): string {
+  const label = files.some(({ path }) => path.startsWith(`${group}/`)) ? undefined : ROOT_GROUP_LABELS.get(group);
   return label === undefined ? group : t(label);
 }

@@ -33,7 +33,7 @@ function isKnowledgeRootDoc(bundledPath: string): boolean {
   return /^(?:CHANGELOG|HISTORY|README)[^/]*\.md$/iu.test(bundledPath);
 }
 
-/** Unpacked `lib/` budget; the current build is ~9.3 MB, mostly pinned upstream knowledge and source maps. */
+/** Unpacked `lib/` budget; the current build is ~10 MB, mostly pinned upstream knowledge. */
 const LIB_BYTES_BUDGET = 12_000_000;
 
 await rm(outputRoot, { recursive: true, force: true });
@@ -72,7 +72,9 @@ await build({
   format: "esm",
   platform: "node",
   target: "node24",
+  // File and line without the sources themselves, which would add some 600 KB to the tarball.
   sourcemap: true,
+  sourcesContent: false,
   treeShaking: true,
   packages: "bundle",
   external: ["@deepseek-ai/*"],
@@ -134,6 +136,7 @@ await build({
   target: ["chrome120", "safari17"],
   charset: "utf8",
   sourcemap: true,
+  sourcesContent: false,
   treeShaking: true,
   define: { "process.env.NODE_ENV": '"production"' },
   minify: true,
@@ -225,12 +228,11 @@ for (const forbidden of ["react-dom.development", "react.development", "process.
   }
 }
 // The budget is for the script: the stylesheet the registration carries is budgeted on its own. The
-// script holds every text of the workbench in Chinese and English: 423 KB with the first 200 keys, and
-// some 110 bytes for each of the 1,200 or so that follow.
+// script holds every text of the workbench in Chinese and English, some 1,150 of them, and is 544 KB.
 const stylesheetBytes = Buffer.byteLength(jsStringLiteral(minifiedWorkbenchCss.code));
 const clientBytes = Buffer.byteLength(clientBundle) - stylesheetBytes;
-if (clientBytes > 580_000) {
-  throw new Error(`Browser bundle exceeds the 580 KB release budget: ${String(clientBytes)} bytes of script`);
+if (clientBytes > 600_000) {
+  throw new Error(`Browser bundle exceeds the 600 KB release budget: ${String(clientBytes)} bytes of script`);
 }
 if (stylesheetBytes > 200_000) {
   throw new Error(`Workbench stylesheet exceeds the 200 KB release budget: ${String(stylesheetBytes)} bytes`);

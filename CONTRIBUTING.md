@@ -16,7 +16,7 @@ pnpm install --frozen-lockfile
 测试按开销和外部依赖分为三层：
 
 ```bash
-pnpm verify          # 静态检查、类型（含各宿主线类型矩阵）、资产完整性、边界、单测与构建
+pnpm verify          # 静态检查、类型（含各宿主线类型矩阵）、资产完整性、边界、界面文字、单测与构建
 pnpm test:contract   # 使用真实 Cordis Context/Fiber 验证跨作用域服务契约
 pnpm test:dsh        # 打包并安装到隔离的官方 DSH Web，验证 Session、Skills、Role 与 UI
 pnpm verify:release  # 发布门禁：verify + 原生 DSH Web 集成测试
@@ -31,7 +31,19 @@ DEEPSEEK_API_KEY_FILE=/path/to/key pnpm test:dsh:real
 
 测试脚本会使用独立的临时 DSH home 与作品目录，错误和日志均会脱敏；请勿把凭据写入仓库文件。
 
-`pnpm test:dsh*` 按场景运行（`scripts/native-dsh-smoke/scenarios/`：打包内容、首次启动、Skill 目录、Agent 工具、路由、四个工作台、布局、工作台设置、散放章节、下一层文件夹里的短剧、改过一版的成片、窄屏新会话、Skill 被本地副本覆盖）。每个浏览器场景使用独立的浏览器上下文与 Playwright trace，并沿用 DSH 自身 e2e 的控制台绊线（`web boot: warning`、断线与补洞提示一出现即失败）。某个场景失败后其余场景照常运行，结束时汇总报告；失败场景的 `error.txt`、`trace.zip`（`pnpm exec playwright show-trace <路径>` 打开）、页面截图与控制台日志写在 `test-results/native-dsh-smoke/<DSH 版本>/<场景>/`（可用 `OH_STORY_SMOKE_ARTIFACTS` 改目录），CI 在失败时把它们作为构件上传。临时 DSH 安装保留 pnpm 默认 24 小时 `minimumReleaseAge`，只对 `@deepseek-ai/*` 豁免；`dsh web` 以 `--port 0` 由宿主自行绑定端口。
+`pnpm test:dsh*` 按场景运行（`scripts/native-dsh-smoke/scenarios/`：打包内容、首次启动、Skill 目录、Agent 工具、路由、四个工作台、布局、工作台设置、英文界面、散放章节、下一层文件夹里的短剧、改过一版的成片、窄屏新会话、Skill 被本地副本覆盖）。每个浏览器场景使用独立的浏览器上下文与 Playwright trace，浏览器语言固定为中文；只有英文界面场景会切换 DSH 的语言，结束时恢复原样。场景沿用 DSH 自身 e2e 的控制台绊线（`web boot: warning`、断线与补洞提示一出现即失败）。某个场景失败后其余场景照常运行，结束时汇总报告；失败场景的 `error.txt`、`trace.zip`（`pnpm exec playwright show-trace <路径>` 打开）、页面截图与控制台日志写在 `test-results/native-dsh-smoke/<DSH 版本>/<场景>/`（可用 `OH_STORY_SMOKE_ARTIFACTS` 改目录），CI 在失败时把它们作为构件上传。临时 DSH 安装保留 pnpm 默认 24 小时 `minimumReleaseAge`，只对 `@deepseek-ai/*` 豁免；`dsh web` 以 `--port 0` 由宿主自行绑定端口。
+
+## 界面文字
+
+界面跟随 DSH 的语言，有中文和英文；DSH 用其他语言时显示英文。新增或修改一句给用户看的话：
+
+1. 在 `packages/dsh-plugin/src/client/locales/` 里选对应的文件（小说、文件目录与设置用 `shell.ts`，几个工作台共用的用 `shared.ts`），在 `zh` 和 `en` 里各加一条。键以文件名开头，例如 `video.preview.export`；一整句话用一个键，不要拼接，会变的部分写成 `{name}`。英文按数量变化时，再加一条 `<键>.one` 给单数用，中文那条照抄即可。
+2. 组件里用 `const { t } = useI18n()` 取文字，按数量变化的用 `plural`；在渲染时调用的纯函数把 `i18n` 作为第一个参数。先存下来、以后才显示的提示用 `message("键")`，给用户看的错误用 `UiError`，这样切换语言时已经显示的文字也会跟着变。
+3. Host 返回给界面的文字写成 `{ en, zh }`，由浏览器选语言。
+4. 发给模型的话、解析文稿用的词、文件名和目录名不翻译。确实不是界面文字却被检查拦下的，在前面写 `/* not-ui: 原因 */`，原因用英文。
+5. Skill 桥接里提到的按钮或服务名，中英文都要写上，Agent 才能用创作者看到的名字回答。
+
+英文首字母大写、其余小写，句子简短，不用中文标点。`pnpm i18n:check`（`pnpm verify` 的一部分）会拦下写死的文字、没人用的键、缺少一种语言的键和对不上的占位符。
 
 ## DSH 宿主线
 

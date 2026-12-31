@@ -2,9 +2,9 @@ import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as hostEntry from "../src/index.js";
-import { CHINESE } from "../src/client/i18n.js";
 import { WELCOME_STARTERS } from "../src/client/welcome-guide.js";
 import { Config } from "../src/config.js";
+import { enI18n, zhI18n } from "./support/i18n.js";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 
@@ -79,20 +79,20 @@ describe("plugin display metadata", () => {
 
   it("packages the Plugins-page document of each language, with its image and nothing remote", async () => {
     expect((await readJson<Manifest>("package.json")).files).toContain("docs");
-    for (const [language, detail] of [["en", "docs/DETAIL.md"], ["zh", "docs/DETAIL.zh.md"]] as const) {
+    for (const [language, detail, { t }] of [["en", "docs/DETAIL.md", enI18n], ["zh", "docs/DETAIL.zh.md", zhI18n]] as const) {
       expect((await readJson<LocaleMeta>(`locale/${language}.json`)).meta?.detail).toBe(detail);
       const document = await readFile(resolve(packageRoot, detail), "utf8");
       const images = [...document.matchAll(/!\[[^\]]+\]\(([^)]+)\)/gu)].map((match) => match[1]!);
       expect(images).toHaveLength(1);
       expect((await stat(resolve(packageRoot, "docs", images[0]!))).size).toBeLessThan(256 * 1024);
       expect(document).not.toMatch(/https?:/u);
-      // The welcome card comes before the commands, and the page's own service settings are named.
+      // The welcome card comes before the commands, and the page's own service settings are named, as that language shows them.
       for (const starter of WELCOME_STARTERS) {
-        const title = CHINESE.t(starter.title);
+        const title = t(starter.title);
         expect(document, title).toContain(title);
         expect(document.indexOf(title), title).toBeLessThan(document.indexOf("/story"));
       }
-      expect(document).toContain("图片、视频与配音服务");
+      expect(document).toContain(t("media.services.all"));
     }
   });
 
