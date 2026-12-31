@@ -1106,7 +1106,6 @@ export function DramaProductionView(props: Props) {
   };
 
   const activeJobs = props.jobs.filter(jobUnfinished).length;
-  const episodeLabel = props.production.episodeDirectory.split("/").at(-1) ?? props.production.episodeDirectory;
   const canvasAvailable = productionCanvasAvailable(props.production, props.documents);
   return <div ref={productionRef} className="oh-story-production">
     <div className="oh-story-production-bar">
@@ -1163,7 +1162,7 @@ export function DramaProductionView(props: Props) {
     {props.section === "sequence" && <SequenceBoard {...props} versions={visualVersions} production={props.production} episodeDirectory={props.production.episodeDirectory} submitting={submittingIds.has("composition")} orderNote={orderNote} onCompose={() => { composeSequence(); }} />}
     {props.section === "canvas" && (canvasAvailable
       ? <ProductionCanvas key={props.production.episodeDirectory} updatingPaths={props.updatingPaths} production={props.production} documents={props.documents} selectedId={props.selectedId} canvas={props.canvas} viewport={props.viewport} versions={props.versions} jobs={props.jobs.map((job) => queuedItemForJob(job.id, props.queue) === undefined ? job : { ...job, status: "pending" as const })} selections={props.selections} onSelectionsChange={props.onSelectionsChange} submittingIds={submittingIds} onPrepare={(id, kind, prompt, card) => createJob(id, kind, prompt, {}, placedNow(card))} orderNote={orderNote} onWriteImagePrompts={(node) => writeImagePromptsForVisual({ id: node.id, title: node.title, path: node.target?.path })} onOpenMedia={props.onOpenMedia} onContinueInChat={props.onContinueInChat === undefined ? undefined : (targetId) => { props.onContinueInChat?.(targetId); }} onSelect={props.onSelect} onNavigate={props.onNavigate} onCanvasChange={props.onCanvasChange} onViewportChange={props.onViewportChange} />
-      : <section className="oh-story-canvas-shell" aria-label="短剧素材与镜头关系画布"><MissingDocument updatingPaths={props.updatingPaths} document={`${props.production.episodeDirectory}/分镜.md`} documentPaths={props.production.documentPaths} what="关系" onNavigate={props.onNavigate} onDiscuss={props.onContinueInChat === undefined ? undefined : () => { props.onContinueInChat?.(undefined, `本集（${episodeLabel}）还没有分镜文档，请先帮我把故事拆成可拍的分镜与镜头关系。`); }} /></section>)}
+      : <section className="oh-story-canvas-shell" aria-label="短剧素材与镜头关系画布"><MissingDocument {...props} fileName="分镜.md" what="关系" request="分镜文档，请先帮我把故事拆成可拍的分镜与镜头关系。" /></section>)}
   </div>;
 }
 
@@ -1475,10 +1474,9 @@ function ShotBoard(props: Props & {
   readonly onBatch: (kind: "image" | "video") => Promise<void>;
 }) {
   const selectedRef = useScrollIntoView(props.selectedId);
-  const episodeLabel = props.production.episodeDirectory.split("/").at(-1) ?? props.production.episodeDirectory;
   const imageBatchCount = batchProductionCandidates(props.production, "image").length;
   const videoBatchCount = batchProductionCandidates(props.production, "video").length;
-  if (props.production.shots.length === 0) return <section className="oh-story-shot-board"><MissingDocument updatingPaths={props.updatingPaths} document={`${props.production.episodeDirectory}/分镜.md`} documentPaths={props.production.documentPaths} what="镜头" onNavigate={props.onNavigate} onDiscuss={props.onContinueInChat === undefined ? undefined : () => { props.onContinueInChat?.(undefined, `本集（${episodeLabel}）还没有分镜镜头，请先根据剧本帮我整理本集分镜清单。`); }} /></section>;
+  if (props.production.shots.length === 0) return <section className="oh-story-shot-board"><MissingDocument {...props} fileName="分镜.md" what="镜头" request="分镜镜头，请先根据剧本帮我整理本集分镜清单。" /></section>;
   return <section className="oh-story-shot-board"><div className="oh-story-production-actions"><OrderButton submittingIds={props.submittingIds} order="batch:image" disabled={imageBatchCount === 0} title={imageBatchCount === 0 ? "还没有关键帧提示词" : `共 ${String(imageBatchCount)} 个镜头可批量生成关键帧`} onClick={() => { void props.onBatch("image"); }}>批量生成关键帧</OrderButton><OrderButton submittingIds={props.submittingIds} order="batch:video" disabled={videoBatchCount === 0} title={videoBatchCount === 0 ? "还没有视频提示词" : `共 ${String(videoBatchCount)} 组镜头可批量生成视频`} onClick={() => { void props.onBatch("video"); }}>批量生成视频</OrderButton>{props.orderNote("batch:image")}{props.orderNote("batch:video")}</div><div className="oh-story-shot-grid">{props.production.shots.map((shot, index) => {
     const versions = versionsForShot(shot, props.versions);
     const selectedImage = selectShotVersion(shot, props.versions, props.selections, "image");
@@ -1518,7 +1516,6 @@ function AssetBoard(props: Props & {
   const library = props.libraryVersions.filter((version) => (kind === "all" || effectiveMediaKind(version) === kind) && (needle === "" || `${targetDisplayName(props.production, version.targetId)} ${version.targetId} ${version.path ?? ""}`.toLocaleLowerCase().includes(needle)));
   const selectedRef = useScrollIntoView(props.selectedId);
   const referenceTarget = props.selectedId?.startsWith("SHOT-") === true ? props.selectedId : undefined;
-  const episodeLabel = props.production.episodeDirectory.split("/").at(-1) ?? props.production.episodeDirectory;
   const toggleReference = (versionId: string) => {
     if (referenceTarget === undefined) return;
     const current = props.manualReferences[referenceTarget] ?? [];
@@ -1526,7 +1523,7 @@ function AssetBoard(props: Props & {
     const mutable = Object.fromEntries(Object.entries(props.manualReferences).map(([target, ids]) => [target, [...ids]]));
     props.onManualReferencesChange({ ...mutable, [referenceTarget]: next });
   };
-  if (assets.length === 0 && musicItems.length === 0 && props.libraryVersions.length === 0) return <section className="oh-story-assets"><MissingDocument updatingPaths={props.updatingPaths} document={`${props.production.episodeDirectory}/图片提示词.md`} documentPaths={props.production.documentPaths} what="设定" onNavigate={props.onNavigate} onDiscuss={props.onContinueInChat === undefined ? undefined : () => { props.onContinueInChat?.(undefined, `本集（${episodeLabel}）还没有角色、场景与道具的图片提示词，请帮我整理本集图片提示词文档。`); }} /></section>;
+  if (assets.length === 0 && musicItems.length === 0 && props.libraryVersions.length === 0) return <section className="oh-story-assets"><MissingDocument {...props} fileName="图片提示词.md" what="设定" request="角色、场景与道具的图片提示词，请帮我整理本集图片提示词文档。" /></section>;
   return <section className="oh-story-assets">
     <div className="oh-story-asset-grid">{assets.map((entry) => {
       const asset = entry.asset;
@@ -2016,16 +2013,14 @@ function PromptText({ label, text, onEdit }: { readonly label: string; readonly 
   return <><strong>{label}{onEdit !== undefined && <button type="button" aria-label={`改${label}提示词`} onClick={onEdit}>改提示词</button>}</strong><p>{text?.trim() || "还没有提示词"}</p></>;
 }
 
-function MissingDocument({ document, documentPaths, what, onNavigate, onDiscuss, updatingPaths }: {
-  readonly updatingPaths?: readonly string[] | undefined;
-  readonly document: string;
-  readonly documentPaths: readonly string[];
+function MissingDocument({ production: { episodeDirectory, documentPaths }, updatingPaths, onNavigate, onContinueInChat, fileName, what, request }: Pick<Props, "production" | "updatingPaths" | "onNavigate" | "onContinueInChat"> & {
+  readonly fileName: string;
   readonly what: string;
-  readonly onNavigate: (target: DramaDocumentTarget) => void;
-  readonly onDiscuss?: (() => void) | undefined;
+  /** What is missing and what to do about it, as the creator would tell the Agent. */
+  readonly request: string;
 }) {
+  const document = `${episodeDirectory}/${fileName}`;
   const present = documentPaths.includes(document);
-  const fileName = document.split("/").at(-1) ?? document;
   return <div className="oh-story-production-empty">
     <strong>还没有可展示的{what}</strong>
     <p>{present
@@ -2033,7 +2028,7 @@ function MissingDocument({ document, documentPaths, what, onNavigate, onDiscuss,
       : `本集还没有「${fileName}」。可以先在对话里让 AI 帮你整理，完成后这里会自动出现。`}</p>
     {present
       ? <button type="button" disabled={updatingPaths?.includes(document)} onClick={() => { onNavigate({ path: document, offset: 0, id: document }); }}>打开 {fileName}</button>
-      : onDiscuss !== undefined && <button type="button" onClick={onDiscuss}>去对话整理{what}</button>}
+      : onContinueInChat !== undefined && <button type="button" onClick={() => { onContinueInChat(undefined, `本集（${episodeDirectory.split("/").at(-1) ?? ""}）还没有${request}`); }}>去对话整理{what}</button>}
   </div>;
 }
 

@@ -81,6 +81,9 @@ export function isMultiBookStoryPath(path: string): boolean {
   return multiBookCreativeRoot(path) !== undefined;
 }
 
+/** What an episode is written in, in the order it is worked on. */
+export const EPISODE_DOCUMENTS: readonly string[] = ["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md"];
+
 /** A path below its short-drama project. */
 export interface DramaPath {
   /** The project's folder in the workspace, or `""` for a project that is the workspace itself. */

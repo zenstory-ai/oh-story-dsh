@@ -1,4 +1,4 @@
-import { dramaPath, inDramaProject } from "../creative-paths.js";
+import { dramaPath, EPISODE_DOCUMENTS, inDramaProject } from "../creative-paths.js";
 
 export type DramaProductionSection = "overview" | "shots" | "assets" | "tasks" | "sequence" | "canvas";
 
@@ -122,8 +122,6 @@ interface MarkdownSection {
   readonly offset: number;
 }
 
-const CREATOR_DOCUMENT_NAMES = new Set(["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md"]);
-
 export function episodeDirectoryForPath(path: string | undefined): string | undefined {
   const drama = dramaPath(path);
   const match = /^(剧集\/[^/]+)\/[^/]+$/u.exec(drama?.inProject ?? "");
@@ -164,13 +162,13 @@ export function episodeDocumentToReveal(
 export function isCreatorDocumentPath(path: string): boolean {
   const directory = episodeDirectoryForPath(path);
   const name = path.split("/").at(-1);
-  return directory !== undefined && name !== undefined && CREATOR_DOCUMENT_NAMES.has(name);
+  return directory !== undefined && name !== undefined && EPISODE_DOCUMENTS.includes(name);
 }
 
 export function creatorDocumentPaths(files: readonly { readonly path: string }[], episodeDirectory: string): string[] {
   return files
     .map((file) => file.path)
-    .filter((path) => path.startsWith(`${episodeDirectory}/`) && CREATOR_DOCUMENT_NAMES.has(path.slice(episodeDirectory.length + 1)))
+    .filter((path) => path.startsWith(`${episodeDirectory}/`) && EPISODE_DOCUMENTS.includes(path.slice(episodeDirectory.length + 1)))
     .sort((left, right) => creatorDocumentOrder(left) - creatorDocumentOrder(right) || left.localeCompare(right, "zh-Hans-CN"));
 }
 
@@ -256,12 +254,23 @@ export function parseEpisodeProduction(documents: Readonly<Record<string, string
   };
 }
 
-export function parseStoryboard(path: string, content: string): DramaShot[] {
-  return levelTwoSections(content).flatMap((section) => {
-    const match = /^(SHOT-[A-Z0-9-]+)\s*(?:[·｜|]\s*)?(.*)$/iu.exec(section.heading.trim());
-    if (match === null || match[1] === undefined) return [];
-    const fields = bulletFields(section.body);
+/** The `## SHOT-… · 标题` sections of one kind, with what every entry of a document has. */
+function entrySections(prefix: string, path: string, content: string) {
+  const pattern = new RegExp(`^(${prefix}-[A-Z0-9-]+)\\s*(?:[·｜|]\\s*)?(.*)$`, "iu");
+  return levelTwoSections(content).flatMap(({ heading, body, offset }) => {
+    const match = pattern.exec(heading.trim());
+    if (match?.[1] === undefined) return [];
     const id = match[1].toLocaleUpperCase();
+    return [{ entry: { id, title: match[2]?.trim() || id, path, offset }, body, fields: bulletFields(body) }];
+  });
+}
+
+function copyablePrompt(body: string, fields: ReadonlyMap<string, string>): string | undefined {
+  return quoteUnderHeading(body, "可复制提示词") ?? firstField(fields, "核心提示词", "可复制提示词");
+}
+
+export function parseStoryboard(path: string, content: string): DramaShot[] {
+  return entrySections("SHOT", path, content).map(({ entry, body, fields }) => {
     const source = firstField(fields, "来源", "场次");
     const referenceText = [
       fields.get("图片提示词项"),
@@ -269,11 +278,8 @@ export function parseStoryboard(path: string, content: string): DramaShot[] {
       fields.get("参考"),
       fields.get("关联资产")
     ].filter((value): value is string => value !== undefined && value !== "").join("；");
-    return [{
-      id,
-      title: match[2]?.trim() || id,
-      path,
-      offset: section.offset,
+    return {
+      ...entry,
       source,
       sceneIds: sourceSceneIds(source),
       durationSeconds: seconds(firstField(fields, "时长")),
@@ -283,92 +289,63 @@ export function parseStoryboard(path: string, content: string): DramaShot[] {
       end: firstField(fields, "终点", "结束"),
       sound: firstField(fields, "声音", "对白", "台词"),
       references: splitReferences(referenceText),
-      keyframePrompt: quoteUnderHeading(section.body, "首帧提示词") ?? quoteUnderHeading(section.body, "冻结关键帧提示词")
-    }];
+      keyframePrompt: quoteUnderHeading(body, "首帧提示词") ?? quoteUnderHeading(body, "冻结关键帧提示词")
+    };
   });
 }
 
 export function parseImagePrompts(path: string, content: string): DramaAsset[] {
-  return levelTwoSections(content).flatMap((section) => {
-    const match = /^(IMG-[A-Z0-9-]+)\s*(?:[·｜|]\s*)?(.*)$/iu.exec(section.heading.trim());
-    if (match === null || match[1] === undefined) return [];
-    const fields = bulletFields(section.body);
-    const id = match[1].toLocaleUpperCase();
-    const title = match[2]?.trim() || id;
-    return [{
-      id,
-      title,
-      kind: inferAssetKind(`${id} ${title} ${firstField(fields, "用途") ?? ""}`),
-      path,
-      offset: section.offset,
+  return entrySections("IMG", path, content).map(({ entry, body, fields }) => {
+    return {
+      ...entry,
+      kind: inferAssetKind(`${entry.id} ${entry.title} ${firstField(fields, "用途") ?? ""}`),
       purpose: firstField(fields, "用途"),
       reference: firstField(fields, "参考", "参考约束"),
-      prompt: quoteUnderHeading(section.body, "可复制提示词") ?? firstField(fields, "核心提示词", "可复制提示词")
-    }];
+      prompt: copyablePrompt(body, fields)
+    };
   });
 }
 
 export function parseVideoPrompts(path: string, content: string): DramaMotionPrompt[] {
-  return levelTwoSections(content).flatMap((section) => {
-    const match = /^(MOTION-[A-Z0-9-]+)\s*(?:[·｜|]\s*)?(.*)$/iu.exec(section.heading.trim());
-    if (match === null || match[1] === undefined) return [];
-    const fields = bulletFields(section.body);
-    const id = match[1].toLocaleUpperCase();
+  return entrySections("MOTION", path, content).map(({ entry, body, fields }) => {
     const shotId = firstField(fields, "分镜", "镜头")?.match(/SHOT-[A-Z0-9-]+/iu)?.[0]?.toLocaleUpperCase();
-    return [{
-      id,
-      title: match[2]?.trim() || id,
-      path,
-      offset: section.offset,
+    return {
+      ...entry,
       shotId,
       durationSeconds: seconds(firstField(fields, "时长")),
       startFrame: firstField(fields, "起始帧", "开场画面", "起点"),
       end: firstField(fields, "终点", "动作过程", "结束"),
-      prompt: quoteUnderHeading(section.body, "可复制提示词") ?? firstField(fields, "核心提示词", "可复制提示词")
-    }];
+      prompt: copyablePrompt(body, fields)
+    };
   });
 }
 
 export function parseVideoGroups(path: string, content: string): DramaMotionGroup[] {
-  return levelTwoSections(content).flatMap((section) => {
-    const match = /^(GROUP-[A-Z0-9-]+)\s*(?:[·｜|]\s*)?(.*)$/iu.exec(section.heading.trim());
-    if (match === null || match[1] === undefined) return [];
-    const fields = bulletFields(section.body);
-    const id = match[1].toLocaleUpperCase();
+  return entrySections("GROUP", path, content).map(({ entry, body, fields }) => {
     const membersField = firstField(fields, "成员", "分镜", "镜头") ?? "";
     const memberMotionIds = [...new Set((membersField.match(/MOTION-[A-Z0-9-]+/giu) ?? []).map((item) => item.toLocaleUpperCase()))];
     const memberShotIds = [...new Set((membersField.match(/SHOT-[A-Z0-9-]+/giu) ?? []).map((item) => item.toLocaleUpperCase()))];
-    return [{
-      id,
-      title: match[2]?.trim() || id,
-      path,
-      offset: section.offset,
+    return {
+      ...entry,
       memberMotionIds,
       memberShotIds,
       durationSeconds: seconds(firstField(fields, "时长")),
       reason: firstField(fields, "理由", "合生理由"),
-      prompt: quoteUnderHeading(section.body, "可复制提示词") ?? firstField(fields, "核心提示词", "可复制提示词")
-    }];
+      prompt: copyablePrompt(body, fields)
+    };
   });
 }
 
 export function parseMusicPrompts(path: string, content: string): DramaMusicPrompt[] {
-  return levelTwoSections(content).flatMap((section) => {
-    const match = /^(MUSIC-[A-Z0-9-]+)\s*(?:[·｜|]\s*)?(.*)$/iu.exec(section.heading.trim());
-    if (match === null || match[1] === undefined) return [];
-    const fields = bulletFields(section.body);
-    const id = match[1].toLocaleUpperCase();
-    return [{
-      id,
-      title: match[2]?.trim() || id,
-      path,
-      offset: section.offset,
+  return entrySections("MUSIC", path, content).map(({ entry, body, fields }) => {
+    return {
+      ...entry,
       range: firstField(fields, "区间", "覆盖区间"),
       purpose: firstField(fields, "剧情作用", "用途"),
       mood: firstField(fields, "情绪与乐器", "曲风", "风格"),
       avoid: firstField(fields, "禁用", "避免"),
-      prompt: quoteUnderHeading(section.body, "可复制提示词") ?? firstField(fields, "核心提示词", "可复制提示词")
-    }];
+      prompt: copyablePrompt(body, fields)
+    };
   });
 }
 
@@ -610,7 +587,7 @@ function sectionTarget(path: string, content: string, id: string): DramaDocument
 
 function creatorDocumentOrder(path: string): number {
   const name = path.split("/").at(-1);
-  return ["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md"].indexOf(name ?? "");
+  return EPISODE_DOCUMENTS.indexOf(name ?? "");
 }
 
 export interface DramaScreenplayScene {
@@ -897,12 +874,7 @@ export function parseCutList(path: string, content: string): DramaCutList | unde
 
   let cursor = 0;
   const cuts: DramaCutItem[] = [];
-  for (const section of levelTwoSections(content)) {
-    const match = /^(CUT-[A-Z0-9-]+)\s*(?:[·｜|]\s*)?(.*)$/iu.exec(section.heading.trim());
-    if (match?.[1] === undefined) continue;
-    const id = match[1].toLocaleUpperCase();
-    const title = match[2]?.trim() || id;
-    const fields = bulletFields(section.body);
+  for (const { entry: { id, title }, fields } of entrySections("CUT", path, content)) {
     const rawSource = firstField(fields, "来源");
     const sourceId = rawSource?.match(/(?:GROUP|MOTION|SHOT|IMG)-[A-Z0-9-]+/iu)?.[0]?.toLocaleUpperCase();
     const sourcePath = rawSource?.split(/[·｜|]/u).at(-1)?.trim();
