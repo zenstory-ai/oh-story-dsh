@@ -2,11 +2,16 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DramaEpisodePane } from "../src/client/drama-episode-pane.js";
 import { DramaProductionView } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction, type DramaProductionSection } from "../src/client/drama-production.js";
 import { useProductionIntents } from "../src/client/production-intents.js";
 import type { MediaRun } from "../src/client/background-work.js";
+import type { ProductionIntentEntry } from "../src/production-intent.js";
 import { createPendingJob, type ProductionJob, type ProductionQueueEntry } from "../src/client/production-runtime.js";
+
+vi.mock("@deepseek-ai/dsh-client-store", () => ({ defineStore: (definition: unknown) => definition }));
+vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({ DisclosureRow: () => null }));
 
 beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
 const roots: Root[] = [];
@@ -154,6 +159,114 @@ describe("checking the generation service before sending", () => {
   });
 });
 
+describe("the two questions before an order", () => {
+  const earlier: ProductionJob = { ...createPendingJob({ id: "JOB-1", targetId: "SHOT-EP001-001", kind: "image", prompt: "雨夜" }), status: "dispatched_unknown" };
+  const lost = (id: string): MediaRun => ({ jobId: `oh-story-media-${id}`, label: `production_tool.py run . --job-id ${id}`, status: "lost" });
+  const repeatQuestion = (host: HTMLElement) => host.querySelector('[role="alertdialog"] > span')?.textContent;
+  const serviceQuestion = (host: HTMLElement) => host.querySelector(".oh-drama-service-note > span")?.textContent;
+
+  it.each([["shots", "生成关键帧"], ["shots", "批量生成关键帧"], ["canvas", "生成关键帧"]] as const)("in %s, 「%s」 asks both, one after the other, and sends only after two answers", async (section, label) => {
+    preflight = services([]);
+    const { host, send, click, runsAre } = view({ section, jobs: [earlier] });
+    runsAre([lost("JOB-1")]);
+    await click(label);
+    expect(repeatQuestion(host)).toContain("现在重新生成，可能会重复扣费");
+    expect(serviceQuestion(host)).toBeUndefined();
+    await click("仍要重新生成");
+    expect(repeatQuestion(host)).toBeUndefined();
+    expect(serviceQuestion(host)).toBe("还没连接图片生成服务");
+    expect(send).not.toHaveBeenCalled();
+    await click("仍然继续");
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]?.[0]).toMatch(/先核对以前的任务。[^]*- JOB-1（没有结束记录[^]*准备生成：第 1 集/u);
+    expect(repeatQuestion(host)).toBeUndefined();
+    expect(serviceQuestion(host)).toBeUndefined();
+  });
+
+  it("does not take 仍然继续 for an answer about a run lost sight of meanwhile, nor ask about the service again", async () => {
+    preflight = services([]);
+    const { host, send, click, runsAre } = view({ section: "shots", jobs: [earlier] });
+    await click("生成关键帧");
+    runsAre([lost("JOB-1")]);
+    await click("仍然继续");
+    expect(send).not.toHaveBeenCalled();
+    expect(repeatQuestion(host)).toBeDefined();
+    await click("仍要重新生成");
+    expect(serviceQuestion(host)).toBeUndefined();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it.each(["生成关键帧", "批量生成关键帧"])("for 「%s」, asks again when another earlier job turns up while the services are read", async (label) => {
+    let answer: (response: Response) => void = () => undefined;
+    const { host, send, click, runsAre } = view({ section: "shots", jobs: [earlier, { ...earlier, id: "JOB-2" }] });
+    preflight = () => new Promise((accept) => { answer = accept; });
+    const connected = async () => { await act(async () => { answer(await services(["image"])()); await new Promise((accept) => setTimeout(accept, 0)); }); };
+    runsAre([lost("JOB-1")]);
+    await click(label);
+    await click("仍要重新生成");
+    runsAre([lost("JOB-1"), lost("JOB-2")]);
+    await connected();
+    expect(send).not.toHaveBeenCalled();
+    expect(repeatQuestion(host)).toBeDefined();
+    await click("仍要重新生成");
+    await connected();
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]?.[0]).toMatch(/- JOB-1（[^]*- JOB-2（/u);
+  });
+
+  it("lets a run that is live by now refuse a batch both questions of which were answered", async () => {
+    preflight = services([]);
+    const { host, send, click, runsAre } = view({ section: "shots", jobs: [earlier] });
+    runsAre([lost("JOB-1")]);
+    await click("批量生成关键帧");
+    await click("仍要重新生成");
+    runsAre([{ ...lost("JOB-1"), status: "running" }]);
+    await click("仍然继续");
+    expect(send).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="status"]')?.textContent).toMatch(/这一批都没有重新提交.*正在生成，请等它完成；要重新生成，先到「生成任务」里停止它/u);
+  });
+
+  it("drops an open question, and what was answered before it, when something else is ordered", async () => {
+    preflight = services(["image"]);
+    const { host, send, click, runsAre } = view({ section: "shots", jobs: [earlier] });
+    runsAre([lost("JOB-1")]);
+    await click("生成关键帧");
+    expect(repeatQuestion(host)).toBeDefined();
+    await click("生成视频");
+    expect(repeatQuestion(host)).toBeUndefined();
+    expect(serviceQuestion(host)).toBe("还没连接视频生成服务");
+    await click("生成关键帧");
+    expect(serviceQuestion(host)).toBeUndefined();
+    expect(repeatQuestion(host)).toBeDefined();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("one episode's jobs and the runs of another", () => {
+  it("does not take the run of another episode's job for an unnamed one here", () => {
+    const running: ProductionJob = { ...createPendingJob({ id: "JOB-1", targetId: "SHOT-EP001-001", kind: "image", prompt: "雨夜" }), status: "dispatched_unknown", error: "x" };
+    const memory = { productionSection: "tasks", productionSelectedIds: {}, productionJobs: { [episode]: [running], "剧集/EP002": [{ ...running, id: "JOB-2" }] }, productionSelections: {}, productionReferences: {}, productionSequence: {}, productionCanvas: {}, productionViewport: {} };
+    const setProductionJobs = vi.fn();
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    roots.push(root);
+    const nothing = () => undefined;
+    const show = (label: string) => { act(() => {
+      root.render(<DramaEpisodePane
+        sessionId="s1" production={production} buffers={{}} sessionRunning={false} queue={[]} mediaRuns={[{ jobId: "m", label, status: "running" }]}
+        episode={{ dramaEpisodes: [episode], episodeDirectory: episode, productionAvailable: true, episodeReadPaths: [], episodeDocuments: {}, episodeProduction: production, pendingDocuments: [], episodeLoadFailure: undefined, cutListError: undefined, productionLibrary: [], productionVersions: [] }}
+        useStore={((select: (state: typeof memory) => unknown) => select(memory)) as never} actions={{ setProductionJobs, setProductionSection: nothing, setProductionSequence: nothing } as never}
+        onStopMediaRun={() => Promise.resolve(true)} onNavigate={nothing} onOpenMedia={nothing} onContinueInChat={nothing} onDispatchPrompt={() => Promise.resolve()} onCancelTurn={() => Promise.resolve()} onRemoveQueued={() => Promise.resolve()} onRefresh={nothing}
+      />);
+    }); };
+    show("production_tool.py run . --job-id JOB-2");
+    const after = () => setProductionJobs.mock.calls.map(([change]) => (change as (jobs: typeof memory.productionJobs) => typeof memory.productionJobs)(memory.productionJobs)[episode]?.[0]?.status);
+    expect(after()).not.toContain("running");
+    show("production_tool.py run . --job-id mine");
+    expect(after()).toContain("running");
+  });
+});
+
 describe("one name for each job state", () => {
   const job: ProductionJob = { ...createPendingJob({ id: "job-1", targetId: "SHOT-EP001-001", kind: "image", prompt: "雨夜" }), status: "preparing" };
   const queue = [{ id: "row", preview: "准备生成\n任务 ID：job-1" }];
@@ -166,25 +279,37 @@ describe("one name for each job state", () => {
     expect(view({ section, jobs: [{ ...job, status: "awaiting_confirmation" }] }).host.textContent).toContain("等你确认");
   });
 
-  it("moves a job to 等你确认 when the Session log says its parameters were shown", () => {
-    const jobsOf: Record<string, readonly ProductionJob[]> = { [episode]: [job, { ...job, id: "job-2" }] };
-    const setProductionJobs = vi.fn((change: (current: typeof jobsOf) => typeof jobsOf) => change(jobsOf));
-    const actions = { setProductionJobs, setProductionIntentSeq: vi.fn() } as unknown as Parameters<typeof useProductionIntents>[0]["actions"];
+  /** What the drama jobs become when the workbench applies these intents. */
+  function applied(jobsOf: Readonly<Record<string, readonly ProductionJob[]>>, productionIntents: readonly ProductionIntentEntry[]) {
+    let current = jobsOf;
+    const actions = {
+      setProductionJobs: (change: (jobs: typeof jobsOf) => typeof jobsOf) => { current = change(current); },
+      setProductionIntentSeq: vi.fn()
+    } as unknown as Parameters<typeof useProductionIntents>[0]["actions"];
+    const none = { current: undefined };
+    const workspace = { cwd: "/w", files: [] } as never;
+    const modes = ["drama"] as const;
+    const useStore = ((select: (state: { productionIntentSeq: number }) => unknown) => select({ productionIntentSeq: 0 })) as never;
     function Probe() {
-      useProductionIntents({
-        productionIntents: [{ seq: 7, intent: { action: "preparation_ended", jobId: "job-1", outcome: "shown" } }],
-        workspace: { cwd: "/w", files: [] } as never,
-        workbenchModes: ["drama"],
-        initialWorkbenchFor: { current: undefined },
-        expandPath: () => undefined,
-        useStore: ((select: (state: { productionIntentSeq: number }) => unknown) => select({ productionIntentSeq: 0 })) as never,
-        actions
-      });
+      useProductionIntents({ productionIntents, workspace, workbenchModes: modes, initialWorkbenchFor: none, expandPath: () => undefined, useStore, actions });
       return null;
     }
     const root = createRoot(document.createElement("div"));
     roots.push(root);
     act(() => { root.render(<Probe />); });
-    expect(setProductionJobs.mock.results[0]?.value).toMatchObject({ [episode]: [{ status: "awaiting_confirmation" }, { status: "preparing" }] });
+    return current;
+  }
+
+  it("moves a job to 等你确认 when the Session log says its parameters were shown", () => {
+    expect(applied({ [episode]: [job, { ...job, id: "job-2" }] }, [{ seq: 7, intent: { action: "preparation_ended", jobId: "job-1", outcome: "shown" } }]))
+      .toMatchObject({ [episode]: [{ status: "awaiting_confirmation" }, { status: "preparing" }] });
+  });
+
+  it("keeps what is in a batch when the Agent registers it, and marks a job from before a fork", () => {
+    const batch = { ...job, targetId: "BATCH-KEYFRAMES", orderedIds: ["SHOT-EP001-001"] };
+    const track = (jobId: string) => ({ action: "track_job", episode, jobId, targetId: "EP001-keyframes", jobKind: "image" } as const);
+    expect(applied({ [episode]: [batch] }, [{ seq: 7, intent: track("job-1") }, { seq: 8, intent: track("job-0"), inherited: true }])).toMatchObject({
+      [episode]: [{ id: "job-1", status: "running", targetId: "BATCH-KEYFRAMES" }, { id: "job-0", status: "running", inherited: true, uncounted: true }]
+    });
   });
 });

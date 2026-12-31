@@ -13,6 +13,7 @@ import {
   assertElementFocused,
   captureDemoFrame,
   captureGameEvidence,
+  clearComposer,
   compactSwitchContract,
   compactSwitchHolds,
   prepareDemoSurface,
@@ -179,7 +180,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   if (!discussedDraft.startsWith(protectedGameDraft) || discussedDraft.split("PLAYTEST_NOTES.md").length !== 2) {
     throw new Error(`Taking a game document to Chat lost the creator's draft or did not add the file once: ${discussedDraft}`);
   }
-  await gameComposer.fill("");
+  await clearComposer(gameComposer);
 
   await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   const gameDocuments = gameStudio.getByRole("navigation", { name: "游戏创作文稿" });
@@ -322,7 +323,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
     const text = composer instanceof HTMLTextAreaElement ? composer.value : composer?.textContent;
     return composer !== null && composer === document.activeElement && text?.includes("我刚试玩了") === true;
   }, COMPOSER_SEAT, { timeout: 10_000 });
-  await gameComposer.fill("");
+  await clearComposer(gameComposer);
 
   await resizeTo(page, { width: 500, height: 900 });
   await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-layout") === "compact");
@@ -373,7 +374,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   if (!await composer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value === "窄屏对话草稿" : element.textContent === "窄屏对话草稿")) {
     throw new Error("500px 制作/对话 switching lost the Composer draft.");
   }
-  await composer.fill("");
+  await clearComposer(composer);
   await compactStudioTab.click();
   await gameStudio.waitFor({ state: "visible", timeout: 10_000 });
   if (await gameIframe.getAttribute("data-e2e-instance") !== "alt-game-preserved"

@@ -66,6 +66,8 @@ export interface PreparationEnded {
 export interface ProductionIntentEntry {
   readonly seq: number;
   readonly intent: ValidatedProductionIntent | PreparationEnded;
+  /** The job was registered before this Session was forked, so a run of the original Session may be generating it. */
+  readonly inherited?: true;
 }
 
 declare module "@deepseek-ai/dsh-session-projection/types" {

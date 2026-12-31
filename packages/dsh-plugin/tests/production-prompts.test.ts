@@ -63,6 +63,7 @@ const PRODUCE_RULES = [
   "按硬闸门建立临时 job 并执行 prepare，在 Chat 中完整展示 adapter、模型/profile、数量、参数、references、outputs 与 overwrite",
   "批量还要展示逐项输出和成本边界",
   "用户在后续消息明确确认这份预览后，才可调用 oh_story_production track_job 登记同一个任务 ID，并运行 Provider",
+  "批量时 targetId 填 BATCH-KEYFRAMES（关键帧）或 BATCH-VIDEOS（视频），expectedOutputs 填确认生成的数量",
   "换了参数、数量或对象，就重新展示并重新确认",
   "配乐同样先 prepare、展示、等确认，但不调用 oh_story_production track_job",
   "每个输出文件名必须同时包含投产对象 ID 与任务 ID",

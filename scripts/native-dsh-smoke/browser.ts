@@ -182,6 +182,14 @@ export async function expandTurnProcesses(page: Page): Promise<void> {
   }
 }
 
+/** Empty DSH's Composer. Its editor can miss a clear that comes before it has taken up the selection. */
+export async function clearComposer(composer: Locator): Promise<void> {
+  await expect(async () => {
+    await composer.fill("");
+    expect(await composer.evaluate((element) => element instanceof HTMLTextAreaElement ? element.value : element.textContent)).toBe("");
+  }).toPass({ timeout: 10_000 });
+}
+
 export async function selectFile(page: Page, path: string): Promise<void> {
   const button = page.locator(`button[data-file-path=${JSON.stringify(path)}]`);
   await button.waitFor({ state: "visible", timeout: 10_000 });
@@ -234,6 +242,10 @@ export async function workspaceInSidebar(page: Page, workspaceTitle: string): Pr
 export async function selectSession(page: Page, workspaceTitle: string, sessionTitle: string): Promise<void> {
   await workspaceInSidebar(page, workspaceTitle);
   const sessionRow = page.getByRole("treeitem").filter({ hasText: sessionTitle }).first();
+  // DSH lists a workspace's five most recent Sessions and folds the older ones.
+  const foldedSessions = page.getByText(/^(?:Show \d+ more sessions|展开其余 \d+ 个会话)$/u).first();
+  await sessionRow.or(foldedSessions).first().waitFor({ state: "visible", timeout: 10_000 });
+  if (!await sessionRow.isVisible()) await foldedSessions.click();
   await sessionRow.waitFor({ state: "visible", timeout: 10_000 });
   await sessionRow.click();
   // The compact sidebar can close after navigation. Verify the destination in

@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { createUserMessage, type GenerateOptions } from "@deepseek-ai/dsh-llm";
 import type { SessionId } from "@deepseek-ai/dsh-session";
-import ToolsService, { type ToolRunContext } from "@deepseek-ai/dsh-tools";
+import ToolsService, { defineTool, type ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { backgroundWorkProjection } from "../src/background-work-projection.js";
+import { registerLostWorkNotice } from "../src/lost-work.js";
 import { OH_STORY_REFERENCE_TOOL_NAME } from "../src/reference-tool.js";
 import { OH_STORY_ROLE_TOOL_NAME, registerOhStoryRoleTool } from "../src/role-tool.js";
 import { delivered, DshHost, prompt, toolResults, type ModelTurn } from "./support/dsh-host.js";
@@ -20,7 +22,7 @@ interface RoleRequest { readonly task: string; readonly tools: readonly string[]
  * A host whose main Agent answers from `parent` and whose Roles wait for `release(task)`, then close
  * with "findings: <task>". A Role is recognized by its Session, not by its text.
  */
-async function start(parent: (text: string) => ModelTurn = () => "ok") {
+async function start(parent: (text: string) => ModelTurn = () => "ok", root?: string) {
   const requests: RoleRequest[] = [];
   const gates = new Map<string, () => void>();
   const main: { id?: SessionId } = {};
@@ -40,14 +42,16 @@ async function start(parent: (text: string) => ModelTurn = () => "ok") {
         request.signal?.addEventListener("abort", () => { accept(); }, { once: true });
       });
       return `findings: ${task}`;
-    }
+    },
+    setup: registerLostWorkNotice,
+    ...root === undefined ? {} : { root }
   });
   hosts.push(host);
   let loaded = await host.context.plugin(plugin);
   const { agent } = await host.open();
   main.id = agent.session.id;
   return {
-    host, agent, requests,
+    host, agent, requests, main,
     release: async (task: string) => {
       await vi.waitFor(() => { expect(gates.has(task)).toBe(true); });
       gates.get(task)!();
@@ -66,6 +70,8 @@ function call(host: DshHost, agent: Agent, role: string, task: string, signal = 
   } as ToolRunContext) as never;
 }
 
+const lostNotices = async (agent: Agent) => (await delivered(agent)).filter((message) => message.kind === "oh-story-lost-work").map((message) => message.text);
+const roles = async (agent: Agent) => (await agent.session.readEvents()).reduce(backgroundWorkProjection.apply, backgroundWorkProjection.init(agent.session.header)).work.roles;
 const roleNotices = async (agent: Agent) => (await delivered(agent)).filter((message) => message.kind === "subagent-settled").map((message) => message.text);
 
 describe("oh_story_role in the background", () => {
@@ -128,8 +134,7 @@ describe("oh_story_role in the background", () => {
     await release("task-c");
     await vi.waitFor(async () => { expect(await roleNotices(agent)).toHaveLength(3); });
     // The tool cards read the same three endings.
-    expect((await agent.session.readEvents()).reduce(backgroundWorkProjection.apply, backgroundWorkProjection.init()).roles)
-      .toEqual({ [failing.runId]: "failed", [stopped.runId]: "stopped", [finished.runId]: "finished" });
+    expect(await roles(agent)).toEqual({ [failing.runId]: "failed", [stopped.runId]: "stopped", [finished.runId]: "finished" });
   }, 20_000);
 
   it("starts nothing beyond DSH's subagent limit and says so", async () => {
@@ -182,4 +187,88 @@ describe("oh_story_role in the background", () => {
     expect(requests).toEqual([]);
     expect(host.context.agents.list()).toEqual([agent]);
   }, 20_000);
+
+  describe("whose result cannot arrive", () => {
+    const roleCall = (role: string, task: string) => ({ tool: OH_STORY_ROLE_TOOL_NAME, args: { role, prompt: task } });
+    const review = (text: string): ModelTurn => text.includes("review the chapter") ? [roleCall("consistency-checker", "task-a"), roleCall("story-architect", "task-b")] : "waiting";
+    const runIds = async (agent: Agent) => (await agent.session.readEvents()).flatMap((event) => event.type === "tool/result" ? [(event.data.meta as { runId: string }).runId] : []);
+    const names = async (agent: Agent) => (await toolResults(agent)).map((text) => /as ([\w-]+)\./u.exec(text)![1]!);
+
+    it("is named to the main Agent once after DSH closed, and only when it had not reported", async () => {
+      const first = await start(review);
+      await prompt(first.agent, "review the chapter");
+      const [, cutOff] = await names(first.agent);
+      const [reported, lost] = await runIds(first.agent);
+      await first.release("task-a");
+      await vi.waitFor(async () => { expect(await roleNotices(first.agent)).toHaveLength(1); });
+      await first.agent.whenIdle();
+      expect(await lostNotices(first.agent)).toEqual([]);
+      await first.host.close();
+
+      const second = await start(review, first.host.root);
+      const { agent } = await second.host.open(first.agent.session.id);
+      second.main.id = agent.session.id;
+      // Naming the Role's Session in the prompt is not its result.
+      await prompt(agent, `is ${lost!} done yet?`);
+      expect(await lostNotices(agent)).toHaveLength(1);
+      await prompt(agent, "and now?");
+      expect(await lostNotices(agent)).toEqual([expect.stringMatching(new RegExp(`closed or archived: ${cutOff!} \\(story-architect\\)\\. None of them is running now and no result will arrive`, "u"))]);
+      expect(await roles(agent)).toEqual({ [reported!]: "finished", [lost!]: "interrupted" });
+    }, 30_000);
+
+    it("is not called cut off while a Role still works or its result is on its way", async () => {
+      const { agent, release } = await start(review);
+      await prompt(agent, "review the chapter");
+      await prompt(agent, "done yet?");
+      await Promise.all([release("task-a"), release("task-b")]);
+      await vi.waitFor(async () => { expect(await roleNotices(agent)).toHaveLength(2); });
+      await agent.whenIdle();
+      await prompt(agent, "and now?");
+      expect(await lostNotices(agent)).toEqual([]);
+    }, 20_000);
+
+    it("is named again when the Role was given more work after its report and never answered", async () => {
+      let target = "";
+      const { host, agent, release } = await start((text) => {
+        if (text.includes("go on with it")) return [{ tool: "send_message", args: { agent: target, message: "check the ending too" } }];
+        return text.includes("start it") ? [roleCall("story-explorer", "task-a")] : "waiting";
+      });
+      // DSH's own tool needs its Session query service; what counts here is the call in the log.
+      host.context.tools.register(defineTool({
+        name: "send_message", description: "x", host: "independent",
+        parameters: { agent: { type: "string", required: true }, message: { type: "string", required: true } },
+        output: { schema: { type: "object", additionalProperties: false, properties: {} }, render: () => [] },
+        execute: () => Promise.resolve({})
+      }));
+      await prompt(agent, "start it");
+      [target = ""] = await names(agent);
+      await release("task-a");
+      await vi.waitFor(async () => { expect(await roleNotices(agent)).toHaveLength(1); });
+      await agent.whenIdle();
+      await prompt(agent, "go on with it");
+      expect(await lostNotices(agent)).toEqual([]);
+      await prompt(agent, "done yet?");
+      expect(await lostNotices(agent)).toEqual([expect.stringContaining(`${target} (story-explorer). None of them is running now`)]);
+    }, 20_000);
+
+    it("is left to the original Session in a fork, whose Agent is told so once", async () => {
+      const { host, agent, main, release } = await start(review);
+      await prompt(agent, "review the chapter");
+      const at = (await agent.session.readEvents()).at(-1)!.seq;
+      const data = await agent.session.readonlyView().fork(`session-${randomUUID()}` as SessionId, { at, meta: {} });
+      const fork = (await host.context.agents.createFromData(data, { agentOptions: { provider: "scripted", model: "scripted" } })).agent;
+      const original = main.id;
+      main.id = fork.session.id;
+      await prompt(fork, "done yet?");
+      await prompt(fork, "and now?");
+      main.id = original!;
+      const [first, second] = await names(agent);
+      expect(await lostNotices(fork)).toEqual([expect.stringContaining(`belong to the original conversation that this one was copied from: ${first!} (consistency-checker); ${second!} (story-architect). Their results go there, not here`)]);
+      // Nobody saw them end, so they are not shown as interrupted.
+      expect(await roles(fork)).toEqual({});
+      await Promise.all([release("task-a"), release("task-b")]);
+      await vi.waitFor(async () => { expect(await roleNotices(agent)).toHaveLength(2); });
+      expect(await lostNotices(agent)).toEqual([]);
+    }, 20_000);
+  });
 });

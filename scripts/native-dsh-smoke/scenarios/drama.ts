@@ -17,6 +17,7 @@ import {
   WORKBENCH_SESSION_SLOT,
   captureDemoFrame,
   captureDramaEvidence,
+  clearComposer,
   openFolder,
   prepareDemoSurface,
   resizeTo,
@@ -140,7 +141,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     throw new Error("Continuing from canvas remounted native Chat or overwrote its existing draft.");
   }
   await captureDramaEvidence(page, "02-chat-expanded");
-  await dramaComposer.fill("");
+  await clearComposer(dramaComposer);
 
   await panelToggle(page, "目录", false).click();
   const dramaTree = page.getByRole("navigation", { name: "短剧项目文件" });

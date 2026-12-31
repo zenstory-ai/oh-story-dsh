@@ -2,6 +2,7 @@
 import { act, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OWNED } from "../src/client/dsh-dom-contract.js";
 import type { WorkbenchMode } from "../src/client/file-activity.js";
 import { ColumnHandles } from "../src/client/workbench-column-resize.js";
 import { columnLayout, WorkbenchColumns, type ColumnRequest } from "../src/client/workbench-columns.js";
@@ -164,7 +165,10 @@ function workbench(mode: WorkbenchMode, initial: Partial<WorkbenchMemory> = {}, 
   const useStore = ((select: (value: WorkbenchMemory) => unknown) => useSyncExternalStore(
     (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => select(memory)
   )) as unknown as WorkbenchStore;
-  const scroller = document.body.appendChild(document.createElement("div"));
+  const content = document.body.appendChild(document.createElement("div"));
+  content.setAttribute("data-conversation-content", "");
+  content.innerHTML = '<div></div><i data-width-handle="left"></i><i data-width-handle="right"></i>';
+  const scroller = content.firstElementChild as HTMLElement;
   scroller.innerHTML = '<div><button title="打开 剧集/EP001/剧本.md"></button><div class="oh-story-split-surface"><textarea></textarea></div></div>';
   let width = startWidth;
   Object.defineProperty(scroller, "clientWidth", { get: () => width });
@@ -241,6 +245,14 @@ describe("Chat beside a DSH sidebar", () => {
     page.close();
     expect(page.scroller.dataset.ohPanes).toBeUndefined();
     expect(page.scroller.style.getPropertyValue("--oh-story-chat-width")).toBe("");
+  });
+
+  it("puts away DSH's column width strips while it is open, and gives them back", () => {
+    const page = workbench("story");
+    const strips = () => [...document.querySelectorAll("[data-width-handle]")].map((strip) => strip.hasAttribute(OWNED.widthHandle));
+    expect(strips()).toEqual([true, true]);
+    page.close();
+    expect(strips()).toEqual([false, false]);
   });
 
   it("brings the document forward when its link is pressed in a Chat that fills the surface", () => {

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { composerSeatOf, findSessionSlot, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
+import { composerSeatOf, findSessionSlot, OWNED, topChatFlowOf, widthHandlesOf } from "./dsh-dom-contract.js";
 import { creativeRelativePath, workbenchModeForPath, type FileMutationActivity, type WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { ColumnLayout, WorkbenchColumns } from "./workbench-columns.js";
@@ -230,6 +230,7 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
       tag(flow, OWNED.chatFlow);
       const seat = composerSeatOf(scroller);
       tag(seat, OWNED.composer);
+      for (const handle of widthHandlesOf(scroller)) tag(handle, OWNED.widthHandle);
       for (const pane of [seat, flow, scroller.querySelector(PINNED_TOOLBAR)]) {
         if (pane === null || observed.has(pane)) continue;
         observed.add(pane);
@@ -269,6 +270,7 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
       for (const element of tagged) {
         element.removeAttribute(OWNED.composer);
         element.removeAttribute(OWNED.chatFlow);
+        element.removeAttribute(OWNED.widthHandle);
       }
       scroller.style.removeProperty("--oh-story-scroll-height");
       scroller.style.removeProperty("--oh-workbench-toolbar-height");

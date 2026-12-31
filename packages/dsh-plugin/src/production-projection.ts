@@ -4,7 +4,7 @@
  * the browser happens to have loaded. It also records how each turn that was asked to prepare a job
  * ended: only then are the job's parameters in Chat for the creator to confirm.
  */
-import type { SessionEvent } from "@deepseek-ai/dsh-session";
+import type { SessionEvent, SessionHeader } from "@deepseek-ai/dsh-session";
 import type {} from "@deepseek-ai/dsh-session-projection";
 import type {} from "@deepseek-ai/dsh-tool-registry-ptc/types";
 import * as z from "zod";
@@ -23,6 +23,8 @@ interface ProductionProjectionState {
   readonly intents: readonly ProductionIntentEntry[];
   /** Jobs the creator asked the open turn to prepare, by the 任务 ID label in the message. */
   readonly preparing: readonly string[];
+  /** How many events, from the first, this Session's log copied from the one it was forked from. */
+  readonly inheritedEvents: number;
 }
 
 /** The validated intent without its undefined fields: projection state must be plain JSON. */
@@ -55,7 +57,8 @@ function settle(state: ProductionProjectionState, seq: number, args: unknown): P
   const previous = state.intents.find((entry) => slotOf(entry.intent) === slot);
   // Re-registering a job may omit its prompt and output count, which then stay as recorded.
   const merged = intent.action === "track_job" ? { ...previous?.intent, ...intent } : intent;
-  return { ...state, intents: [...state.intents.filter((entry) => entry !== previous), { seq, intent: merged }] };
+  const inherited = intent.action === "track_job" && (seq < state.inheritedEvents || previous?.inherited === true);
+  return { ...state, intents: [...state.intents.filter((entry) => entry !== previous), { seq, intent: merged, ...inherited ? { inherited } : {} }] };
 }
 
 function apply(state: ProductionProjectionState, event: SessionEvent): ProductionProjectionState {
@@ -104,22 +107,24 @@ const preparationSchema: z.ZodType<PreparationEnded> = z.object({
   jobId: z.string(),
   outcome: z.enum(["shown", "stopped", "failed"])
 });
-const intentsSchema: z.ZodType<readonly ProductionIntentEntry[]> = z.array(z.object({
+const intentsSchema = z.array(z.object({
   seq: z.number(),
-  intent: z.union([preparationSchema, z.custom<ValidatedProductionIntent>((value) => intentOf(value) !== undefined)])
-}));
+  intent: z.union([preparationSchema, z.custom<ValidatedProductionIntent>((value) => intentOf(value) !== undefined)]),
+  inherited: z.literal(true).optional()
+})) as z.ZodType<readonly ProductionIntentEntry[]>;
 
 const stateSchema: z.ZodType<ProductionProjectionState> = z.object({
   pending: z.record(z.string(), z.string()),
   intents: intentsSchema,
-  preparing: z.array(z.string())
+  preparing: z.array(z.string()),
+  inheritedEvents: z.number()
 });
 
 export const productionProjection = {
   key: "ohStoryProduction" as const,
   stateVersion: 2,
   stateSchema,
-  init: (): ProductionProjectionState => ({ pending: {}, intents: [], preparing: [] }),
+  init: (_header: SessionHeader, inheritedEventCount: number): ProductionProjectionState => ({ pending: {}, intents: [], preparing: [], inheritedEvents: inheritedEventCount }),
   apply,
   wire: {
     // Kept out of Session list rows (the map entry carries the matching type mark).

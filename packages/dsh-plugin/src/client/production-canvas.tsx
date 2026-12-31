@@ -1,6 +1,7 @@
 import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { DramaDocumentTarget, DramaEpisodeProduction } from "./drama-production.js";
 import type { ServiceNoteFor } from "./drama-service-note.js";
+import type { OrderAnswers } from "./order-question.js";
 import { jobUnfinished, PRODUCTION_STATUS_LABELS, type CanvasPoint, type ProductionJob, type ProductionMediaVersion } from "./production-runtime.js";
 import { initialReadableViewport, type CanvasViewport } from "./canvas-viewport.js";
 import { productionCanvasEdges, productionCanvasNodes, type ProductionCanvasNode } from "./production-canvas-model.js";
@@ -80,7 +81,7 @@ export interface ProductionCanvasProps {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   readonly initialFilter?: CanvasNodeFilter | undefined;
   readonly onSelectionsChange?: ((value: Record<string, string>) => void) | undefined;
-  readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string, proceed?: boolean) => void | Promise<void>) | undefined;
+  readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string, answers?: OrderAnswers) => void | Promise<void>) | undefined;
   readonly serviceNote?: ServiceNoteFor | undefined;
   readonly onWriteImagePrompts?: ((node: ProductionCanvasNode) => void | Promise<void>) | undefined;
   readonly onOpenMedia?: ((path: string) => void) | undefined;
@@ -210,9 +211,9 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
           ))}
           selections={selections}
           onSelectionsChange={props.onSelectionsChange}
-          onPrepare={props.onPrepare === undefined ? undefined : (targetId, kind, prompt, proceed) => {
+          onPrepare={props.onPrepare === undefined ? undefined : (targetId, kind, prompt, answers) => {
             props.onSelect(node.id);
-            return props.onPrepare?.(targetId, kind, prompt, proceed);
+            return props.onPrepare?.(targetId, kind, prompt, answers);
           }}
           serviceNote={props.serviceNote}
           onWriteImagePrompts={props.onWriteImagePrompts === undefined ? undefined : (target) => {
@@ -315,8 +316,8 @@ function CanvasNodeCard(props: {
       {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!); }}>{hasVideoVersion ? "重新生成视频" : "生成视频"}</button>}
       {selectedVersion?.path !== undefined && props.onOpenMedia !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); props.onOpenMedia?.(selectedVersion.path!); }}>打开文件</button>}
     </footer>
-    {props.node.prompt !== undefined && props.serviceNote?.(`image:${props.node.id}`, () => { void props.onPrepare?.(props.node.id, "image", props.node.prompt!, true); })}
-    {props.node.videoPrompt !== undefined && props.serviceNote?.(`video:${videoTargetId}`, () => { void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!, true); })}
+    {props.node.prompt !== undefined && props.serviceNote?.(`image:${props.node.id}`, (answers) => { void props.onPrepare?.(props.node.id, "image", props.node.prompt!, answers); })}
+    {props.node.videoPrompt !== undefined && props.serviceNote?.(`video:${videoTargetId}`, (answers) => { void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!, answers); })}
   </article>;
 }
 

@@ -13,7 +13,8 @@ import {
   CONVERSATION_SCROLL,
   findSessionSlot,
   isMainConversation,
-  moduleStylesheet
+  moduleStylesheet,
+  widthHandlesOf
 } from "../src/client/dsh-dom-contract.js";
 import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
 import { DramaProductionView, SequenceBoard } from "../src/client/drama-production-view.js";
@@ -58,6 +59,17 @@ function conversation(sessionId: string, runtime: ClientRuntime): HTMLElement {
   });
   return content;
 }
+
+describe("DSH's column width strips", () => {
+  it("finds those of the scrollport's own Conversation, which mount outside the scrollport", () => {
+    const body = `<div data-conversation-content><div><div data-conversation-scroll></div></div><div><i data-width-handle="left"></i><i data-width-handle="right"></i></div></div>`;
+    document.body.innerHTML = body + body;
+    const [first, second] = document.querySelectorAll(CONVERSATION_SCROLL);
+    expect(widthHandlesOf(first!).map((handle) => handle.getAttribute("data-width-handle"))).toEqual(["left", "right"]);
+    expect(widthHandlesOf(second!)).not.toContain(widthHandlesOf(first!)[0]);
+    expect(widthHandlesOf(document.createElement("div"))).toEqual([]);
+  });
+});
 
 describe("apply-scoped client runtime", () => {
   it("suppresses the welcome guide only in the Session that asked for it", () => {

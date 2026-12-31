@@ -23,3 +23,7 @@
 .oh-story-production-actions > .oh-drama-service-note { order: -1; margin: 0; padding-block: 0; }
 .oh-story-canvas-node > .oh-drama-service-note { margin: 0 8px 8px; padding: 6px; }
 .oh-story-production .oh-story-canvas-node > .oh-drama-service-note > button { padding-inline: 6px; }
+
+/* The question before an order that may be charged twice. Focus scrolls it into view, below the sticky production bar. */
+.oh-story-production > .oh-notice { margin: 8px 12px 0; }
+.oh-story-production > .oh-notice > button { scroll-margin-top: 64px; }

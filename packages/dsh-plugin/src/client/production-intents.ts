@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from "react";
 import type { ProductionIntentEntry } from "../production-intent.js";
-import { createPendingJob, endPreparation } from "./production-runtime.js";
+import { endPreparation, trackJob } from "./production-runtime.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
@@ -22,7 +22,7 @@ export function useProductionIntents({ productionIntents, workspace, workbenchMo
     const pending = productionIntents.filter(({ seq }) => seq > productionIntentSeq);
     const latest = pending.at(-1);
     if (latest === undefined) return;
-    for (const { intent } of pending) {
+    for (const { intent, inherited } of pending) {
       if (intent.action === "open_section" || intent.action === "focus_target") {
         const documentPath = ["分镜.md", "图片提示词.md", "视觉设定.md", "剧本.md", "视频提示词.md"]
           .map((name) => `${intent.episode}/${name}`)
@@ -51,39 +51,7 @@ export function useProductionIntents({ productionIntents, workspace, workbenchMo
           Object.entries(current).map(([episode, jobs]) => [episode, endPreparation(jobs, intent)])
         ));
       } else {
-        const { jobId, targetId, jobKind } = intent;
-        actions.setProductionJobs((current) => {
-          const jobs = current[intent.episode] ?? [];
-          if (jobs.some((job) => job.id === jobId)) {
-            return {
-              ...current,
-              [intent.episode]: jobs.map((job) => job.id === jobId ? {
-                ...job,
-                targetId,
-                kind: jobKind,
-                status: "running",
-                progress: Math.max(10, job.progress),
-                prompt: intent.prompt ?? job.prompt,
-                expectedOutputs: intent.expectedOutputs ?? job.expectedOutputs,
-                error: undefined
-              } : job)
-            };
-          }
-          return {
-            ...current,
-            [intent.episode]: [...jobs, {
-              ...createPendingJob({
-                id: jobId,
-                targetId,
-                kind: jobKind,
-                prompt: intent.prompt ?? "",
-                expectedOutputs: intent.expectedOutputs
-              }),
-              status: "running",
-              progress: 10
-            }]
-          };
-        });
+        actions.setProductionJobs((current) => ({ ...current, [intent.episode]: trackJob(current[intent.episode] ?? [], intent, inherited) }));
       }
     }
     actions.setProductionIntentSeq(latest.seq);

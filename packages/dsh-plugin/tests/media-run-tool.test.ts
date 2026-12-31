@@ -1,12 +1,11 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { JobHandle, JobRegistry, JobSpec } from "@deepseek-ai/dsh-jobs";
 import type { SessionId } from "@deepseek-ai/dsh-session";
 import type { SubprocessHandle, SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import type { ToolDefinition, ToolExecution } from "@deepseek-ai/dsh-tools";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "../src/drama-adapters.js";
 import { DRAMA_PYTHON, hostPython, subprocessCommandOutput } from "../src/host-python.js";
 import {
@@ -19,7 +18,7 @@ import {
   type MediaRunResult,
   type MediaRunScript
 } from "../src/media-run-tool.js";
-import { reportLostMediaRuns, startMediaJob } from "../src/media-run-jobs.js";
+import { startMediaJob } from "../src/media-run-jobs.js";
 import { mediaCredentials } from "./support/media-credentials.js";
 import { dshLikeSubprocess } from "./support/dsh-like-subprocess.js";
 
@@ -132,24 +131,6 @@ describe("oh_story_media_run", () => {
     expect(stdout!.read(11)).toEqual({ text: "key [FISH_API_KEY redacted] end\n", nextOffset: 45, lossy: false });
     // The rest of a cut line may be the end of a key.
     expect(stdout!.read(45)).toEqual({ text: "whole [FISH_API_KEY redacted]\n", nextOffset: 99, lossy: true });
-  });
-
-  it("looks for unreported jobs among this Session's own, counting a job read or killed inside a program as reported", async () => {
-    const registered = (jobId: string, owner: string) => ({ type: "job/registered", data: { jobId, owner, kind: "oh-story-media", label: jobId } });
-    const settled = (jobId: string, cause = "producer") => ({ type: "job/settled", data: { jobId, cause, status: "completed", detail: "exit code: 0" } });
-    const events = [
-      registered("copied", "original"), registered("read", "s"), registered("unread", "s"), registered("killed", "s"),
-      settled("read"), settled("unread"), settled("killed", "kill"),
-      { type: "tool/ptc-dispatch", data: { name: "job_output", arguments: { job_id: "read" }, isError: false, content: [] } },
-      { type: "tool/ptc-dispatch", data: { name: "job_kill", arguments: { job_id: "killed" }, isError: false, content: [] } }
-    ];
-    const inject = vi.fn();
-    await reportLostMediaRuns({
-      ctx: { get: () => undefined }, inbox: { nextTurn: [], nextStep: [] }, inject,
-      session: { id: "s", header: {}, readEvents: () => Promise.resolve(events) }
-    } as unknown as Agent);
-    expect(inject).toHaveBeenCalledOnce();
-    expect(inject.mock.calls[0]![0].source.jobIds).toEqual(["unread"]);
   });
 
   it("gives the browser the job id and outcome apart from the model's text", () => {

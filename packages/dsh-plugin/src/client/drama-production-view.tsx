@@ -18,7 +18,7 @@ import {
   type EpisodeAssetEntry
 } from "./drama-production.js";
 import type { MediaSettingState } from "../media-credentials.js";
-import { isLiveRun, type MediaRun } from "./background-work.js";
+import type { MediaRun } from "./background-work.js";
 import { ConfirmButton } from "./confirm-button.js";
 import { generationServiceMissing, ServiceNote, type GenerationModality, type ServiceNoteFor } from "./drama-service-note.js";
 import { DRAMA_MEDIA_SERVICES, readyServices } from "./media-service-catalog.js";
@@ -30,7 +30,8 @@ import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 export { targetDisplayName };
 import type { CanvasViewport } from "./canvas-viewport.js";
 import { isAudioMediaVersion, ProductionCanvas, type DramaMediaVersion } from "./production-canvas.js";
-import { liveJobFor, mediaRunning, runForJob } from "./production-media-runs.js";
+import { agreedToRepeat, OrderQuestion, type OrderAnswers } from "./order-question.js";
+import { checkOrder, generatingRun, namesJob, orderQuestion, type UnseenJob } from "./production-media-runs.js";
 import { nativeBatchPrompt, nativeCompositionPrompt, nativeMusicProductionPrompt, nativeProductionPrompt, nativeVisualImagePromptRequest } from "./production-prompts.js";
 import { activeProductionJobId, compositionInFlight, createPendingJob, jobUnfinished, mediaBelongsToEpisode, PRODUCTION_STATUS_LABELS, queuedItemForJob, reconcileProductionJobs, reconcileSequence, referencesForTarget, reorderSequence, sequenceIssues, sequenceSourceEligible, selectedVersionForTarget, type CanvasPoint, type ProductionJob, type ProductionMediaVersion, type ProductionQueueEntry, type ProductionSequenceItem } from "./production-runtime.js";
 
@@ -111,6 +112,17 @@ const JOB_KIND_LABEL = { image: "图片", video: "视频", composition: "成片"
 /** Where `short-drama-edit` renders the assembled cut, relative to the episode directory. */
 const ASSEMBLED_CUT_PATH = "制作成果/成片/成片.mp4";
 const NO_MEDIA_RUNS: readonly MediaRun[] = [];
+/** An order that waits for the creator to agree to repeat earlier jobs; without a target it is the whole batch. */
+interface AskedOrder {
+  readonly episode: string;
+  /** Names the shot, or counts those of a batch. */
+  readonly subject: string;
+  readonly unseen: readonly UnseenJob[];
+  readonly kind: "image" | "video";
+  readonly target?: { readonly id: string; readonly prompt: string };
+  /** What the creator has already answered about it. */
+  readonly answers: OrderAnswers;
+}
 const INTERACTIVE_CARD_DESCENDANTS = "button, a, input, select, textarea, summary, video, audio";
 
 function isVisualMediaVersion(version: DramaMediaVersion): version is ProductionMediaVersion {
@@ -814,8 +826,9 @@ export function batchProductionCandidates(
 
 export function DramaProductionView(props: Props) {
   const [notice, setNotice] = useState<string>();
+  const [asked, setAsked] = useState<AskedOrder>();
   const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [missingService, setMissingService] = useState<{ readonly key: string; readonly modality: GenerationModality }>();
+  const [missingService, setMissingService] = useState<{ readonly key: string; readonly modality: GenerationModality; readonly answers: OrderAnswers }>();
   const [detailsRequest, setDetailsRequest] = useState(0);
   const mediaRuns = props.mediaRuns ?? NO_MEDIA_RUNS;
   const productionRef = useRef<HTMLDivElement>(null);
@@ -846,12 +859,16 @@ export function DramaProductionView(props: Props) {
       });
     }
   };
-  /** Runs a generation request, unless no service can carry it out and the creator has not chosen to go on. */
-  const submitGeneration = async (key: string, modality: GenerationModality, proceed: boolean, run: () => Promise<void>): Promise<void> => {
+  /** A new order replaces the one that waits for an answer. */
+  const withdrawQuestions = (): void => {
+    setAsked(undefined);
     setMissingService(undefined);
+  };
+  /** Runs a generation request, unless no service can carry it out and the creator has not chosen to go on. */
+  const submitGeneration = async (key: string, modality: GenerationModality, answers: OrderAnswers, run: () => Promise<void>): Promise<void> => {
     await trackSubmitting(key, async () => {
-      if (!proceed && await generationServiceMissing(props.sessionId, modality)) {
-        setMissingService({ key, modality });
+      if (answers.withoutService !== true && await generationServiceMissing(props.sessionId, modality)) {
+        setMissingService({ key, modality, answers });
         return;
       }
       // Leaving the episode while the check runs withdraws the request.
@@ -861,7 +878,7 @@ export function DramaProductionView(props: Props) {
   const serviceNote: ServiceNoteFor = (key, proceed) => missingService?.key === key && <ServiceNote
     modality={missingService.modality}
     onConnect={() => { setMissingService(undefined); setDetailsRequest((count) => count + 1); }}
-    onProceed={proceed}
+    onProceed={() => { proceed({ ...missingService.answers, withoutService: true }); }}
   />;
   const commitJobs = useCallback((next: ProductionJob[]) => {
     jobsRef.current = next;
@@ -888,32 +905,44 @@ export function DramaProductionView(props: Props) {
     if (JSON.stringify(next) !== JSON.stringify(props.jobs)) commitJobs(next);
   }, [commitJobs, mediaRuns, props.jobs, props.queue, props.sessionRunning, visualVersions]);
 
-  /** A second order for something a live run is already generating would be charged again. Asked right before sending, as a run may start while the services are read. */
-  const alreadyGenerating = (targetId: string, kind: "image" | "video"): boolean => {
-    if (liveJobFor(targetId, kind, jobsRef.current, mediaRunsRef.current) === undefined) return false;
-    setNotice(`「${targetDisplayName(props.production, targetId)}」正在生成，请等它完成；要重新生成，先到「生成任务」里停止它。`);
-    return true;
+  /** Asked again right before sending, as a run may start or be lost sight of while the services are read. */
+  const check = (targetId: string, kind: "image" | "video") => checkOrder(props.production, targetId, kind, jobsRef.current, mediaRunsRef.current, visualVersions);
+  const ask = (order: Omit<AskedOrder, "episode">): void => {
+    setNotice(undefined);
+    setAsked({ ...order, episode: props.production.episodeDirectory });
   };
 
-  const dispatchJob = async (job: ProductionJob, references: readonly ProductionMediaVersion[] = []) => {
+  const dispatchJob = async (job: ProductionJob, references: readonly ProductionMediaVersion[], unseen: readonly UnseenJob[]) => {
     commitJobs([...jobsRef.current, { ...job, status: "preparing" }]);
     if (props.section !== "canvas") props.onSectionChange("tasks");
     try {
-      await props.onDispatchPrompt(nativeProductionPrompt(props.production, job, references));
+      await props.onDispatchPrompt(nativeProductionPrompt(props.production, job, references, unseen));
       setNotice(`正在准备「${targetDisplayName(props.production, job.targetId)}」的参数。在对话里看过参数和费用，确认后才会开始生成。`);
     } catch (error) {
       commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: error instanceof Error ? error.message : String(error) } : item));
     }
   };
 
-  const createJob = async (targetId: string, kind: "image" | "video", prompt: string, proceed = false) => {
-    if (prompt.trim() === "") { setNotice(`「${targetDisplayName(props.production, targetId)}」还没有提示词。`); return; }
-    await submitGeneration(`${kind}:${targetId}`, kind, proceed, async () => {
-      if (alreadyGenerating(targetId, kind)) return;
-      const job = createPendingJob({ id: crypto.randomUUID(), targetId, kind, prompt });
+  const createJob = async (targetId: string, kind: "image" | "video", prompt: string, answers: OrderAnswers = {}) => {
+    withdrawQuestions();
+    const name = `「${targetDisplayName(props.production, targetId)}」`;
+    if (prompt.trim() === "") { setNotice(`${name}还没有提示词。`); return; }
+    /** The earlier jobs the creator agreed to repeat, or undefined when the order must not go out now. */
+    const review = (): readonly UnseenJob[] | undefined => {
+      const { refusal, unseen } = check(targetId, kind);
+      if (refusal !== undefined) setNotice(refusal);
+      else if (agreedToRepeat(unseen, answers)) return unseen;
+      else ask({ subject: name, unseen, kind, answers, target: { id: targetId, prompt } });
+      return undefined;
+    };
+    if (review() === undefined) return;
+    await submitGeneration(`${kind}:${targetId}`, kind, answers, async () => {
+      const unseen = review();
+      if (unseen === undefined) return;
+      const job = createPendingJob({ id: crypto.randomUUID(), targetId, orderedIds: [targetId], kind, prompt });
       const chosen = new Set([...Object.values(props.selections), ...Object.values(props.manualReferences).flat()]);
       const references = kind === "video" ? referencesForTarget(targetId, props.production, visualVersions, props.selections, visualLibraryVersions, props.manualReferences) : [];
-      await dispatchJob(job, references.filter((item) => chosen.has(item.id)));
+      await dispatchJob(job, references.filter((item) => chosen.has(item.id)), unseen);
     });
   };
 
@@ -928,8 +957,9 @@ export function DramaProductionView(props: Props) {
     });
   };
 
-  const prepareMusic = async (music: DramaMusicPrompt, proceed = false) => {
-    await submitGeneration(`music:${music.id}`, "music", proceed, async () => {
+  const prepareMusic = async (music: DramaMusicPrompt, answers: OrderAnswers = {}) => {
+    withdrawQuestions();
+    await submitGeneration(`music:${music.id}`, "music", answers, async () => {
       try {
         await props.onDispatchPrompt(nativeMusicProductionPrompt(props.production, music));
         setNotice(`正在准备配乐「${music.title}」的参数。在对话里看过参数和费用，确认后才会开始生成。`);
@@ -939,15 +969,30 @@ export function DramaProductionView(props: Props) {
     });
   };
 
-  const createBatch = async (kind: "image" | "video", proceed = false) => {
-    const candidates = batchProductionCandidates(props.production, kind);
-    if (candidates.length === 0) { setNotice(kind === "image" ? "还没有关键帧提示词。" : "还没有视频提示词。"); return; }
-    const batchId = kind === "image" ? "BATCH-KEYFRAMES" : "BATCH-VIDEOS";
-    await submitGeneration(`batch:${kind}`, kind, proceed, async () => {
-      if (alreadyGenerating(batchId, kind)) return;
-      const job = createPendingJob({ id: crypto.randomUUID(), targetId: batchId, kind, prompt: candidates.map((item) => `${item.id}\n${item.prompt}`).join("\n\n"), expectedOutputs: candidates.length });
+  const createBatch = async (kind: "image" | "video", answers: OrderAnswers = {}) => {
+    withdrawQuestions();
+    const all = batchProductionCandidates(props.production, kind);
+    if (all.length === 0) { setNotice(kind === "image" ? "还没有关键帧提示词。" : "还没有视频提示词。"); return; }
+    /** What is left of the batch without the shots being generated now, or undefined when it must not go out now. */
+    const review = () => {
+      const checks = all.map((item) => ({ item, ...check(item.id, kind) }));
+      const open = checks.filter(({ refusal }) => refusal === undefined);
+      const unseen = open.flatMap((item) => item.unseen);
+      if (open.length === 0) setNotice(`这一批都没有重新提交。${checks[0]?.refusal ?? ""}`);
+      else if (agreedToRepeat(unseen, answers)) return { candidates: open.map(({ item }) => item), unseen };
+      else ask({ subject: `这一批里有 ${String(open.filter((item) => item.unseen.length > 0).length)} 个镜头`, unseen, kind, answers });
+      return undefined;
+    };
+    if (review() === undefined) return;
+    await submitGeneration(`batch:${kind}`, kind, answers, async () => {
+      const reviewed = review();
+      if (reviewed === undefined) return;
+      const { candidates, unseen } = reviewed;
+      const skipped = all.length === candidates.length ? "" : `已跳过 ${String(all.length - candidates.length)} 个可能还在生成的镜头，避免重复扣费。`;
+      const batchId = kind === "image" ? "BATCH-KEYFRAMES" : "BATCH-VIDEOS";
+      const job = createPendingJob({ id: crypto.randomUUID(), targetId: batchId, orderedIds: candidates.map((item) => item.id), kind, prompt: candidates.map((item) => `${item.id}\n${item.prompt}`).join("\n\n"), expectedOutputs: candidates.length });
       commitJobs([...jobsRef.current, { ...job, status: "preparing" }]); props.onSectionChange("tasks");
-      try { await props.onDispatchPrompt(nativeBatchPrompt(props.production, job, candidates)); setNotice(`正在准备这一批的参数，共 ${String(candidates.length)} 个。在对话里看过参数和费用，确认后才会开始生成。`); }
+      try { await props.onDispatchPrompt(nativeBatchPrompt(props.production, job, candidates, unseen)); setNotice(`${skipped}正在准备这一批的参数，共 ${String(candidates.length)} 个。在对话里看过参数和费用，确认后才会开始生成。`); }
       catch (error) { commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: error instanceof Error ? error.message : String(error) } : item)); }
     });
   };
@@ -1029,6 +1074,14 @@ export function DramaProductionView(props: Props) {
       </div>
     </div>
     {notice !== undefined && <div className="oh-story-production-notice" role="status"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => { setNotice(undefined); }}><CloseIcon /></button></div>}
+    {asked?.episode === props.production.episodeDirectory && <OrderQuestion
+      text={orderQuestion(asked.subject, asked.unseen)}
+      onConfirm={() => {
+        const answers = { ...asked.answers, repeating: asked.unseen.map(({ id }) => id) };
+        void (asked.target === undefined ? createBatch(asked.kind, answers) : createJob(asked.target.id, asked.kind, asked.target.prompt, answers));
+      }}
+      onCancel={() => { setAsked(undefined); }}
+    />}
     {props.updatingPaths?.map((path) => <div key={path} className="oh-story-production-notice" role="status">
       正在更新《{path.split("/").at(-1)}》，请等更新完成后再跳转到这份文稿。
     </div>)}
@@ -1361,15 +1414,15 @@ function stageState(ready: number, total: number): DramaStageState {
 function ShotBoard(props: Props & {
   readonly submittingIds: ReadonlySet<string>;
   readonly serviceNote: ServiceNoteFor;
-  readonly onCreateJob: (targetId: string, kind: "image" | "video", prompt: string, proceed?: boolean) => Promise<void>;
-  readonly onBatch: (kind: "image" | "video", proceed?: boolean) => Promise<void>;
+  readonly onCreateJob: (targetId: string, kind: "image" | "video", prompt: string, answers?: OrderAnswers) => Promise<void>;
+  readonly onBatch: (kind: "image" | "video", answers?: OrderAnswers) => Promise<void>;
 }) {
   const selectedRef = useScrollIntoView(props.selectedId);
   const episodeLabel = props.production.episodeDirectory.split("/").at(-1) ?? props.production.episodeDirectory;
   const imageBatchCount = batchProductionCandidates(props.production, "image").length;
   const videoBatchCount = batchProductionCandidates(props.production, "video").length;
   if (props.production.shots.length === 0) return <section className="oh-story-shot-board"><MissingDocument updatingPaths={props.updatingPaths} document={`${props.production.episodeDirectory}/分镜.md`} documentPaths={props.production.documentPaths} what="镜头" onNavigate={props.onNavigate} onDiscuss={props.onContinueInChat === undefined ? undefined : () => { props.onContinueInChat?.(undefined, `本集（${episodeLabel}）还没有分镜镜头，请先根据剧本帮我整理本集分镜清单。`); }} /></section>;
-  return <section className="oh-story-shot-board"><div className="oh-story-production-actions"><button type="button" disabled={imageBatchCount === 0 || props.submittingIds.has("batch:image")} title={imageBatchCount === 0 ? "还没有关键帧提示词" : `共 ${String(imageBatchCount)} 个镜头可批量生成关键帧`} onClick={() => { void props.onBatch("image"); }}>{props.submittingIds.has("batch:image") ? "正在提交…" : "批量生成关键帧"}</button><button type="button" disabled={videoBatchCount === 0 || props.submittingIds.has("batch:video")} title={videoBatchCount === 0 ? "还没有视频提示词" : `共 ${String(videoBatchCount)} 组镜头可批量生成视频`} onClick={() => { void props.onBatch("video"); }}>{props.submittingIds.has("batch:video") ? "正在提交…" : "批量生成视频"}</button>{props.serviceNote("batch:image", () => { void props.onBatch("image", true); })}{props.serviceNote("batch:video", () => { void props.onBatch("video", true); })}</div><div className="oh-story-shot-grid">{props.production.shots.map((shot, index) => {
+  return <section className="oh-story-shot-board"><div className="oh-story-production-actions"><button type="button" disabled={imageBatchCount === 0 || props.submittingIds.has("batch:image")} title={imageBatchCount === 0 ? "还没有关键帧提示词" : `共 ${String(imageBatchCount)} 个镜头可批量生成关键帧`} onClick={() => { void props.onBatch("image"); }}>{props.submittingIds.has("batch:image") ? "正在提交…" : "批量生成关键帧"}</button><button type="button" disabled={videoBatchCount === 0 || props.submittingIds.has("batch:video")} title={videoBatchCount === 0 ? "还没有视频提示词" : `共 ${String(videoBatchCount)} 组镜头可批量生成视频`} onClick={() => { void props.onBatch("video"); }}>{props.submittingIds.has("batch:video") ? "正在提交…" : "批量生成视频"}</button>{props.serviceNote("batch:image", (answers) => { void props.onBatch("image", answers); })}{props.serviceNote("batch:video", (answers) => { void props.onBatch("video", answers); })}</div><div className="oh-story-shot-grid">{props.production.shots.map((shot, index) => {
     const versions = versionsForShot(shot, props.versions);
     const selectedImage = selectShotVersion(shot, props.versions, props.selections, "image");
     const selectedVideo = selectShotVersion(shot, props.versions, props.selections, "video");
@@ -1402,7 +1455,7 @@ function ShotBoard(props: Props & {
     >
       {selected === undefined ? <div className="oh-story-shot-placeholder"><strong>镜 {String(index + 1).padStart(2, "0")}</strong><span>还没有画面</span></div> : <MediaPreview version={selected} />}<header><h3>{shot.title}</h3><span>{shot.durationSeconds === undefined ? "时长待定" : `${String(shot.durationSeconds)} 秒`}</span></header>{shot.shotSpec !== undefined && <p>{shot.shotSpec}</p>}<dl><dt>起</dt><dd>{shot.start ?? "未填写"}</dd><dt>终</dt><dd>{shot.end ?? "未填写"}</dd></dl>
       {versions.length > 0 && <div className="oh-story-shot-status">{selectedImage !== undefined && <span><CheckIcon size={12} />关键帧</span>}{selectedVideo !== undefined && <span><CheckIcon size={12} />视频</span>}</div>}<div className="oh-story-reference-links">{shot.sceneIds.length > 0 ? shot.sceneIds.map((sceneId) => <ReferenceButton updatingPaths={props.updatingPaths} key={sceneId} id={sceneId} production={props.production} documents={props.documents} onNavigate={props.onNavigate} />) : shot.source !== undefined && <ReferenceButton updatingPaths={props.updatingPaths} id={shot.source} production={props.production} documents={props.documents} onNavigate={props.onNavigate} />}{shot.references.map((id) => <ReferenceButton updatingPaths={props.updatingPaths} id={id} production={props.production} onNavigate={props.onNavigate} key={id} />)}{shot.group !== undefined && <ReferenceButton updatingPaths={props.updatingPaths} id={shot.group.id} production={props.production} onNavigate={props.onNavigate} />}</div>
-      <div className="oh-story-card-actions">{shot.keyframePrompt !== undefined && <button type="button" data-quiet={selectedImage !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`image:${shot.id}`)} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(shot.id, "image", shot.keyframePrompt ?? ""); }}>{props.submittingIds.has(`image:${shot.id}`) ? "正在提交…" : selectedImage !== undefined ? "重新生成关键帧" : "生成关键帧"}</button>}{videoPrompt !== undefined && <button type="button" data-quiet={selectedVideo !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`video:${videoTargetId}`)} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(videoTargetId, "video", videoPrompt); }}>{props.submittingIds.has(`video:${videoTargetId}`) ? "正在提交…" : selectedVideo !== undefined ? "重新生成视频" : "生成视频"}</button>}</div>{props.serviceNote(`image:${shot.id}`, () => { void props.onCreateJob(shot.id, "image", shot.keyframePrompt ?? "", true); })}{videoPrompt !== undefined && props.serviceNote(`video:${videoTargetId}`, () => { void props.onCreateJob(videoTargetId, "video", videoPrompt, true); })}{versions.length > 1 && <VersionStrip targetId={shot.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}<details className="oh-story-card-details" onClick={(event) => { event.stopPropagation(); }}><summary>提示词与原文</summary><PromptText label="关键帧" text={shot.keyframePrompt} /><PromptText label="视频" text={videoPrompt} /><button type="button" disabled={props.updatingPaths?.includes(shot.path)} onClick={() => { props.onNavigate({ path: shot.path, offset: shot.offset, id: shot.id }); }}>查看原文</button><small>{shot.id}</small></details>
+      <div className="oh-story-card-actions">{shot.keyframePrompt !== undefined && <button type="button" data-quiet={selectedImage !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`image:${shot.id}`)} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(shot.id, "image", shot.keyframePrompt ?? ""); }}>{props.submittingIds.has(`image:${shot.id}`) ? "正在提交…" : selectedImage !== undefined ? "重新生成关键帧" : "生成关键帧"}</button>}{videoPrompt !== undefined && <button type="button" data-quiet={selectedVideo !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`video:${videoTargetId}`)} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(videoTargetId, "video", videoPrompt); }}>{props.submittingIds.has(`video:${videoTargetId}`) ? "正在提交…" : selectedVideo !== undefined ? "重新生成视频" : "生成视频"}</button>}</div>{props.serviceNote(`image:${shot.id}`, (answers) => { void props.onCreateJob(shot.id, "image", shot.keyframePrompt ?? "", answers); })}{videoPrompt !== undefined && props.serviceNote(`video:${videoTargetId}`, (answers) => { void props.onCreateJob(videoTargetId, "video", videoPrompt, answers); })}{versions.length > 1 && <VersionStrip targetId={shot.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}<details className="oh-story-card-details" onClick={(event) => { event.stopPropagation(); }}><summary>提示词与原文</summary><PromptText label="关键帧" text={shot.keyframePrompt} /><PromptText label="视频" text={videoPrompt} /><button type="button" disabled={props.updatingPaths?.includes(shot.path)} onClick={() => { props.onNavigate({ path: shot.path, offset: shot.offset, id: shot.id }); }}>查看原文</button><small>{shot.id}</small></details>
     </article>;
   })}</div></section>;
 }
@@ -1410,9 +1463,9 @@ function ShotBoard(props: Props & {
 function AssetBoard(props: Props & {
   readonly submittingIds: ReadonlySet<string>;
   readonly serviceNote: ServiceNoteFor;
-  readonly onCreateJob: (targetId: string, kind: "image" | "video", prompt: string, proceed?: boolean) => Promise<void>;
+  readonly onCreateJob: (targetId: string, kind: "image" | "video", prompt: string, answers?: OrderAnswers) => Promise<void>;
   readonly onWriteImagePrompts: (visual: { readonly id: string; readonly title: string; readonly path?: string | undefined }) => Promise<void>;
-  readonly onPrepareMusic: (music: DramaMusicPrompt, proceed?: boolean) => Promise<void>;
+  readonly onPrepareMusic: (music: DramaMusicPrompt, answers?: OrderAnswers) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | "image" | "video" | "audio">("all");
@@ -1468,7 +1521,7 @@ function AssetBoard(props: Props & {
         <div className="oh-story-card-actions">{unresolvedVisual
           ? <button type="button" disabled={props.submittingIds.has(`prompt:${asset.id}`)} onClick={() => { void props.onWriteImagePrompts(asset); }}>{props.submittingIds.has(`prompt:${asset.id}`) ? "正在提交…" : "去写图片提示词"}</button>
           : prompt !== undefined && <button type="button" data-quiet={selected !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`image:${asset.id}`)} onClick={() => { void props.onCreateJob(asset.id, "image", prompt); }}>{props.submittingIds.has(`image:${asset.id}`) ? "正在提交…" : selected !== undefined ? "重新生成" : "生成素材"}</button>}</div>
-        {prompt !== undefined && props.serviceNote(`image:${asset.id}`, () => { void props.onCreateJob(asset.id, "image", prompt, true); })}
+        {prompt !== undefined && props.serviceNote(`image:${asset.id}`, (answers) => { void props.onCreateJob(asset.id, "image", prompt, answers); })}
         {versions.length > 1 && <VersionStrip targetId={asset.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}
         <details className="oh-story-card-details"><summary>提示词与原文</summary><PromptText label="图片" text={prompt} /><button type="button" disabled={props.updatingPaths?.includes(asset.path)} onClick={() => { props.onNavigate({ path: asset.path, offset: asset.offset, id: asset.id }); }}>查看原文</button><small>{asset.id}</small></details>
       </article>;
@@ -1499,7 +1552,7 @@ function AssetBoard(props: Props & {
         <div className="oh-story-asset-head"><h3>{music.title}</h3>{selected !== undefined && <span className="oh-story-status-chip" data-status="ready"><i aria-hidden />已生成</span>}</div>
         <p className="oh-story-asset-description">{music.purpose ?? music.mood ?? music.range ?? "成片配乐素材"}</p>
         <div className="oh-story-card-actions">{music.prompt !== undefined && <button type="button" data-quiet={selected !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`music:${music.id}`)} onClick={() => { void props.onPrepareMusic(music); }}>{props.submittingIds.has(`music:${music.id}`) ? "正在提交…" : selected !== undefined ? "重新生成" : "生成素材"}</button>}</div>
-        {props.serviceNote(`music:${music.id}`, () => { void props.onPrepareMusic(music, true); })}
+        {props.serviceNote(`music:${music.id}`, (answers) => { void props.onPrepareMusic(music, answers); })}
         {versions.length > 1 && <VersionStrip targetId={music.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}
         <details className="oh-story-card-details"><summary>提示词与原文</summary><PromptText label="配乐" text={music.prompt} />{music.range !== undefined && <PromptText label="区间" text={music.range} />}<button type="button" disabled={props.updatingPaths?.includes(music.path)} onClick={() => { props.onNavigate({ path: music.path, offset: music.offset, id: music.id }); }}>查看原文</button><small>{music.id}</small></details>
       </article>;
@@ -1538,12 +1591,11 @@ function TaskBoard({ production, jobs, queue, sessionRunning, mediaRuns, onStopM
       const displayStatus = PRODUCTION_STATUS_LABELS[queued === undefined ? job.status : "pending"];
       const targetName = targetDisplayName(production, job.targetId);
       const needsRecovery = job.status === "failed" || job.status === "dispatched_unknown";
-      const run = runForJob(job, mediaRuns);
-      const generating = job.status === "running" && mediaRunning(job, jobs, mediaRuns);
-      return <article key={job.id} data-job-id={job.id} data-status={job.status}><header><strong>{targetName}</strong><span>{JOB_KIND_LABEL[job.kind]}</span><span>{displayStatus}</span></header><div className="oh-story-task-progress"><i style={{ width: `${String(job.progress)}%` }} /></div><details><summary>提示词与原文</summary><p>{job.targetId}</p><p>任务：{job.id}</p><p>{job.prompt}</p></details>{job.expectedOutputs > 1 && <small>{job.completedOutputs}/{job.expectedOutputs} 个结果</small>}{job.error !== undefined && <div className="oh-story-error">{job.error}</div>}{job.output !== undefined && <MediaPreview version={job.output} />}<footer>{queued !== undefined && jobUnfinished(job) && <button type="button" onClick={() => { void onRemoveQueued(job, queued.id); }}>从排队中取出</button>}{generating
-        ? run !== undefined && isLiveRun(run)
+      const run = job.status === "running" ? generatingRun(job, jobs, mediaRuns) : undefined;
+      return <article key={job.id} data-job-id={job.id} data-status={job.status}><header><strong>{targetName}</strong><span>{JOB_KIND_LABEL[job.kind]}</span><span>{displayStatus}</span></header><div className="oh-story-task-progress"><i style={{ width: `${String(job.progress)}%` }} /></div><details><summary>提示词与原文</summary><p>{job.targetId}</p><p>任务：{job.id}</p><p>{job.prompt}</p></details>{job.expectedOutputs > 1 && <small>{job.completedOutputs}/{job.expectedOutputs} 个结果</small>}{job.error !== undefined && <div className="oh-story-error">{job.error}</div>}{job.output !== undefined && <MediaPreview version={job.output} />}<footer>{queued !== undefined && jobUnfinished(job) && <button type="button" onClick={() => { void onRemoveQueued(job, queued.id); }}>从排队中取出</button>}{run !== undefined
+        ? namesJob(run, job.id)
           ? <ConfirmButton label={run.status === "stopping" ? "正在停止…" : "停止本机任务"} confirmLabel="确认停止（可能已计费）" disabled={run.status === "stopping"} title="本机不再提交和等待；供应商已接的单不能撤回，仍可能计费" onConfirm={() => { void onStopMediaRun(run.jobId); }} />
-          : <small>正在后台生成。要停止，请到对话区的后台任务里操作。</small>
+          : <small>后台有生成任务在运行，工作台认不出是不是这一项。要停止，请先在对话区的后台任务里核对。</small>
         : activeJobId === job.id && <button type="button" onClick={() => { void onCancel(job); }}>停止当前生成</button>}{needsRecovery && <button type="button" onClick={onRefresh}>刷新核对</button>}{needsRecovery && onContinueInChat !== undefined && <button type="button" onClick={() => { onContinueInChat(undefined, `请帮我检查「${targetName}」（任务 ${job.id}）的生成状态或失败原因${job.error === undefined ? "" : `：${job.error}`}。`); }}>去对话查看</button>}</footer></article>;
     })}
   </section>;

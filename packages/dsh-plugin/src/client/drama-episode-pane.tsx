@@ -1,8 +1,9 @@
-import { useCallback, type ComponentProps } from "react";
+import { useCallback, useMemo, type ComponentProps } from "react";
 import type { CanvasViewport } from "./canvas-viewport.js";
 import type { DocumentBuffers } from "./document-buffers.js";
 import { DramaProductionView } from "./drama-production-view.js";
 import type { DramaEpisodeProduction } from "./drama-production.js";
+import { runsForEpisode } from "./production-media-runs.js";
 import type { CanvasPoint, ProductionJob, ProductionSequenceItem } from "./production-runtime.js";
 import type { DramaEpisode } from "./use-drama-episode.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
@@ -28,6 +29,7 @@ export function DramaEpisodePane({ sessionId, episode, production, buffers, useS
   const productionViewportByEpisode = useStore((memory) => memory.productionViewport);
   const productionSelectedId = episodeDirectory === undefined ? undefined : productionSelectedIds[episodeDirectory];
   const productionJobs = episodeDirectory === undefined ? [] : productionJobsByEpisode[episodeDirectory] ?? [];
+  const episodeMediaRuns = useMemo(() => runsForEpisode(mediaRuns ?? [], productionJobsByEpisode, episodeDirectory), [episodeDirectory, mediaRuns, productionJobsByEpisode]);
   const productionSelections = episodeDirectory === undefined ? {} : productionSelectionsByEpisode[episodeDirectory] ?? {};
   const productionReferences = episodeDirectory === undefined ? {} : productionReferencesByEpisode[episodeDirectory] ?? {};
   const productionSequence = episodeDirectory === undefined ? [] : productionSequenceByEpisode[episodeDirectory] ?? [];
@@ -65,7 +67,7 @@ export function DramaEpisodePane({ sessionId, episode, production, buffers, useS
         cutListError={cutListError}
         documentError={episodeLoadFailure}
         sessionRunning={sessionRunning}
-        mediaRuns={mediaRuns}
+        mediaRuns={episodeMediaRuns}
         onStopMediaRun={onStopMediaRun}
         queue={queue}
         section={productionSection}

@@ -211,6 +211,10 @@
   padding-inline-end: 0;
 }
 
+/* DSH places these strips by the width of the whole Conversation. Beside the workbench they would
+   lie across the Chat text and take its clicks. */
+[data-oh-story-width-handle] { display: none; }
+
 /* Keep the final Chat flow above the overlapping official Composer. */
 [data-oh-story-scroller][data-oh-story-open]
   > [data-oh-story-session-slot] > :not(.oh-story-split-surface) {

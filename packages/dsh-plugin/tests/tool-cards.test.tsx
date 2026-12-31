@@ -88,17 +88,48 @@ describe("cards of work that outlives its call", () => {
     const shown = (): string => summary(card(RoleToolView, started, args));
     expect(shown()).toBe("narrative-writer | 已在后台启动");
     expect(card(RoleToolView, started, args).dataset.running).toBe("false");
-    sessions = { ids: ["child"], byId: { child: { running: true } } };
+    const row = { parentId: "s1", running: false };
+    sessions = { ids: ["child"], byId: { child: { ...row, running: true } } };
     expect(shown()).toBe("narrative-writer | 运行中");
     expect(card(RoleToolView, started, args).dataset.running).toBe("true");
-    sessions = { ids: ["child"], byId: { child: { running: false } } };
+    const note = (): string | undefined => card(RoleToolView, started, args, true).querySelector("p")?.textContent;
+    expect(note()).toContain("结果会作为新消息发到对话里");
+    sessions = { ids: ["child"], byId: { child: row } };
+    expect(note()).toContain("结果会作为新消息发到对话里");
     for (const [outcome, label] of [["finished", "完成"], ["failed", "失败"], ["stopped", "已停止"]] as const) {
       work = { media: [], roles: { child: outcome, other: "finished" } };
       expect(shown()).toBe(`narrative-writer | ${label}`);
+      expect(note()).toBeUndefined();
     }
-    expect(card(RoleToolView, started, args, true).textContent).toContain("结果会作为新消息发到对话里");
+    // DSH closed first: no result will come.
+    work = { media: [], roles: { child: "interrupted" } };
+    expect(shown()).toBe("narrative-writer | 已中断");
+    expect(note()).toContain("没来得及把结果送回对话就停了");
+    work = { media: [], roles: {} };
+    sessions = { ids: ["child"], byId: { child: { ...row, projectionValues: { subagentTiming: { settledMs: 0, active: { since: 1, through: 2 } } } } } };
+    expect(shown()).toBe("narrative-writer | 已结束");
+    expect(note()).toContain("没来得及把结果送回对话就停了");
     // A Role the call waited for ended with it, whatever the lists say.
     expect(summary(card(RoleToolView, settled("写好了", { kind: "finished", runId: "child" }), args))).toBe("narrative-writer | 完成");
+  });
+
+  it("promises a Role's result only in the Session that started it", () => {
+    const args = PartialArguments.fromObject({ role: "narrative-writer" });
+    const started = settled("The Role is working", { kind: "started", runId: "child", name: "agent-1" });
+    const note = (): string | undefined => card(RoleToolView, started, args, true).querySelector("p")?.textContent;
+    // Not known yet who started it.
+    expect(note()).toBeUndefined();
+    const row = { parentId: "original", running: false };
+    for (const child of [row, { ...row, running: true }, { ...row, projectionValues: { subagentTiming: { settledMs: 1, lastTurnCompleted: true } } }]) {
+      sessions = { ids: ["child"], byId: { child } };
+      expect(note()).toMatch(/属于原来的对话，结果会发到那里/u);
+    }
+    // It had reported before the fork, so its result is in this conversation too, unless it works again.
+    work = { media: [], roles: { child: "finished" } };
+    sessions = { ids: ["child"], byId: { child: row } };
+    expect(note()).toBeUndefined();
+    sessions = { ids: ["child"], byId: { child: { ...row, running: true } } };
+    expect(note()).toMatch(/属于原来的对话/u);
   });
 
   it("follows a background media run to its real end", () => {
@@ -109,11 +140,16 @@ describe("cards of work that outlives its call", () => {
     const run = { jobId: "j1", label: "production_tool.py run" };
     work = { media: [run], roles: {} };
     expect(shown()).toBe("短剧画面与音乐 | 运行中");
-    for (const [outcome, label] of [["finished", "完成"], ["failed", "失败（可能已计费）"], ["stopped", "已停止（可能已计费）"], ["interrupted", "已中断（可能已计费）"]] as const) {
+    const note = (): string | undefined => card(MediaRunToolView, started, args, true).querySelector("p")?.textContent;
+    expect(note()).toContain("停止对话不会停止它");
+    for (const [outcome, label] of [["finished", "完成"], ["failed", "失败（可能已计费）"], ["stopped", "已停止（可能已计费）"], ["interrupted", "已中断（可能已计费）"], ["lost", "状态未知（可能已计费）"]] as const) {
       work = { media: [{ ...run, outcome }], roles: {} };
       expect(shown()).toBe(`短剧画面与音乐 | ${label}`);
+      expect(note()?.includes("可能还在运行") ?? false).toBe(outcome === "lost");
     }
-    expect(card(MediaRunToolView, started, args, true).textContent).toContain("停止对话不会停止它");
+    work = { media: [{ ...run, elsewhere: true }], roles: {} };
+    expect(shown()).toBe("短剧画面与音乐 | 在原来的对话里生成");
+    expect(note()).toMatch(/回到那个对话核对；在这里重新生成，可能会重复扣费/u);
   });
 
   it("reads how a run the call waited for ended, also from calls recorded before there was any meta", () => {

@@ -1,5 +1,5 @@
 import { Context } from "@deepseek-ai/cordis";
-import type { SessionEvent } from "@deepseek-ai/dsh-session";
+import type { SessionEvent, SessionHeader } from "@deepseek-ai/dsh-session";
 import SessionProjectionRegistry from "@deepseek-ai/dsh-session-projection";
 import type { ToolDefinition, ToolRuntime } from "@deepseek-ai/dsh-tools";
 import { describe, expect, it, vi } from "vitest";
@@ -26,7 +26,7 @@ const result = (toolCallId: string, isError = false) => (
 const nested = (args: unknown, isError = false) => (
   { type: "tool/ptc-dispatch", data: { rootCallId: "r", parentCallId: "r", subCallId: "r:ptc:1", name: OH_STORY_PRODUCTION_TOOL_NAME, arguments: args, isError, content: [] } });
 
-const fold = (events: readonly SessionEvent[]) => events.reduce(productionProjection.apply, productionProjection.init());
+const fold = (events: readonly SessionEvent[], inheritedEvents = 0) => events.reduce(productionProjection.apply, productionProjection.init({} as SessionHeader, inheritedEvents));
 const intents = (...events: readonly LoggedEvent[]) => productionProjection.wire.view(fold(log(...events)));
 
 describe("production intents folded from the Session log", () => {
@@ -54,6 +54,15 @@ describe("production intents folded from the Session log", () => {
       { seq: 3, intent: job("j2") },
       { seq: 5, intent: job("j1", { jobKind: "video", prompt: "雨夜", expectedOutputs: 3 }) }
     ]);
+  });
+
+  it("marks the jobs registered before a fork, also when one of them is registered again after it", () => {
+    const events = log(call("a", sequence("SHOT-A")), result("a"), call("b", job("j1")), result("b"), call("c", job("j2")), result("c"),
+      call("d", job("j3")), result("d"), call("e", job("j1")), result("e"));
+    const inherited = (count: number) => productionProjection.wire.viewSchema.parse(productionProjection.wire.view(fold(events, count)))
+      .map((entry) => [entry.intent.action === "track_job" ? entry.intent.jobId : entry.intent.action, entry.inherited]);
+    expect(inherited(6)).toEqual([["set_sequence", undefined], ["j2", true], ["j3", undefined], ["j1", true]]);
+    expect(inherited(0).every(([, flag]) => flag === undefined)).toBe(true);
   });
 
   it("drops a focus request once a later Turn starts, and keeps orders and jobs", () => {

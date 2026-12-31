@@ -5,12 +5,14 @@
  * creator's own copy of the Skill replaces the bundled one.
  */
 import { targetDisplayName, type DramaEpisodeProduction } from "./drama-production.js";
+import type { UnseenJob } from "./production-media-runs.js";
 import type { ProductionJob, ProductionMediaVersion } from "./production-runtime.js";
 
 const CONFIRM_FIRST = "先给我看参数和费用，我确认后再开始。";
 const TITLE_LIMIT = 18;
 
-function resolveSourceEntry(production: DramaEpisodeProduction, targetId: string, kind: ProductionJob["kind"]): string {
+/** What a target is generated from: a shot's video comes from its group or motion prompt. */
+export function resolveSourceEntry(production: DramaEpisodeProduction, targetId: string, kind: ProductionJob["kind"]): string {
   if (kind !== "video") return targetId;
   if (targetId.startsWith("GROUP-") || targetId.startsWith("MOTION-")) return targetId;
   const shot = production.shots.find((item) => item.id === targetId);
@@ -21,6 +23,21 @@ function episodeName(production: DramaEpisodeProduction): string {
   const directory = production.episodeDirectory.split("/").at(-1) ?? production.episodeDirectory;
   const number = /^EP0*(\d+)$/iu.exec(directory)?.[1];
   return number === undefined ? directory : `第 ${number} 集`;
+}
+
+/**
+ * Sends the Agent after the earlier jobs first, once the creator has confirmed an order that may repeat
+ * them. Their IDs must not follow 「任务 ID：」, by which the workbench finds a job in DSH's queue. It says
+ * how to get their results, not only that they come first, for the same reason as `CONFIRM_FIRST`.
+ */
+function earlierJobs(unseen: readonly UnseenJob[]): string {
+  if (unseen.length === 0) return "";
+  const lines = new Map(unseen.map(({ id, run }) => [id, `- ${id}（${run.status === "elsewhere" ? "在原来的对话里开始" : "没有结束记录"}${run.label === undefined ? "" : `，命令：${run.label}`}）`]));
+  return `先核对以前的任务。下面这些任务可能已经包含这次要生成的内容，也可能还在运行或已经扣费：
+${[...lines.values()].join("\n")}
+先检查它们的成果文件，并在 shell 里运行 production_tool.py 的 audit；报告 orphaned_provider_job 的，用 collect --job-id 取回成果。已经取回成果的不再准备。把核对结果写在参数和费用前面，由我决定是否继续。
+
+`;
 }
 
 function quoted(title: string): string {
@@ -42,14 +59,15 @@ function entryName(production: DramaEpisodeProduction, id: string): string {
 export function nativeProductionPrompt(
   production: DramaEpisodeProduction,
   job: ProductionJob,
-  chosenReferences: readonly ProductionMediaVersion[]
+  chosenReferences: readonly ProductionMediaVersion[],
+  unseen: readonly UnseenJob[] = []
 ): string {
   const sourceEntry = resolveSourceEntry(production, job.targetId, job.kind);
   const name = entryName(production, sourceEntry);
   const output = job.kind === "video" ? "视频" : name.startsWith("镜头") ? "关键帧" : "图片";
   return `/short-drama-produce
 
-准备生成：${episodeName(production)} · ${name}的${output}。${CONFIRM_FIRST}
+${earlierJobs(unseen)}准备生成：${episodeName(production)} · ${name}的${output}。${CONFIRM_FIRST}
 对象：${sourceEntry}
 放到：${production.episodeDirectory}/制作成果/${sourceEntry}
 任务 ID：${job.id}${chosenReferences.length === 0 ? "" : `\n我选的参考图：\n${chosenReferences.map((item) => item.path ?? item.url).join("\n")}`}`;
@@ -58,12 +76,13 @@ export function nativeProductionPrompt(
 export function nativeBatchPrompt(
   production: DramaEpisodeProduction,
   job: ProductionJob,
-  candidates: readonly { readonly id: string }[]
+  candidates: readonly { readonly id: string }[],
+  unseen: readonly UnseenJob[] = []
 ): string {
   const entries = [...new Set(candidates.map((item) => resolveSourceEntry(production, item.id, job.kind)))];
   return `/short-drama-produce
 
-准备生成：${episodeName(production)} · ${String(entries.length)} 个${job.kind === "image" ? "镜头的关键帧" : "视频"}。${CONFIRM_FIRST}
+${earlierJobs(unseen)}准备生成：${episodeName(production)} · ${String(entries.length)} 个${job.kind === "image" ? "镜头的关键帧" : "视频"}。${CONFIRM_FIRST}
 放到：${production.episodeDirectory}/制作成果
 任务 ID：${job.id}
 镜头：
