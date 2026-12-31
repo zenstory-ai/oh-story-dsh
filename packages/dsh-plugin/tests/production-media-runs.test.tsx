@@ -8,7 +8,11 @@ import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { runsForEpisode } from "../src/client/production-media-runs.js";
 import { createPendingJob, queuedItemForJob, reconcileProductionJobs, trackJob, type ProductionJob, type ProductionMediaVersion } from "../src/client/production-runtime.js";
 
-beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom has no popovers.
+  HTMLElement.prototype.showPopover = () => undefined;
+});
 const roots: Root[] = [];
 beforeEach(() => {
   // Every generation service is connected.

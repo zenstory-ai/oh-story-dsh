@@ -32,14 +32,13 @@ describe("workbench stylesheet contracts", () => {
   it("shows the pressed narrow toggle by aria-pressed and keeps real tabs on aria-selected", () => {
     const sheet = css("plugin.css");
     const pressed = declarations(sheet, '.oh-game-mobile-switcher button[aria-pressed="true"]');
-    expect(pressed).toMatch(/background: var\(--os-segment-active\)/u);
-    expect(pressed).toMatch(/font-weight: 600/u);
+    expect(pressed).toContain("background: var(--os-segment-active)");
     // Every segmented control lifts its selected capsule the same way, in both stylesheets.
     for (const tabs of [".oh-game-tabs", ".oh-story-editor-tabs", ".oh-drama-workspace-views", ".oh-video-tabs", ".oh-video-version-tabs"]) {
-      expect(declarations(sheet, `${tabs} button[aria-selected="true"]`)).toMatch(/background: var\(--os-segment-active\);[^}]*font-weight: 600/u);
+      expect(declarations(sheet, `${tabs} button[aria-selected="true"]`)).toMatch(/background: var\(--os-segment-active\); box-shadow: var\(--dsw-elevation-soft\)/u);
       expect(css("video-studio.css")).not.toContain(`${tabs} button[aria-selected`);
     }
-    expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3");
+    expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3)");
     // The switcher renders aria-pressed (workbench-toolbars.tsx), so no rule may key it on aria-selected again.
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher button\[aria-selected/u);
     expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
@@ -132,7 +131,13 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, '.oh-story-editor textarea[data-format="prose"]')).toContain("max(clamp(24px, 6%, 48px), calc((100% - 42rem) / 2))");
     expect(declarations(css("workbench-documents.css"), ".oh-story-document-panel > .oh-story-markdown")).toContain("clamp(24px, 6%, 48px) 64px");
     expect(declarations(sheet, ".oh-story-markdown > :not(.oh-story-markdown-table)")).toContain("max-width: 42rem");
-    for (const selector of [".oh-story-editor textarea", ".oh-story-markdown"]) expect(declarations(sheet, selector)).toContain("font: 16px/1.85");
+    for (const selector of [".oh-story-editor textarea", ".oh-story-markdown"]) expect(declarations(sheet, selector)).toContain("font: calc(16px + var(--dsh-content-font-delta))/1.85");
+  });
+
+  it("grows the text of a document with DSH's 字号大小", () => {
+    for (const selector of [".oh-story-editor textarea", ".oh-story-markdown", ".oh-story-markdown table"]) {
+      expect(declarations(css("plugin.css"), selector)).toMatch(/font: calc\(\d+px \+ var\(--dsh-content-font-delta\)\)\//u);
+    }
   });
 
   it("draws canvas card text at 11px or more in the default view", () => {
@@ -229,7 +234,7 @@ describe("workbench stylesheet contracts", () => {
     expect(assetHead).toContain("flex-direction: row");
     expect(assetHead).toContain("justify-content: space-between");
 
-    // #5 & #18: Playhead sits below the 20px ruler and tracks share 26px/6px tokens
+    // #5 & #18: Playhead sits below the 20px ruler and tracks share one 26px height
     expect(declarations(pluginSheet, ".oh-story-tl-ruler")).toContain("height: 20px");
     expect(declarations(pluginSheet, ".oh-story-tl-track")).toContain("height: 26px");
     expect(declarations(pluginSheet, ".oh-story-tl-playhead")).toContain("top: 22px");
@@ -258,7 +263,7 @@ describe("workbench stylesheet contracts", () => {
   it("aligns Drama, Game, and Novel toolbars, controls, and cards to the official DSH visual design language", () => {
     const pluginSheet = css("plugin.css");
 
-    // Borderless-first ghost buttons with 8px radius and 13px typography across unified toolbars
+    // Borderless-first ghost buttons with DSH's small radius and 13px typography across unified toolbars
     for (const selector of [
       ".oh-story-workspace-actions button",
       ".oh-drama-workspace-actions button",
@@ -269,7 +274,7 @@ describe("workbench stylesheet contracts", () => {
       const decl = declarations(pluginSheet, selector);
       expect(decl).toContain("border: 1px solid transparent");
       expect(decl).toContain("background: transparent");
-      expect(decl).toContain("var(--dsw-radius-sm, 8px)");
+      expect(decl).toContain("var(--dsw-radius-sm)");
       expect(decl).toContain("height: 28px");
     }
 
@@ -278,7 +283,7 @@ describe("workbench stylesheet contracts", () => {
     expect(iconBtn).toContain("width: 28px");
     expect(iconBtn).toContain("height: 28px");
     expect(iconBtn).toContain("border: 0");
-    expect(iconBtn).toContain("var(--dsw-radius-sm, 8px)");
+    expect(iconBtn).toContain("var(--dsw-radius-sm)");
 
     // Borderless soft segmented trays using light-mode-safe label-primary surface tint
     const openScroller = declarations(pluginSheet, "[data-oh-story-scroller][data-oh-story-open]");
@@ -291,15 +296,15 @@ describe("workbench stylesheet contracts", () => {
       const decl = declarations(pluginSheet, selector);
       expect(decl).toContain("border: 0");
       expect(decl).toContain("background: var(--os-surface-subtle)");
-      expect(decl).toContain("border-radius: 10px");
+      expect(decl).toContain("border-radius: var(--dsw-radius-md)");
     }
 
     // DSH-native Popover Select (WorkbenchSelect) + skeleton shimmer
     expect(declarations(pluginSheet, ".oh-select-trigger")).toContain("height: 30px");
-    expect(declarations(pluginSheet, ".oh-select-trigger")).toContain("var(--dsw-radius-sm, 8px)");
+    expect(declarations(pluginSheet, ".oh-select-trigger")).toContain("var(--dsw-radius-sm)");
     expect(declarations(pluginSheet, ".oh-loading-state::after")).toContain("oh-skeleton-shimmer");
 
-    // 12px DSH card radius on Drama cards
+    // DSH's medium radius on Drama cards
     for (const selector of [
       ".oh-drama-overview-stages",
       ".oh-drama-scene-list",
@@ -310,7 +315,7 @@ describe("workbench stylesheet contracts", () => {
       ".oh-story-sequence-cut",
       ".oh-story-sequence > ol > li"
     ]) {
-      expect(declarations(pluginSheet, selector)).toContain("var(--dsw-radius-md, 12px)");
+      expect(declarations(pluginSheet, selector)).toContain("var(--dsw-radius-md)");
     }
 
     // Row 2 placement for tree & editor
@@ -455,6 +460,46 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, ".oh-media-services .oh-media-button[data-primary]")).toContain("background: var(--dsw-alias-button-primary-fill)");
     // DSH's plugin page is outside the workbench, where its own variables are not set.
     expect(sheet).not.toMatch(/var\(--(?:os|vb|vfg|video)/u);
+  });
+
+  it("sets workbench text in whole pixels, 12px or more", () => {
+    // The three that stay at DSH's own 11px: a keycap in a tooltip, a notice's details and the inspect button of a tool card.
+    const small = new Set([".oh-tooltip-keys kbd", ".oh-notice-details", ".oh-story-tool-body button"]);
+    for (const name of WORKBENCH_SHEETS) {
+      const odd = [...css(name).matchAll(/([^{}]+)\{([^{}]*)\}/gu)].flatMap(([, selector = "", body = ""]) => (
+        [...body.matchAll(/(?:font(?:-size)?|--os-mono): ?([^;]*)/gu)].flatMap(([, value = ""]) => {
+          const size = /(?<![\w./-])([\d.]+)px/u.exec(value)?.[1];
+          return size === undefined || (Number.isInteger(Number(size)) && Number(size) >= (small.has(selector.trim()) ? 11 : 12)) ? [] : [`${name}: ${selector.trim()} ${size}px`];
+        })
+      ));
+      expect(odd).toEqual([]);
+    }
+  });
+
+  it("rounds corners with DSH's radius tokens only", () => {
+    for (const name of WORKBENCH_SHEETS) {
+      const raw = [...css(name).matchAll(/border-radius: ?([^;}]*)/gu)].map(([, value = ""]) => value.trim()).filter((value) => /\d(?:px|rem|em)\b/u.test(value) && value !== "999px");
+      expect(raw, name).toEqual([]);
+    }
+  });
+
+  it("keeps colours of its own to the few named variables no theme can supply", () => {
+    // The logo, the dark stages behind artwork and players, the label drawn over artwork, and the
+    // deep end each active timeline block is mixed towards so that white text stays readable on it.
+    const own = new Set(["--zs-brand-cyan", "--game-stage", "--video-stage", "--os-media-frame", "--os-media-label", "--os-timeline-active", "--video-timeline-active", "--video-success-fill"]);
+    const literal = /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(/iu;
+    for (const name of WORKBENCH_SHEETS) {
+      const stray = [...css(name).matchAll(/(?<=[{;]\s*)([\w-]+): ?([^;{}]*)/gu)]
+        .filter(([, property = "", value = ""]) => literal.test(value) && !own.has(property)).map(([declaration]) => declaration);
+      expect(stray, name).toEqual([]);
+    }
+  });
+
+  it("explains a button with DSH's tooltip, not the browser's", () => {
+    // A `title` stays where it completes a cut-off name or gives the reason a button is disabled; both are computed.
+    for (const name of readdirSync(new URL("../src/client/", import.meta.url)).filter((file) => file.endsWith(".tsx"))) {
+      expect(source(name).match(/<button\b[^<]*?\stitle="[^"]*"/gu), name).toBeNull();
+    }
   });
 
   it("bundles every sheet after the base one", () => {

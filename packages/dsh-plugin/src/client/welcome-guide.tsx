@@ -160,17 +160,17 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
 
   return <div className="oh-story-welcome-starters" role="group" aria-label="快速开始创作">
     {WELCOME_STARTERS.map((card) => (
-      <button
-        key={card.id}
-        type="button"
-        className="oh-story-welcome-starter"
-        data-mode={card.id}
-        title={onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框"}
-        onClick={() => { handleSelect(card); }}
-      >
-        <strong>{card.title}</strong>
-        {feedback?.id === card.id ? <span data-feedback role="status">{feedback.text}</span> : <span>{card.subtitle}</span>}
-      </button>
+      <WorkbenchTooltip key={card.id} label={onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框"}>
+        <button
+          type="button"
+          className="oh-story-welcome-starter"
+          data-mode={card.id}
+          onClick={() => { handleSelect(card); }}
+        >
+          <strong>{card.title}</strong>
+          {feedback?.id === card.id ? <span data-feedback role="status">{feedback.text}</span> : <span>{card.subtitle}</span>}
+        </button>
+      </WorkbenchTooltip>
     ))}
   </div>;
 }
@@ -257,7 +257,7 @@ export function OhStoryPluginConfig({
     <div className="oh-story-plugin-config-row">
       <div className="oh-story-plugin-config-copy">
         <strong>空白会话欢迎引导</strong>
-        <span title={lockedByHost ? "welcomeGuide: false" : undefined}>{lockedByHost
+        <span>{lockedByHost
           ? "DSH 的配置文件已固定关闭欢迎引导，这里不能修改。"
           : "在还没有作品文件的空白会话里显示入门引导。关闭后空白会话不再显示引导卡，已有作品目录仍照常打开创作工作台。"}</span>
       </div>

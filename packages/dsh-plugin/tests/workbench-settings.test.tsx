@@ -113,7 +113,6 @@ describe("workbench settings form", () => {
   it("wraps dialog children in .oh-workbench-settings-body and ignores clicks inside the dialog rect", () => {
     const triggerMarkup = renderToStaticMarkup(<WorkbenchSettingsButton onClick={vi.fn()} />);
     expect(triggerMarkup).toContain('aria-label="工作台设置"');
-    expect(triggerMarkup).toContain('title="工作台设置"');
     expect(triggerMarkup).toContain("<svg");
     expect(triggerMarkup).toContain('stroke-width="1.3"');
     expect(triggerMarkup).not.toContain("⚙");

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { appendRuntimeError, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, previewUrls } from "./game-preview-state.js";
 import type { GameProject } from "./game-workspace-types.js";
 import { CloseIcon, GameSparkIcon, RefreshIcon } from "./workbench-icons.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 /**
  * An iframe fires `load`, not `error`, when a navigation commits an HTTP error response, so the
@@ -184,7 +185,7 @@ export function GamePreview({ project, building, onDiscuss }: {
           {errorsExpanded ? "收起" : `查看全部 ${String(runtimeErrors.length)} 条`}
         </button>}
         <button type="button" onClick={() => { toChat(formatRuntimeErrorsPrompt(project.title, runtimeErrors)); }}>让 AI 修复</button>
-        <button type="button" className="oh-workbench-icon-btn" aria-label="忽略这次出错" title="忽略" onClick={() => { setRuntimeErrors([]); setErrorsExpanded(false); }}><CloseIcon size={14} /></button>
+        <WorkbenchTooltip label="忽略这次出错"><button type="button" className="oh-workbench-icon-btn" aria-label="忽略这次出错" onClick={() => { setRuntimeErrors([]); setErrorsExpanded(false); }}><CloseIcon size={14} /></button></WorkbenchTooltip>
       </div>
     </div>}
     <div className="oh-game-preview-status">
@@ -192,10 +193,10 @@ export function GamePreview({ project, building, onDiscuss }: {
       {/* In the status bar, not over the stage: a game's own corner controls stay visible. */}
       {!focused && status.tone === "ready" && <span className="oh-game-focus-hint">点一下画面即可操作</span>}
       <div>
-        <button type="button" className="oh-game-device" title="桌面端预览" aria-label="桌面预览" aria-pressed={device === "desktop"} onClick={() => { setDevice("desktop"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="2" y="3" width="16" height="11" rx="1" /><path d="M10 14v3M6 17h8" /></svg></button>
-        <button type="button" className="oh-game-device" title="手机端预览 (9:19.5)" aria-label="手机预览" aria-pressed={device === "phone"} onClick={() => { setDevice("phone"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="6" y="2" width="8" height="16" rx="1" /><path d="M9 15h2" /></svg></button>
-        <button className="oh-game-reload" type="button" disabled={pending || building || !project.previewReady} title={pending ? "请先载入新版本" : "从头重新载入这一版"} onClick={refresh} aria-label="重新载入游戏"><RefreshIcon size={14} /><b>重玩</b></button>
-        <button type="button" className="oh-game-discuss" title="和 AI 聊聊手感和想调整的地方" onClick={() => { toChat(`我刚试玩了《${project.title}》，想一起聊聊当前手感、节奏和接下来想调整的地方。`); }}>讨论试玩</button>
+        <WorkbenchTooltip label="桌面端预览"><button type="button" className="oh-game-device" aria-label="桌面预览" aria-pressed={device === "desktop"} onClick={() => { setDevice("desktop"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="2" y="3" width="16" height="11" rx="1" /><path d="M10 14v3M6 17h8" /></svg></button></WorkbenchTooltip>
+        <WorkbenchTooltip label="手机端预览 (9:19.5)"><button type="button" className="oh-game-device" aria-label="手机预览" aria-pressed={device === "phone"} onClick={() => { setDevice("phone"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="6" y="2" width="8" height="16" rx="1" /><path d="M9 15h2" /></svg></button></WorkbenchTooltip>
+        <button className="oh-game-reload" type="button" disabled={pending || building || !project.previewReady} title={pending ? "请先载入新版本" : undefined} onClick={refresh} aria-label="重新载入游戏"><RefreshIcon size={14} /><b>重玩</b></button>
+        <button type="button" className="oh-game-discuss" onClick={() => { toChat(`我刚试玩了《${project.title}》，想一起聊聊当前手感、节奏和接下来想调整的地方。`); }}>讨论试玩</button>
         <button ref={fullscreenButtonRef} type="button" aria-pressed={isFullscreen} onClick={fullscreen}>{isFullscreen ? "退出全屏" : "全屏试玩"}</button>
       </div>
     </div>

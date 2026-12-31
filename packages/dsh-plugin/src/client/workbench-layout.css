@@ -15,7 +15,7 @@
 
 /* The tree stands beside the document while it fits, and slides over it when it does not. */
 [data-oh-story-tree="closed"] .oh-story-tree { display: none; }
-[data-oh-story-tree="drawer"] .oh-story-tree { z-index: 11; grid-column: 1 / 3; justify-self: start; width: min(240px, 78%); box-shadow: var(--dsw-shadow-lv2, 0 8px 32px rgb(0 0 0 / 14%)); }
+[data-oh-story-tree="drawer"] .oh-story-tree { z-index: 11; grid-column: 1 / 3; justify-self: start; width: min(240px, 78%); box-shadow: var(--dsw-elevation-prominent); }
 
 /* The sticky 文稿/对话 (制作/对话) pill sits over the top of the transcript; start the first line below it. */
 [data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] [data-oh-story-chat-flow] { padding-top: 52px; }

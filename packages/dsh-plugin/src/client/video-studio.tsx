@@ -529,20 +529,20 @@ export function VideoQcMarkerRail({
   return <div className="oh-video-qc-rail" role="group" aria-label="体检问题标记">
     <div className="oh-video-qc-rail-track">
       {markers.map((marker) => (
-        <button
-          key={marker.key}
-          type="button"
-          className="oh-video-qc-tick"
-          data-severity={marker.hint.severity}
-          data-span={marker.widthPercent !== undefined ? "true" : undefined}
-          aria-label={`跳到 ${marker.label}`}
-          title={`${marker.label}：${marker.hint.message}`}
-          style={{
-            left: `${String(marker.leftPercent)}%`,
-            ...(marker.widthPercent === undefined ? {} : { width: `${String(marker.widthPercent)}%` })
-          }}
-          onClick={() => { onSeekHint(marker.hint); }}
-        />
+        <WorkbenchTooltip key={marker.key} label={`${marker.label}：${marker.hint.message}`}>
+          <button
+            type="button"
+            className="oh-video-qc-tick"
+            data-severity={marker.hint.severity}
+            data-span={marker.widthPercent !== undefined ? "true" : undefined}
+            aria-label={`跳到 ${marker.label}`}
+            style={{
+              left: `${String(marker.leftPercent)}%`,
+              ...(marker.widthPercent === undefined ? {} : { width: `${String(marker.widthPercent)}%` })
+            }}
+            onClick={() => { onSeekHint(marker.hint); }}
+          />
+        </WorkbenchTooltip>
       ))}
     </div>
   </div>;
@@ -740,7 +740,7 @@ export function VideoStudio(props: VideoStudioProps) {
           }}
           onChange={props.onProject}
         />}
-        {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state} title={`当前制作阶段：${project.stageLabel}`}>{project.stageLabel}</span>}
+        {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state}>{project.stageLabel}</span>}
       </div>
       {project !== undefined && <div className="oh-video-tabs" role="tablist" aria-label="视频工作台">{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={effectiveTab === item} tabIndex={effectiveTab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, props.onTab); }} onClick={() => { props.onTab(item); }}>{labels[item]}</button>)}</div>}
       <div className="oh-toolbar-actions oh-video-workspace-actions">
@@ -750,8 +750,8 @@ export function VideoStudio(props: VideoStudioProps) {
         <WorkbenchTooltip label={props.chatOpen ? "收起对话栏" : "展开对话栏"}>
           <button className="oh-toolbar-fold oh-video-chat-toggle" type="button" aria-label="对话" aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}><PanelRightIcon /><span>对话</span></button>
         </WorkbenchTooltip>
-        {props.onRefresh !== undefined && <button className="oh-video-refresh" type="button" aria-label="刷新视频项目" title="刷新视频项目" onClick={props.onRefresh}><RefreshIcon /></button>}
-        <button className="oh-workbench-collapse" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={props.onCollapse}><CloseIcon /></button>
+        {props.onRefresh !== undefined && <WorkbenchTooltip label="刷新视频项目"><button className="oh-video-refresh" type="button" aria-label="刷新视频项目" onClick={props.onRefresh}><RefreshIcon /></button></WorkbenchTooltip>}
+        <WorkbenchTooltip label="收起创作工作台"><button className="oh-workbench-collapse" type="button" aria-label="收起创作工作台" onClick={props.onCollapse}><CloseIcon /></button></WorkbenchTooltip>
       </div>
     </header>
     {props.notices}
@@ -1095,14 +1095,14 @@ function VideoWorkspace(props: VideoStudioProps & {
                     : asset.role === "final"
                       ? "查看已合音与字幕的最终成片"
                       : "查看已剪辑的画面预览";
-                  return <button type="button" role="tab" key={asset.role} title={previewTitle} aria-selected={asset.role === loaded.asset.role} tabIndex={asset.role === loaded.asset.role ? 0 : -1} onClick={() => { switchPreview(asset); }} onKeyDown={(event) => { handleTabKey(event, project.previews.map((item) => item.role), loaded.asset.role, (role) => { const next = project.previews.find((item) => item.role === role); if (next !== undefined) switchPreview(next); }); }}>{videoPreviewLabel(asset)}</button>;
+                  return <WorkbenchTooltip key={asset.role} label={previewTitle}><button type="button" role="tab" aria-selected={asset.role === loaded.asset.role} tabIndex={asset.role === loaded.asset.role ? 0 : -1} onClick={() => { switchPreview(asset); }} onKeyDown={(event) => { handleTabKey(event, project.previews.map((item) => item.role), loaded.asset.role, (role) => { const next = project.previews.find((item) => item.role === role); if (next !== undefined) switchPreview(next); }); }}>{videoPreviewLabel(asset)}</button></WorkbenchTooltip>;
                 })}
               </div>
               <div className="oh-video-preview-actions">
                 <button className="oh-video-context-action" type="button" aria-expanded={scriptExpanded} onClick={() => { if (props.chatOpen || narrow) setShowScript((value) => !value); else setScriptCollapsed((value) => !value); }}>解说稿</button>
                 <button className="oh-video-context-action" type="button" onClick={() => { discuss(); }}>讨论当前画面</button>
                 {loaded.asset.role !== "source" && <a href={mediaUrl(sessionId, loaded.asset, revision)} download={`${project.title}-${videoPreviewLabel(loaded.asset)}.${loaded.asset.path.split(".").at(-1) ?? "mp4"}`}>导出视频</a>}
-                <button className="oh-video-fullscreen-toggle" type="button" aria-label={isFullscreen ? "退出全屏" : "全屏预览"} aria-pressed={isFullscreen} title={isFullscreen ? "退出全屏" : "全屏预览"} onClick={toggleFullscreen}>{isFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}</button>
+                <WorkbenchTooltip label={isFullscreen ? "退出全屏" : "全屏预览"}><button className="oh-video-fullscreen-toggle" type="button" aria-label={isFullscreen ? "退出全屏" : "全屏预览"} aria-pressed={isFullscreen} onClick={toggleFullscreen}>{isFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}</button></WorkbenchTooltip>
               </div>
             </div>
             <div className="oh-video-player-stage">

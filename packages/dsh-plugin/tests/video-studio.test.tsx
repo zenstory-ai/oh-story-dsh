@@ -963,9 +963,9 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
     for (const glyph of ["↻", "×", "⛶", "✕", "▴", "▾", "▷"]) {
       expect(html).not.toContain(glyph);
     }
-    expect(html).toMatch(/class="oh-video-refresh"[^>]*aria-label="刷新视频项目"[^>]*title="刷新视频项目"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
-    expect(html).toMatch(/class="oh-workbench-collapse"[^>]*title="收起创作工作台"[^>]*aria-label="收起创作工作台"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
-    expect(html).toMatch(/class="oh-video-fullscreen-toggle"[^>]*aria-label="全屏预览"[^>]*aria-pressed="false"[^>]*title="全屏预览"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-video-refresh"[^>]*aria-label="刷新视频项目"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-workbench-collapse"[^>]*aria-label="收起创作工作台"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-video-fullscreen-toggle"[^>]*aria-label="全屏预览"[^>]*aria-pressed="false"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
     expect(html).toMatch(/aria-label="收起解说稿"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
   });
 

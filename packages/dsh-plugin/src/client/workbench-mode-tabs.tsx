@@ -75,7 +75,6 @@ export function WorkbenchModeTabs({ className, current, onSelect, modes = WORKBE
       aria-haspopup={canSwitch ? "menu" : undefined}
       aria-expanded={canSwitch ? effectiveOpen : undefined}
       aria-controls={effectiveOpen ? menuId : undefined}
-      title={canSwitch ? `切换创作工作台（当前：${label}）` : label}
       onClick={() => {
         if (canSwitch) setOpen((value) => !value);
       }}

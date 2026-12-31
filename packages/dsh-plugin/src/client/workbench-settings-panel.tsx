@@ -3,9 +3,10 @@ import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
 import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon, SettingsIcon } from "./workbench-icons.js";
 import { visibleWorkbenchModes, WORKBENCH_MODES } from "./workbench-settings.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 export function WorkbenchSettingsButton({ onClick }: { readonly onClick: () => void }) {
-  return <button className="oh-workbench-settings-toggle" type="button" aria-label="工作台设置" aria-haspopup="dialog" title="工作台设置" onClick={onClick}><SettingsIcon /></button>;
+  return <WorkbenchTooltip label="工作台设置"><button className="oh-workbench-settings-toggle" type="button" aria-label="工作台设置" aria-haspopup="dialog" onClick={onClick}><SettingsIcon /></button></WorkbenchTooltip>;
 }
 
 interface SettingsProps {
