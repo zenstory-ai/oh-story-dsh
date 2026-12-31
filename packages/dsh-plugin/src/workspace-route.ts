@@ -46,7 +46,8 @@ import {
 } from "./media-credentials.js";
 import { defaultDramaSkillRoot } from "./skill-provider.js";
 import type { SkillShadowReport } from "./skill-shadowing.js";
-import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary } from "./video-project.js";
+import { compareVideoNames, videoRecordName } from "./video-files.js";
+import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary, type VideoRecord } from "./video-project.js";
 import { sessionWorkingDirectory } from "./working-directory.js";
 import {
   isBoundPreviewAssetRequest,
@@ -147,6 +148,8 @@ export interface WorkspacePayload {
   readonly fileLimit: number;
   readonly games: readonly GameProjectSummary[];
   readonly videos: readonly VideoProjectSummary[];
+  /** Videos directly in the workspace folder, which a creator may have put there to be recapped. */
+  readonly footage: readonly string[];
   readonly metadataErrors: readonly string[];
   /** Files named like chapters that lie in the workspace root, where no workbench lists them. They never make the workspace creative. */
   readonly looseChapters: number;
@@ -901,12 +904,15 @@ async function isNovelBook(realm: WorkspaceRealm, entries: readonly FsDirEntry[]
   return false;
 }
 
+/** Enough to find one's own file again; the empty video page is not a file browser. */
+const MAX_FOOTAGE = 6;
+
 /** A folder with upstream's settings file, or with episodes when the project was started without one. */
 function isDramaProject(entries: readonly FsDirEntry[]): boolean {
   return entries.some((entry) => entry.type === "file" ? entry.name === DRAMA_PROJECT_FILE : entry.type === "directory" && entry.name === "剧集");
 }
 
-async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly truncated: boolean; readonly looseChapters: number }> {
+async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly footage: string[]; readonly truncated: boolean; readonly looseChapters: number }> {
   const files: WorkspaceFile[] = [];
   const seenFiles = new Set<string>();
   const visitedDirs = new Set<string>([realm.root.targetKey]);
@@ -972,6 +978,9 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
   }
   const rootEntries = await realm.fs.listDir(realm.root, signal).catch(() => []);
   const dramaRoots: { readonly folder: FsDirEntry; readonly entries: readonly FsDirEntry[] }[] = [];
+  const footage = rootEntries
+    .filter((entry) => entry.type === "file" && !entry.name.startsWith(".") && MEDIA_TYPES.get(pathExtension(entry.name))?.startsWith("video/") === true)
+    .map((entry) => entry.name).sort(compareVideoNames).slice(0, MAX_FOOTAGE);
   for (const entry of rootEntries) {
     if (truncated) break;
     if (entry.name.startsWith(".") || SKIPPED_SCAN_DIRECTORIES.has(entry.name) || !realm.fs.contains(realm.root, entry.target)) continue;
@@ -1035,6 +1044,7 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
   }
   return {
     files: files.sort((left, right) => inOrder(left.path, right.path)),
+    footage,
     truncated,
     looseChapters
   };
@@ -1177,14 +1187,35 @@ async function workspaceGameProjects(
   }));
 }
 
+/** Files whose age decides, with that of films and `.srt` files, what belongs together. */
+const recordNames: ReadonlySet<string> = new Set(["timeline.json", "check.json", "assembly_manifest.json"]);
+/** How many `timeline*.json` and `check*.json` one project gets read; a pass writes one of each. */
+const MAX_VIDEO_RECORDS = 12;
+
+function fileName(path: string): string {
+  return path.split("/").at(-1) ?? "";
+}
+
+/** When this host sees the same file DSH does; its filesystem API reports no time. */
+async function hostModified(realm: WorkspaceRealm, file: WorkspaceFile, signal?: AbortSignal): Promise<number | undefined> {
+  try {
+    const target = await realm.fs.resolve(file.path, signal === undefined ? { cwd: realm.cwd } : { cwd: realm.cwd, signal });
+    const path = await hostWorkspaceFile(realm, target, file.bytes);
+    return path === undefined ? undefined : (await nodeStat(path)).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
 async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly WorkspaceFile[], maxBytes: number, signal?: AbortSignal): Promise<VideoProjectSummary[]> {
   const roots = [...new Set(files.flatMap((file) => {
     const root = videoProjectRoot(file.path);
     return root === undefined ? [] : [root];
   }))].sort((left, right) => left.localeCompare(right, "zh-Hans-CN"));
   return Promise.all(roots.map(async (root) => {
+    const projectFiles = files.filter((file) => file.path.startsWith(`${root}/`));
     const findPath = (name: string): string | undefined => {
-      const matches = files.filter((file) => file.path.startsWith(`${root}/`) && file.path.split("/").at(-1) === name);
+      const matches = projectFiles.filter((file) => fileName(file.path) === name);
       return matches.length === 1 ? matches[0]?.path : undefined;
     };
     const readTextFile = async (name: string): Promise<string | undefined> => {
@@ -1198,6 +1229,18 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       try { return JSON.parse(content) as unknown; }
       catch { return undefined; }
     };
+    // A second pass numbers its files (`timeline_v2.json`), so every one is read and the film picks its own.
+    const readRecords = async (name: string): Promise<VideoRecord[]> => {
+      const paths = projectFiles.map((file) => file.path).filter((path) => videoRecordName(fileName(path)) === name)
+        .sort((left, right) => compareVideoNames(right, left)).slice(0, MAX_VIDEO_RECORDS);
+      const records = await Promise.all(paths.map(async (path): Promise<VideoRecord[]> => {
+        const content = await workspaceText(realm, path, maxBytes, signal).catch(() => undefined);
+        if (content === undefined) return [];
+        try { return [{ path, value: JSON.parse(content) as unknown }]; }
+        catch { return []; }
+      }));
+      return records.flat();
+    };
     const [
       project,
       runManifest,
@@ -1206,12 +1249,13 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       validatedClips,
       visualAudioBoard,
       storyPlan,
-      timeline,
-      qualityCheck,
+      timelines,
+      qualityChecks,
       storyboard,
       script,
       brief,
-      editPlan
+      editPlan,
+      timedFiles
     ] = await Promise.all([
       readJson("project.json"),
       readJson("recap_run_manifest.json"),
@@ -1220,14 +1264,19 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       readJson("clip_plan_validated.json"),
       readJson("visual_audio_board.json"),
       readJson("recap_story_plan.json"),
-      readJson("timeline.json"),
-      readJson("check.json"),
+      readRecords("timeline.json"),
+      readRecords("check.json"),
       readTextFile("STORYBOARD.md"),
       readTextFile("SCRIPT.md"),
       readTextFile("BRIEF.md"),
-      readTextFile("EDIT_PLAN.md")
+      readTextFile("EDIT_PLAN.md"),
+      Promise.all(projectFiles.map(async (file) => {
+        const timed = file.mimeType?.startsWith("video/") === true || pathExtension(file.path) === ".srt" || recordNames.has(videoRecordName(fileName(file.path)));
+        const modified = timed ? await hostModified(realm, file, signal) : undefined;
+        return modified === undefined ? file : { ...file, modified };
+      }))
     ]);
-    return summarizeVideoProject(root, files, {
+    return summarizeVideoProject(root, timedFiles, {
       workspaceRoot: realm.cwd,
       project,
       runManifest,
@@ -1236,8 +1285,8 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       validatedClips,
       visualAudioBoard,
       storyPlan,
-      timeline,
-      qualityCheck,
+      timelines,
+      qualityChecks,
       storyboard,
       script,
       brief,
@@ -1286,7 +1335,13 @@ export function previewContentType(path: string): string {
   }
 }
 
-const GAME_PREVIEW_ERROR_BRIDGE = `<script>(function(){if(window.__ohStoryErrorBridge)return;window.__ohStoryErrorBridge=true;var post=function(m,f,l,c){try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:"oh-story:game-preview-error",message:String(m||"Unknown error").slice(0,500),filename:typeof f==="string"?f.slice(0,300):undefined,lineno:typeof l==="number"&&isFinite(l)?l:undefined,colno:typeof c==="number"&&isFinite(c)?c:undefined},"*");}}catch(_){}};window.addEventListener("error",function(e){if(!e)return;var t=e.target;if(t&&t!==window&&(t.src||t.href)){post("Resource failed to load: "+(t.src||t.href),t.src||t.href);return;}post(e.message||(e.error&&e.error.message)||"Script error",e.filename,e.lineno,e.colno);},true);window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;post(r&&typeof r==="object"&&"message"in r?r.message:String(r||"Unhandled promise rejection"));});})();</script>`;
+/**
+ * Answers 讨论试玩 with the words on screen: what the game announces to screen readers, else its
+ * visible heading. A canvas game has neither, and the creator names the scene.
+ */
+const GAME_PREVIEW_SCENE = `var said=function(q){var found="";try{document.querySelectorAll(q).forEach(function(n){var t=(n.textContent||"").replace(/\\s+/g," ").trim();if(t&&n.getClientRects().length>0)found=found||t;});}catch(_){}return found;};window.addEventListener("message",function(e){if(!e||e.source!==window.parent||window.parent===window||!e.data||e.data.type!=="oh-story:game-preview-scene-request")return;window.parent.postMessage({type:"oh-story:game-preview-scene",scene:(said("[aria-live],[role=status]")||said("h1,h2,h3")).slice(0,120)},"*");});`;
+
+const GAME_PREVIEW_ERROR_BRIDGE = `<script>(function(){if(window.__ohStoryErrorBridge)return;window.__ohStoryErrorBridge=true;var post=function(m,f,l,c){try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:"oh-story:game-preview-error",message:String(m||"Unknown error").slice(0,500),filename:typeof f==="string"?f.slice(0,300):undefined,lineno:typeof l==="number"&&isFinite(l)?l:undefined,colno:typeof c==="number"&&isFinite(c)?c:undefined},"*");}}catch(_){}};window.addEventListener("error",function(e){if(!e)return;var t=e.target;if(t&&t!==window&&(t.src||t.href)){post("Resource failed to load: "+(t.src||t.href),t.src||t.href);return;}post(e.message||(e.error&&e.error.message)||"Script error",e.filename,e.lineno,e.colno);},true);window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;post(r&&typeof r==="object"&&"message"in r?r.message:String(r||"Unhandled promise rejection"));});${GAME_PREVIEW_SCENE}})();</script>`;
 
 /**
  * Inject a tiny read-only runtime error bridge immediately after the opening `<head>`
@@ -1515,7 +1570,7 @@ async function handleApiFetch(
     if (routeName === "workspace" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
       const fileLimit = options.fileLimit();
-      const { files, truncated, looseChapters } = await listFiles(realm, fileLimit, signal);
+      const { files, footage, truncated, looseChapters } = await listFiles(realm, fileLimit, signal);
       const trackingPaths = files
         .map((file) => file.path)
         .filter((path) => path === "追踪/_tracking-state.json" || path.endsWith("/追踪/_tracking-state.json"));
@@ -1536,6 +1591,7 @@ async function handleApiFetch(
         fileLimit,
         games,
         videos,
+        footage,
         metadataErrors,
         looseChapters,
         shortStoryTitle: shortStory === undefined ? undefined : storyTitle(shortStory)

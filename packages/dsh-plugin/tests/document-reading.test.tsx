@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { copyText } from "../src/client/copy-text.js";
 import { selectedPassage } from "../src/client/passage.js";
 import { plainManuscript } from "../src/client/plain-text.js";
+import { summarizeVideoProject } from "../src/video-project.js";
 import { openPage, pageWorld, type PageWorld, type WorkbenchPage } from "./support/workbench-page.js";
 
 vi.mock("@deepseek-ai/dsh-client-store", () => ({ defineStore: (definition: unknown) => definition }));
@@ -214,13 +215,16 @@ describe("讨论 with a passage selected", () => {
     expect(chat.insertQuote).toHaveBeenCalledExactlyOnceWith("选自「2.」：\n推开门。", expect.anything());
   });
 
-  it("quotes narration from the segment read or edited last, by its number", async () => {
+  it.each([
+    ["narration.json", [{ start: 0, end: 2, narration: "雨下了一夜。" }, { start: 2, end: 5, narration: "他推开门。" }]],
+    ["timeline.json", { schema_version: 3, sources: {}, video: [], audio: { narration: [{ id: "n1", at: 0, file: "n1.wav", duration: 2, text: "雨下了一夜。" }, { id: "n2", at: 2, file: "n2.wav", duration: 3, text: "他推开门。" }] } }]
+  ])("quotes narration of %s from the segment read or edited last, by its number", async (name, content) => {
     const chat = composer();
-    const narration = "video-recaps/rain/work/narration.json";
+    const narration = `video-recaps/rain/work/${name}`;
     const { click, find, settle } = await open({
       conversation: chat.conversation,
-      files: { [narration]: JSON.stringify([{ start: 0, end: 2, narration: "雨下了一夜。" }, { start: 2, end: 5, narration: "他推开门。" }]) },
-      videos: [{ id: "rain", root: "video-recaps/rain", title: "雨夜", state: "working", stage: "assemble", stageLabel: "剪辑", previews: [], artifacts: [{ path: narration, version: "1", label: "解说", kind: "script" }] }]
+      files: { [narration]: JSON.stringify(content) },
+      videos: [summarizeVideoProject("video-recaps/rain", [{ path: narration, bytes: 1, version: "1", kind: "text" }], name === "timeline.json" ? { timelines: [{ path: narration, value: content }] } : { narration: content })]
     });
     await settle();
     await click(".oh-video-tabs button", "文稿");

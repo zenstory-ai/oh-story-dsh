@@ -402,6 +402,7 @@
 .oh-game-runtime-error { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--os-border); color: var(--os-fg); background: color-mix(in srgb, var(--os-accent) 5%, var(--os-bg)); font-size: 13px; }
 .oh-game-runtime-error { background: color-mix(in srgb, var(--game-danger) 6%, var(--os-bg)); }
 .oh-game-new-version > p { flex: 1 1 12em; margin: 0; }
+.oh-game-making { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--os-border); color: var(--os-fg2); font-size: 12px; }
 .oh-game-runtime-error-copy { flex: 1 1 14em; min-width: 0; }
 .oh-game-new-version strong,
 .oh-game-runtime-error-copy strong { margin-right: 10px; font-weight: 500; }

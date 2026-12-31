@@ -23,6 +23,7 @@ import {
   VIDEO_DIRECTORY
 } from "../creative-paths.js";
 import { createPathOrder, isChapterPath } from "../manuscript.js";
+import { videoRecordName } from "../video-files.js";
 import { programFileCalls } from "./program-calls.js";
 
 export type MutationToolName = "write" | "edit" | "str_replace_editor";
@@ -489,7 +490,7 @@ export function fileActivityLabel(path: string | undefined): string | undefined 
   const mode = workbenchModeForPath(normalized);
 
   if (mode === "video") {
-    const exact = VIDEO_ACTIVITY_LABELS[name];
+    const exact = VIDEO_ACTIVITY_LABELS[videoRecordName(name)];
     if (exact !== undefined) return exact;
     if (ext === ".srt") return "SRT 字幕";
     if (ext === ".ass") return "ASS 字幕";

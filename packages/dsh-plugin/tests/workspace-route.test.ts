@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -248,6 +248,54 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const payload = JSON.parse(apiWorkspace.body.toString("utf8")) as WorkspacePayload;
     expect(payload.truncated).toBe(false);
     expect(payload.files.map((file) => file.path)).toEqual(["正文/第001章.md"]);
+  });
+
+  it("reads every numbered pass of a video project and goes by the times on disk", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-film-")));
+    tempDirs.push(root);
+    const project = "video-recaps/老收音机";
+    const put = async (path: string, content: string, seconds: number): Promise<void> => {
+      const target = join(root, path);
+      await mkdir(join(target, ".."), { recursive: true });
+      await writeFile(target, content);
+      await utimes(target, seconds, seconds);
+    };
+    const check = (film: string, timeline: string, size: number) => JSON.stringify({
+      schema_version: 1, media: `${project}/work/out/${film}`, timeline: `${project}/work/${timeline}`, ok: true,
+      checks: { container_valid: { status: "pass", detail: "mov", evidence: { size_bytes: size } } }, review_hints: []
+    });
+    const timeline = (text: string) => JSON.stringify({ schema_version: 3, sources: {}, video: [], audio: { narration: [{ id: "n1", at: 0, duration: 2, text }] }, subtitles: [{ start: 0, end: 2, text }] });
+    await put("老收音机.mp4", "source", 1);
+    await put("备忘.txt", "x", 1);
+    await put(`${project}/解说稿.md`, "# 解说稿", 5);
+    // Alphabetically last and made first: only the time says it is the old one.
+    await put(`${project}/work/timeline.json`, timeline("旧句"), 10);
+    await put(`${project}/work/out/片子_预览.mp4`, "first film", 11);
+    await put(`${project}/work/check.json`, check("片子_预览.mp4", "timeline.json", 10), 12);
+    // Kept from an earlier render of the second film: only its time says so.
+    await put(`${project}/work/out/片子_定稿.srt`, "1\n00:00:00,000 --> 00:00:02,000\n更早的一句\n", 15);
+    await put(`${project}/work/timeline_v2.json`, timeline("新句"), 20);
+    await put(`${project}/work/out/片子_定稿.mp4`, "second film!", 21);
+    await put(`${project}/work/check_v2.json`, check("片子_定稿.mp4", "timeline_v2.json", 12), 22);
+    await put(`${project}/work/out/prev_v2.mp4`, "set aside", 99);
+
+    const harness = createHarness(root, makeLocalFs(root));
+    const payload = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    expect(payload.footage).toEqual(["老收音机.mp4"]);
+    expect(payload.files.map((file) => file.path)).toContain(`${project}/解说稿.md`);
+    expect(payload.videos[0]).toMatchObject({
+      timelinePath: `${project}/work/timeline_v2.json`,
+      subtitle: { path: `${project}/work/timeline_v2.json`, from: "timeline" },
+      qualityCheck: { path: `${project}/work/check_v2.json`, stale: false }
+    });
+    expect(payload.videos[0]?.previews.find((item) => item.role === "final")?.path).toBe(`${project}/work/out/片子_定稿.mp4`);
+    expect(payload.videos[0]?.narrative?.segments.map((segment) => segment.text)).toEqual(["新句"]);
+
+    // The first film rendered again under its own name is the last one made, and not checked yet.
+    await put(`${project}/work/out/片子_预览.mp4`, "first film, again", 40);
+    const later = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    expect(later.videos[0]).toMatchObject({ stageLabel: "成片待体检", qualityCheck: { stale: true } });
+    expect(later.videos[0]?.previews.find((item) => item.role === "final")?.path).toBe(`${project}/work/out/片子_预览.mp4`);
   });
 
   it("serves the shadowed-Skill report for a top-level session's Agent and workspace", async () => {

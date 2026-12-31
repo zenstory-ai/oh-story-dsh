@@ -364,6 +364,7 @@ export function CreativeWorkbench({
         workspace={workspace}
         notices={workbench === "game" ? notices : undefined}
         building={gameBuilding}
+        sessionRunning={sessionRunning}
         gameTab={gameTab}
         gameProjectId={gameProjectId}
         hidden={workbench !== "game"}
@@ -398,6 +399,9 @@ export function CreativeWorkbench({
         canvasByProject={videoCanvasByProject}
         onCanvasChange={(id, value) => { actions.setVideoCanvas((current) => ({ ...current, [id]: value })); }}
         running={videoBuilding}
+        sessionRunning={sessionRunning}
+        folder={workspace.cwd.split(/[\\/]/u).findLast((part) => part !== "")}
+        footage={workspace.footage}
         projectId={videoProjectId}
         tab={videoTab}
         hidden={workbench !== "video"}
