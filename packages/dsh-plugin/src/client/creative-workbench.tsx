@@ -28,7 +28,7 @@ import type { WorkspacePayload } from "./use-workspace.js";
 import { VideoStudio } from "./video-studio.js";
 import { videoCreativeDocuments } from "./video-workspace-model.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
-import { useFileGroups, useRevealSelectedFile, WorkbenchFileTree } from "./workbench-file-tree.js";
+import { useFileGroups, WorkbenchFileTree } from "./workbench-file-tree.js";
 import { WorkbenchLauncher } from "./workbench-launcher.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import type { WorkbenchMemory, WorkbenchSlotProps } from "./workbench-memory.js";
@@ -48,7 +48,7 @@ import { useImageSrc } from "./workspace-images.js";
 export function CreativeWorkbench({
   sessionId, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, workbench, workbenchModes, error,
   workspaceLoading, reload, open, onOpenChange, compactLayout, creativeProject,
-  sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction, useStore, actions
+  sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
 }: {
   readonly sessionId: string;
   readonly agentWrites: AgentWrites;
@@ -67,7 +67,7 @@ export function CreativeWorkbench({
   readonly onOpenChange: (preference: WorkbenchPreference) => void;
   readonly compactLayout: boolean;
   readonly creativeProject: boolean;
-} & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "cancelProduction" | "removeQueuedProduction">) {
+} & Partial<Pick<WorkbenchSlotProps, "useContextMenu">> & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "cancelProduction" | "removeQueuedProduction">) {
   const runtime = useClientRuntime();
   const skillShadows = useSkillShadows(sessionId, sessionRunning);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -131,7 +131,6 @@ export function CreativeWorkbench({
     settledPath: agent.settledPath, rememberEditorPosition
   });
   useAgentFollow({ writes: agentWrites, agent, documents, cwd: workspace?.cwd, workbench, selected, expandPath, revealPath, reload, useStore, actions });
-  useRevealSelectedFile(navRef, selected);
   useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, compactLayout, revealPath, actions });
   const { savePath, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
   const editing = workbench === "video" ? videoTab === "docs"
@@ -346,6 +345,9 @@ export function CreativeWorkbench({
       {workbench === "drama" && <DramaToolbar {...toolbar} panes={panes} episodes={episode.dramaEpisodes} episode={episode.episodeDirectory} onEpisode={selectDramaEpisode} hasFiles={hasFiles} panelId={panelId} onPane={selectDramaPane} />}
       {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles} manuscript={format.markdown && editorReady ? buffer.content : undefined} />}
       <WorkbenchFileTree
+        key={workbench}
+        sessionId={sessionId}
+        useContextMenu={useContextMenu}
         fileGroups={fileGroups}
         navRef={navRef}
         workbench={workbench}

@@ -6,6 +6,7 @@ import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
 import type {} from "@deepseek-ai/dsh-client-connection/client";
 import type { IConversation } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
+import type {} from "@deepseek-ai/dsh-client-ui-context-menu/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";

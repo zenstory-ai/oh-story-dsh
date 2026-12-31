@@ -513,7 +513,7 @@
 .oh-story-tree {
   grid-column: 1;
   overflow: auto;
-  padding: 14px 10px 24px;
+  padding: 0 10px 24px;
   border-top: 0;
   border-right: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-label-primary) 2%, var(--dsw-alias-bg-base));

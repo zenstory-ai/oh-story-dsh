@@ -1,4 +1,4 @@
-/* The document header and the version question. Neutral controls use DSH's Button and FailureNotice values, as in workbench-controls.css. */
+/* The document header, the version question and the project tree's search. Neutral controls use DSH's Button and FailureNotice values, as in workbench-controls.css. */
 
 .oh-hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -64,3 +64,49 @@
 .oh-conflict-compare p[data-side="same"] { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .oh-conflict-compare p[data-side="mine"] { background: var(--dsw-alias-file-diff-deleted-bg); }
 .oh-conflict-compare p[data-side="theirs"] { background: var(--dsw-alias-file-diff-added-bg); }
+
+/* The project tree's head. The field is DSH's file search box. */
+.oh-tree-bar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  box-sizing: border-box;
+  display: flex;
+  height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -10px;
+  padding: 6px 10px 4px 18px;
+  color: var(--dsw-alias-label-tertiary);
+  background: inherit;
+  font: 500 12px/18px var(--dsw-font-family);
+}
+.oh-tree-bar:has(> .oh-tree-search) { padding-left: 10px; }
+[data-oh-story-layout="compact"] .oh-tree-bar { margin: 0 -4px; }
+.oh-tree-search {
+  box-sizing: border-box;
+  display: flex;
+  height: 30px;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  padding: 0 3px 0 8px;
+  border: .5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.oh-tree-search:focus-within { border-color: var(--dsw-alias-state-business-primary); }
+.oh-tree-search input { min-width: 0; flex: 1; padding: 0; border: 0; outline: 0; color: var(--dsw-alias-label-primary); background: transparent; font: 13px/20px var(--dsw-font-family); }
+.oh-tree-search input::placeholder { color: var(--dsw-alias-label-dimmed); }
+.oh-tree-search input::-webkit-search-cancel-button { display: none; }
+.oh-tree-tool { display: inline-flex; width: 24px; height: 24px; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; }
+.oh-tree-tool:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.oh-tree-tool:focus-visible,
+.oh-story-tree nav summary:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+.oh-tree-search-status { margin: 0; padding: 0 8px 4px; color: var(--dsw-alias-label-tertiary); font: 12px/18px var(--dsw-font-family); }
+.oh-tree-search-status:empty { display: none; }
+@media (pointer: coarse) { .oh-tree-search input { font-size: 16px; } }
+
+.oh-story-tree nav button,
+.oh-game-documents nav button { position: relative; }
