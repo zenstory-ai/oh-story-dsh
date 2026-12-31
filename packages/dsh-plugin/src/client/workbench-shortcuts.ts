@@ -44,6 +44,10 @@ export class WorkbenchShortcuts {
     this.service = service;
     const mac = service.platform === "macos";
     const save = { code: "KeyS", modifiers: ["primary"] } as const;
+    // DSH reads physical keys and passes no letter on; this notes the letter before DSH sees the key.
+    let letter = "";
+    const noteLetter = (event: KeyboardEvent): void => { letter = event.key; };
+    globalThis.addEventListener("keydown", noteLetter, true);
     const disposers = [
       service.registerFixed({
         id: "oh-story.save" as ShortcutCommandId,
@@ -57,8 +61,10 @@ export class WorkbenchShortcuts {
       service.observeFixedInput((input) => {
         if (input.type !== "keydown") return;
         const { code, control, meta, alt, shift, composing, defaultPrevented } = input.gesture;
-        if (code !== "KeyS" || alt || shift || composing || defaultPrevented || control === meta || (meta && !mac)) return;
-        if (input.context.region !== "terminal" && this.save(input.context.target)) input.consume();
+        if (alt || shift || defaultPrevented || control === meta || (meta && !mac)) return;
+        // As every DSH shortcut, the physical key; also the key typing s, on a layout with S elsewhere such as Dvorak.
+        if (code !== "KeyS" && letter.toLocaleLowerCase() !== "s") return;
+        if (input.context.region !== "terminal" && this.save(input.context.target, composing)) input.consume();
       }),
       ...EDITABLE_COMMANDS.map(({ command, id, label, aliases }) => service.register({
         id: id as ShortcutCommandId,
@@ -71,7 +77,8 @@ export class WorkbenchShortcuts {
           const run = this.resolve?.(command);
           return run === undefined ? { status: "pass" } : { status: "handled", run };
         }
-      }))
+      })),
+      () => { globalThis.removeEventListener("keydown", noteLetter, true); }
     ];
     return () => {
       for (const dispose of disposers) dispose();
@@ -89,9 +96,10 @@ export class WorkbenchShortcuts {
     return () => { globalThis.removeEventListener("keydown", onKeyDown); };
   }
 
-  private save(target: EventTarget | null): boolean {
+  /** Whether the key is the workbench's; text still being composed is not saved, nor is its key left to the browser. */
+  private save(target: EventTarget | null, composing = false): boolean {
     const run = insideComposer(target) ? undefined : this.resolve?.("save");
-    run?.();
+    if (!composing) run?.();
     return run !== undefined;
   }
 }
@@ -120,11 +128,11 @@ export function useWorkbenchShortcuts({ open, canOpen, onOpenChange, workbench, 
     if (command === "toggleReading") return onToggleReading;
     if (command === "toggleDirectory") return workbench === "drama" || workbench === "story" ? panes.toggleTree : undefined;
     if (command === "save") {
-      if (!editing || selected === undefined) return undefined;
-      const buffer = buffersRef.current[selected];
-      // While the Agent writes, the key does nothing rather than opening the browser's own save dialog.
-      if (buffer?.source === "agent") return () => undefined;
-      return buffer?.missing === true || !isHumanDraft(buffer) ? undefined : () => { void savePath(selected); };
+      const buffer = !editing || selected === undefined ? undefined : buffersRef.current[selected];
+      if (selected !== undefined && buffer?.missing !== true && isHumanDraft(buffer)) return () => { void savePath(selected); };
+      // While the Agent writes, or unsaved text is not on screen or has lost its file, the key does
+      // nothing rather than opening the browser's own save dialog.
+      return buffer?.source === "agent" || Object.values(buffersRef.current).some(isHumanDraft) ? () => undefined : undefined;
     }
     const chapters = workbench === "story" ? adjacentStoryChapters(files ?? [], selected) : {};
     const target = command === "previousChapter" ? chapters.prev : chapters.next;

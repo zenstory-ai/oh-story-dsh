@@ -67,6 +67,27 @@ describe("workbench shortcuts", () => {
     expect(run).toHaveBeenCalledTimes(4);
   });
 
+  it("saves with DSH's physical S and with the key that types s, on any layout", () => {
+    const { shortcuts, run } = workbench();
+    cleanups.push(shortcuts.connect(service("macos").value));
+    const saves = (init: KeyboardEventInit): [boolean, number] => {
+      run.mockClear();
+      return [press({ metaKey: true, ...init }).defaultPrevented, run.mock.calls.length];
+    };
+    expect(saves({ key: "s", code: "Semicolon" })).toEqual([true, 1]); // Dvorak
+    expect(saves({ key: "S", code: "KeyD" })).toEqual([true, 1]); // Colemak with caps lock
+    expect(saves({ key: "ы", code: "KeyS" })).toEqual([true, 1]); // Russian
+    expect(saves({ key: ";", code: "Semicolon" })).toEqual([false, 0]);
+    expect(saves({ key: "s", code: "Semicolon", shiftKey: true })).toEqual([false, 0]);
+  });
+
+  it("neither saves a word still being composed nor leaves the key to the browser", () => {
+    const { shortcuts, run } = workbench();
+    cleanups.push(shortcuts.connect(service("macos").value));
+    expect(press({ metaKey: true, isComposing: true }).defaultPrevented).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("reserves ⌘S under 保存文稿 and leaves the other commands without a key", () => {
     const { shortcuts } = workbench();
     const { value, fixed, commands } = service("macos");
