@@ -1199,7 +1199,13 @@ export function previewContentType(path: string): string {
   }
 }
 
-const GAME_PREVIEW_ERROR_BRIDGE = `<script>(function(){if(window.__ohStoryErrorBridge)return;window.__ohStoryErrorBridge=true;var post=function(m,f,l,c){try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:"oh-story:game-preview-error",message:String(m||"Unknown error").slice(0,500),filename:typeof f==="string"?f.slice(0,300):undefined,lineno:typeof l==="number"&&isFinite(l)?l:undefined,colno:typeof c==="number"&&isFinite(c)?c:undefined},"*");}}catch(_){}};window.addEventListener("error",function(e){if(!e)return;var t=e.target;if(t&&t!==window&&(t.src||t.href)){post("Resource failed to load: "+(t.src||t.href),t.src||t.href);return;}post(e.message||(e.error&&e.error.message)||"Script error",e.filename,e.lineno,e.colno);},true);window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;post(r&&typeof r==="object"&&"message"in r?r.message:String(r||"Unhandled promise rejection"));});})();</script>`;
+/**
+ * Answers 讨论试玩 with the words on screen: what the game announces to screen readers, else its
+ * visible heading. A canvas game has neither, and the creator names the scene.
+ */
+const GAME_PREVIEW_SCENE = `var said=function(q){var found="";try{document.querySelectorAll(q).forEach(function(n){var t=(n.textContent||"").replace(/\\s+/g," ").trim();if(t&&n.getClientRects().length>0)found=found||t;});}catch(_){}return found;};window.addEventListener("message",function(e){if(!e||e.source!==window.parent||window.parent===window||!e.data||e.data.type!=="oh-story:game-preview-scene-request")return;window.parent.postMessage({type:"oh-story:game-preview-scene",scene:(said("[aria-live],[role=status]")||said("h1,h2,h3")).slice(0,120)},"*");});`;
+
+const GAME_PREVIEW_ERROR_BRIDGE = `<script>(function(){if(window.__ohStoryErrorBridge)return;window.__ohStoryErrorBridge=true;var post=function(m,f,l,c){try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:"oh-story:game-preview-error",message:String(m||"Unknown error").slice(0,500),filename:typeof f==="string"?f.slice(0,300):undefined,lineno:typeof l==="number"&&isFinite(l)?l:undefined,colno:typeof c==="number"&&isFinite(c)?c:undefined},"*");}}catch(_){}};window.addEventListener("error",function(e){if(!e)return;var t=e.target;if(t&&t!==window&&(t.src||t.href)){post("Resource failed to load: "+(t.src||t.href),t.src||t.href);return;}post(e.message||(e.error&&e.error.message)||"Script error",e.filename,e.lineno,e.colno);},true);window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;post(r&&typeof r==="object"&&"message"in r?r.message:String(r||"Unhandled promise rejection"));});${GAME_PREVIEW_SCENE}})();</script>`;
 
 /**
  * Inject a tiny read-only runtime error bridge immediately after the opening `<head>`

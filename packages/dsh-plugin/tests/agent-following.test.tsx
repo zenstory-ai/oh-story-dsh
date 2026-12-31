@@ -132,6 +132,24 @@ describe("following the Agent's writing", () => {
     expect(page.memory()).toMatchObject({ workbench: "story", selected: A });
   });
 
+  it("follows a game's notes, and stays put while the Agent writes its code", async () => {
+    const root = "game-adaptations/late";
+    const [brief, design, css] = [`${root}/PRODUCT_BRIEF.md`, `${root}/design/GAME_DESIGN.md`, `${root}/build/app/styles.css`] as const;
+    await open({ files: { [brief]: "# 立项", [design]: "# 设计", [css]: "a{}" }, games: [{ id: "late", root, title: "末班来电", previewReady: false, previewVersion: "0" }] });
+    if (page.memory().workbench !== "game") {
+      await page.click(".oh-workbench-switcher-trigger");
+      await page.click('[role^="menuitem"]', "游戏");
+    }
+    await page.click('.oh-game-tabs [role="tab"]', "文稿");
+    await page.stream({ path: design, content: "# 新的设计", turn: 2 });
+    expect(page.memory().selected).toBe(design);
+    await page.stream({ path: css, content: "body{}", callId: "w2", turn: 2 });
+    expect(page.memory().selected).toBe(design);
+    expect(page.visibleText()).toContain("正在制作画面与玩法");
+    await page.finish({ path: css, content: "body{}", callId: "w2", turn: 2 }, true);
+    expect(page.memory().selected).toBe(design);
+  });
+
   it("follows a write that finished before it was ever shown, unless this Turn is paused", async () => {
     await open();
     await page.openFile(B);

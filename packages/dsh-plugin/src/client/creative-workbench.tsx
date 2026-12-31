@@ -341,6 +341,7 @@ export function CreativeWorkbench({
         workspace={workspace}
         notices={workbench === "game" ? notices : undefined}
         building={gameBuilding}
+        sessionRunning={sessionRunning}
         gameTab={gameTab}
         gameProjectId={gameProjectId}
         hidden={workbench !== "game"}

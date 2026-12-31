@@ -14,9 +14,11 @@ import {
   sameRunningCalls,
   streamingAssistant,
   undispatchedCalls,
+  workbenchModeForPath,
   type FileMutationActivity,
   type WorkbenchMode
 } from "./file-activity.js";
+import { isGameNote } from "./game-documents.js";
 import { isHumanDraft } from "./game-workspace-types.js";
 import { useStableCallback } from "./use-stable-callback.js";
 import type { WorkbenchActions, WorkbenchSlotProps, WorkbenchStore } from "./workbench-memory.js";
@@ -169,6 +171,8 @@ export function useAgentFollow({ writes, agent, paused, documents, cwd, workbenc
     if (preserveUnsavedDraft) return;
     // Never preempt a running game or video preview: agent writes may expand the tree, not navigate.
     if ((workbench === "game" && gameTab !== "design") || (workbench === "video" && videoTab !== "docs")) return;
+    // Code is not reading matter: the page stays where it is and says that the game is being made.
+    if (workbench === "game" && workbenchModeForPath(path) === "game" && !isGameNote(path.split("/").slice(2).join("/"))) return;
     revealPath(path);
   });
 
