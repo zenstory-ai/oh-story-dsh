@@ -261,9 +261,6 @@ describe("a media job whose end the model missed", () => {
     const opened = await host.open();
     const { id } = opened.agent.session;
     const job = await background(host, opened.agent, ["gate"]);
-    const killed = await background(host, opened.agent, ["never"]);
-    host.context.jobs.kill(killed as JobId, id);
-    await vi.waitFor(() => { expect(jobs(host, opened.agent).find((candidate) => candidate.id === killed)?.status).toBe("killed"); }, { timeout: 5_000 });
     await opened.dispose();
     const { agent } = await host.open(id);
     // The plugin reloads and looks again before the model has seen the notice.
@@ -273,13 +270,15 @@ describe("a media job whose end the model missed", () => {
     expect(await notices(agent)).toEqual([expect.stringContaining(`how these media jobs ended: ${job} (fake_provider.py gate), interrupted. None`)]);
   }, 20_000);
 
-  it("is reported when the job finished but its notice was dropped, and not when the model read the result", async () => {
+  it("is reported when the job finished but its notice was dropped, and not when the model read the result or stopped the job", async () => {
     let release!: () => void;
     const blocked = new Promise<string>((accept) => { release = () => { accept("ok"); }; });
     let read = "";
+    let stop = "";
     const host = await start({ model: ({ messages }) => {
       const last = messages.at(-1)!;
       if (last.role === "user" && JSON.stringify(last.content).includes("read it")) return [{ tool: "job_output", args: { job_id: read, wait: true } }];
+      if (last.role === "user" && JSON.stringify(last.content).includes("stop it")) return [{ tool: "job_kill", args: { job_id: stop } }];
       return last.role === "user" && JSON.stringify(last.content).includes("think") ? blocked : "ok";
     } });
     const opened = await host.open();
@@ -289,9 +288,17 @@ describe("a media job whose end the model missed", () => {
     const reading = prompt(agent, "read it");
     await open(host, "gate");
     await reading;
+    const ended = (job: string) => vi.waitFor(() => { expect(jobs(host, agent).find((candidate) => candidate.id === job)?.status).toBe("killed"); }, { timeout: 5_000 });
+    stop = await background(host, agent, ["never"]);
+    await prompt(agent, "stop it");
+    await ended(stop);
     const thinking = prompt(agent, "think");
     const unread = await background(host, agent, ["none"]);
     await settled(host, agent, unread);
+    // The creator stops this one in DSH's job panel; the model did not see that.
+    const stopped = await background(host, agent, ["never"]);
+    host.context.jobs.kill(stopped as JobId, id);
+    await ended(stopped);
     const closing = opened.dispose();
     release();
     await Promise.all([closing, thinking]);
@@ -301,7 +308,7 @@ describe("a media job whose end the model missed", () => {
     await host.context.plugin({ name: "recovery", inject: ["agents", "jobs"], apply: (context: Context) => { registerOhStoryMediaRunTool(context); } });
     await vi.waitFor(() => { expect(reopened.inbox.nextStep).toHaveLength(1); });
     await prompt(reopened, "continue");
-    expect(await notices(reopened)).toEqual([expect.stringContaining(`how these media jobs ended: ${unread} (fake_provider.py none), exit code: 0. None`)]);
+    expect(await notices(reopened)).toEqual([expect.stringContaining(`how these media jobs ended: ${unread} (fake_provider.py none), exit code: 0; ${stopped} (fake_provider.py never), killed. None`)]);
   }, 30_000);
 
   it("does not report a job that still runs when the plugin loads again", async () => {

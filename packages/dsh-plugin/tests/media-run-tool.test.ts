@@ -134,13 +134,14 @@ describe("oh_story_media_run", () => {
     expect(stdout!.read(45)).toEqual({ text: "whole [FISH_API_KEY redacted]\n", nextOffset: 99, lossy: true });
   });
 
-  it("looks for unreported jobs among this Session's own, counting a result read inside a program as reported", async () => {
+  it("looks for unreported jobs among this Session's own, counting a job read or killed inside a program as reported", async () => {
     const registered = (jobId: string, owner: string) => ({ type: "job/registered", data: { jobId, owner, kind: "oh-story-media", label: jobId } });
     const settled = (jobId: string, cause = "producer") => ({ type: "job/settled", data: { jobId, cause, status: "completed", detail: "exit code: 0" } });
     const events = [
       registered("copied", "original"), registered("read", "s"), registered("unread", "s"), registered("killed", "s"),
       settled("read"), settled("unread"), settled("killed", "kill"),
-      { type: "tool/ptc-dispatch", data: { name: "job_output", arguments: { job_id: "read" }, isError: false, content: [] } }
+      { type: "tool/ptc-dispatch", data: { name: "job_output", arguments: { job_id: "read" }, isError: false, content: [] } },
+      { type: "tool/ptc-dispatch", data: { name: "job_kill", arguments: { job_id: "killed" }, isError: false, content: [] } }
     ];
     const inject = vi.fn();
     await reportLostMediaRuns({

@@ -125,6 +125,11 @@ export function startMediaJob(jobs: JobRegistry, request: MediaJobRequest): { re
 function untoldJobs(events: readonly SessionEvent[], session: SessionId): Map<string, { readonly label: string; ended?: string }> {
   const untold = new Map<string, { readonly label: string; ended?: string }>();
   const reads = new Map<ToolCallId, string>();
+  const kills = new Map<ToolCallId, string>();
+  /** The model stopped a job itself, so DSH sends it no message; a job the creator stopped is still reported. */
+  const stoppedByModel = (args: string | undefined): void => {
+    for (const id of untold.keys()) if (args?.includes(id)) untold.delete(id);
+  };
   for (const event of events) {
     let told: string | undefined;
     // A Session copied from another one also copies its job records, under the original owner.
@@ -132,12 +137,14 @@ function untoldJobs(events: readonly SessionEvent[], session: SessionId): Map<st
     else if (event.type === "job/settled") {
       const { jobId, cause, status, detail } = event.data;
       const job = untold.get(jobId);
-      // Whoever killed it knows.
-      if (cause === "kill") untold.delete(jobId);
-      else if (job !== undefined) job.ended = cause === "teardown" ? "interrupted" : detail ?? status;
+      if (job !== undefined) job.ended = cause === "teardown" ? "interrupted" : cause === "kill" ? "killed" : detail ?? status;
     } else if (event.type === "user/message") told = JSON.stringify(event.data.content);
     else if (event.type === "tool/call" && event.data.name === "job_output") reads.set(event.data.callId, event.data.arguments);
-    else if (event.type === "tool/result" && event.data.message.isError !== true) told = reads.get(event.data.message.toolCallId);
+    else if (event.type === "tool/call" && event.data.name === "job_kill") kills.set(event.data.callId, event.data.arguments);
+    else if (event.type === "tool/result" && event.data.message.isError !== true) {
+      told = reads.get(event.data.message.toolCallId);
+      stoppedByModel(kills.get(event.data.message.toolCallId));
+    } else if (event.type === "tool/ptc-dispatch" && event.data.name === "job_kill" && !event.data.isError) stoppedByModel(JSON.stringify(event.data.arguments));
     else if (event.type === "tool/ptc-dispatch" && event.data.name === "job_output" && !event.data.isError) told = JSON.stringify(event.data.arguments);
     if (told === undefined) continue;
     const own = event.type === "user/message" && event.data.source.kind === LOST_NOTICE;
