@@ -1,6 +1,11 @@
+import { useMemo } from "react";
+import { countWords } from "../manuscript.js";
+import { episodeLabels } from "./drama-production.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import { useI18n } from "./i18n.js";
-import { CloseIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
+import type { BookWords } from "./use-book-words.js";
+import { ToolbarButtons } from "./toolbar-buttons.js";
+import { ArrowLeftIcon, SidebarIcon } from "./workbench-icons.js";
 import type { WorkbenchMemory } from "./workbench-memory.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import type { WorkbenchPanes } from "./workbench-panes.js";
@@ -9,10 +14,21 @@ import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { handleTabKey } from "./workbench-ui.js";
 
-function countCreativeWords(text: string): number {
-  const cjk = text.match(/[\u4E00-\u9FFF\u3400-\u4DBF]/gu)?.length ?? 0;
-  const latin = text.replace(/[\u4E00-\u9FFF\u3400-\u4DBF]/gu, " ").match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/gu)?.length ?? 0;
-  return cjk + latin;
+/** The open document's length and its book's. The book is left out where the toolbar has no room for all of it. */
+function StoryWords({ manuscript, path = "", book: counted }: { readonly manuscript: string | undefined; readonly path: string | undefined; readonly book: BookWords | undefined }) {
+  const { language, t, plural } = useI18n();
+  const words = useMemo(() => manuscript === undefined ? undefined : countWords(manuscript, path), [manuscript, path]);
+  // A total of chapters none of which could be read would be 0, as if the book had been emptied.
+  const book = counted === undefined || counted.unread === counted.chapters ? undefined : counted;
+  if (words === undefined && book === undefined) return null;
+  const counts = (value: number): { readonly words: string } => ({ words: value.toLocaleString(language) });
+  const rule = book === undefined ? t("shell.words.rule")
+    : book.unread === 0 ? plural("shell.words.rule.book", book.chapters)
+      : plural("shell.words.rule.bookPartial", book.chapters - book.unread, { unread: book.unread });
+  return <WorkbenchTooltip label={rule} opensOnClick><button type="button" className="oh-story-workspace-words">
+    {words !== undefined && <span>{t("shell.words.document", counts(words))}</span>}
+    {book !== undefined && <span>{book.unread === 0 ? t("shell.words.book", counts(book.words)) : plural("shell.words.bookPartial", book.unread, counts(book.words))}</span>}
+  </button></WorkbenchTooltip>;
 }
 
 /** What every workbench toolbar offers. */
@@ -24,24 +40,31 @@ export interface WorkbenchToolbarActions {
   readonly onCollapse: () => void;
 }
 
+const NARROW_NAMES = { story: "小说", drama: "短剧", game: "游戏", video: "视频" } as const;
+
 /**
- * A pair of pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the
- * plugin neither owns nor relabels, so it cannot be a tabpanel of a plugin tablist.
+/**
+ * Pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the plugin neither
+ * owns nor relabels, so it cannot be a tabpanel of a plugin tablist. With `drama` it also takes the
+ * place of the toolbar's 制作/文稿, which would repeat 制作 one row below. Beside Chat only the way
+ * back to the pane the creator left is offered, because DSH's own tab above already says 对话; it is
+ * the element that was pressed to get there, so the keyboard stays on it.
  */
-export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane }: {
+export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane, drama }: {
   readonly workbench: WorkbenchMode;
   readonly compactPane: "studio" | "chat";
   readonly studioId: string;
   readonly onPane: (pane: "studio" | "chat") => void;
+  readonly drama?: { readonly pane: WorkbenchMemory["dramaPane"]; readonly onPane: (pane: WorkbenchMemory["dramaPane"]) => void } | undefined;
 }) {
-  return <div className="oh-game-mobile-switcher" role="group" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : workbench === "drama" ? "窄屏短剧工作台" : "窄屏小说工作台"}>
-    {(["studio", "chat"] as const).map((pane) => <button
-      type="button"
-      key={pane}
-      aria-controls={pane === "chat" ? undefined : studioId}
-      aria-pressed={compactPane === pane}
-      onClick={() => { onPane(pane); }}
-    >{pane === "studio" ? (workbench === "story" ? "文稿" : "制作") : "对话"}</button>)}
+  const views = drama === undefined ? ["studio"] as const : ["canvas", "documents"] as const;
+  const shown = drama?.pane ?? "studio";
+  const name = (view: typeof shown): string => view === "documents" || workbench === "story" ? "文稿" : "制作";
+  return <div className="oh-game-mobile-switcher" role="group" aria-label={`窄屏${NARROW_NAMES[workbench]}工作台`} data-panes={views.length + 1}>
+    {compactPane === "studio" && views.map((view) => <button type="button" key={view} aria-controls={studioId} aria-pressed={shown === view} onClick={() => { if (view === "studio") onPane(view); else drama?.onPane(view); }}>{name(view)}</button>)}
+    {compactPane === "studio"
+      ? <button type="button" key="chat" aria-pressed={false} onClick={() => { onPane("chat"); }}>对话</button>
+      : <button type="button" key="chat" aria-controls={studioId} onClick={() => { onPane("studio"); }}><ArrowLeftIcon size={14} />回到{name(shown)}</button>}
   </div>;
 }
 
@@ -58,28 +81,28 @@ export function DramaToolbar({ workbenchModes, onWorkbench, onSettings, onRefres
   const { t } = useI18n();
   return <header className="oh-workbench-toolbar oh-drama-workspace-toolbar">
     <div className="oh-toolbar-lead oh-drama-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="drama" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
-    {episodes.length > 0 && <div className="oh-toolbar-picker oh-drama-episode-picker"><WorkbenchSelect ariaLabel="选择短剧剧集" value={episode ?? ""} options={episodes.map((directory) => ({ value: directory, label: directory.split("/").at(-1) ?? directory }))} onChange={onEpisode} /></div>}
+    {episodes.length > 0 && <div className="oh-toolbar-picker oh-drama-episode-picker"><WorkbenchSelect ariaLabel="选择短剧剧集" value={episode ?? ""} options={episodeLabels(episodes)} onChange={onEpisode} /></div>}
     {hasFiles && <div className="oh-drama-workspace-views" role="tablist" aria-label="短剧工作区">{(["canvas", "documents"] as const).map((pane) => <button type="button" role="tab" key={pane} id={`${panelId}-${pane}`} aria-controls={panelId} aria-selected={dramaPane === pane} tabIndex={dramaPane === pane ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, ["canvas", "documents"] as const, dramaPane, onPane); }} onClick={() => { onPane(pane); }}>{pane === "canvas" ? "制作" : "文稿"}</button>)}</div>}
-    <div className="oh-toolbar-actions oh-drama-workspace-actions">{(hasFiles || treeOpen) && <WorkbenchTooltip label={treeOpen ? "收起目录" : "展开目录"}><button type="button" className="oh-toolbar-fold oh-drama-files-toggle" aria-label="目录" aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>目录</span></button></WorkbenchTooltip>}<WorkbenchTooltip label={t(dramaChatOpen ? "shared.chat.collapse" : "shared.chat.expand")}><button type="button" className="oh-toolbar-fold oh-drama-chat-toggle" aria-label={t("shared.chat")} aria-expanded={dramaChatOpen} onClick={toggleDramaChat}><PanelRightIcon size={15} /><span>{t("shared.chat")}</span></button></WorkbenchTooltip><WorkbenchTooltip label={t("shell.refresh")}><button type="button" className="oh-workbench-icon-btn" aria-label={t("shell.refresh")} data-oh-refresh onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip><WorkbenchTooltip label={t("shared.workbench.collapse")}><button type="button" className="oh-workbench-icon-btn" aria-label={t("shared.workbench.collapse")} onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip></div>
+    <div className="oh-toolbar-actions oh-drama-workspace-actions">{(hasFiles || treeOpen) && <WorkbenchTooltip label={treeOpen ? "收起目录" : "展开目录"}><button type="button" className="oh-toolbar-fold oh-drama-files-toggle" aria-label="目录" aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>目录</span></button></WorkbenchTooltip>}<ToolbarButtons chatClass="oh-drama-chat-toggle" chatOpen={dramaChatOpen} onChatOpen={toggleDramaChat} refreshLabel={t("shell.refresh")} onRefresh={onRefresh} onCollapse={onCollapse} /></div>
   </header>;
 }
 
-export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, manuscript, hasFiles, panes: { treeOpen, storyChatOpen, toggleTree, toggleStoryChat } }: WorkbenchToolbarActions & {
+export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, manuscript, manuscriptPath, bookWords, hasFiles, panes: { treeOpen, storyChatOpen, toggleTree, toggleStoryChat } }: WorkbenchToolbarActions & {
   /** The text whose words the toolbar counts. */
   readonly manuscript: string | undefined;
+  readonly manuscriptPath: string | undefined;
+  /** The length of the book the document belongs to. */
+  readonly bookWords: BookWords | undefined;
   readonly hasFiles: boolean;
   readonly panes: WorkbenchPanes;
 }) {
   const { t } = useI18n();
-  const storyWordCount = manuscript === undefined ? undefined : countCreativeWords(manuscript);
   return <header className="oh-workbench-toolbar oh-story-workspace-toolbar">
     <div className="oh-toolbar-lead oh-story-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="story" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
-    <div className="oh-story-workspace-meta">{storyWordCount !== undefined && <span className="oh-story-workspace-words">{storyWordCount.toLocaleString("zh-Hans-CN")} 字</span>}</div>
+    <div className="oh-story-workspace-meta"><StoryWords manuscript={manuscript} path={manuscriptPath} book={bookWords} /></div>
     <div className="oh-toolbar-actions oh-story-workspace-actions">
       {hasFiles && <WorkbenchTooltip label={treeOpen ? "收起目录" : "展开目录"}><button type="button" className="oh-toolbar-fold oh-story-files-toggle" aria-label="目录" aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>目录</span></button></WorkbenchTooltip>}
-      <WorkbenchTooltip label={t(storyChatOpen ? "shared.chat.collapse" : "shared.chat.expand")}><button type="button" className="oh-toolbar-fold oh-story-chat-toggle" aria-label={t("shared.chat")} aria-expanded={storyChatOpen} onClick={toggleStoryChat}><PanelRightIcon size={15} /><span>{t("shared.chat")}</span></button></WorkbenchTooltip>
-      <WorkbenchTooltip label={t("shell.refresh")}><button type="button" className="oh-workbench-icon-btn" aria-label={t("shell.refresh")} data-oh-refresh onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip>
-      <WorkbenchTooltip label={t("shared.workbench.collapse")}><button type="button" className="oh-workbench-icon-btn oh-workbench-collapse" aria-label={t("shared.workbench.collapse")} onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip>
+      <ToolbarButtons chatClass="oh-story-chat-toggle" chatOpen={storyChatOpen} onChatOpen={toggleStoryChat} refreshLabel={t("shell.refresh")} onRefresh={onRefresh} onCollapse={onCollapse} />
     </div>
   </header>;
 }

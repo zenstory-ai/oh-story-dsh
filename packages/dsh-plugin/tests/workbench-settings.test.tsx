@@ -120,6 +120,9 @@ describe("workbench settings form", () => {
     const markup = renderToStaticMarkup(<WorkbenchSettingsPanel modes={["story", "drama"]} onChange={vi.fn()} onClose={vi.fn()} />);
     expect(markup).toContain('<div class="oh-workbench-settings-body">');
     expect(markup).toContain('aria-label="关闭工作台设置"');
+    expect(markup).toContain("<legend>显示哪些工作台</legend>");
+    // Title and close button stay put; only what is below them scrolls.
+    expect(markup).toMatch(/<\/header><div class="oh-workbench-settings-scroll"><fieldset>/u);
     expect(markup).toContain("<svg");
     expect(markup).not.toContain(">×</button>");
 

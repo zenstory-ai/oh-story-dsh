@@ -16,6 +16,7 @@ import {
   clearComposer,
   compactSwitchContract,
   compactSwitchHolds,
+  compactWayBack,
   prepareDemoSurface,
   resizeTo,
   selectSession,
@@ -332,7 +333,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   const compactStudioTab = compactGameTabs.getByRole("button", { name: "制作", exact: true });
   const compactChatTab = compactGameTabs.getByRole("button", { name: "对话", exact: true });
   // Discussing the game above left 对话 as the narrow pane.
-  await compactStudioTab.click();
+  await compactWayBack(compactGameTabs).click();
   const compactAria = await compactSwitchContract(page, compactStudioTab, compactChatTab);
   const compactGameOverflow = await page.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - document.documentElement.clientWidth);
   const compactGameBoxes = await Promise.all([
@@ -368,14 +369,14 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   if (!await composer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value === "窄屏对话草稿" : element.textContent === "窄屏对话草稿")) {
     throw new Error("500px Game Studio Chat pane did not accept Composer input.");
   }
-  await compactStudioTab.click();
+  await compactWayBack(compactGameTabs).click();
   await gameStudio.waitFor({ state: "visible", timeout: 10_000 });
   await compactChatTab.click();
   if (!await composer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value === "窄屏对话草稿" : element.textContent === "窄屏对话草稿")) {
     throw new Error("500px 制作/对话 switching lost the Composer draft.");
   }
   await clearComposer(composer);
-  await compactStudioTab.click();
+  await compactWayBack(compactGameTabs).click();
   await gameStudio.waitFor({ state: "visible", timeout: 10_000 });
   if (await gameIframe.getAttribute("data-e2e-instance") !== "alt-game-preserved"
     || await nativeGameChat.getAttribute("data-game-native-smoke") !== "persistent") {

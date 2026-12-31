@@ -6,6 +6,7 @@ import type { SessionMemoryCache } from "./client-runtime.js";
 import type { DramaProductionSection } from "./drama-production.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { GameCanvasState, GameDocumentBuffer as FileBuffer, GameWorkspaceTab } from "./game-workspace-types.js";
+import type { Passage } from "./passage.js";
 import type { CanvasPoint, ProductionJob, ProductionSequenceItem } from "./production-runtime.js";
 import type { VideoWorkspaceTab } from "./video-studio.js";
 import type { WorkbenchPreference } from "./workbench-presence.js";
@@ -214,7 +215,9 @@ export function createWorkbenchStore() {
 
 export interface ProductionConversationFace {
   readonly sendProductionPrompt: (prompt: string) => Promise<void>;
-  readonly focusProductionChat: (context?: string, mention?: string) => boolean;
+  readonly focusProductionChat: (context?: string, mention?: string, passage?: Passage) => boolean;
+  readonly appendToChat: (prompt: string) => boolean;
+  readonly onChatSent: (sent: () => void) => () => void;
   readonly onNextReference: (added: () => void) => () => void;
   readonly cancelProduction: () => Promise<void>;
   readonly removeQueuedProduction: (itemId: string) => Promise<void>;

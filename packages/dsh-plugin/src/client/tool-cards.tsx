@@ -18,7 +18,8 @@ const PRODUCTION_ACTIONS: Readonly<Record<ProductionIntentAction, string>> = {
   open_section: "切换生产视图",
   focus_target: "聚焦目标",
   set_sequence: "调整镜头顺序",
-  track_job: "登记任务"
+  track_job: "登记任务",
+  cancel_job: "撤下任务"
 };
 
 const ROLE_STATES: Readonly<Record<RoleState, Shown>> = {

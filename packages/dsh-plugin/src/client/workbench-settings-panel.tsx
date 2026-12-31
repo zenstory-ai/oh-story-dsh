@@ -17,7 +17,7 @@ interface SettingsProps {
 export function WorkbenchSettingsForm({ modes, onChange }: SettingsProps) {
   return <>
     <fieldset>
-      <legend>显示的页卡</legend>
+      <legend>显示哪些工作台</legend>
       <div className="oh-workbench-settings-options">{WORKBENCH_MODES.map((mode) => <label key={mode}>
         <input type="checkbox" checked={modes.includes(mode)} disabled={modes.length === 1 && modes.includes(mode)} onChange={(event) => {
           onChange(visibleWorkbenchModes(event.target.checked ? [...modes, mode] : modes.filter((item) => item !== mode)));
@@ -106,7 +106,7 @@ export function WorkbenchSettingsPanel({ modes, onChange, onClose }: SettingsPro
   >
     <div className="oh-workbench-settings-body">
       <header><h2 id={titleId}>工作台设置</h2><button type="button" aria-label="关闭工作台设置" onClick={() => { dialog.current?.close(); }}><CloseIcon /></button></header>
-      <WorkbenchSettingsForm modes={modes} onChange={onChange} />
+      <div className="oh-workbench-settings-scroll"><WorkbenchSettingsForm modes={modes} onChange={onChange} /></div>
     </div>
   </dialog>;
 }

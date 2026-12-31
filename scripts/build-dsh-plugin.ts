@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { access, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build, transform } from "esbuild";
+import { build, transform, type Plugin } from "esbuild";
 
 import { isLocalArtifactPath } from "../packages/dsh-plugin/build-path-policy.js";
 import { matchesExcludedPrefix } from "./asset-sync-utils.js";
@@ -104,6 +104,27 @@ function jsStringLiteral(value: string): string {
   return JSON.stringify(value).replace(/[<>/\u2028\u2029]/gu, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+/** What the workbench takes from the React that DSH shares. esbuild fails the build when a name is missing here. */
+const sharedReactNames: Readonly<Record<string, readonly string[]>> = {
+  "react": ["cloneElement", "Component", "createContext", "createElement", "Fragment", "isValidElement", "memo", "useCallback", "useContext", "useDeferredValue", "useEffect", "useId", "useLayoutEffect", "useMemo", "useRef", "useState", "useSyncExternalStore"],
+  "react/jsx-runtime": ["Fragment", "jsx", "jsxs"]
+};
+/**
+ * In a CommonJS bundle esbuild writes each element as `(0,g.jsx)(…)` and each hook as
+ * `(0,g.useState)(…)`, a property read per call, and requires React once per file. Reading the
+ * shared module once turns that into `e(…)`, some 20 KB less over the workbench.
+ */
+const reactOnce: Plugin = {
+  name: "react-once",
+  setup: ({ onLoad, onResolve }) => {
+    onResolve({ filter: /^react(?:\/jsx-runtime)?$/ }, ({ path, namespace }) => namespace === "react-once" ? { path, external: true } : { path, namespace: "react-once" });
+    onLoad({ filter: /.*/, namespace: "react-once" }, ({ path }) => {
+      const names = sharedReactNames[path] ?? [];
+      return { contents: `import { ${names.map((name) => `${name} as shared_${name}`).join(", ")} } from "${path}"; export const ${names.map((name) => `${name} = shared_${name}`).join(", ")};` };
+    });
+  }
+};
+
 await build({
   entryPoints: [resolve(packageRoot, "src/client/index.tsx")],
   outfile: resolve(outputRoot, "client.js"),
@@ -116,7 +137,8 @@ await build({
   treeShaking: true,
   define: { "process.env.NODE_ENV": '"production"' },
   minify: true,
-  external: ["@deepseek-ai/*", "react", "react/jsx-runtime", "react-dom", "react-dom/client"],
+  external: ["@deepseek-ai/*", "react-dom", "react-dom/client"],
+  plugins: [reactOnce],
   banner: { js: `window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"workbench.css":{text:()=>${jsStringLiteral(minifiedWorkbenchCss.code)}}}}),factory:(require)=>{var module={exports:{}};var exports=module.exports;` },
   footer: { js: ";return module.exports;}});" }
 });
@@ -203,9 +225,9 @@ for (const forbidden of ["react-dom.development", "react.development", "process.
   }
 }
 // The budget is for the script: the stylesheet the registration carries is budgeted on its own. The
-// script holds every text of the workbench in Chinese and English: 412 KB with the first 120 keys, and
+// script holds every text of the workbench in Chinese and English: 423 KB with the first 200 keys, and
 // some 110 bytes for each of the 1,200 or so that follow.
-const stylesheetBytes = Buffer.byteLength(JSON.stringify(minifiedWorkbenchCss.code));
+const stylesheetBytes = Buffer.byteLength(jsStringLiteral(minifiedWorkbenchCss.code));
 const clientBytes = Buffer.byteLength(clientBundle) - stylesheetBytes;
 if (clientBytes > 580_000) {
   throw new Error(`Browser bundle exceeds the 580 KB release budget: ${String(clientBytes)} bytes of script`);

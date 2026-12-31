@@ -1,7 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { projectVideoNarrative } from "../src/video-narrative.js";
+import { unvoicedNarration, projectVideoNarrative } from "../src/video-narrative.js";
 
 describe("video narrative projection", () => {
+  it("lists a line a character speaks on the effects track, and leaves plain effects out", () => {
+    const projection = projectVideoNarrative({ timeline: { schema_version: 3, video: [], audio: {
+      narration: [{ id: "n1", at: 0, duration: 2, text: "一句解说" }],
+      sfx: [{ id: "hit", source: "hit", at: 1 }, { id: "x_radio", source: "x_radio", at: 43.55, text: "丫头，别哭" }]
+    } } });
+    expect(projection.segments.map((segment) => [segment.kind, segment.text, segment.output.start])).toEqual([
+      ["narration", "一句解说", 0], ["original", "丫头，别哭", 43.55]
+    ]);
+    expect(projection.facts).toMatchObject({ narrationCount: 1, originalCount: 1 });
+  });
+
+  it("knows which lines were rewritten after they were spoken", () => {
+    const rows = [
+      { id: "n1", at: 0, duration: 2, text: "没有改过。" },
+      { id: "n2", at: 2, duration: 2, text: "改过的一句" },
+      { id: "n3", at: 5, duration: 2, text: "字幕拆成两条的一句" }
+    ];
+    const subtitles = [{ start: 0, end: 2, text: "没有改过" }, { start: 2, end: 4, text: "原来的一句" }, { start: 5, end: 6, text: "字幕拆成" }];
+    expect(unvoicedNarration({ audio: { narration: rows }, subtitles })).toEqual([1]);
+    expect(unvoicedNarration({ audio: { narration: rows } })).toEqual([]);
+    expect(unvoicedNarration(undefined)).toEqual([]);
+  });
+
   it("projects full-mode narration onto the identical source clock", () => {
     const projection = projectVideoNarrative({
       editMode: "full",

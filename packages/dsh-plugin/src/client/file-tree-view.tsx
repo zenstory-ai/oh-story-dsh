@@ -42,9 +42,9 @@ export const FileTreeNodes = memo(function FileTreeNodes({
       const isDirty = dirtyPaths.has(node.path);
       const isMissing = missingPaths.has(node.path);
       return <button
+        key={node.path}
         {...(isMissing ? undefined : rowMenu?.("file", node.path))}
         type="button"
-        key={node.path}
         style={{ "--oh-story-indent": `${String(depth * 14)}px` } as CSSProperties}
         title={isMissing ? `${node.path}（已从工作区移除 · 本地草稿）` : isDirty ? `${node.path}（未保存）` : node.path}
         data-file-path={node.path}

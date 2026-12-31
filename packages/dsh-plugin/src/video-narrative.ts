@@ -257,6 +257,29 @@ function isTimelineV3(value: Record<string, unknown> | undefined): value is Reco
   return first !== undefined && typeof first.in === "number" && typeof first.out === "number";
 }
 
+/**
+ * Narration rows whose words differ from the subtitle cut together with their voice: tts.py writes
+ * both from one text, so the row was edited after it was spoken.
+ */
+export function unvoicedNarration(timeline: unknown): readonly number[] {
+  const document = record(timeline);
+  const rows = list(record(document?.audio)?.narration) ?? [];
+  const cues = (list(document?.subtitles) ?? []).map(record).filter((cue) => cue !== undefined);
+  const words = (value: unknown): string => typeof value === "string" ? value.replace(/[\s\p{P}]+/gu, "") : "";
+  return rows.flatMap((candidate, index) => {
+    const row = record(candidate);
+    const at = finiteTime(row?.at);
+    const duration = finiteTime(row?.duration);
+    if (row === undefined || at === undefined || duration === undefined) return [];
+    const cue = cues.find((item) => {
+      const start = finiteTime(item.start);
+      const end = finiteTime(item.end);
+      return start !== undefined && end !== undefined && Math.abs(start - at) <= 0.05 && Math.abs(end - at - duration) <= 0.05;
+    });
+    return cue === undefined || words(cue.text) === words(shortText(row.text) ?? row.spoken_text) ? [] : [index];
+  });
+}
+
 function projectTimelineV3(
   timeline: Record<string, unknown>,
   resolveSourcePath: ((raw: string) => string | undefined) | undefined,
@@ -419,6 +442,27 @@ function projectTimelineV3(
         sourceMapping: mapped === undefined ? "unavailable" : "timeline-v3"
       });
     }
+  }
+
+  // Lines cut in on the effects track (a character's own voice) are part of what the viewer hears.
+  // Upstream gives such a clip no duration, so its length is estimated from the line.
+  for (const [index, candidate] of (list(audio?.sfx) ?? []).slice(0, MAX_SEGMENTS).entries()) {
+    const item = record(candidate);
+    const at = finiteTime(item?.at);
+    const line = shortText(item?.text);
+    if (at === undefined || line === undefined) continue;
+    const spoken = finiteTime(item?.duration) ?? Math.max(1, Math.min(12, line.length / 4.5));
+    const output = { start: at, end: roundTime(at + spoken) };
+    const mapped = clips.length > 0 ? mappedSourceRanges(output, clips) : undefined;
+    originals.push({
+      id: `voice-${String(index + 1)}`,
+      kind: "original",
+      text: line,
+      output,
+      sourceRanges: mapped ?? [],
+      sourceMapping: mapped === undefined ? "unavailable" : "timeline-v3",
+      audioOwner: "original_dialogue"
+    });
   }
 
   const segments = [...narrations, ...originals]

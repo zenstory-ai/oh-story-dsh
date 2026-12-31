@@ -739,7 +739,7 @@ export function postWriteReminderText(path: string, options: PostWriteReminderOp
     ...options.trackingUninitialized === true
       ? [
           "本书还没有 追踪/_tracking-state.json。新书写第一章时，draft 之前先按 story-long-write references/flow-drafting.md 与 references/tracking-protocol.md 的初始化步骤，构造 last_chapter=0 的初始化事务存书目录 .story/work/init.json，运行 scripts/tracking_commit.js init，再运行 tracking_commit.js check，通过后删掉 init.json；",
-          "书里在本章之前已有正文时不要初始化，停下来改走 story-import 的「旧追踪项目迁移」。"
+          "书里在本章之前已有正文时不要初始化，停下来改走 story-import 的「旧追踪直接迁移」。"
         ]
       : [],
     "等本章写完收尾时再提交追踪：新章先用 story-long-write 的 scripts/tracking_commit.js draft 生成本章草稿，填好后执行 scripts/storyctl.js chapter commit（作者接受当前长度时用 chapter accept-current-length）；",

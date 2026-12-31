@@ -6,7 +6,6 @@ import { dshFetch } from "../../native-dsh-helpers.js";
 import { COMPOSER_SEAT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { latestSeq, promptSession, waitForCompletedTurn } from "../api.js";
 import {
-  CHAT_FLOW_ROW_SELECTOR,
   WORKBENCH_SCROLLER,
   WORKBENCH_SESSION_SLOT,
   assertActiveWorkbench,
@@ -14,6 +13,7 @@ import {
   clearComposer,
   compactSwitchContract,
   compactSwitchHolds,
+  compactWayBack,
   prepareDemoSurface,
   resizeTo,
   selectSession,
@@ -341,29 +341,28 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   await compactVideoChatTab.press("Enter");
   await videoComposer.waitFor({ state: "visible", timeout: 10_000 });
   await videoComposer.fill("窄屏视频对话草稿");
-  await compactVideoStudioTab.press("Enter");
+  await compactWayBack(compactVideoTabs).press("Enter");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   await compactVideoChatTab.press("Enter");
-  // 对话 keeps the switch pinned while the transcript scrolls, and the first line starts below it.
+  // The switch is a row above DSH's scrollport: no message is ever under it, wherever 对话 is scrolled to.
   const compactVideoScroller = page.locator(WORKBENCH_SCROLLER);
   await compactVideoScroller.evaluate((element) => { element.scrollTo({ top: 0 }); });
   await settleLayout(page);
-  const firstVideoChatRow = page.locator(`${WORKBENCH_SESSION_SLOT} ${CHAT_FLOW_ROW_SELECTOR}`).first();
-  const [switchAtTop, firstRowAtTop] = await Promise.all([compactVideoTabs.boundingBox(), firstVideoChatRow.boundingBox()]);
+  const [switchAtTop, scrollerAtTop] = await Promise.all([compactVideoTabs.boundingBox(), compactVideoScroller.boundingBox()]);
   await compactVideoScroller.evaluate((element) => { element.scrollTo({ top: element.scrollHeight }); });
   await settleLayout(page);
   const [switchAtEnd, scrollerAtEnd] = await Promise.all([compactVideoTabs.boundingBox(), compactVideoScroller.boundingBox()]);
-  if (switchAtTop === null || firstRowAtTop === null || switchAtEnd === null || scrollerAtEnd === null
-    || firstRowAtTop.y < switchAtTop.y + switchAtTop.height - 1
-    || switchAtEnd.y < scrollerAtEnd.y - 1 || switchAtEnd.y + switchAtEnd.height > scrollerAtEnd.y + 80) {
-    throw new Error(`500px video 对话 hid its first line under the switch or scrolled the switch away: ${JSON.stringify({ switchAtTop, firstRowAtTop, switchAtEnd, scrollerAtEnd })}`);
+  if (switchAtTop === null || scrollerAtTop === null || switchAtEnd === null || scrollerAtEnd === null
+    || scrollerAtTop.y < switchAtTop.y + switchAtTop.height - 1
+    || Math.abs(switchAtEnd.y - switchAtTop.y) > 1 || Math.abs(scrollerAtEnd.y - scrollerAtTop.y) > 1) {
+    throw new Error(`500px video 对话 ran under the switch or scrolled the switch away: ${JSON.stringify({ switchAtTop, scrollerAtTop, switchAtEnd, scrollerAtEnd })}`);
   }
   await compactVideoScroller.evaluate((element) => { element.scrollTo({ top: 0 }); });
   if (await videoComposer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value : element.textContent) !== "窄屏视频对话草稿") {
     throw new Error("500px 制作/对话 switching lost the video Composer draft.");
   }
   await clearComposer(videoComposer);
-  await compactVideoStudioTab.press("Enter");
+  await compactWayBack(compactVideoTabs).press("Enter");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   if (await recapPlayer.getAttribute("data-video-native-smoke") !== "compact-preserved") throw new Error("Compact Video Studio/Chat switching remounted the video player.");
   await resizeTo(page, { width: 1_440, height: 900 });

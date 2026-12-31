@@ -24,6 +24,7 @@ export const NOT_UI_FILES: Readonly<Record<string, string>> = {
   "config.ts": "described() gives DSH both languages",
   "drama-generation-rules.ts": "quotes of the Skill's rules, for the model",
   "lost-work.ts": "the one line DSH stores for a notice to the model",
+  "manuscript.ts": "names and numerals of novel files, which it reads",
   "media-run-tool.ts": "tool results; its approval text is an { en, zh } pair",
   "native-hooks.ts": "denials and reminders to the model",
   "production-intent.ts": "tool arguments and errors, for the model",

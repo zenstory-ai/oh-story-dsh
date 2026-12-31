@@ -14,7 +14,7 @@ import {
   videoRange,
   videoSegmentAt,
   videoSourceRange,
-  videoSubtitleArtifact,
+  timelineSubtitles,
   type VideoProject
 } from "../src/client/video-workspace-model.js";
 
@@ -248,8 +248,28 @@ describe("video workspace facts and edits", () => {
     expect(videoDocumentTitle(records[1]!)).toBe("成片体检");
     expect(videoDocumentTitle(records[2]!)).toBe("参考笔记");
     expect(videoDocumentTitle(records[3]!)).toBe("参考指标");
-    expect(videoSubtitleArtifact(mixed)?.path).toBe("video-recaps/a/work/out/episode.srt");
     expect(videoRange({ start: 65, end: 127 })).toBe("01:05–02:07");
+  });
+
+  it("lists the script of the film and the notes the Agent named itself, README last", () => {
+    const at = (path: string, label: string) => ({ path: `video-recaps/a/${path}`, version: "v1", label, kind: "plan" as const });
+    const current: VideoProject = {
+      ...project,
+      timelinePath: "video-recaps/a/work/timeline_v2.json",
+      narrative: projectVideoNarrative({ timeline: { schema_version: 3, video: [], audio: { narration: [{ at: 0, duration: 1, text: "一句" }] } } }),
+      artifacts: [at("README.md", "项目说明"), at("work/timeline.json", "成片时间线"), at("work/timeline_v2.json", "成片时间线 v2"), at("解说稿.md", "解说稿"), at("work/EDIT_PLAN.md", "剪辑与旁白方案"), at("work/check_v2.json", "成片体检 v2")]
+    };
+    const titles = (files: readonly VideoProject["artifacts"][number][]) => files.map((file) => videoDocumentTitle(file, current));
+    expect(titles(videoCreativeDocuments(current))).toEqual(["剪辑与旁白方案", "成片解说稿", "解说稿", "项目说明"]);
+    expect(titles(videoProductionRecords(current))).toEqual(["成片时间线", "成片体检 v2"]);
+  });
+
+  it("writes the subtitles of a timeline the way render.py does", () => {
+    const timeline = { subtitles: [{ start: 1.1, end: 5.8279, text: "里面，留着一个人的声音。" }, { start: 6, end: 6, text: "空" }, { start: 3661.5, end: 3662, text: "完" }] };
+    expect(timelineSubtitles(JSON.stringify(timeline))).toBe("1\n00:00:01,100 --> 00:00:05,828\n里面，留着一个人的声音\n\n2\n01:01:01,500 --> 01:01:02,000\n完\n");
+    expect(timelineSubtitles(JSON.stringify({ ...timeline, subtitle_style: { strip_trailing_punct: false } }))).toContain("声音。\n");
+    expect(timelineSubtitles("{}")).toBeUndefined();
+    expect(timelineSubtitles("{")).toBeUndefined();
   });
 
   it("distinguishes v0.8.0 preview.mp4 from legacy edited_source.mp4", () => {

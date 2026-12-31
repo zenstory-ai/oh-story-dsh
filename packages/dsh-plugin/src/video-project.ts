@@ -1,6 +1,7 @@
 import { basename, extname, posix } from "node:path";
 import { VIDEO_DIRECTORY } from "./creative-paths.js";
-import { projectVideoNarrative, type VideoNarrativeProjection, type VideoTimelineClip } from "./video-narrative.js";
+import { compareVideoNames, isEditorDraftMedia, isVideoBackup, isVideoNote, sharesVideoPass, videoRecordName, videoRecordSuffix } from "./video-files.js";
+import { projectVideoNarrative, unvoicedNarration, type VideoNarrativeProjection, type VideoTimelineClip } from "./video-narrative.js";
 
 export { VIDEO_DIRECTORY };
 export type {
@@ -18,6 +19,8 @@ export interface VideoWorkspaceFile {
   readonly version: string;
   readonly kind: "text" | "media";
   readonly mimeType?: string | undefined;
+  /** Last change in ms, when this host can see the file; DSH's filesystem reports none. */
+  readonly modified?: number | undefined;
 }
 
 export interface VideoPreviewAsset {
@@ -44,7 +47,10 @@ export interface VideoQualityCheckItem {
   readonly key: string;
   readonly label: string;
   readonly status: VideoCheckItemStatus;
+  /** The conclusion in the creator's words. */
   readonly detail: string;
+  /** What `check.py` wrote, for 技术详情. */
+  readonly technical?: string | undefined;
 }
 
 export interface VideoQualityReviewHint {
@@ -55,6 +61,8 @@ export interface VideoQualityReviewHint {
   readonly severity: "warn" | "fail";
   readonly timestamp?: number | undefined;
   readonly endTimestamp?: number | undefined;
+  /** What `check.py` wrote, when the message is not already that. */
+  readonly technical?: string | undefined;
 }
 
 export interface VideoQualityCheckSummary {
@@ -65,8 +73,20 @@ export interface VideoQualityCheckSummary {
   readonly reviewHints: readonly VideoQualityReviewHint[];
   readonly media?: string | undefined;
   readonly mediaRole?: "final" | "edited" | undefined;
+  /**
+   * Whether the report describes an earlier film than the one shown. Absent when neither the
+   * report nor the files say, so the Studio falls back to what it saw change.
+   */
+  readonly stale?: boolean | undefined;
   readonly path?: string | undefined;
   readonly version?: string | undefined;
+}
+
+/** The subtitles of the film shown: its own file, or the lines its timeline burned in. */
+export interface VideoSubtitleSource {
+  readonly path: string;
+  readonly version: string;
+  readonly from: "file" | "timeline";
 }
 
 export interface VideoProjectSummary {
@@ -86,6 +106,15 @@ export interface VideoProjectSummary {
   readonly narrationVersion?: string | undefined;
   readonly timelinePath?: string | undefined;
   readonly timelineVersion?: string | undefined;
+  readonly subtitle?: VideoSubtitleSource | undefined;
+  /** Narration rows of the timeline edited after the film shown was made, so its voice still says the old words. */
+  readonly unvoiced?: readonly number[] | undefined;
+}
+
+/** A parsed `timeline*.json` or `check*.json`. */
+export interface VideoRecord {
+  readonly path: string;
+  readonly value: unknown;
 }
 
 const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".mkv", ".webm"]);
@@ -214,12 +243,28 @@ const REVIEW_HINT_LABELS: Readonly<Record<string, string>> = {
   subtitle_exceeds_two_lines: "字幕超过两行",
   narration_overlap: "旁白重叠",
   subtitle_past_video_end: "字幕超出片尾",
-  audio_qa_ready: "听审音频已就绪",
   opening_immediate_repeat: "片头紧接着重播",
   cold_open_body_hollow: "正文缺少冷开场片段",
   subtitle_long_gap: "长时间没有字幕",
-  subtitle_tail_truncated: "末句字幕疑似截断"
+  subtitle_tail_truncated: "末句字幕疑似截断",
+  flash_frame_short_clip: "镜头过短，像闪了一下",
+  flash_frame_axa: "画面闪回了一下",
+  outro_abrupt_speech_cut: "片尾话没说完",
+  subtitle_offset_or_bleed: "字幕和声音没对上",
+  black_letterbox_bars: "画面上下有黑边",
+  black_pillarbox_bars: "画面左右有黑边",
+  cut_half_face: "人脸被切掉一半",
+  talking_face_under_muted_or_narration: "画面里的人在说话，却听不到原声",
+  portrait_cropped_out_face: "竖屏裁切把人脸裁掉了",
+  empty_face_frame: "画面里没有人物",
+  cover_candidate_offcenter_or_cropped: "封面人物偏离中心或被裁切",
+  cover_candidate_low_quality: "封面画面不够清楚",
+  luma_jump: "前后画面亮度突变",
+  shaky_or_whip_pan: "画面晃动或甩动"
 };
+
+/** `audio_qa_ready` announces an exported file; upstream leaves it out of the status as well. */
+const INFORMATIONAL_HINTS = new Set(["audio_qa_ready"]);
 
 export function videoProjectRoot(path: string): string | undefined {
   const parts = path.split("/");
@@ -235,10 +280,10 @@ export function skipVideoDirectory(path: string): boolean {
 
 export function visibleVideoPath(path: string): boolean {
   const root = videoProjectRoot(path);
-  if (root === undefined || path === root) return false;
+  if (root === undefined || path === root || isEditorDraftMedia(path)) return false;
   const name = basename(path);
   const extension = extname(name).toLocaleLowerCase();
-  if (VISIBLE_TEXT_FILES.has(name) || SUBTITLE_EXTENSIONS.has(extension)) return true;
+  if (VISIBLE_TEXT_FILES.has(videoRecordName(name)) || isVideoNote(path.slice(root.length + 1)) || SUBTITLE_EXTENSIONS.has(extension)) return true;
   if (!VIDEO_EXTENSIONS.has(extension)) return false;
   return path.startsWith(`${root}/sources/`)
     || path.startsWith(`${root}/outputs/`)
@@ -329,16 +374,58 @@ function previewAsset(
 
 function formatSec(value: number): string {
   const rounded = Math.round(value * 10) / 10;
-  return `${String(rounded)}s`;
+  return `${String(rounded)} 秒`;
 }
 
 function normalizeCheckStatus(value: unknown): VideoCheckItemStatus {
   return value === "pass" || value === "warn" || value === "fail" || value === "skip" ? value : "skip";
 }
 
+const CHINESE = /\p{Script=Han}/u;
+
+/** What one check found, in the creator's words; `check.py` writes measurements and ffmpeg terms. */
+function checkConclusion(key: string, status: VideoCheckItemStatus, evidence: Record<string, unknown> | undefined, raw: string): string {
+  if (status === "skip") return key === "audio_health" && /intentionally silent/iu.test(raw) ? "这条片子按计划没有声音" : "这一项没有检查";
+  if (CHINESE.test(raw)) return raw;
+  const failed = status === "fail";
+  const count = (value: unknown): number => Array.isArray(value) ? value.length : 0;
+  switch (key) {
+    case "container_valid":
+      return failed ? "视频文件不完整，可能打不开" : "文件完整，可以播放";
+    case "decode_integrity":
+      return failed ? "片头或片尾有画面读不出来，需要重新导出" : "片头和片尾都能正常播放";
+    case "geometry_and_cfr": {
+      if (failed) return "画面尺寸或流畅度和计划的不一样";
+      const [width, height, fps] = [finiteNumber(evidence?.width), finiteNumber(evidence?.height), finiteNumber(evidence?.fps)];
+      return width === undefined || height === undefined ? "画面尺寸和计划一致"
+        : `画面 ${String(width)}×${String(height)}${fps === undefined ? "" : `，每秒 ${String(Math.round(fps * 100) / 100)} 帧`}`;
+    }
+    case "av_sync": {
+      const duration = finiteNumber(evidence?.duration_s);
+      return failed ? "画面、声音和计划的长度对不上，可能声画不同步" : `画面和声音长度一致${duration === undefined ? "" : `（${formatSec(duration)}）`}`;
+    }
+    case "audio_health":
+      if (failed) {
+        return /stream is missing/iu.test(raw) ? "成片里没有声音"
+          : /silent|unmeasurable/iu.test(raw) ? "整片听不到声音"
+            : /clipping/iu.test(raw) ? "声音太大，会破音" : "声音有问题";
+      }
+      return status === "warn" ? "有几处声音需要听一下" : "声音大小合适";
+    case "visual_health": {
+      const [black, freeze] = [count(evidence?.black_spans), count(evidence?.freeze_spans)];
+      const found = [black > 0 ? `${String(black)} 处黑屏` : "", freeze > 0 ? `${String(freeze)} 处画面不动` : ""].filter((part) => part !== "").join("、");
+      return found !== "" ? `发现 ${found}` : status === "pass" ? "没有黑屏或卡住的画面" : "有几处画面需要看一下";
+    }
+    case "subtitle_and_timing":
+      return failed ? "字幕或解说的时间有冲突" : status === "warn" ? "有几处字幕或解说需要看一下" : "字幕和解说没有互相重叠";
+    default:
+      return failed ? "没有通过" : status === "warn" ? "需要看一下" : "通过";
+  }
+}
+
 function reviewHintMessage(code: string, hint: Record<string, unknown>, timestamp?: number, endTimestamp?: number): string {
   const explicit = text(hint.detail);
-  if (explicit !== undefined) return explicit;
+  if (explicit !== undefined && CHINESE.test(explicit)) return explicit;
   switch (code) {
     case "black_span":
       return timestamp !== undefined && endTimestamp !== undefined
@@ -363,8 +450,21 @@ function reviewHintMessage(code: string, hint: Record<string, unknown>, timestam
       const dur = finiteNumber(hint.duration_s);
       return `${clipId ?? "镜头"}时长过短${dur === undefined ? "" : `（${formatSec(dur)}）`}`;
     }
-    default:
-      return REVIEW_HINT_LABELS[code] ?? code;
+    case "dead_air": {
+      // `spans_s` holds how long each silence lasts; the report does not say where it is.
+      const spans = Array.isArray(hint.spans_s) ? hint.spans_s.flatMap((span) => finiteNumber(span) ?? []) : [];
+      return spans.length === 0
+        ? "有一段时间没有声音，报告没有写是第几秒"
+        : `有 ${String(spans.length)} 处没有声音，${spans.length === 1 ? "长约" : "最长约"} ${formatSec(Math.max(...spans))}，报告没有写是第几秒`;
+    }
+    case "subtitle_long_gap":
+      return timestamp !== undefined && endTimestamp !== undefined
+        ? `${formatSec(timestamp)}–${formatSec(endTimestamp)} 没有字幕`
+        : "有一长段没有字幕";
+    default: {
+      const label = REVIEW_HINT_LABELS[code] ?? "有一处需要看一下";
+      return timestamp === undefined ? label : `${formatSec(timestamp)} ${label}`;
+    }
   }
 }
 
@@ -375,6 +475,7 @@ export function parseVideoQualityCheck(
     readonly clips?: readonly VideoTimelineClip[] | undefined;
     readonly path?: string | undefined;
     readonly version?: string | undefined;
+    readonly stale?: boolean | undefined;
     readonly resolveMedia?: ((raw: string) => { readonly path?: string | undefined; readonly role?: "final" | "edited" | undefined } | undefined) | undefined;
   } = {}
 ): VideoQualityCheckSummary | undefined {
@@ -389,11 +490,14 @@ export function parseVideoQualityCheck(
   for (const [key, entry] of Object.entries(rawChecks)) {
     const item = record(entry);
     if (item === undefined) continue;
+    const checkStatus = normalizeCheckStatus(item.status);
+    const raw = text(item.detail) ?? "";
     checks.push({
       key,
       label: CHECK_LABELS[key] ?? key,
-      status: normalizeCheckStatus(item.status),
-      detail: text(item.detail) ?? ""
+      status: checkStatus,
+      detail: checkConclusion(key, checkStatus, record(item.evidence), raw),
+      ...(raw === "" ? {} : { technical: raw })
     });
   }
   if (checks.length === 0) return undefined;
@@ -406,20 +510,24 @@ export function parseVideoQualityCheck(
     if (hint === undefined) continue;
     const check = text(hint.check) ?? "general";
     const code = text(hint.code) ?? "warning";
+    if (INFORMATIONAL_HINTS.has(code)) continue;
     const clipId = text(hint.clip_id) ?? text(hint.id);
     const clip = clipId === undefined ? undefined : clipMap.get(clipId);
-    let timestamp = finiteNumber(hint.start) ?? finiteNumber(hint.at) ?? finiteNumber(hint.video_end) ?? finiteNumber(hint.end);
-    let endTimestamp = finiteNumber(hint.end);
+    let timestamp = finiteNumber(hint.start) ?? finiteNumber(hint.start_s) ?? finiteNumber(hint.at) ?? finiteNumber(hint.at_s) ?? finiteNumber(hint.video_end) ?? finiteNumber(hint.end);
+    let endTimestamp = finiteNumber(hint.end) ?? finiteNumber(hint.end_s);
     if (timestamp === undefined && clip !== undefined) {
       timestamp = hint.edge === "out" ? clip.output.end : clip.output.start;
       endTimestamp ??= clip.output.end;
     }
     const severity: "warn" | "fail" = checkStatusMap.get(check) === "fail" ? "fail" : "warn";
+    const message = reviewHintMessage(code, hint, timestamp, endTimestamp);
+    const technical = text(hint.detail) ?? (REVIEW_HINT_LABELS[code] === undefined ? code : undefined);
     reviewHints.push({
       check,
       code,
-      label: REVIEW_HINT_LABELS[code] ?? code,
-      message: reviewHintMessage(code, hint, timestamp, endTimestamp),
+      label: REVIEW_HINT_LABELS[code] ?? CHECK_LABELS[check] ?? "需要看一下",
+      message,
+      ...(technical === undefined || technical === message ? {} : { technical }),
       severity,
       timestamp,
       endTimestamp: endTimestamp !== undefined && timestamp !== undefined && endTimestamp > timestamp ? endTimestamp : undefined
@@ -431,9 +539,9 @@ export function parseVideoQualityCheck(
   const hasWarn = reviewHints.length > 0 || checks.some((item) => item.status === "warn");
   const status: VideoQualityCheckSummary["status"] = !ok ? "fail" : hasWarn ? "warn" : "pass";
   const summary = status === "fail"
-    ? `物理体检未通过（${String(Math.max(1, failedCount))} 项失败）`
+    ? `体检未通过（${String(Math.max(1, failedCount))} 项失败）`
     : status === "warn"
-      ? `物理体检通过，${String(reviewHints.length > 0 ? reviewHints.length : checks.filter((item) => item.status === "warn").length)} 条待复核`
+      ? `体检通过，${String(reviewHints.length > 0 ? reviewHints.length : checks.filter((item) => item.status === "warn").length)} 处要看一下`
       : `${String(checks.filter((item) => item.status === "pass").length)} 项体检通过`;
 
   const rawMedia = text(doc.media);
@@ -449,9 +557,159 @@ export function parseVideoQualityCheck(
     reviewHints,
     ...(media === undefined ? {} : { media }),
     ...(mediaRole === undefined ? {} : { mediaRole }),
+    ...(options.stale === undefined ? {} : { stale: options.stale }),
     path: options.path,
     version: options.version
   };
+}
+
+function byName(left: { readonly path: string }, right: { readonly path: string }): number {
+  return compareVideoNames(left.path, right.path);
+}
+
+function fileName(path: string): string {
+  return path.split("/").at(-1) ?? "";
+}
+
+function fileStem(path: string): string {
+  return fileName(path).replace(/\.[^.]+$/u, "");
+}
+
+/** Latest last. Without every time (DSH's filesystem may be remote) the names decide: `_v10` after `_v2`. */
+function byAge(files: readonly VideoWorkspaceFile[]): readonly VideoWorkspaceFile[] {
+  const timed = files.every((file) => file.modified !== undefined);
+  return [...files].sort((left, right) => (timed ? (left.modified ?? 0) - (right.modified ?? 0) : 0) || byName(left, right));
+}
+
+interface CheckedFilm {
+  readonly file: VideoWorkspaceFile;
+  readonly record: VideoRecord;
+  readonly media: VideoWorkspaceFile | undefined;
+  /** False when the file changed after it was checked or is gone, true when it did not, absent when neither can be told. */
+  readonly current: boolean | undefined;
+}
+
+/** Whether `file` was written after `other`; false when the host cannot tell. */
+function isLater(file: VideoWorkspaceFile, other: VideoWorkspaceFile): boolean {
+  return file.modified !== undefined && other.modified !== undefined && file.modified > other.modified;
+}
+
+/** A copy has exactly the size of its film: the one the manifest names or the oldest stands for all of them. */
+function originalFilm(films: readonly VideoWorkspaceFile[], declared: VideoWorkspaceFile | undefined, file: VideoWorkspaceFile): VideoWorkspaceFile {
+  if (!films.includes(file) || films.some((film) => film.modified === undefined)) return file;
+  const same = films.filter((film) => film.bytes === file.bytes);
+  return same.find((film) => film === declared) ?? byAge(same)[0] ?? file;
+}
+
+/** Which film a `check*.json` looked at, and whether that film is still the one on disk. */
+function checkedFilm(
+  files: readonly VideoWorkspaceFile[],
+  root: string,
+  entry: VideoRecord,
+  workspaceRoot: string | undefined,
+  original: (file: VideoWorkspaceFile) => VideoWorkspaceFile
+): CheckedFilm | undefined {
+  const file = files.find((candidate) => candidate.path === entry.path);
+  const doc = record(entry.value);
+  const checks = record(doc?.checks);
+  if (file === undefined || checks === undefined) return undefined;
+  const raw = text(doc?.media);
+  const checkedBytes = finiteNumber(record(record(checks.container_valid)?.evidence)?.size_bytes);
+  // A film renamed after its check is still the one with exactly that many bytes.
+  const sameSize = checkedBytes === undefined ? [] : [...new Set(files.filter((candidate) => candidate.mimeType?.startsWith("video/") === true && candidate.bytes === checkedBytes).map(original))];
+  const named = raw === undefined ? undefined : checkedMedia(files, root, entry.path, raw, workspaceRoot);
+  const media = named === undefined ? (sameSize.length === 1 ? sameSize[0] : undefined) : original(named);
+  const current = media === undefined ? (checkedBytes === undefined ? undefined : false)
+    : checkedBytes !== undefined ? checkedBytes === media.bytes
+      : media.modified !== undefined && file.modified !== undefined ? media.modified <= file.modified
+        : undefined;
+  return { file, record: entry, media, current };
+}
+
+/** Rule 1 of docs/ARCHITECTURE.md "Which files make up the film": the film made or checked last. */
+function chooseFilm(
+  films: readonly VideoWorkspaceFile[],
+  declared: VideoWorkspaceFile | undefined,
+  declaredAt: number | undefined,
+  reports: readonly CheckedFilm[]
+): VideoWorkspaceFile | undefined {
+  if (films.every((file) => file.modified !== undefined)) {
+    const touched = (file: VideoWorkspaceFile): number => Math.max(
+      file.modified ?? 0,
+      ...reports.filter((report) => report.media === file && report.current === true).flatMap((report) => report.file.modified ?? []),
+      ...(file === declared && declaredAt !== undefined ? [declaredAt] : [])
+    );
+    const rank = (file: VideoWorkspaceFile): number => file === declared ? 2 : fileName(file.path) === "final.mp4" ? 1 : 0;
+    return [...films].sort((left, right) => touched(left) - touched(right) || rank(left) - rank(right) || byName(left, right)).at(-1);
+  }
+  const checked = [...reports].sort((left, right) => byName(left.file, right.file)).reverse()
+    .find((report) => report.current !== false && report.media !== undefined && films.includes(report.media))?.media;
+  return declared ?? checked ?? films.find((file) => fileName(file.path) === "final.mp4") ?? [...films].sort(byName).at(-1);
+}
+
+/**
+ * Rule 3: the timeline the film was rendered from. The film's report names it, else the shared
+ * number does, else it is the last one before the film that no report ties to another film.
+ */
+function chooseTimeline(
+  timelines: readonly VideoWorkspaceFile[],
+  film: VideoWorkspaceFile | undefined,
+  report: CheckedFilm | undefined,
+  reports: readonly CheckedFilm[],
+  root: string,
+  workspaceRoot: string | undefined
+): VideoWorkspaceFile | undefined {
+  const namedBy = (item: CheckedFilm | undefined): VideoWorkspaceFile | undefined => {
+    const raw = text(record(item?.record.value)?.timeline);
+    return raw === undefined ? undefined : checkedMedia(timelines, root, item?.file.path, raw, workspaceRoot);
+  };
+  const named = namedBy(report);
+  if (named !== undefined) return named;
+  const others = new Set(reports.flatMap((item) => item.media === undefined || item.media === film ? [] : namedBy(item) ?? []));
+  // An edit saved after the render makes a timeline newer than its own film, so time decides last.
+  const narrowed = [
+    (file: VideoWorkspaceFile) => film !== undefined && sharesVideoPass(fileName(film.path), fileName(file.path)),
+    (file: VideoWorkspaceFile) => !others.has(file)
+  ].reduce((left, fits) => left.some(fits) ? left.filter(fits) : left, timelines);
+  const ordered = byAge(narrowed);
+  if (narrowed.every((file) => file.modified !== undefined)) {
+    return (film?.modified === undefined ? undefined : ordered.filter((file) => !isLater(file, film)).at(-1)) ?? ordered.at(-1);
+  }
+  // Without times two folders with a timeline each stay ambiguous; numbered ones in one folder do not.
+  return new Set(narrowed.map((file) => posix.dirname(file.path))).size > 1 ? undefined : ordered.at(-1);
+}
+
+/**
+ * Rule 4: the subtitles of `film`. A transcript under `media/` or next to the source belongs to the
+ * original footage, so only a file with the film's own name counts, then the lines the timeline
+ * burned in, then the legacy single `subtitles.srt`.
+ */
+function chooseSubtitle(
+  files: readonly VideoWorkspaceFile[],
+  root: string,
+  film: VideoWorkspaceFile | undefined,
+  timeline: VideoWorkspaceFile | undefined,
+  timelineDocument: Record<string, unknown> | undefined,
+  unvoiced: boolean
+): VideoSubtitleSource | undefined {
+  const own = files.filter((file) => {
+    const folders = file.path.slice(root.length + 1).split("/").slice(0, -1);
+    return extname(file.path).toLocaleLowerCase() === ".srt" && !folders.includes("media") && !folders.includes("sources");
+  });
+  const directory = film === undefined ? undefined : posix.dirname(film.path);
+  const named = film === undefined ? [] : own.filter((file) => fileStem(file.path) === fileStem(film.path));
+  const legacy = own.filter((file) => fileName(file.path) === "subtitles.srt");
+  const file = named.find((item) => posix.dirname(item.path) === directory) ?? (named.length === 1 ? named[0] : undefined);
+  const cues = timelineDocument?.subtitles;
+  const burned = timeline !== undefined && Array.isArray(cues) && cues.some((cue) => text(record(cue)?.text) !== undefined) ? timeline : undefined;
+  // render.py writes the .srt before the film, and only when asked to: one from before the film's
+  // timeline is from an earlier render. The timeline still holds the film's lines when nothing was
+  // written to it since, or nothing but new words that are not voiced yet.
+  const outdated = burned !== undefined && file !== undefined && film !== undefined && isLater(burned, file) && (unvoiced || !isLater(burned, film));
+  if (file !== undefined && !outdated) return { path: file.path, version: file.version, from: "file" };
+  if (burned !== undefined) return { path: burned.path, version: burned.version, from: "timeline" };
+  const single = legacy.length === 1 ? legacy[0] : undefined;
+  return single === undefined ? undefined : { path: single.path, version: single.version, from: "file" };
 }
 
 export function summarizeVideoProject(
@@ -466,8 +724,8 @@ export function summarizeVideoProject(
     readonly validatedClips?: unknown;
     readonly visualAudioBoard?: unknown;
     readonly storyPlan?: unknown;
-    readonly timeline?: unknown;
-    readonly qualityCheck?: unknown;
+    readonly timelines?: readonly VideoRecord[] | undefined;
+    readonly qualityChecks?: readonly VideoRecord[] | undefined;
     readonly storyboard?: string | undefined;
     readonly script?: string | undefined;
     readonly brief?: string | undefined;
@@ -475,54 +733,30 @@ export function summarizeVideoProject(
   } = {}
 ): VideoProjectSummary {
   const id = root.slice(`${VIDEO_DIRECTORY}/`.length);
-  const projectFiles = files.filter((file) => file.path.startsWith(`${root}/`));
+  const projectFiles = files.filter((file) => file.path.startsWith(`${root}/`) && !isEditorDraftMedia(file.path));
   const project = record(metadata.project);
   const manifest = record(metadata.runManifest);
   const settings = record(manifest?.settings);
   const assembly = record(metadata.assembly);
-  const timeline = record(metadata.timeline);
-  const timelineMeta = record(timeline?.meta);
-  const timelineSources = record(timeline?.sources);
-  const timelineVideo = Array.isArray(timeline?.video) ? timeline.video : undefined;
-  const timelineOverlays = Array.isArray(timeline?.overlays) ? timeline.overlays : undefined;
 
   const isVideoMedia = (file: VideoWorkspaceFile | undefined): file is VideoWorkspaceFile =>
     file !== undefined && file.kind === "media" && file.mimeType?.startsWith("video/") === true;
 
-  // Exclude packaging overlays (e.g. transparent .mov/.webm rendered by Remotion) from both
-  // source discovery and finalCandidates so overlays are never misclassified as source or final.
-  const overlayPaths = new Set<string>();
-  if (timelineOverlays !== undefined) {
-    for (const candidate of timelineOverlays) {
+  // Packaging overlays (e.g. transparent .mov/.webm rendered by Remotion) are neither source nor film,
+  // and neither is a copy of one, so their names count and not their paths.
+  const overlayNames = new Set((metadata.timelines ?? []).flatMap((entry) => {
+    const document = record(entry.value);
+    const sources = record(document?.sources);
+    return (Array.isArray(document?.overlays) ? document.overlays : []).flatMap((candidate) => {
       const overlay = record(candidate);
-      if (overlay === undefined) continue;
-      for (const field of [overlay.source, overlay.file, overlay.path]) {
+      return [overlay?.source, overlay?.file, overlay?.path].flatMap((field) => {
         const key = text(field);
-        if (key === undefined) continue;
-        const mapped = timelineSources !== undefined && key in timelineSources ? timelineSources[key] : key;
-        const resolved = referencedMedia(projectFiles, mapped) ?? referencedMedia(projectFiles, key);
-        if (resolved !== undefined) overlayPaths.add(resolved.path);
-      }
-    }
-  }
-
-  // Only resolve the timeline source from `timeline.video[0].source` (requiring video/* MIME),
-  // never scanning arbitrary `timeline.sources` values (which may contain overlay .mov/.webm or audio).
-  let timelineFirstSource: VideoWorkspaceFile | undefined;
-  if (timelineSources !== undefined && timelineVideo !== undefined && timelineVideo.length > 0) {
-    const firstClip = record(timelineVideo[0]);
-    const firstKey = text(firstClip?.source);
-    if (firstKey !== undefined) {
-      const candidate = referencedMedia(projectFiles, timelineSources[firstKey]);
-      if (isVideoMedia(candidate) && !overlayPaths.has(candidate.path)) {
-        timelineFirstSource = candidate;
-      }
-    }
-  }
-  const manifestSource = referencedMedia(projectFiles, manifest?.source_video);
-  const source = (isVideoMedia(manifestSource) && !overlayPaths.has(manifestSource.path) ? manifestSource : undefined)
-    ?? timelineFirstSource
-    ?? projectFiles.find((file) => isVideoMedia(file) && file.path.startsWith(`${root}/sources/`) && !overlayPaths.has(file.path));
+        const path = key === undefined ? undefined : text(sources?.[key]) ?? key;
+        return path === undefined ? [] : [fileName(path.replaceAll("\\", "/"))];
+      });
+    });
+  }));
+  const isOverlay = (file: VideoWorkspaceFile): boolean => overlayNames.has(fileName(file.path));
 
   const previewFile = projectFiles.find((file) => isVideoMedia(file) && file.path.split("/").at(-1) === "preview.mp4");
   const legacyEditedFile = projectFiles.find((file) => isVideoMedia(file) && file.path.split("/").at(-1) === "edited_source.mp4");
@@ -531,7 +765,7 @@ export function summarizeVideoProject(
 
   const finalCandidates = projectFiles.filter((file) => {
     const name = file.path.split("/").at(-1) ?? "";
-    if (!isVideoMedia(file) || overlayPaths.has(file.path)) return false;
+    if (!isVideoMedia(file) || isOverlay(file)) return false;
     if (name === "preview.mp4" || name === "edited_source.mp4") return false;
     return file.path.startsWith(`${root}/outputs/`)
       || file.path.startsWith(`${root}/work/out/`)
@@ -540,9 +774,54 @@ export function summarizeVideoProject(
       || /^recap_.+\.(?:mp4|mov|webm)$/iu.test(name);
   });
   const assemblyFinal = referencedMedia(projectFiles, assembly?.final_output);
-  const final = (isVideoMedia(assemblyFinal) && !overlayPaths.has(assemblyFinal.path) ? assemblyFinal : undefined)
-    ?? finalCandidates.find((file) => file.path.split("/").at(-1) === "final.mp4")
-    ?? finalCandidates.at(-1);
+  const declaredFilm = isVideoMedia(assemblyFinal) && !isOverlay(assemblyFinal) ? assemblyFinal : undefined;
+  const candidates = declaredFilm === undefined || finalCandidates.includes(declaredFilm) ? finalCandidates : [...finalCandidates, declaredFilm];
+  const wanted = candidates.filter((file) => file === declaredFilm || !isVideoBackup(file.path.slice(root.length + 1)));
+  // A project whose only film is called `old_radio.mp4` has no backups, just an unlucky name.
+  const films = wanted.length > 0 ? wanted : candidates;
+  const original = (file: VideoWorkspaceFile): VideoWorkspaceFile => originalFilm(films, declaredFilm, file);
+  const reports = (metadata.qualityChecks ?? []).flatMap((entry) => checkedFilm(projectFiles, root, entry, metadata.workspaceRoot, original) ?? []);
+  const final = chooseFilm(
+    films.filter((file) => original(file) === file),
+    declaredFilm, projectFiles.find((file) => fileName(file.path) === "assembly_manifest.json")?.modified, reports
+  );
+  // Rule 2: the newest report on the film shown, else on the rough cut, else whatever was checked last.
+  const newestReport = (matches: (report: CheckedFilm) => boolean): CheckedFilm | undefined => {
+    const matching = reports.filter(matches);
+    const newest = byAge(matching.map((report) => report.file)).at(-1);
+    return matching.find((report) => report.file === newest);
+  };
+  const report = newestReport((item) => final !== undefined && item.media?.path === final.path && item.current !== false)
+    ?? newestReport((item) => edited !== undefined && item.media?.path === edited.path && item.current !== false)
+    ?? newestReport(() => true);
+  const reportedFilm = report !== undefined && report.media !== undefined && (report.media.path === final?.path || report.media.path === edited?.path);
+  const timelines = projectFiles.filter((file) => videoRecordName(fileName(file.path)) === "timeline.json");
+  const keptTimelines = timelines.filter((file) => !isVideoBackup(file.path.slice(root.length + 1)));
+  const timelineFile = chooseTimeline(
+    keptTimelines.length > 0 ? keptTimelines : timelines,
+    final ?? edited, reportedFilm && report.current !== false ? report : undefined, reports, root, metadata.workspaceRoot
+  );
+  const timeline = record(metadata.timelines?.find((entry) => entry.path === timelineFile?.path)?.value);
+  const timelineMeta = record(timeline?.meta);
+  const timelineSources = record(timeline?.sources);
+  const timelineVideo = Array.isArray(timeline?.video) ? timeline.video : undefined;
+  // Only resolve the timeline source from `timeline.video[0].source` (requiring video/* MIME),
+  // never scanning arbitrary `timeline.sources` values (which may contain overlay .mov/.webm or audio).
+  let timelineFirstSource: VideoWorkspaceFile | undefined;
+  if (timelineSources !== undefined && timelineVideo !== undefined && timelineVideo.length > 0) {
+    const firstClip = record(timelineVideo[0]);
+    const firstKey = text(firstClip?.source);
+    if (firstKey !== undefined) {
+      const candidate = referencedMedia(projectFiles, timelineSources[firstKey]);
+      if (isVideoMedia(candidate) && !isOverlay(candidate)) {
+        timelineFirstSource = candidate;
+      }
+    }
+  }
+  const manifestSource = referencedMedia(projectFiles, manifest?.source_video);
+  const source = (isVideoMedia(manifestSource) && !isOverlay(manifestSource) ? manifestSource : undefined)
+    ?? timelineFirstSource
+    ?? projectFiles.find((file) => isVideoMedia(file) && file.path.startsWith(`${root}/sources/`) && !isOverlay(file));
 
   const previews = [
     source === undefined ? undefined : previewAsset(source, "source", "原片"),
@@ -550,7 +829,7 @@ export function summarizeVideoProject(
     final === undefined ? undefined : previewAsset(final, "final", "最终成片")
   ].filter((value): value is VideoPreviewAsset => value !== undefined);
 
-  const names = new Set(projectFiles.map((file) => file.path.split("/").at(-1)));
+  const names = new Set(projectFiles.map((file) => videoRecordName(fileName(file.path))));
   const cutMode = settings?.edit_mode === "cut" || names.has("clip_plan.json") || edited !== undefined;
   // The run manifest records --audio-mode (0.7.0: narration or source-mix); source-mix never writes
   // narration, so a cut goes straight from edited_source.mp4 to assembly and full has no pause at all.
@@ -560,7 +839,12 @@ export function summarizeVideoProject(
   let stageLabel = source === undefined ? "等待导入视频" : "可以开始";
   let nextArtifact: string | undefined;
   if (final !== undefined) {
-    state = "ready"; stage = "complete"; stageLabel = "成片已就绪";
+    // Video Recap 1.x checks every film with check.py; projects from before it have no such report.
+    const checked = report?.media?.path === final.path && report.current !== false ? record(report.record.value) : undefined;
+    if (checked?.ok === false) { state = "waiting"; stage = "check"; stageLabel = "体检未通过"; }
+    else if (checked === undefined && (metadata.qualityChecks ?? []).length + (metadata.timelines ?? []).length > 0 && assembly === undefined) {
+      state = "waiting"; stage = "check"; stageLabel = "成片待体检";
+    } else { state = "ready"; stage = "complete"; stageLabel = "成片已就绪"; }
   } else if (names.has("tts_meta.json") || names.has("measure.json")) {
     state = "working"; stage = "assemble"; stageLabel = "正在合成";
   } else if (names.has("timeline.json")) {
@@ -603,30 +887,29 @@ export function summarizeVideoProject(
     return path;
   };
   const artifacts = projectFiles.flatMap((file): VideoArtifactSummary[] => {
-    const name = file.path.split("/").at(-1) ?? "";
-    const meta = ARTIFACT_META[name];
-    if (meta !== undefined) return [{ ...meta, path: file.path, version: file.version }];
+    const name = fileName(file.path);
+    const meta = ARTIFACT_META[videoRecordName(name)];
+    if (meta !== undefined) return [{ ...meta, label: `${meta.label}${videoRecordSuffix(name)}`, path: file.path, version: file.version }];
     const extension = extname(name).toLocaleLowerCase();
     if (extension === ".srt") return [{ label: `SRT 字幕（${subtitleName(file.path, name)}）`, kind: "subtitle", path: file.path, version: file.version }];
     if (extension === ".ass") return [{ label: `ASS 字幕（${subtitleName(file.path, name)}）`, kind: "subtitle", path: file.path, version: file.version }];
+    if (isVideoNote(file.path.slice(root.length + 1))) {
+      return [{ label: /^readme$/iu.test(fileStem(name)) ? "项目说明" : fileStem(name), kind: /稿|script/iu.test(name) ? "script" : "plan", path: file.path, version: file.version }];
+    }
     return [];
   }).sort((left, right) => left.path.localeCompare(right.path, "zh-Hans-CN"));
 
   const narrationFiles = projectFiles.filter((file) => file.path.split("/").at(-1) === "narration.json");
   const narrationFile = narrationFiles.length === 1 ? narrationFiles[0] : undefined;
-  const timelineFiles = projectFiles.filter((file) => file.path.split("/").at(-1) === "timeline.json");
-  const timelineFile = timelineFiles.length === 1 ? timelineFiles[0] : undefined;
-  const checkFiles = projectFiles.filter((file) => file.path.split("/").at(-1) === "check.json");
-  const checkFile = checkFiles.length === 1 ? checkFiles[0] : undefined;
 
-  const narrative = metadata.timeline === undefined
+  const narrative = timeline === undefined
     && metadata.narration === undefined
     && metadata.validatedClips === undefined
     && metadata.visualAudioBoard === undefined
     && metadata.storyPlan === undefined
     ? undefined
     : projectVideoNarrative({
-        timeline: metadata.timeline,
+        timeline,
         resolveSourcePath: (raw) => referencedMedia(projectFiles, raw)?.path ?? raw,
         narration: metadata.narration,
         validatedClips: metadata.validatedClips,
@@ -635,12 +918,14 @@ export function summarizeVideoProject(
         editMode: cutMode ? "cut" : settings?.edit_mode
       });
 
-  const qualityCheck = parseVideoQualityCheck(metadata.qualityCheck, {
+  const qualityCheck = parseVideoQualityCheck(report?.record.value, {
     clips: narrative?.clips,
-    path: checkFile?.path,
-    version: checkFile?.version,
+    path: report?.file.path,
+    version: report?.file.version,
+    // A report that names a film which is there describes the shown one or an earlier one.
+    stale: report === undefined ? undefined : report.media !== undefined && !reportedFilm ? true : report.current === undefined ? undefined : !report.current,
     resolveMedia: (raw) => {
-      const matched = checkedMedia(projectFiles, root, checkFile?.path, raw, metadata.workspaceRoot);
+      const matched = report?.media;
       if (matched !== undefined) {
         if (final !== undefined && matched.path === final.path) return { path: matched.path, role: "final" };
         if (edited !== undefined && matched.path === edited.path) return { path: matched.path, role: "edited" };
@@ -654,7 +939,14 @@ export function summarizeVideoProject(
     }
   });
 
+  const editedLater = final !== undefined && timelineFile !== undefined
+    && (final.modified === undefined || timelineFile.modified === undefined || timelineFile.modified > final.modified);
+  const unvoiced = editedLater ? unvoicedNarration(timeline) : [];
+
+  // A folder named in Chinese carries the name the creator asked for. The titles the Agent writes into
+  // its documents come and go while it works, and would rename the project under way.
   const title = text(project?.title)
+    ?? (/\p{Script=Han}/u.test(id) ? id : undefined)
     ?? markdownHeading(metadata.storyboard)
     ?? markdownHeading(metadata.script)
     ?? text(timelineMeta?.title)
@@ -678,6 +970,8 @@ export function summarizeVideoProject(
     narrationPath: narrationFile?.path,
     narrationVersion: narrationFile?.version,
     timelinePath: timelineFile?.path,
-    timelineVersion: timelineFile?.version
+    timelineVersion: timelineFile?.version,
+    subtitle: chooseSubtitle(projectFiles, root, final, timelineFile, timeline, unvoiced.length > 0),
+    ...(unvoiced.length === 0 ? {} : { unvoiced })
   };
 }

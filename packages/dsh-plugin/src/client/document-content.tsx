@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import { ConfirmButton } from "./confirm-button.js";
+import { useMemo, useState } from "react";
+import { isDeliveryDocument } from "../creative-paths.js";
+import { useClientRuntime } from "./client-runtime.js";
 import { adjacentStoryChapters } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { editedContent, editorText, type GameDocumentBuffer } from "./game-workspace-types.js";
 import type { UiText } from "./i18n.js";
 import { JsonlPreview } from "./jsonl-preview.js";
 import { MarkdownPreview } from "./markdown-preview.js";
+import { MissingDraftActions } from "./missing-draft.js";
+import { TextPreview } from "./text-preview.js";
 import type { ReadingPositionControls } from "./use-reading-position.js";
 import type { WorkspaceFile } from "./use-workspace.js";
 import { ArrowLeftIcon, ArrowRightIcon } from "./workbench-icons.js";
@@ -15,6 +18,8 @@ import { endpoint } from "./workbench-ui.js";
 
 export interface DocumentFormat {
   readonly markdown: boolean;
+  /** Plain text, shown as paragraphs. */
+  readonly text: boolean;
   readonly structured: boolean;
   readonly previewable: boolean;
 }
@@ -22,8 +27,9 @@ export interface DocumentFormat {
 export function documentFormat(path: string | undefined): DocumentFormat {
   const lower = path?.toLocaleLowerCase();
   const markdown = lower?.endsWith(".md") === true;
+  const text = lower?.endsWith(".txt") === true;
   const jsonl = lower?.endsWith(".jsonl") === true;
-  return { markdown, structured: jsonl || lower?.endsWith(".json") === true, previewable: markdown || jsonl };
+  return { markdown, text, structured: jsonl || lower?.endsWith(".json") === true, previewable: markdown || text || jsonl };
 }
 
 function isTrackingPath(path: string | undefined): boolean {
@@ -32,13 +38,9 @@ function isTrackingPath(path: string | undefined): boolean {
 
 /** What the creator did to the selected document that is not its text. It outlives a closed workbench. */
 export function useDocumentPaneState(selected: string | undefined) {
-  const [missingCopyStatus, setMissingCopyStatus] = useState<string>();
   const [unlockedTracking, setUnlockedTracking] = useState<Readonly<Record<string, boolean>>>({});
-  useEffect(() => { setMissingCopyStatus(undefined); }, [selected]);
   const trackingFile = selected !== undefined && isTrackingPath(selected);
   return {
-    missingCopyStatus,
-    setMissingCopyStatus,
     trackingFile,
     trackingLocked: trackingFile && unlockedTracking[selected] !== true,
     toggleTrackingLock: (): void => {
@@ -56,9 +58,21 @@ export function TrackingGuard({ locked, onToggle }: { readonly locked: boolean; 
   </div>;
 }
 
+/** A PDF or Word delivery: DSH's viewer beside the workbench shows it. */
+function DeliveryDocument({ sessionId, cwd, path }: { readonly sessionId: string; readonly cwd: string | undefined; readonly path: string }) {
+  const { fileViewer } = useClientRuntime();
+  const [failed, setFailed] = useState(false);
+  return <div className="oh-story-create-empty">
+    <h2>{path.split("/").at(-1)}</h2>
+    {failed ? <p role="status">这里打不开这份文件。请在文件夹里打开：<code>{path}</code></p> : <p>这份文件在 DSH 右侧的文件预览里打开。</p>}
+    <button type="button" className="oh-story-create-primary" onClick={() => { setFailed(cwd === undefined || !fileViewer.open(sessionId, cwd, path)); }}>打开文件</button>
+  </div>;
+}
+
 /** The text, media or remaining draft of the story and drama workbenches' selected document. */
-export function DocumentContent({ sessionId, selected, file, buffer, format: { markdown, structured, previewable }, editorMode, readError, onRetryRead, state: { missingCopyStatus, setMissingCopyStatus, trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onDiscard }: {
+export function DocumentContent({ sessionId, cwd, selected, file, buffer, format: { markdown, text, structured, previewable }, editorMode, readError, onRetryRead, state: { trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onRecreate, onDiscard }: {
   readonly sessionId: string;
+  readonly cwd: string | undefined;
   readonly selected: string;
   readonly file: WorkspaceFile | undefined;
   readonly buffer: GameDocumentBuffer | undefined;
@@ -70,10 +84,13 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
   readonly reading: ReadingPositionControls;
   readonly resolveImageSrc: (rawSrc: string, basePath?: string) => string | undefined;
   readonly setBuffers: WorkbenchActions["setBuffers"];
+  /** Write the draft of a file that is gone back to its path. */
+  readonly onRecreate: () => void;
   /** Drop the draft of a file that is gone and move on. */
   readonly onDiscard: () => void;
 }) {
   const title = documentTitle(selected);
+  if (isDeliveryDocument(selected)) return <DeliveryDocument key={selected} sessionId={sessionId} cwd={cwd} path={selected} />;
   if (file?.kind === "media") {
     return <div className="oh-story-media-document">{file.mimeType?.startsWith("image/") === true
       ? <img src={endpoint("media", sessionId, file.path, file.version)} alt={title} />
@@ -85,28 +102,14 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
   if (buffer.missing === true) {
     return <div className="oh-story-missing-draft-panel">
       <div className="oh-story-warning" role="alert">
-        <span>文件已从工作区移除，本地草稿仍保留。请先复制需要的内容，再放弃草稿。</span>
-        <div className="oh-story-missing-draft-actions">
-          <button type="button" onClick={() => {
-            void navigator.clipboard.writeText(buffer.content)
-              .then(() => { setMissingCopyStatus("已复制本地草稿。"); })
-              .catch(() => { setMissingCopyStatus("复制暂不可用，请在下方文本框全选复制。"); });
-          }}>复制草稿</button>
-          <ConfirmButton
-            label="放弃本地草稿"
-            confirmLabel="确认放弃"
-            onConfirm={() => {
-              setMissingCopyStatus(undefined);
-              onDiscard();
-            }}
-          />
-        </div>
-        {missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}
+        <span>文件已从工作区移除，本地草稿仍保留。「重新创建」会按原来的位置写回去。</span>
+        <MissingDraftActions key={selected} buffer={buffer} onRecreate={onRecreate} onDiscard={onDiscard} />
       </div>
       <textarea className="oh-story-missing-draft" aria-label={`${title} 本地草稿`} value={buffer.content} readOnly />
     </div>;
   }
   if (previewable && editorMode === "preview") {
+    if (text) return <TextPreview content={buffer.content} label={title} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />;
     return markdown
       ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />
       : <JsonlPreview content={buffer.content} label={title} />;

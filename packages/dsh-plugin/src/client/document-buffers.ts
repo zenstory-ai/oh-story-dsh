@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileReadOrder } from "./client-runtime.js";
+import { draftOverDisk } from "./document-conflict.js";
 import { isHumanDraft, type GameDocumentBuffer as FileBuffer } from "./game-workspace-types.js";
 import { message, type UiText } from "./i18n.js";
 import { failureDetail, json } from "./request-error.js";
@@ -79,13 +80,17 @@ export function useDocumentLoading({ buffersRef, setBuffers, fileReadErrors, set
       let changed = false;
       const next = { ...current };
       for (const [path, value] of Object.entries(current)) {
+        if (paths.has(path) && value.missing === true) {
+          next[path] = { ...value, missing: false, error: undefined };
+          changed = true;
+        }
         if (paths.has(path) || activityPaths.has(path)) continue;
         // A write that just settled is on disk before the workspace reload lists it; keep its
         // preview (and so the selection) until then. A denied write never settles and is pruned.
         if (value.source === "agent" && sessionRunning && path === settledPath) continue;
         if (isHumanDraft(value)) {
           if (value.missing !== true) {
-            next[path] = { ...value, missing: true, error: message("shell.document.removed") };
+            next[path] = { ...value, missing: true, error: undefined };
             changed = true;
           }
         } else {
@@ -107,23 +112,7 @@ export function useDocumentLoading({ buffersRef, setBuffers, fileReadErrors, set
     });
     setBuffers((current) => {
       const existing = current[file.path];
-      if (existing !== undefined && isHumanDraft(existing)) {
-        if (existing.version === file.version) {
-          return { ...current, [file.path]: { ...existing, missing: false, error: undefined, conflict: undefined } };
-        }
-        return {
-          ...current,
-          [file.path]: {
-            ...existing,
-            missing: false,
-            error: undefined,
-            conflict: {
-              theirs: file.content,
-              theirsVersion: file.version
-            }
-          }
-        };
-      }
+      if (existing !== undefined && isHumanDraft(existing)) return { ...current, [file.path]: draftOverDisk(existing, file) };
       return {
         ...current,
         [file.path]: { content: file.content, saved: file.content, source: "disk", version: file.version, settled: existing?.settled }

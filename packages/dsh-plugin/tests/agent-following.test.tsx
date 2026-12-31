@@ -132,6 +132,24 @@ describe("following the Agent's writing", () => {
     expect(page.memory()).toMatchObject({ workbench: "story", selected: A });
   });
 
+  it("follows a game's notes, and stays put while the Agent writes its code", async () => {
+    const root = "game-adaptations/late";
+    const [brief, design, css] = [`${root}/PRODUCT_BRIEF.md`, `${root}/design/GAME_DESIGN.md`, `${root}/build/app/styles.css`] as const;
+    await open({ files: { [brief]: "# 立项", [design]: "# 设计", [css]: "a{}" }, games: [{ id: "late", root, title: "末班来电", previewReady: false, previewVersion: "0" }] });
+    if (page.memory().workbench !== "game") {
+      await page.click(".oh-workbench-switcher-trigger");
+      await page.click('[role^="menuitem"]', "游戏");
+    }
+    await page.click('.oh-game-tabs [role="tab"]', "文稿");
+    await page.stream({ path: design, content: "# 新的设计", turn: 2 });
+    expect(page.memory().selected).toBe(design);
+    await page.stream({ path: css, content: "body{}", callId: "w2", turn: 2 });
+    expect(page.memory().selected).toBe(design);
+    expect(page.visibleText()).toContain("正在制作画面与玩法");
+    await page.finish({ path: css, content: "body{}", callId: "w2", turn: 2 }, true);
+    expect(page.memory().selected).toBe(design);
+  });
+
   it("follows a write that finished before it was ever shown, unless this Turn is paused", async () => {
     await open();
     await page.openFile(B);
@@ -187,7 +205,7 @@ describe("the reading mode around a write", () => {
     await page.openFile(A);
     expect(page.tab("预览")).toBe("true");
     await page.stream(written);
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
     await page.finish(written, true);
     expect(page.tab("预览")).toBe("true");
     const article = page.find(".oh-story-editor .oh-story-markdown");
@@ -198,9 +216,9 @@ describe("the reading mode around a write", () => {
   it("gives a document opened by the write its own default", async () => {
     await open();
     await page.openFile(B);
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.stream(written);
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
     await page.finish(written, true);
     expect(page.memory()).toMatchObject({ selected: A, editorMode: "preview" });
   });
@@ -208,21 +226,21 @@ describe("the reading mode around a write", () => {
   it("stays in 源码 for a reader who was there", async () => {
     await open();
     await page.openFile(A);
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.stream(written);
     await page.finish(written, true);
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
   });
 
   it("stays the creator's in a document with unsaved changes, which no Agent text enters", async () => {
     await open();
     await page.openFile(A);
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.write("# 第一章\n\n我的改动\n");
     await page.click(".oh-story-editor-tabs button", "预览");
     await page.stream(written);
     expect(page.tab("预览")).toBe("true");
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.write("# 第一章\n\n我的改动，还在写\n");
     await page.finish(written, true);
     expect(document.activeElement).toBe(editor());
@@ -233,7 +251,7 @@ describe("the reading mode around a write", () => {
     await open();
     await page.openFile(A);
     await page.stream({ path: A, replaces: "没有这一段", content: "新" });
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
     await page.write("# 我来写\n");
     // Saved before the write ends, it is a draft no longer.
     await page.click(".oh-story-save");
@@ -249,8 +267,8 @@ describe("the reading mode around a write", () => {
     await page.openFile(A);
     await page.stream(written);
     await page.click(".oh-story-editor-tabs button", "预览");
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.finish(written, true);
-    expect(page.tab("源码")).toBe("true");
+    expect(page.tab("编辑")).toBe("true");
   });
 });

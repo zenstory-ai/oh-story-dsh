@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
 import type { HostText } from "../host-text.js";
+import { isManuscriptPath } from "../manuscript.js";
+import { importChaptersStarter } from "./creative-starters.js";
 import { useI18n, type UiText } from "./i18n.js";
-import type { WorkspaceFailure } from "./use-workspace.js";
-import { BookSparkIcon, ClapperIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
+import type { WorkspaceFailure, WorkspacePayload } from "./use-workspace.js";
+import { ToolbarButtons } from "./toolbar-buttons.js";
+import { BookSparkIcon, ClapperIcon, GameSparkIcon } from "./workbench-icons.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchNotice } from "./workbench-notice.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import type { WorkbenchToolbarActions } from "./workbench-toolbars.js";
-import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 /** Project files the plugin could not parse, above whatever still shows. */
 export function MetadataWarnings({ messages }: { readonly messages: readonly HostText[] | undefined }) {
@@ -66,14 +68,11 @@ export function StudioPending({ workbench, id, workbenchModes, onWorkbench, onSe
 }) {
   const classes = STUDIO_CLASSES[workbench];
   const { t } = useI18n();
-  const refreshLabel = t(workbench === "game" ? "game.refresh" : "video.refresh");
   return <main id={id} className={classes.studio} data-oh-chat-open={chatOpen}>
     <header className={`oh-workbench-toolbar ${classes.toolbar}`}>
       <div className="oh-workbench-cluster oh-toolbar-lead"><WorkbenchModeTabs className={classes.tabs} current={workbench} modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
       <div className={`oh-toolbar-actions ${classes.actions}`}>
-        <WorkbenchTooltip label={t(chatOpen ? "shared.chat.collapse" : "shared.chat.expand")}><button type="button" className={`oh-toolbar-fold ${classes.chat}`} aria-label={t("shared.chat")} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>{t("shared.chat")}</span></button></WorkbenchTooltip>
-        <WorkbenchTooltip label={refreshLabel}><button type="button" className="oh-workbench-icon-btn" aria-label={refreshLabel} data-oh-refresh onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip>
-        <WorkbenchTooltip label={t("shared.workbench.collapse")}><button type="button" className="oh-workbench-collapse oh-workbench-icon-btn" aria-label={t("shared.workbench.collapse")} onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip>
+        <ToolbarButtons chatClass={classes.chat} chatOpen={chatOpen} onChatOpen={onChatOpen} refreshLabel={t(workbench === "game" ? "game.refresh" : "video.refresh")} onRefresh={onRefresh} onCollapse={onCollapse} />
       </div>
     </header>
     {children}
@@ -94,6 +93,18 @@ export function DocumentPending({ error, onRetry }: { readonly error: UiText | u
   return error !== undefined
     ? <div className="oh-workbench-failed"><WorkbenchNotice message="这个文件暂时打不开" action={{ label: t("shared.reread"), onAction: onRetry }} details={text(error)} /></div>
     : <div className="oh-story-empty oh-loading-state" role="status">正在打开…</div>;
+}
+
+/** Chapters lying in the workspace root of a novel without 正文: the tree cannot show them, so say where they are. */
+export function LooseChaptersNotice({ workspace, onTakeOver }: { readonly workspace: WorkspacePayload | undefined; readonly onTakeOver: (prompt: string) => void }) {
+  const i18n = useI18n();
+  const count = workspace?.looseChapters ?? 0;
+  if (workspace === undefined || count === 0 || workspace.files.some((file) => isManuscriptPath(file.path))) return null;
+  return <WorkbenchNotice
+    role="status"
+    message={`文件夹里有 ${String(count)} 个章节文件还没收进「正文」，目录里看不到`}
+    action={{ label: "让 AI 接管", onAction: () => { onTakeOver(importChaptersStarter(i18n, count)); } }}
+  />;
 }
 
 const CREATE_EMPTY = {

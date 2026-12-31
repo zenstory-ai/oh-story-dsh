@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { appendRuntimeError, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, previewUrls } from "./game-preview-state.js";
+import { appendRuntimeError, discussPlayPrompt, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, onlyMissingFiles, previewUrls } from "./game-preview-state.js";
 import type { GameProject } from "./game-workspace-types.js";
 import { CloseIcon, GameSparkIcon, RefreshIcon } from "./workbench-icons.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
@@ -28,9 +28,17 @@ function PreviewProbe({ href, onResult }: { readonly href: string; readonly onRe
   return null;
 }
 
-export function GamePreview({ project, building, onDiscuss }: {
+/** A build this old is complete enough to show: the Agent writes the next file of one within a moment. */
+const SETTLED_BUILD_MS = 1_200;
+/** How long the game gets to say which scene it shows; a page still starting up does not answer. */
+const SCENE_ANSWER_MS = 250;
+
+export function GamePreview({ project, building, sessionRunning = false, visible = true, onDiscuss }: {
   readonly project: GameProject;
   readonly building: boolean;
+  readonly sessionRunning?: boolean | undefined;
+  /** 试玩 is on screen. */
+  readonly visible?: boolean | undefined;
   readonly onDiscuss: (prompt: string) => void;
 }) {
   const shellRef = useRef<HTMLDivElement>(null);
@@ -38,6 +46,11 @@ export function GamePreview({ project, building, onDiscuss }: {
   const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
   const restoreFullscreenFocus = useRef(false);
   const [focused, setFocused] = useState(false);
+  // The game starts when the creator first opens 试玩, and is theirs once they click into it.
+  const [opened, setOpened] = useState(visible);
+  if (visible && !opened) setOpened(true);
+  const [played, setPlayed] = useState(false);
+  if (focused && !played) setPlayed(true);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [runtimeErrors, setRuntimeErrors] = useState<readonly string[]>([]);
@@ -55,6 +68,22 @@ export function GamePreview({ project, building, onDiscuss }: {
       setAcceptedPreviewUrl(project.previewUrl);
     }
   }, [acceptedVersion, project.previewReady, project.previewUrl, project.previewVersion]);
+  // Nobody has touched this build yet, so a newer one takes its place, along with the errors of the old.
+  const outdated = !played && project.previewReady && acceptedVersion !== undefined && acceptedVersion !== project.previewVersion;
+  useEffect(() => {
+    if (!outdated || building) return;
+    const adopt = (): void => {
+      setLoaded(false);
+      setLoadError(false);
+      setRuntimeErrors([]);
+      setErrorsExpanded(false);
+      setLoadedVersion(project.previewVersion);
+      setAcceptedPreviewUrl(project.previewUrl);
+    };
+    if (!opened) { adopt(); return; }
+    const timer = globalThis.setTimeout(adopt, SETTLED_BUILD_MS);
+    return () => { globalThis.clearTimeout(timer); };
+  }, [building, opened, outdated, project.previewUrl, project.previewVersion]);
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenNotice, setFullscreenNotice] = useState<string>();
@@ -113,7 +142,9 @@ export function GamePreview({ project, building, onDiscuss }: {
   const previewPath = effectivePreviewUrl.startsWith("/") ? effectivePreviewUrl.slice(1) : effectivePreviewUrl;
   const preview = previewUrls(previewPath, loadedVersion, revision, previewBase);
   const pending = project.previewReady && project.previewVersion !== loadedVersion;
-  const latestRuntimeError = runtimeErrors.at(-1) ?? null;
+  // Files that are not there yet are no fault to report while the Agent works or a newer build waits.
+  const unfinished = (sessionRunning || building || pending) && onlyMissingFiles(runtimeErrors);
+  const latestRuntimeError = unfinished ? null : runtimeErrors.at(-1) ?? null;
   /** Accept the newer build the creator just chose. */
   const reload = (): void => {
     setLoaded(false);
@@ -139,7 +170,8 @@ export function GamePreview({ project, building, onDiscuss }: {
     // A result for an earlier URL describes a build the frame no longer shows.
     probe: probe?.href === preview.probeHref ? probe.result : "pending",
     building,
-    pending,
+    pending: pending && !outdated,
+    unfinished,
     isolated: preview.isolated,
     runtimeError: latestRuntimeError
   });
@@ -167,9 +199,26 @@ export function GamePreview({ project, building, onDiscuss }: {
     restoreFullscreenFocus.current = false;
     void doc.exitFullscreen().then(discuss, discuss);
   };
-  return <div ref={shellRef} className="oh-game-preview-shell" data-state={status.tone} data-device={device} data-update={pending && !building ? "pending" : undefined} data-runtime-error={latestRuntimeError !== null || undefined}>
+  const discussPlay = (): void => {
+    const frame = iframeRef.current?.contentWindow;
+    const finish = (scene?: string): void => {
+      globalThis.clearTimeout(timer);
+      globalThis.removeEventListener("message", answer);
+      toChat(discussPlayPrompt(project.title, scene));
+    };
+    const answer = (event: MessageEvent): void => {
+      const data = event.data as { readonly type?: unknown; readonly scene?: unknown } | null | undefined;
+      if (event.source !== frame || typeof data !== "object" || data === null || data.type !== "oh-story:game-preview-scene") return;
+      const scene = typeof data.scene === "string" ? data.scene.replace(/\s+/gu, " ").trim().slice(0, 120) : "";
+      finish(scene === "" ? undefined : scene);
+    };
+    globalThis.addEventListener("message", answer);
+    const timer = globalThis.setTimeout(finish, SCENE_ANSWER_MS);
+    frame?.postMessage({ type: "oh-story:game-preview-scene-request" }, "*");
+  };
+  return <div ref={shellRef} className="oh-game-preview-shell" data-state={status.tone} data-device={device} data-update={pending && !outdated && !building ? "pending" : undefined} data-runtime-error={latestRuntimeError !== null || undefined}>
     {fullscreenNotice !== undefined && <div className="oh-story-production-notice" role="status"><span>{fullscreenNotice}</span><button type="button" aria-label="关闭提示" onClick={() => { setFullscreenNotice(undefined); }}><CloseIcon size={14} /></button></div>}
-    {pending && !building && latestRuntimeError === null && <div className="oh-game-new-version" role="status"><p><strong>新的试玩版本已准备好</strong><span>可以玩完这一局再载入。</span></p><button type="button" onClick={reload}>载入新版本</button></div>}
+    {pending && !outdated && !building && latestRuntimeError === null && <div className="oh-game-new-version" role="status"><p><strong>新的试玩版本已准备好</strong><span>可以玩完这一局再载入。</span></p><button type="button" onClick={reload}>载入新版本</button></div>}
     {latestRuntimeError !== null && <div className="oh-game-runtime-error" role="alert">
       <div className="oh-game-runtime-error-copy">
         <strong>游戏出错了</strong>
@@ -196,15 +245,15 @@ export function GamePreview({ project, building, onDiscuss }: {
         <WorkbenchTooltip label="桌面端预览"><button type="button" className="oh-game-device" aria-label="桌面预览" aria-pressed={device === "desktop"} onClick={() => { setDevice("desktop"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="2" y="3" width="16" height="11" rx="1" /><path d="M10 14v3M6 17h8" /></svg></button></WorkbenchTooltip>
         <WorkbenchTooltip label="手机端预览 (9:19.5)"><button type="button" className="oh-game-device" aria-label="手机预览" aria-pressed={device === "phone"} onClick={() => { setDevice("phone"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="6" y="2" width="8" height="16" rx="1" /><path d="M9 15h2" /></svg></button></WorkbenchTooltip>
         <button className="oh-game-reload" type="button" disabled={pending || building || !project.previewReady} title={pending ? "请先载入新版本" : undefined} onClick={refresh} aria-label="重新载入游戏"><RefreshIcon size={14} /><b>重玩</b></button>
-        <button type="button" className="oh-game-discuss" onClick={() => { toChat(`我刚试玩了《${project.title}》，想一起聊聊当前手感、节奏和接下来想调整的地方。`); }}>讨论试玩</button>
+        <button type="button" className="oh-game-discuss" onClick={discussPlay}>讨论试玩</button>
         <button ref={fullscreenButtonRef} type="button" aria-pressed={isFullscreen} onClick={fullscreen}>{isFullscreen ? "退出全屏" : "全屏试玩"}</button>
       </div>
     </div>
-    <PreviewProbe href={preview.probeHref} onResult={(href, result) => { setProbe({ href, result }); }} />
+    {opened && <PreviewProbe href={preview.probeHref} onResult={(href, result) => { setProbe({ href, result }); }} />}
     <div className="oh-game-iframe-stage">
       {/* Behind the frame, so the game covers it with its first painted screen. */}
       {!loaded && status.tone !== "error" && <p aria-hidden="true">正在载入试玩…</p>}
-      <iframe
+      {opened && <iframe
         ref={iframeRef}
         key={`${project.id}:${loadedVersion}:${String(revision)}`}
         src={preview.href}
@@ -216,7 +265,7 @@ export function GamePreview({ project, building, onDiscuss }: {
         referrerPolicy="no-referrer"
         onLoad={() => { setLoaded(true); }}
         onError={() => { setLoaded(false); setLoadError(true); }}
-      />
+      />}
       {status.tone === "error" && latestRuntimeError === null && <div className="oh-game-error-overlay" role="alert">
         <strong>预览暂时无法载入</strong>
         <p>{status.label}</p>

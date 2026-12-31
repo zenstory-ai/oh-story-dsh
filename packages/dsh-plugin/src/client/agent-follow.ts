@@ -2,7 +2,9 @@ import type { RunningToolCall } from "@deepseek-ai/dsh-client-ui-conversation/cl
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { DocumentBuffers } from "./document-buffers.js";
 import {
+  adjacentStoryChapters,
   creativeRelativePath,
+  dramaProjectFolders,
   fileMutations,
   latestSettledMutation,
   latestSettledMutationTurn,
@@ -14,12 +16,15 @@ import {
   sameRunningCalls,
   streamingAssistant,
   undispatchedCalls,
+  workbenchModeForPath,
   type FileMutationActivity,
   type WorkbenchMode
 } from "./file-activity.js";
+import { isGameNote } from "./game-documents.js";
 import { isHumanDraft } from "./game-workspace-types.js";
 import { useStableCallback } from "./use-stable-callback.js";
-import type { WorkbenchActions, WorkbenchSlotProps, WorkbenchStore } from "./workbench-memory.js";
+import type { WorkspacePayload } from "./use-workspace.js";
+import type { WorkbenchActions, WorkbenchMemory, WorkbenchSlotProps, WorkbenchStore } from "./workbench-memory.js";
 
 /** What the Session's Chat says about the Agent's file writes. */
 export interface AgentWrites {
@@ -51,32 +56,36 @@ export function useAgentWrites(useChat: WorkbenchSlotProps["useChat"], sessionRu
 }
 
 /** The writes that land in this workspace's creative files. */
-export function useAgentActivity({ activities, settledMutation }: AgentWrites, cwd: string | undefined) {
+export function useAgentActivity({ activities, settledMutation }: AgentWrites, { cwd, files }: Partial<Pick<WorkspacePayload, "cwd" | "files">> = {}) {
+  const projects = useMemo(() => dramaProjectFolders(files), [files]);
   const normalizedActivities = useMemo(() => activities.flatMap((activity) => {
-    const path = creativeRelativePath(activity.path, cwd);
+    const path = creativeRelativePath(activity.path, cwd, projects);
     return path === undefined ? [] : [{ activity, path }];
-  }), [activities, cwd]);
+  }), [activities, cwd, projects]);
   const primaryActivity = normalizedActivities.at(-1);
   const activityPaths = useMemo(() => new Set(normalizedActivities.map((value) => value.path)), [normalizedActivities]);
   const settledPath = settledMutation === undefined
     ? undefined
-    : creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd);
+    : creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd, projects);
   return { normalizedActivities, activityPaths, settledPath, activity: primaryActivity?.activity, activityPath: primaryActivity?.path };
 }
 
 export type AgentActivity = ReturnType<typeof useAgentActivity>;
 
 /**
- * The reading mode a document opens in, 源码 while the Agent writes it, and the mode from before the
+ * The mode a document opens in, its text box while the Agent writes it, and the mode from before the
  * write once it ends. No Agent text streams into an unsaved draft, so its mode stays the creator's.
+ * A chapter opens the way the creator left the last one, and an empty document ready to be written.
  */
-export function useDocumentMode({ agent: { activityPaths }, workbench, selected, selectedMedia, draft, previewable, modeSelection, useStore, actions: { setEditorMode, setHeldMode } }: {
+export function useDocumentMode({ agent: { activityPaths }, workbench, selected, selectedMedia, draft, empty, previewable, modeSelection, useStore, actions: { setEditorMode, setHeldMode } }: {
   readonly agent: AgentActivity;
   readonly workbench: WorkbenchMode;
   readonly selected: string | undefined;
   readonly selectedMedia: boolean;
   /** The selected document has unsaved changes. */
   readonly draft: boolean;
+  /** The selected document was read and holds no text. */
+  readonly empty: boolean;
   readonly previewable: boolean;
   readonly modeSelection: RefObject<string | undefined>;
   readonly useStore: WorkbenchStore;
@@ -87,17 +96,33 @@ export function useDocumentMode({ agent: { activityPaths }, workbench, selected,
   const writing = selected !== undefined && !selectedMedia && !draft && activityPaths.has(selected);
   const defaultMode = workbench === "video" || workbench === "game" || selectedMedia || previewable ? "preview" : "source";
 
+  const chapter = selected !== undefined && adjacentStoryChapters([{ path: selected }], selected).index !== undefined;
+  /** How the creator last looked at a chapter in this workbench. */
+  const chapterMode = useRef<WorkbenchMemory["editorMode"]>(undefined);
+  /** The document that opened as a text box only because nothing is written in it yet. */
+  const openedEmpty = useRef<string>(undefined);
+  useEffect(() => { chapterMode.current = undefined; }, [workbench]);
+
   useEffect(() => {
     if (!writing) return;
-    if (heldMode?.path !== selected) setHeldMode({ path: selected, mode: modeSelection.current === selected ? editorMode : defaultMode });
+    if (heldMode?.path !== selected) setHeldMode({ path: selected, mode: modeSelection.current === selected && openedEmpty.current !== selected ? editorMode : defaultMode });
     setEditorMode("source");
   }, [writing, selected]);
 
   useEffect(() => {
     if (modeSelection.current === selected) return;
     modeSelection.current = selected;
-    setEditorMode(writing ? "source" : defaultMode);
-  }, [defaultMode, selected, writing]);
+    setEditorMode(writing || (chapter && chapterMode.current === "source") ? "source" : defaultMode);
+  }, [chapter, defaultMode, selected, writing]);
+
+  useEffect(() => {
+    const opens = empty && (workbench === "story" || workbench === "drama");
+    if (opens && openedEmpty.current !== selected) setEditorMode("source");
+    openedEmpty.current = opens ? selected : undefined;
+  }, [empty, selected, workbench]);
+  useEffect(() => {
+    if (chapter && !writing && heldMode === undefined && modeSelection.current === selected && openedEmpty.current !== selected) chapterMode.current = editorMode;
+  });
 
   useEffect(() => {
     if (heldMode === undefined) return;
@@ -144,7 +169,7 @@ export function useAgentFollow({ writes, agent, paused, documents, cwd, workbenc
   readonly actions: WorkbenchActions;
 }): void {
   const { runningCalls, settledMutation, settledMutationTurn, liveTurn } = writes;
-  const { normalizedActivities, activity, activityPath } = agent;
+  const { normalizedActivities, activity, activityPath, settledPath } = agent;
   const { buffersRef, setBuffers } = documents;
   const gameTab = useStore((memory) => memory.gameTab);
   const videoTab = useStore((memory) => memory.videoTab);
@@ -169,6 +194,8 @@ export function useAgentFollow({ writes, agent, paused, documents, cwd, workbenc
     if (preserveUnsavedDraft) return;
     // Never preempt a running game or video preview: agent writes may expand the tree, not navigate.
     if ((workbench === "game" && gameTab !== "design") || (workbench === "video" && videoTab !== "docs")) return;
+    // Code is not reading matter: the page stays where it is and says that the game is being made.
+    if (workbench === "game" && workbenchModeForPath(path) === "game" && !isGameNote(path.split("/").slice(2).join("/"))) return;
     revealPath(path);
   });
 
@@ -239,14 +266,13 @@ export function useAgentFollow({ writes, agent, paused, documents, cwd, workbenc
       actions.setSettledMutation(settledMutation);
       return;
     }
-    // The signal carries an absolute path, so creativeRelativePath cannot resolve it until the
+    // The signal carries an absolute path, so settledPath stays undefined until the
     // workspace (and its cwd) has loaded. Consuming the signal first would burn it: the effect
     // re-runs when cwd arrives, but the guard above then short-circuits and the agent's file is
     // never selected. Wait for cwd instead of dropping the follow.
     if (cwd === undefined) return;
     actions.setSettledMutation(settledMutation);
-    const path = creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd);
-    if (path !== undefined && lastFollowed.current !== `${String(settledMutationTurn)}\0${path}`) followAgentPath(path, settledMutationTurn);
+    if (settledPath !== undefined && lastFollowed.current !== `${String(settledMutationTurn)}\0${settledPath}`) followAgentPath(settledPath, settledMutationTurn);
     reload();
-  }, [actions, consumedSettledMutation, cwd, followAgentPath, reload, settledMutation, settledMutationTurn]);
+  }, [actions, consumedSettledMutation, cwd, followAgentPath, reload, settledMutation, settledMutationTurn, settledPath]);
 }

@@ -12,13 +12,13 @@ import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
 import { EpisodePending } from "./workbench-states.js";
 
 /** The production view of one episode, with what the Session remembers about it. */
-export function DramaEpisodePane({ sessionId, episode, production, buffers, useStore, actions, sessionRunning, mediaRuns, onStopMediaRun, queue, onNavigate, onOpenMedia, onContinueInChat, onSaveDocument, onDispatchPrompt, onCancelTurn, onRemoveQueued, onRefresh }: {
+export function DramaEpisodePane({ sessionId, episode, production, buffers, useStore, actions, sessionRunning, mediaRuns, onStopMediaRun, queue, onNavigate, onOpenMedia, onContinueInChat, onSaveDocument, onDispatchPrompt, onOpenChat, onCancelTurn, onRemoveQueued, onRefresh }: {
   readonly episode: DramaEpisode;
   readonly production: DramaEpisodeProduction;
   readonly buffers: DocumentBuffers["buffers"];
   readonly useStore: WorkbenchStore;
   readonly actions: WorkbenchActions;
-} & Pick<ComponentProps<typeof DramaProductionView>, "sessionId" | "sessionRunning" | "mediaRuns" | "onStopMediaRun" | "queue" | "onNavigate" | "onOpenMedia" | "onContinueInChat" | "onSaveDocument" | "onDispatchPrompt" | "onCancelTurn" | "onRemoveQueued" | "onRefresh">) {
+} & Pick<ComponentProps<typeof DramaProductionView>, "sessionId" | "sessionRunning" | "mediaRuns" | "onStopMediaRun" | "queue" | "onNavigate" | "onOpenMedia" | "onContinueInChat" | "onSaveDocument" | "onDispatchPrompt" | "onOpenChat" | "onCancelTurn" | "onRemoveQueued" | "onRefresh">) {
   const { episodeDirectory, episodeReadPaths, episodeDocuments, pendingDocuments, episodeLoadFailure, cutListError, productionLibrary, productionVersions } = episode;
   const productionSection = useStore((memory) => memory.productionSection);
   const productionSelectedIds = useStore((memory) => memory.productionSelectedIds);
@@ -99,6 +99,7 @@ export function DramaEpisodePane({ sessionId, episode, production, buffers, useS
         onViewportChange={setProductionViewport}
         onContinueInChat={onContinueInChat}
         onDispatchPrompt={onDispatchPrompt}
+        onOpenChat={onOpenChat}
         onCancelTurn={onCancelTurn}
         onRemoveQueued={onRemoveQueued}
         onRefresh={onRefresh}

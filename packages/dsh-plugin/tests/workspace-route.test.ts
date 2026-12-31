@@ -1,11 +1,12 @@
 import { createHmac } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import type { Context } from "@deepseek-ai/cordis";
+import { Context } from "@deepseek-ai/cordis";
 import { FsError, type FileSystem, type FsDirEntry, type FsInfo, type FsPathInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
+import FsLocal from "@deepseek-ai/dsh-fs-local";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPreviewTokenSecret,
@@ -250,6 +251,54 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(payload.files.map((file) => file.path)).toEqual(["正文/第001章.md"]);
   });
 
+  it("reads every numbered pass of a video project and goes by the times on disk", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-film-")));
+    tempDirs.push(root);
+    const project = "video-recaps/老收音机";
+    const put = async (path: string, content: string, seconds: number): Promise<void> => {
+      const target = join(root, path);
+      await mkdir(join(target, ".."), { recursive: true });
+      await writeFile(target, content);
+      await utimes(target, seconds, seconds);
+    };
+    const check = (film: string, timeline: string, size: number) => JSON.stringify({
+      schema_version: 1, media: `${project}/work/out/${film}`, timeline: `${project}/work/${timeline}`, ok: true,
+      checks: { container_valid: { status: "pass", detail: "mov", evidence: { size_bytes: size } } }, review_hints: []
+    });
+    const timeline = (text: string) => JSON.stringify({ schema_version: 3, sources: {}, video: [], audio: { narration: [{ id: "n1", at: 0, duration: 2, text }] }, subtitles: [{ start: 0, end: 2, text }] });
+    await put("老收音机.mp4", "source", 1);
+    await put("备忘.txt", "x", 1);
+    await put(`${project}/解说稿.md`, "# 解说稿", 5);
+    // Alphabetically last and made first: only the time says it is the old one.
+    await put(`${project}/work/timeline.json`, timeline("旧句"), 10);
+    await put(`${project}/work/out/片子_预览.mp4`, "first film", 11);
+    await put(`${project}/work/check.json`, check("片子_预览.mp4", "timeline.json", 10), 12);
+    // Kept from an earlier render of the second film: only its time says so.
+    await put(`${project}/work/out/片子_定稿.srt`, "1\n00:00:00,000 --> 00:00:02,000\n更早的一句\n", 15);
+    await put(`${project}/work/timeline_v2.json`, timeline("新句"), 20);
+    await put(`${project}/work/out/片子_定稿.mp4`, "second film!", 21);
+    await put(`${project}/work/check_v2.json`, check("片子_定稿.mp4", "timeline_v2.json", 12), 22);
+    await put(`${project}/work/out/prev_v2.mp4`, "set aside", 99);
+
+    const harness = createHarness(root, makeLocalFs(root));
+    const payload = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    expect(payload.footage).toEqual(["老收音机.mp4"]);
+    expect(payload.files.map((file) => file.path)).toContain(`${project}/解说稿.md`);
+    expect(payload.videos[0]).toMatchObject({
+      timelinePath: `${project}/work/timeline_v2.json`,
+      subtitle: { path: `${project}/work/timeline_v2.json`, from: "timeline" },
+      qualityCheck: { path: `${project}/work/check_v2.json`, stale: false }
+    });
+    expect(payload.videos[0]?.previews.find((item) => item.role === "final")?.path).toBe(`${project}/work/out/片子_定稿.mp4`);
+    expect(payload.videos[0]?.narrative?.segments.map((segment) => segment.text)).toEqual(["新句"]);
+
+    // The first film rendered again under its own name is the last one made, and not checked yet.
+    await put(`${project}/work/out/片子_预览.mp4`, "first film, again", 40);
+    const later = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    expect(later.videos[0]).toMatchObject({ stageLabel: "成片待体检", qualityCheck: { stale: true } });
+    expect(later.videos[0]?.previews.find((item) => item.role === "final")?.path).toBe(`${project}/work/out/片子_预览.mp4`);
+  });
+
   it("serves the shadowed-Skill report for a top-level session's Agent and workspace", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-route-shadows-"));
     tempDirs.push(root);
@@ -274,6 +323,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     tempDirs.push(root);
     const harness = createHarness(root, makeLocalFs(root));
     expect([...harness.fetchRoutes.keys()].sort()).toEqual([
+      "/api/oh-story/book-words",
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",
@@ -485,6 +535,46 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect((await plain.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).status).toBe(503);
   });
 
+  it("tells a refusal of the Session's sandbox from one of the file system", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-denied-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "正文"));
+    await writeFile(join(root, "正文", "第001章.md"), "# 一");
+    const answer = async (code: "FS_PERMISSION_DENIED" | "FS_SANDBOX_DENIED"): Promise<unknown> => {
+      const fs = makeLocalFs(root);
+      Object.assign(fs, { readBytes: () => Promise.reject(new FsError("no", code)) });
+      const response = await createHarness(root, fs).invokeApi("GET", `/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("正文/第001章.md")}`);
+      expect(response.status).toBe(403);
+      return JSON.parse(response.body.toString("utf8"));
+    };
+    // Reading an unreadable file is no matter of what DSH lets the Session change.
+    expect(await answer("FS_PERMISSION_DENIED")).toEqual({ code: "oh-story/permission-denied", message: expect.not.stringMatching(/DSH|权限模式/u) });
+    expect(await answer("FS_SANDBOX_DENIED")).toEqual({ code: "oh-story/sandbox-denied", message: expect.stringContaining("权限模式") });
+  });
+
+  it("writes a removed document back only while nothing is there, on DSH's own file system", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-create-")));
+    tempDirs.push(root);
+    const context = new Context();
+    await context.plugin(FsLocal, { cwd: root });
+    const harness = createHarness(root, context.get("fs") as FileSystem);
+    const path = `/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("正文/第一卷/第001章.md")}`;
+    const save = async (body: object) => harness.fetchRoutes.get("/api/oh-story/file")!.fetch(new Request(`http://127.0.0.1:3080${path}`, {
+      method: "POST", headers: { host: "127.0.0.1:3080", "content-type": "application/json" }, body: JSON.stringify(body)
+    }));
+    const file = join(root, "正文", "第一卷", "第001章.md");
+    const created = await save({ content: "我的稿子", create: true });
+    expect(created.status).toBe(200);
+    expect(await readFile(file, "utf8")).toBe("我的稿子");
+    // The version it answers with is the one the next save needs.
+    const { version } = await created.json() as { version: string };
+    expect((await save({ content: "接着写", baseVersion: version })).status).toBe(200);
+    const again = await save({ content: "另一份", create: true });
+    expect(again.status).toBe(412);
+    expect(await again.json()).toMatchObject({ code: "oh-story/stale-version" });
+    expect(await readFile(file, "utf8")).toBe("接着写");
+  });
+
   it("keeps a file's byte-order mark and line endings across consecutive saves", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-route-bom-"));
     tempDirs.push(root);
@@ -593,6 +683,107 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "第二本书/正文/第001章.md"
     ]));
     expect(payload.truncated).toBe(false);
+  });
+
+  it("lists 第一章 first, counts loose chapters without making the workspace creative, and titles the short story", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-loose-"));
+    tempDirs.push(root);
+    const harness = createHarness(root, makeLocalFs(root));
+    const list = async (): Promise<WorkspacePayload> => JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    for (const name of ["README.md", "01-intro.md", "package.json"]) await writeFile(join(root, name), "x");
+    expect(await list()).toMatchObject({ files: [], looseChapters: 0 });
+    for (const name of ["第一章 雨.txt", "第二章 晴.txt", "第三章 雪.md"]) await writeFile(join(root, name), "雨");
+    await mkdir(join(root, "第四章.txt"));
+    expect(await list()).toMatchObject({ files: [], games: [], videos: [], looseChapters: 3 });
+    for (const name of ["楔子.txt", "番外 旧事.txt"]) await writeFile(join(root, name), "雨");
+    expect(await list()).toMatchObject({ files: [], looseChapters: 5 });
+
+    await mkdir(join(root, "正文"));
+    for (const numeral of ["一", "二", "三", "八", "十", "十二"]) await writeFile(join(root, "正文", `第${numeral}章.md`), "雨");
+    await writeFile(join(root, "正文.md"), "# 《外婆死过三回》\n\n雨");
+    const listed = await list();
+    expect(listed.files.map(({ path }) => path).filter((path) => path.startsWith("正文/"))).toEqual(["一", "二", "三", "八", "十", "十二"].map((numeral) => `正文/第${numeral}章.md`));
+    expect(listed.shortStoryTitle).toBe("外婆死过三回");
+  });
+
+  it("adds up one book's chapters, and reads again only those that changed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-words-"));
+    tempDirs.push(root);
+    for (const directory of ["正文/第一卷", "大纲", "青云志/正文"]) await mkdir(join(root, directory), { recursive: true });
+    await writeFile(join(root, "正文", "第一卷", "第一章.txt"), "第一章 雨夜\n\n雨，下了。");
+    await writeFile(join(root, "正文", "第二章.md"), "# 第二章\n\n天亮！");
+    await writeFile(join(root, "正文", "第三章.txt"), Buffer.from([0xd3, 0xea]));
+    await writeFile(join(root, "大纲", "大纲.md"), "不算正文");
+    await writeFile(join(root, "青云志", "正文", "第1章.md"), "另一本书");
+    const fs = makeLocalFs(root);
+    const harness = createHarness(root, fs);
+    const count = async (book: string): Promise<unknown> => JSON.parse((await harness.invokeApi("GET", `/api/oh-story/book-words?sessionId=sess-1&book=${encodeURIComponent(book)}`)).body.toString("utf8"));
+    expect(await count("")).toEqual({ chapters: 3, words: 8, unread: 1 });
+    expect(await count("青云志")).toEqual({ chapters: 1, words: 4, unread: 0 });
+    expect(await count("../other")).toEqual({ chapters: 0, words: 0, unread: 0 });
+
+    await writeFile(join(root, "正文", "第二章.md"), "# 第二章\n\n天亮了！");
+    const readBytes = vi.mocked(fs.readBytes);
+    readBytes.mockClear();
+    expect(await count("")).toEqual({ chapters: 3, words: 9, unread: 1 });
+    expect(readBytes.mock.calls.map(([target]) => target.displayPath.split("/").at(-1)).sort()).toEqual(["第三章.txt", "第二章.md"].sort());
+  });
+
+  it("lists short-drama projects in folders of the workspace beside one at its root, and guards their paths", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-drama-")));
+    const outside = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-outside-")));
+    tempDirs.push(root, outside);
+    const put = async (path: string, content = "x"): Promise<void> => {
+      await mkdir(join(root, path, ".."), { recursive: true });
+      await writeFile(join(root, path), content);
+    };
+    await put("short-drama.json", "{}");
+    await put("剧集/EP001/剧本.md");
+    await put("替嫁夜/short-drama.json", "{ broken");
+    await put("替嫁夜/剧集/EP001/剧本.md", "第一集");
+    await put("替嫁夜/剧集/EP001/制作成果/SHOT-1/a.png");
+    await put("替嫁夜/交付/甲方版.pdf");
+    await put("替嫁夜/交付/甲方版.docx");
+    await put("替嫁夜/输入/原著.pdf");
+    await put("替嫁夜/.short-drama/state.json", "{}");
+    await put("替嫁夜/备忘.md");
+    // Started without upstream's settings file: its episodes say what it is.
+    await put("第二部/剧集/EP001/剧本.md");
+    // A folder that only shares a common name is not a project.
+    await put("普通资料/输入/a.md");
+    await put("我的小说/正文/第001章.md");
+    await put("我的小说/设定集/人物.md");
+    await put("第二部/项目开发/大纲.md");
+    await put("合集/更深/剧集/EP001/剧本.md");
+    await symlink(join(outside), join(root, "替嫁夜", "设定集"));
+    await writeFile(join(outside, "secret.md"), "secret");
+
+    const fs = makeLocalFs(root);
+    const harness = createHarness(root, fs);
+    const payload = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    // An ordinary folder may hold thousands of files, and this request runs again on every refresh.
+    expect(vi.mocked(fs.listDir).mock.calls.filter(([target]) => target.displayPath === join(root, "普通资料"))).toHaveLength(1);
+    expect(payload.files.map((file) => file.path).sort()).toEqual([
+      "short-drama.json", "剧集/EP001/剧本.md",
+      "替嫁夜/short-drama.json", "替嫁夜/剧集/EP001/剧本.md", "替嫁夜/剧集/EP001/制作成果/SHOT-1/a.png", "替嫁夜/交付/甲方版.pdf", "替嫁夜/交付/甲方版.docx",
+      "第二部/剧集/EP001/剧本.md", "第二部/项目开发/大纲.md", "我的小说/正文/第001章.md"
+    ].sort());
+    expect(payload.files.find((file) => file.path.endsWith(".pdf"))).toMatchObject({ kind: "media", mimeType: "application/pdf" });
+    expect(payload.metadataErrors).toEqual([{ en: "替嫁夜/short-drama.json is not valid JSON.", zh: "替嫁夜/short-drama.json 不是有效的 JSON。" }]);
+
+    const read = async (route: "file" | "media", path: string) => (await harness.invokeApi("GET", `/api/oh-story/${route}?sessionId=sess-1&path=${encodeURIComponent(path)}`)).status;
+    expect(await read("file", "替嫁夜/剧集/EP001/剧本.md")).toBe(200);
+    expect(await read("file", "替嫁夜/short-drama.json")).toBe(200);
+    expect(await read("file", "第二部/项目开发/大纲.md")).toBe(200);
+    expect(await read("media", "替嫁夜/剧集/EP001/制作成果/SHOT-1/a.png")).toBe(200);
+    for (const path of [
+      "替嫁夜/备忘.md", "替嫁夜/.short-drama/state.json", "替嫁夜/设定集/secret.md", "替嫁夜/剧集/../备忘.md", "node_modules/剧集/EP001/剧本.md",
+      ".hidden/剧集/EP001/剧本.md", "合集/更深/剧集/EP001/剧本.md", "../剧集/EP001/剧本.md",
+      // Not listed either: nothing says that these folders hold a short drama.
+      "普通资料/输入/a.md", "我的小说/设定集/人物.md", "没有这个/设定集/人物.md"
+    ]) expect(await read("file", path), path).toBe(403);
+    // DSH's viewer reads a delivery itself.
+    expect(await read("media", "替嫁夜/交付/甲方版.pdf")).toBe(415);
   });
 
   // Every refresh runs the real Host probes (python, ffmpeg, whisper…) again, nine rounds in all; a
@@ -764,6 +955,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
 
     // All non-game endpoints register on connection.fetch under /api/oh-story/*
     expect([...harness.fetchRoutes.keys()].sort()).toEqual([
+      "/api/oh-story/book-words",
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",

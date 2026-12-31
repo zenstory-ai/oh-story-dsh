@@ -1,25 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 import { fileMention, focusChatContext, onNextReference } from "../src/client/chat-context.js";
+import { CHINESE } from "../src/client/i18n.js";
 
-const binding = { ctx: {} } as Parameters<typeof focusChatContext>[1];
+const binding = { ctx: {} } as Parameters<typeof focusChatContext>[2];
 
 describe("native Chat context", () => {
   it("uses the host keep-draft transaction before focusing", () => {
     const order: string[] = [];
     const initialize = vi.fn(() => { order.push("initialize"); return "applied" as const; });
-    expect(focusChatContext({ requestDraftInitialization: initialize, for: () => ({ focus: () => { order.push("focus"); } }) }, binding, "讨论这个角色")).toBe(true);
+    expect(focusChatContext(CHINESE, { requestDraftInitialization: initialize, for: () => ({ focus: () => { order.push("focus"); } }) }, binding, "讨论这个角色")).toBe(true);
     expect(initialize).toHaveBeenCalledWith(binding, { prompt: "讨论这个角色", whenDraftExists: "keep" });
     expect(order).toEqual(["initialize", "focus"]);
   });
   it.each(["preserved", "blocked"] as const)("keeps the new context visible when the host reports %s", (result) => {
     const focus = vi.fn();
-    expect(focusChatContext({ requestDraftInitialization: () => result, for: () => ({ focus }) }, binding, "保留为可复制内容")).toBe(false);
+    expect(focusChatContext(CHINESE, { requestDraftInitialization: () => result, for: () => ({ focus }) }, binding, "保留为可复制内容")).toBe(false);
     expect(focus).toHaveBeenCalledOnce();
   });
   it("only focuses when there is no context to offer", () => {
     const initialize = vi.fn(() => "applied" as const);
     const focus = vi.fn();
-    expect(focusChatContext({ requestDraftInitialization: initialize, for: () => ({ focus }) }, binding)).toBe(true);
+    expect(focusChatContext(CHINESE, { requestDraftInitialization: initialize, for: () => ({ focus }) }, binding)).toBe(true);
     expect(initialize).not.toHaveBeenCalled();
     expect(focus).toHaveBeenCalledOnce();
   });
@@ -30,15 +31,15 @@ describe("native Chat context", () => {
     const addReferences = vi.fn((references: readonly { source: string; ref: string }[]) => { if (answer) occurrences.push(...references); return answer; });
     const initialize = vi.fn(() => "preserved" as const);
     const focus = vi.fn();
-    const input = { requestDraftInitialization: initialize, for: () => ({ focus, addReferences, state: { getSnapshot: () => ({ occurrences }) } }) } as unknown as Parameters<typeof focusChatContext>[0];
+    const input = { requestDraftInitialization: initialize, for: () => ({ focus, addReferences, state: { getSnapshot: () => ({ occurrences }) } }) } as unknown as Parameters<typeof focusChatContext>[1];
     return { input, addReferences, initialize, focus };
   }
 
   it("adds the file beside a draft that is already there, once however often 讨论 is pressed", () => {
     const { input, addReferences, initialize, focus } = composer();
     const mention = fileMention("/书/雨夜", "正文/第001章_雨夜.md");
-    expect(focusChatContext(input, binding, "我想讨论", mention)).toBe(true);
-    expect(focusChatContext(input, binding, "我想讨论", mention)).toBe(true);
+    expect(focusChatContext(CHINESE, input, binding, "我想讨论", mention)).toBe(true);
+    expect(focusChatContext(CHINESE, input, binding, "我想讨论", mention)).toBe(true);
     expect(addReferences).toHaveBeenCalledOnce();
     expect(addReferences).toHaveBeenCalledWith([{ source: "reference", ref: "@/书/雨夜/正文/第001章_雨夜.md", label: "第001章_雨夜.md", appearance: "file", clipboardText: "@/书/雨夜/正文/第001章_雨夜.md" }]);
     expect(initialize).not.toHaveBeenCalled();
@@ -47,10 +48,10 @@ describe("native Chat context", () => {
 
   it("falls back to the prompt when the Composer refuses a reference or DSH has none", () => {
     const refusing = composer(false);
-    expect(focusChatContext(refusing.input, binding, "我想讨论", "@/a.md")).toBe(false);
+    expect(focusChatContext(CHINESE, refusing.input, binding, "我想讨论", "@/a.md")).toBe(false);
     expect(refusing.initialize).toHaveBeenCalledWith(binding, { prompt: "我想讨论", whenDraftExists: "keep" });
     const initialize = vi.fn(() => "applied" as const);
-    expect(focusChatContext({ requestDraftInitialization: initialize, for: () => ({ focus: vi.fn() }) }, binding, "我想讨论", "@/a.md")).toBe(true);
+    expect(focusChatContext(CHINESE, { requestDraftInitialization: initialize, for: () => ({ focus: vi.fn() }) }, binding, "我想讨论", "@/a.md")).toBe(true);
     expect(initialize).toHaveBeenCalledOnce();
   });
 

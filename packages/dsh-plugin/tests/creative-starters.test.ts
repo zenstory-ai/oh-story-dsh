@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
+import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "../src/client/creative-starters.js";
 import type { WorkbenchMode } from "../src/client/file-activity.js";
 import { CHINESE } from "../src/client/i18n.js";
 import {
@@ -45,5 +45,15 @@ describe("starter sentences", () => {
         expect(catalog.get(skill), skill).toContain(word);
       }
     }
+    // Someone without a story yet can finish the sentence with a mood or a genre.
+    expect(CHINESE.t(CREATIVE_STARTERS.story)).toContain("题材或想法");
+    for (const sentence of [CHINESE.t(IMPORT_STARTER), importChaptersStarter(CHINESE, 3)]) {
+      expect(sentence).not.toMatch(/\//u);
+      expect(sentence).toContain("把我的书导进来");
+    }
+    // The count must not limit the import, and `story-import` forbids a short story a 正文 folder.
+    expect(importChaptersStarter(CHINESE, 3)).toMatch(/找到 3 个.*序章、番外.*一起收/u);
+    expect(importChaptersStarter(CHINESE, 3)).not.toContain("「正文」");
+    expect(catalog.get("story-import")).toContain("把我的书导进来");
   });
 });

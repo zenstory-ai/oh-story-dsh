@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { JobHandle, JobRegistry, JobSpec } from "@deepseek-ai/dsh-jobs";
@@ -304,6 +304,30 @@ print("isolated")
     // Each script costs an interpreter probe and a cold Python start, which a loaded CI machine can stretch past 5 s.
   }, 20_000);
 
+  it("puts newly voiced lines into the timeline without a provider, as the Skill bridge tells the Agent to", async () => {
+    const wav = (seconds: number): Buffer => {
+      const data = Buffer.alloc(8_000 * 2 * seconds);
+      const head = Buffer.alloc(44);
+      head.write("RIFF"); head.writeUInt32LE(36 + data.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+      head.writeUInt32LE(8_000, 24); head.writeUInt32LE(16_000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
+      return Buffer.concat([head, data]);
+    };
+    await mkdir(join(probeRoot, "vo"));
+    await writeFile(join(probeRoot, "vo", "n1.wav"), wav(2));
+    await writeFile(join(probeRoot, "vo", "n2.wav"), wav(3));
+    const timeline = join(probeRoot, "timeline.json");
+    await writeFile(timeline, JSON.stringify({
+      audio: { narration: [{ id: "n1", at: 0, text: "没改的", file: "vo/n1.wav", duration: 2 }, { id: "n2", at: 4, text: "改过的", file: "vo/n2.wav", duration: 1 }] },
+      subtitles: [{ start: 4, end: 5, text: "原来的", style: "narration" }]
+    }));
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(), () => ({}));
+    const result = await tool.execute({ script: "video-recap/tts.py", args: ["--timeline", "timeline.json", "--out-dir", "vo", "--measure-only", "--update-timeline", "--sync-subtitles"] }, execution()) as MediaRunResult;
+    expect(result.exitCode, result.stderr).toBe(0);
+    const synced = JSON.parse(await readFile(timeline, "utf8")) as { audio: { narration: { duration: number }[] }; subtitles: { text: string; end: number }[] };
+    expect(synced.audio.narration.map((row) => row.duration)).toEqual([2, 3]);
+    expect(synced.subtitles.map((cue) => [cue.text, cue.end])).toEqual([["没改的", 2], ["改过的", 7]]);
+  }, 20_000);
+
   it("stops before running a project-selected adapter with saved credentials", async () => {
     const project = { OH_STORY_DRAMA_ADAPTER_CONFIG: "/project/adapters.json" };
     const { ctx, stored } = mediaCredentials({}, project);
@@ -363,5 +387,36 @@ print("isolated")
     expect(await approval(withMode("danger-full-access"), allow)).toEqual({ kind: "allow" });
     expect(await approval(withMode("read-only"), () => Promise.resolve({ kind: "deny" as const, reason: "no" }))).toEqual({ kind: "deny", reason: "no" });
     expect(await approval(execution({ name: "bash" }), allow)).toEqual({ kind: "allow" });
+  });
+
+  it("records a voiced narration again only as a whole the creator was told about, full access included", async () => {
+    const approval = createMediaRunApproval();
+    const allow = () => Promise.resolve({ kind: "allow" as const });
+    const rows = ["一", "二", "三"].map((text, index) => ({ id: `n${String(index + 1)}`, at: index * 3, text, file: `vo/n${String(index + 1)}.wav` }));
+    await mkdir(join(probeRoot, "work", "vo"), { recursive: true });
+    await writeFile(join(probeRoot, "work", "timeline.json"), JSON.stringify({ audio: { narration: rows } }));
+    await writeFile(join(probeRoot, "work", "revoice.json"), JSON.stringify([rows[1]]));
+    const run = (mode: string, args: readonly string[], over: object = {}) => approval(execution({
+      arguments: { script: "video-recap/tts.py", args: ["--engine", "fish", "--out-dir", "work/vo", ...args], ...over },
+      agent: { session: { header: { cwd: probeRoot } }, ctx: { get: (name: string) => name === "sandboxPolicy" ? { resolve: () => ({ mode }) } : undefined } }
+    }), allow);
+    const whole = ["--timeline=work/timeline.json", "--whole-article", "--update-timeline"];
+    // Every option the bundled script has passes under its full name.
+    const options = (await readFile(resolve(import.meta.dirname, "../../knowledge/video-recap/skills/video-recap/scripts/tts.py"), "utf8")).matchAll(/add_argument\("(--[a-z-]+)"/gu);
+    expect(await run("danger-full-access", [...options].map((match) => `${match[1]!}=x`))).toEqual({ kind: "allow" });
+    // The Agent may write the file names before the first voice-over; nothing is recorded yet.
+    expect(await run("workspace-write", whole)).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("最多为 3 段解说配音") } });
+
+    for (const row of rows) await writeFile(join(probeRoot, "work", row.file), "RIFF");
+    for (const mode of ["workspace-write", "danger-full-access"]) {
+      for (const args of [whole, ["--timeline", "work/timeline.json"]]) {
+        expect(await run(mode, args)).toMatchObject({ kind: "deny", reason: expect.stringContaining("all 3 lines are recorded and charged again"), info: { code: "OH_STORY_NARRATION_SCOPE" } });
+      }
+      // A shortened name is still --timeline to the script.
+      expect(await run(mode, ["--timel", "work/timeline.json"])).toMatchObject({ kind: "deny" });
+    }
+    expect(await run("workspace-write", whole, { rerecordAll: true })).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("整篇解说 3 段会全部重新配音并重新收费") } });
+    expect(await run("workspace-write", ["--segments", "work/revoice.json"])).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("最多为 1 段解说配音") } });
+    expect(await run("danger-full-access", ["--timeline", "work/timeline.json", "--measure-only"])).toEqual({ kind: "allow" });
   });
 });

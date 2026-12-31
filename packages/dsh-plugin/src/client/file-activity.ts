@@ -6,18 +6,24 @@ import type {
   ToolCallBlock
 } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import {
+  DRAMA_PROJECT_FILE,
+  dramaPath,
   editableCreativePath,
   GAME_DIRECTORY,
   isCreativeRootPath,
-  isDramaDirectory,
+  isDeliveryDocument,
   isMultiBookStoryPath,
   isPublishRootFile,
   isStoryDirectory,
   pathExtension,
   safeRelativePath,
   SHORT_STORY_FILE_SET,
+  storyBook,
+  unprovenDramaProject,
   VIDEO_DIRECTORY
 } from "../creative-paths.js";
+import { createPathOrder, isChapterPath } from "../manuscript.js";
+import { videoRecordName } from "../video-files.js";
 import { programFileCalls } from "./program-calls.js";
 
 export type MutationToolName = "write" | "edit" | "str_replace_editor";
@@ -406,8 +412,16 @@ export function openTurn(chat: ChatSnapshot): number | undefined {
   return chat.timeline.turns.get(turnNumber)?.status === "open" ? turnNumber : undefined;
 }
 
-/** Convert a DSH tool path to the creative-relative path accepted by the narrow route. */
-export function creativeRelativePath(path: string | undefined, cwd: string | undefined): string | undefined {
+/** The folders the workspace lists as short-drama projects, `/` between them: one value, so that a new listing alone changes nothing. */
+export function dramaProjectFolders(files: readonly WorkspaceFilePath[] = []): string {
+  return [...new Set(files.map((file) => dramaPath(file.path)?.project))].join("/");
+}
+
+/**
+ * Convert a DSH tool path to the creative-relative path accepted by the narrow route. Without `projects`,
+ * from {@link dramaProjectFolders}, a folder that only shares a name with short-drama ones is not taken for a project.
+ */
+export function creativeRelativePath(path: string | undefined, cwd: string | undefined, projects = ""): string | undefined {
   if (path === undefined || path === "") return undefined;
   const normalized = path.replaceAll("\\", "/");
   const root = cwd?.replaceAll("\\", "/").replace(/\/$/u, "");
@@ -415,16 +429,16 @@ export function creativeRelativePath(path: string | undefined, cwd: string | und
   if ((normalized.startsWith("/") || /^[a-z]:\//iu.test(normalized) || normalized.startsWith("file:")) && !insideRoot) return undefined;
   const relative = insideRoot ? normalized.slice(root.length + 1) : normalized.replace(/^\.\//u, "");
   if (!safeRelativePath(relative) || !isCreativeRootPath(relative) || !editableCreativePath(relative)) return undefined;
-  return relative;
+  const folder = unprovenDramaProject(relative);
+  return folder === undefined || projects.split("/").includes(folder) ? relative : undefined;
 }
 
 export function workbenchModeForPath(path: string | undefined): WorkbenchMode | undefined {
   if (path === undefined || path === "") return undefined;
-  if (path === "short-drama.json") return "drama";
   if (SHORT_STORY_FILE_SET.has(path) || isPublishRootFile(path) || isMultiBookStoryPath(path)) return "story";
   const directory = path.split("/", 1)[0];
   if (directory !== undefined && isStoryDirectory(directory)) return "story";
-  if (directory !== undefined && isDramaDirectory(directory)) return "drama";
+  if (dramaPath(path) !== undefined) return "drama";
   if (directory === GAME_DIRECTORY) return "game";
   if (directory === VIDEO_DIRECTORY) return "video";
   return undefined;
@@ -476,7 +490,7 @@ export function fileActivityLabel(path: string | undefined): string | undefined 
   const mode = workbenchModeForPath(normalized);
 
   if (mode === "video") {
-    const exact = VIDEO_ACTIVITY_LABELS[name];
+    const exact = VIDEO_ACTIVITY_LABELS[videoRecordName(name)];
     if (exact !== undefined) return exact;
     if (ext === ".srt") return "SRT 字幕";
     if (ext === ".ass") return "ASS 字幕";
@@ -515,7 +529,8 @@ export function fileActivityLabel(path: string | undefined): string | undefined 
   }
 
   if (mode === "drama") {
-    if (normalized === "short-drama.json") return "短剧项目配置";
+    const inProject = dramaPath(normalized)?.inProject;
+    if (inProject === DRAMA_PROJECT_FILE) return "短剧项目配置";
     if (parts.some((segment) => /^MUSIC-/u.test(segment))) return "配乐素材";
     if (parts.some((segment) => /^GROUP-/u.test(segment))) return "镜头组素材";
     if (AUDIO_EXTENSIONS.has(ext)) return "音频素材";
@@ -525,7 +540,7 @@ export function fileActivityLabel(path: string | undefined): string | undefined 
     if (name === "图片提示词.md") return "图片提示词";
     if (name === "视频提示词.md") return "视频提示词";
     if (name === "剪辑单.md") return "剪辑单";
-    switch (parts[0]) {
+    switch (inProject?.split("/", 1)[0]) {
       case "项目开发": return "项目开发";
       case "设定集": return "设定集";
       case "审查": return "审查记录";
@@ -580,10 +595,13 @@ export function preferredWorkbenchFile(
   mode: WorkbenchMode
 ): string | undefined {
   const matching = files.filter((file) => workbenchModeForPath(file.path) === mode);
+  // Short dramas compare within their project, one that is the workspace itself first.
+  if (mode === "drama") matching.sort((left, right) => Number(dramaPath(left.path)?.project !== "") - Number(dramaPath(right.path)?.project !== ""));
+  const compared = (path: string): string => mode === "drama" ? dramaPath(path)?.inProject ?? path : path;
   const preferences = mode === "story"
     ? [
-        /^正文\/.*\.md$/u,
-        /^[^/]+\/正文\/.*\.md$/u,
+        /^正文\/.*\.(?:md|txt)$/u,
+        /^[^/]+\/正文\/.*\.(?:md|txt)$/u,
         /^正文\.md$/u,
         /^[^/]+\/正文\.md$/u,
         /^小节大纲\.md$/u,
@@ -626,10 +644,10 @@ export function preferredWorkbenchFile(
         /^video-recaps\/[^/]+\/.*\.srt$/iu
       ];
   for (const pattern of preferences) {
-    const match = matching.find((file) => pattern.test(file.path));
+    const match = matching.find((file) => pattern.test(compared(file.path)));
     if (match !== undefined) return match.path;
   }
-  return matching[0]?.path;
+  return (matching.find((file) => !isDeliveryDocument(file.path)) ?? matching[0])?.path;
 }
 
 export interface AdjacentStoryChapters {
@@ -639,38 +657,19 @@ export interface AdjacentStoryChapters {
   readonly total?: number | undefined;
 }
 
-function compareChapterPaths(left: string, right: string): number {
-  const leftParts = left.split("/");
-  const rightParts = right.split("/");
-  const shared = Math.min(leftParts.length, rightParts.length);
-  for (let index = 0; index < shared; index += 1) {
-    const diff = (leftParts[index] ?? "").localeCompare(rightParts[index] ?? "", "zh-Hans-CN", { numeric: true });
-    if (diff !== 0) return diff;
-  }
-  return leftParts.length - rightParts.length;
-}
-
 /**
- * Find the previous and next `.md` chapter inside the same story `正文/` directory
- * (supports both root `正文/` and multi-book `{书名}/正文/`), sorted with Chinese natural order.
+ * Find the previous and next `.md` or `.txt` chapter inside the same story `正文/` directory
+ * (supports both root `正文/` and multi-book `{书名}/正文/`), in the project tree's order.
  */
 export function adjacentStoryChapters(
   files: readonly WorkspaceFilePath[],
   selected?: string
 ): AdjacentStoryChapters {
   if (selected === undefined || selected === "" || workbenchModeForPath(selected) !== "story") return {};
-  const match = /^((?:[^/]+\/)?正文\/).+\.md$/iu.exec(selected);
-  if (match === null) return {};
-  const prefix = match[1]!;
-  const unique = new Set<string>();
-  for (const file of files) {
-    if (file.path.startsWith(prefix) && /\.md$/iu.test(file.path) && workbenchModeForPath(file.path) === "story") {
-      unique.add(file.path);
-    }
-  }
-  const chapters = [...unique].sort((left, right) =>
-    compareChapterPaths(left.slice(prefix.length), right.slice(prefix.length))
-  );
+  if (!isChapterPath(selected)) return {};
+  const book = storyBook(selected);
+  const unique = new Set(files.map((file) => file.path).filter((path) => isChapterPath(path) && storyBook(path) === book));
+  const chapters = [...unique].sort(createPathOrder());
   const index = chapters.indexOf(selected);
   if (index < 0) return {};
   const prev = index > 0 ? chapters[index - 1] : undefined;

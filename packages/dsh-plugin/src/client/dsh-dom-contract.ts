@@ -25,7 +25,11 @@ export interface DshDomHook {
   readonly smokeOnly?: true;
 }
 
-/** The hook is in the same file on every supported line. */
+/**
+ * The hook is in the same file on every supported line. Marked free of side effects, so that the
+ * browser bundle leaves the ledger out: only the repository's checks read it.
+ */
+/* @__NO_SIDE_EFFECTS__ */
 function sameFile(path: string): DshDomHook["source"] {
   return { default: path, alpha: path };
 }

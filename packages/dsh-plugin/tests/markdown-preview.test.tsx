@@ -3,11 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import { isSafeImageSrc, MarkdownPreview, parseMarkdownBlocks } from "../src/client/markdown-preview.js";
 
 describe("MarkdownPreview", () => {
+  it("shows a heading written without the space, and leaves tags and rows of marks alone", () => {
+    const kinds = (text: string) => parseMarkdownBlocks(text).map((block) => block.kind === "heading" ? `${String(block.level)}:${block.text}` : block.kind);
+    expect(kinds("###1.\n正文\n##第三章 归途\n#第十二章 雪\n# 尾声\n#　番外")).toEqual(["3:1.", "paragraph", "2:第三章 归途", "1:第十二章 雪", "1:尾声", "1:番外"]);
+    expect(kinds("#悬疑 #短篇\n\n####\n\n#######七")).toEqual(["paragraph", "paragraph", "paragraph"]);
+  });
   it("hides YAML front matter, and only front matter", () => {
     const frontMatter = "---\nname: 江晨\n别名:\n  - 小江\n\n# 备注\ntags: [主角]\n---\n\n# 江晨\n";
     expect(parseMarkdownBlocks(frontMatter)).toEqual([{ kind: "heading", level: 1, text: "江晨" }]);
     expect(parseMarkdownBlocks(frontMatter.replaceAll("\n", "\r\n"))).toHaveLength(1);
-    expect(renderToStaticMarkup(<MarkdownPreview content={"---\nname: 江晨\n---\n"} label="人物" />)).toContain("内容可在源码里查看");
+    expect(renderToStaticMarkup(<MarkdownPreview content={"---\nname: 江晨\n---\n"} label="人物" />)).toContain("切到编辑就能看到内容");
     expect(renderToStaticMarkup(<MarkdownPreview content="" label="人物" />)).toContain("还是空的");
     // Still streaming, or never closed: nothing may disappear.
     expect(parseMarkdownBlocks("---\nname: 江晨\n\n正文").map(({ kind }) => kind)).toEqual(["rule", "paragraph", "paragraph"]);
@@ -135,7 +140,26 @@ describe("MarkdownPreview", () => {
       expect(blocks[0].rows).toEqual([["`auto|ffmpeg|off`", "模式选项"]]);
     }
     const html = renderToStaticMarkup(<MarkdownPreview content={content} label="表格.md" />);
-    expect(html).toContain('<td data-long="true"><code>auto|ffmpeg|off</code></td><td>模式选项</td>');
+    expect(html).toContain('<td data-long="true" data-narrow="true"><code>auto|ffmpeg|off</code></td><td>模式选项</td>');
+  });
+
+  it("marks table cells by length, so a narrow pane wraps them before columns go out of sight", () => {
+    const html = renderToStaticMarkup(<MarkdownPreview label="小节大纲.md" content={[
+      "| 段 | 情绪 | 节尾停在哪 |",
+      "| --- | --- | --- |",
+      "| 免费升级 | 烦躁、羞辱、心虚 | 我点开第二条语音，听见菜市场的叫卖声 |"
+    ].join("\n")} />);
+    expect(html).toContain('<td>免费升级</td><td data-narrow="true">烦躁、羞辱、心虚</td><td data-long="true" data-narrow="true">');
+  });
+
+  it("does not narrow table cells that hold a date, range, time code or file ID, which would break after a dash", () => {
+    const values = ["2026-12-31", "9500-12000", "约9500-12000字", "00:12–00:18", "2026/12/31", "SHOT-EP01-03"];
+    const row = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
+    const html = renderToStaticMarkup(<MarkdownPreview label="分镜.md" content={[
+      row(values), row(values.map(() => "---")), row(values), row(["00:00:12-00:00:15", "第3-5节里她一直没有回家"])
+    ].join("\n")} />);
+    for (const value of values) expect(html).toContain(`<td>${value}</td>`);
+    expect(html).toContain('<td data-long="true">00:00:12-00:00:15</td><td data-long="true" data-narrow="true">第3-5节');
   });
 
   it("keeps raw HTML inert and only activates safe web links", () => {

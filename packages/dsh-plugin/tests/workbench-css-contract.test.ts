@@ -25,8 +25,9 @@ function declarations(sheet: string, selector: string): string {
 describe("workbench stylesheet contracts", () => {
   it("spins the refresh buttons while a refresh runs, whatever language their label is in", () => {
     expect(declarations(css("plugin.css"), "[data-refreshing] [data-oh-refresh] svg")).toContain("animation: oh-spin");
-    for (const [name, buttons] of [["game-studio.tsx", 1], ["video-studio.tsx", 1], ["workbench-states.tsx", 1], ["workbench-toolbars.tsx", 2]] as const) {
-      expect(source(name).match(/<button[^\n]*?data-oh-refresh onClick=\{(?:props\.)?onRefresh\}/gu), name).toHaveLength(buttons);
+    expect(source("toolbar-buttons.tsx")).toMatch(/<button[^\n]*?data-oh-refresh onClick=\{onRefresh\}/u);
+    for (const [name, toolbars] of [["game-studio.tsx", 1], ["video-studio.tsx", 1], ["workbench-states.tsx", 1], ["workbench-toolbars.tsx", 2]] as const) {
+      expect(source(name).match(/<ToolbarButtons [^\n]*?onRefresh=\{(?:props\.)?onRefresh\}/gu), name).toHaveLength(toolbars);
     }
   });
 
@@ -48,7 +49,7 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3)");
     // The switcher renders aria-pressed (workbench-toolbars.tsx), so no rule may key it on aria-selected again.
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher button\[aria-selected/u);
-    expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
+    expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{shown === view\}/u);
   });
 
   it("stacks game preview banners above the status bar without widening the shell", () => {
@@ -86,7 +87,7 @@ describe("workbench stylesheet contracts", () => {
     expect(article).toContain("min-height: auto");
   });
 
-  it("keeps the narrow toggle opaque and on screen, and the first transcript line below it", () => {
+  it("keeps the narrow toggle opaque and on screen, and out of the transcript's scrollport", () => {
     const sheet = css("plugin.css");
     const switcher = declarations(sheet, ".oh-game-mobile-switcher");
     expect(switcher).toContain("position: sticky");
@@ -94,7 +95,28 @@ describe("workbench stylesheet contracts", () => {
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher \{[^}]*position: absolute/u);
     const layout = css("workbench-layout.css");
     expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
-    expect(declarations(layout, '[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] [data-oh-story-chat-flow]')).toMatch(/padding-top: \d+px/u);
+    // Its 制作/文稿 is the one in the switch.
+    expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-drama-workspace-views')).toContain("display: none");
+    // Beside Chat it is a row above DSH's scrollport, which DSH scrolls messages to the very top of. Only
+    // a scrollport that is not positioned leaves the row to DSH's Conversation body, neither clipped nor scrolled.
+    const chat = '[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"]';
+    const row = declarations(layout, `${chat} .oh-game-mobile-switcher`);
+    expect(row).toMatch(/position: absolute; top: 0; right: 0; left: 0; height: 44px; justify-self: stretch; margin: 0;/u);
+    expect(declarations(layout, chat).trim()).toBe("position: static; margin-top: 44px;");
+  });
+
+  it("fits 保存, both modes, 复制全文 and 讨论 beside the title of a 320px document", () => {
+    const sheet = css("workbench-documents.css");
+    expect(sheet).toContain(".oh-story-editor { container: oh-document / inline-size; }");
+    const narrow = sheet.slice(sheet.indexOf("@container oh-document (max-width: 420px)"));
+    const px = (selector: string, property: string): number => Number(new RegExp(`(?:^|[; ])${property}: (?:0 )?(\\d+)px`, "u").exec(declarations(narrow.slice(narrow.indexOf("{") + 1), selector))?.[1]);
+    const [padding, gap, between, tab, discuss] = [
+      px(".oh-story-editor > header.oh-document-header", "padding"), px(".oh-story-editor > header.oh-document-header", "gap"), px(".oh-document-header > .oh-story-editor-actions", "gap"),
+      px(".oh-document-header .oh-story-editor-tabs button", "padding"), px(".oh-document-header .oh-document-discuss", "padding")
+    ];
+    // Two characters of 13px each in both modes and in 讨论, 5em of title, 保存 at its 64px and the tray's 8px.
+    expect(2 * padding! + 5 * 13 + gap! + 64 + 3 * between! + 2 * (26 + 2 * tab!) + 8 + px(".oh-document-copy", "width") + 26 + 2 * discuss!).toBeLessThanOrEqual(320);
+    expect(declarations(narrow, ".oh-document-copy > span")).toContain("clip-path: inset(50%)");
   });
 
   it("leaves the Chat transcript scrollable in every game and video layout", () => {
@@ -133,12 +155,23 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(css("plugin.css"), ".oh-story-editor-path")).toMatch(/min-width: min\(\d+em, 100%\)/u);
   });
 
-  it("sets 预览 and 源码 in the same text column", () => {
+  it("sets 预览 and 编辑 in the same text column", () => {
     const sheet = css("plugin.css");
     expect(declarations(sheet, '.oh-story-editor textarea[data-format="prose"]')).toContain("max(clamp(24px, 6%, 48px), calc((100% - 42rem) / 2))");
     expect(declarations(css("workbench-documents.css"), ".oh-story-document-panel > .oh-story-markdown")).toContain("clamp(24px, 6%, 48px) 64px");
     expect(declarations(sheet, ".oh-story-markdown > :not(.oh-story-markdown-table)")).toContain("max-width: 42rem");
     for (const selector of [".oh-story-editor textarea", ".oh-story-markdown"]) expect(declarations(sheet, selector)).toContain("font: calc(16px + var(--dsh-content-font-delta))/1.85");
+  });
+
+  it("narrows table columns with the pane and shades the edge that hides the rest", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, ".oh-story-markdown")).toContain("container: oh-markdown / inline-size");
+    expect(sheet).toContain("@container oh-markdown (max-width: 42rem) { .oh-story-markdown [data-narrow] { min-width: 5em; white-space: normal; } .oh-story-markdown [data-long][data-narrow] { min-width: 8em; } }");
+    const table = declarations(sheet, ".oh-story-markdown-table");
+    for (const side of ["left", "right"]) {
+      expect(table).toMatch(new RegExp(`var\\(--os-bg\\) 50%, transparent\\) ${side} / 48px 100% no-repeat local`, "u"));
+      expect(table).toMatch(new RegExp(`var\\(--os-border\\), transparent\\) ${side} / 16px 100% no-repeat scroll`, "u"));
+    }
   });
 
   it("grows the text of a document with DSH's 字号大小", () => {
@@ -417,6 +450,8 @@ describe("workbench stylesheet contracts", () => {
       expect(dialog).toContain("var(--dsw-alias-bg-layer-2)");
       expect(dialog).toContain("var(--dsw-elevation-prominent)");
     }
+    expect(declarations(sheet, ".oh-workbench-settings")).toContain("overflow: hidden;");
+    expect(declarations(sheet, ".oh-workbench-settings-scroll")).toContain("overflow: auto;");
     expect(declarations(video, ".oh-video-details-header")).toContain("background:var(--vbg)");
     expect(sheet).toContain(":is(.oh-workbench-settings, .oh-video-details)::backdrop { background: var(--dsw-alias-bg-mask-1); }");
     expect(video).not.toContain("::backdrop");

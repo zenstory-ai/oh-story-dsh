@@ -55,7 +55,7 @@ const type = (value: string): void => {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 };
-const openSearch = (host: HTMLElement): void => { act(() => { host.querySelector<HTMLButtonElement>('[aria-label="搜索章节或文稿"]')!.click(); }); };
+const openSearch = (host: HTMLElement): void => { act(() => { host.querySelector<HTMLButtonElement>('[aria-label="按文件名查找"]')!.click(); }); };
 
 describe("project tree keys", () => {
   const files = ["正文/第1章.md", "正文/第2章.md", "大纲/总纲.md", "设定/角色/江晨.md"].map(file);
@@ -64,26 +64,42 @@ describe("project tree keys", () => {
     const host = tree(files, { expanded: { 正文: true } });
     host.querySelector("summary")!.focus();
     const walk = (key: string, times: number): string[] => Array.from({ length: times }, () => { press(key); return focused(); });
-    expect(walk("ArrowDown", 5)).toEqual(["第1章", "第2章", "大纲", "设定", "设定"]);
+    expect(walk("ArrowDown", 5)).toEqual(["设定", "正文", "第1章", "第2章", "第2章"]);
+    expect(walk("ArrowUp", 1)).toEqual(["第1章"]);
+    expect(walk("Home", 1)).toEqual(["大纲"]);
     expect(walk("ArrowUp", 1)).toEqual(["大纲"]);
-    expect(walk("Home", 1)).toEqual(["正文"]);
-    expect(walk("ArrowUp", 1)).toEqual(["正文"]);
-    expect(walk("End", 1)).toEqual(["设定"]);
+    expect(walk("End", 1)).toEqual(["第2章"]);
   });
 
   it("skips rows whose folder is shut and leaves modified keys alone", () => {
-    const host = tree(files, { expanded: { 正文: true } });
+    const host = tree(files, { expanded: { 大纲: true } });
     const group = host.querySelector("details")!;
     group.removeAttribute("open");
     group.querySelector("summary")!.focus();
     expect(press("ArrowDown", { shiftKey: true }).defaultPrevented).toBe(false);
-    expect(focused()).toBe("正文");
-    press("ArrowDown");
     expect(focused()).toBe("大纲");
+    press("ArrowDown");
+    expect(focused()).toBe("设定");
   });
 });
 
 describe("project tree rows", () => {
+  it("keeps 大纲, 设定 and 追踪 in reach above the chapters, and names a short story by its title", () => {
+    const names = (host: HTMLElement): (string | null | undefined)[] => [...host.querySelectorAll("nav > details > summary")].map((row) => row.firstChild?.textContent);
+    expect(names(tree([...chapters, ...["追踪/伏笔.md", "设定/人物.md", "拆文库/样书/报告.md", "大纲/大纲.md", "青云志/正文/第1章.md"].map(file)])))
+      .toEqual(["大纲", "设定", "追踪", "正文", "青云志", "拆文库"]);
+    for (const volumes of [["第一卷", "第二卷", "第三卷", "第十卷"], ["第1卷", "第2卷", "第10卷"]]) {
+      expect(names(tree([...volumes].sort().map((volume) => file(`${volume}/正文/第一章.md`))))).toEqual(volumes);
+    }
+    const files = ["正文.md", "设定.md", "外婆/正文.md"].map(file);
+    expect(names(tree(files))).toEqual(["短篇", "外婆"]);
+    const named = tree(files, { shortStoryTitle: "雨夜来信" });
+    expect(names(named)).toEqual(["雨夜来信", "外婆"]);
+    openSearch(named);
+    type("设定");
+    expect(names(named)).toContain("雨夜来信");
+  });
+
   it("is named by its title and state, never by its path", () => {
     const paths = ["正文/第1章_雨夜.md", "正文/第2章_天亮.md", "正文/第3章_旧稿.md"];
     const host = tree(paths.map(file), { expanded: { 正文: true }, activityPath: paths[1], dirtyPaths: new Set([paths[0]!]), missingPaths: new Set([paths[2]!]) });
@@ -128,11 +144,11 @@ describe("project tree search", () => {
     press("ArrowUp");
     expect(document.activeElement).toBe(host.querySelector('input[type="search"]'));
     type("没有这一章");
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("没有匹配的文件");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("没有这个名字的文件。这里只找文件名，不找正文里的字。");
     expect(press("Escape").defaultPrevented).toBe(true);
     expect(host.querySelector("input")).toBeNull();
     expect(host.querySelector("nav")!.hidden).toBe(false);
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("搜索章节或文稿");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("按文件名查找");
   });
 
   it("matches the shown title, the path and a chapter number with or without its zeros", () => {

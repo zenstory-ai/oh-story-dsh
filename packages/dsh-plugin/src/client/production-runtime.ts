@@ -1,3 +1,4 @@
+import { dramaPath, inDramaProject } from "../creative-paths.js";
 import type { PreparationEnded, ValidatedProductionIntent } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
 import type { UiText } from "./i18n.js";
@@ -139,6 +140,17 @@ export function endPreparation(jobs: readonly ProductionJob[], { jobId, outcome 
       ? { ...job, status: "canceled" }
       : { ...job, status: "failed", error: "参数还没准备好，这一轮就中断了。可以在对话里让它继续，或重新点一次生成。" };
   });
+}
+
+/**
+ * The jobs after one was called off before the creator confirmed it, by the creator or as the Agent
+ * reports. One that was started stays: something may run for it and be charged.
+ */
+export function withdrawUnconfirmed(jobs: readonly ProductionJob[], jobId: string): ProductionJob[] {
+  return jobs.map((job): ProductionJob => (
+    job.id === jobId && (job.status === "preparing" || job.status === "awaiting_confirmation")
+      ? { ...job, status: "canceled", progress: 0 }
+      : job));
 }
 
 /**
@@ -305,8 +317,9 @@ export function referencesForTarget(
 export function mediaBelongsToEpisode(path: string | undefined, episodeDirectory: string): boolean {
   if (path === undefined) return true;
   if (path.startsWith(`${episodeDirectory}/`)) return true;
-  const episodeName = episodeDirectory.split("/").at(-1);
-  return episodeName !== undefined && path.startsWith(`交付/${episodeName}/`);
+  // `我的短剧/剧集/EP001` is delivered to `我的短剧/交付/EP001`.
+  const drama = dramaPath(episodeDirectory);
+  return drama !== undefined && path.startsWith(`${inDramaProject(drama.project, drama.inProject.replace(/^剧集\//u, "交付/"))}/`);
 }
 
 export function sequenceSourceEligible(shotId: string, version: ProductionMediaVersion): boolean {
@@ -324,6 +337,7 @@ export function queuedItemForJob(jobId: string, queue: readonly ProductionQueueE
   return queue.find((item) => labelled.test(item.preview));
 }
 
+/** The job the running turn works on, which stopping the turn stops. One that waits for the creator is not. */
 export function activeProductionJobId(
   jobs: readonly ProductionJob[],
   queue: readonly ProductionQueueEntry[],
@@ -331,7 +345,7 @@ export function activeProductionJobId(
 ): string | undefined {
   if (!sessionRunning) return undefined;
   return [...jobs].reverse().find((job) => (
-    jobUnfinished(job) && queuedItemForJob(job.id, queue) === undefined
+    jobUnfinished(job) && job.status !== "awaiting_confirmation" && queuedItemForJob(job.id, queue) === undefined
   ))?.id;
 }
 

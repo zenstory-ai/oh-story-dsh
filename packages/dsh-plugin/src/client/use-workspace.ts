@@ -21,7 +21,11 @@ export interface WorkspacePayload {
   readonly fileLimit?: number | undefined;
   readonly games: readonly GameProject[];
   readonly videos: readonly VideoProject[];
+  readonly footage?: readonly string[] | undefined;
   readonly metadataErrors: readonly HostText[];
+  /** Files named like chapters in the workspace root, which no workbench lists. */
+  readonly looseChapters?: number | undefined;
+  readonly shortStoryTitle?: string | undefined;
 }
 
 export interface WorkspaceFailure {

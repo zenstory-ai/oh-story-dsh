@@ -43,7 +43,7 @@ const press = async (label: string): Promise<void> => {
 const editPrompt = async (prompt: string): Promise<void> => {
   await tab("文稿");
   await page.openFile(storyboard);
-  await tab("源码");
+  await tab("编辑");
   const editor = page.surface()!.querySelector("textarea")!;
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor, written(prompt));
@@ -98,6 +98,34 @@ describe("generating with a prompt that was changed but not saved", () => {
     expect(sent).toEqual([]);
     expect(page.memory().buffers[storyboard]).toMatchObject({ source: "human", content: written("晴天正午"), saving: false });
     expect(page.visibleText()).toContain("「分镜」没保存成功");
+  });
+
+  it("keeps the question about a second shot open when the first one goes out", async () => {
+    const both = (prompt: string) => `${written(prompt)}\n\n${written(prompt).replace("001 ·", "002 ·")}`;
+    page.world.files[storyboard] = both("雨夜");
+    await page.settle(5000);
+    await tab("文稿");
+    await page.openFile(storyboard);
+    await tab("编辑");
+    await page.write(both("晴天正午"));
+    await toShots();
+    const shot = async (index: number): Promise<void> => {
+      const found = [...page.surface()!.querySelectorAll("button")].filter((item) => item.textContent === "生成关键帧")[index]!;
+      await act(async () => { found.click(); await vi.advanceTimersByTimeAsync(0); });
+    };
+    await shot(0);
+    await press("保存并继续");
+    await shot(0);
+    expect(question()).toContain("还有没保存的改动");
+    await page.settle();
+    expect(sent).toHaveLength(1);
+    expect(question()).toContain("还有没保存的改动");
+    await press("保存并继续");
+    await page.settle();
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain("对象：SHOT-EP001-001");
+    expect(sent[1]).toContain("对象：SHOT-EP001-002");
+    expect(question()).toBeUndefined();
   });
 
   it("waits for a save that is already under way instead of writing twice", async () => {

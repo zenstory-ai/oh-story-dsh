@@ -6,7 +6,7 @@ import { extname, isAbsolute, relative } from "node:path";
 import { Readable } from "node:stream";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
-import { FsError, type FileSystem, type FsInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
+import { FsError, type FileSystem, type FsDirEntry, type FsInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
 import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
 import type {} from "@deepseek-ai/dsh-host-webserver";
 import type { SandboxPolicyService } from "@deepseek-ai/dsh-sandbox-policy";
@@ -15,9 +15,14 @@ import type {} from "@deepseek-ai/dsh-typert-registry";
 import {
   CREATIVE_DIRECTORIES,
   creativeRootDirectory,
+  DRAMA_DIRECTORIES,
+  DRAMA_PROJECT_FILE,
+  dramaPath,
   editableCreativePath,
   GAME_DIRECTORY,
   isCreativeRootPath,
+  isDeliveryDocument,
+  isDramaProjectFolder,
   isPublishRootFile,
   MAX_BOOK_PREFIX_DEPTH,
   pathExtension,
@@ -26,10 +31,13 @@ import {
   SHORT_STORY_FILES,
   SKIPPED_SCAN_DIRECTORIES,
   STORY_DIRECTORIES,
+  storyBook,
+  unprovenDramaProject,
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
-import { replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
+import { createIfAbsent, replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
+import { countLooseChapters, countWords, createPathOrder, isChapterPath, storyTitle } from "./manuscript.js";
 import { isChildSessionHeader } from "./session-origin.js";
 import type { HostText } from "./host-text.js";
 import { DRAMA_PYTHON, hostCommandLookup, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandLookup, type CommandProbe, type PythonProbe } from "./host-python.js";
@@ -39,7 +47,8 @@ import {
 } from "./media-credentials.js";
 import { defaultDramaSkillRoot } from "./skill-provider.js";
 import type { SkillShadowReport } from "./skill-shadowing.js";
-import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary } from "./video-project.js";
+import { compareVideoNames, videoRecordName } from "./video-files.js";
+import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary, type VideoRecord } from "./video-project.js";
 import { sessionWorkingDirectory } from "./working-directory.js";
 import {
   isBoundPreviewAssetRequest,
@@ -51,6 +60,10 @@ const MEDIA_TYPES: ReadonlyMap<string, string> = new Map([
   [".png", "image/png"], [".jpg", "image/jpeg"], [".jpeg", "image/jpeg"], [".webp", "image/webp"], [".gif", "image/gif"],
   [".mp4", "video/mp4"], [".webm", "video/webm"], [".mov", "video/quicktime"], [".mkv", "video/x-matroska"],
   [".mp3", "audio/mpeg"], [".wav", "audio/wav"], [".m4a", "audio/mp4"], [".aac", "audio/aac"], [".flac", "audio/flac"]
+]);
+/** Listed only: the workbench opens them in DSH's viewer, so the media route does not serve them. */
+const DELIVERY_DOCUMENT_TYPES: ReadonlyMap<string, string> = new Map([
+  [".pdf", "application/pdf"], [".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]
 ]);
 const MEDIA_MAX_BYTES = 256 * 1_024 * 1_024;
 const MAX_WALK_DEPTH = 20;
@@ -136,7 +149,21 @@ export interface WorkspacePayload {
   readonly fileLimit: number;
   readonly games: readonly GameProjectSummary[];
   readonly videos: readonly VideoProjectSummary[];
+  /** Videos directly in the workspace folder, which a creator may have put there to be recapped. */
+  readonly footage: readonly string[];
   readonly metadataErrors: readonly HostText[];
+  /** Files named like chapters that lie in the workspace root, where no workbench lists them. They never make the workspace creative. */
+  readonly looseChapters: number;
+  /** What the short story in the workspace root calls itself. */
+  readonly shortStoryTitle?: string | undefined;
+}
+
+/** The length of one book's saved chapters, by the rule of `countWords`. */
+export interface BookWords {
+  readonly chapters: number;
+  readonly words: number;
+  /** Chapters left out because they could not be read. */
+  readonly unread: number;
 }
 
 export interface PreviewTokenPayload {
@@ -821,6 +848,11 @@ async function creativeTarget(realm: WorkspaceRealm, path: string, kind: "text" 
   if (!realm.fs.contains(realm.root, creativeRoot) || !realm.fs.contains(creativeRoot, target)) {
     throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径离开了创作工作台目录。");
   }
+  // The listing leaves out 我的小说/设定集/, so its files are not open to a request either.
+  const folder = unprovenDramaProject(path);
+  if (folder !== undefined && !isDramaProject(await realm.fs.listDir(await realm.fs.resolve(folder, resolveOpts), signal).catch(() => []))) {
+    throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径不在创作工作台中。");
+  }
   return target;
 }
 
@@ -859,8 +891,7 @@ async function readVersionedFile(fs: FileSystem, target: FsTarget, maxBytes: num
   throw new WorkspaceHttpError(409, "file-busy", "文件正在被修改，请重试。");
 }
 
-async function isNovelBookDirectory(realm: WorkspaceRealm, bookTarget: FsTarget, signal?: AbortSignal): Promise<boolean> {
-  const entries = await realm.fs.listDir(bookTarget, signal).catch(() => []);
+async function isNovelBook(realm: WorkspaceRealm, entries: readonly FsDirEntry[], signal?: AbortSignal): Promise<boolean> {
   const dirs = new Set(entries.filter((entry) => entry.type === "directory").map((entry) => entry.name));
   const files = new Set(entries.filter((entry) => entry.type === "file").map((entry) => entry.name));
   if (dirs.has("正文") || dirs.has("追踪") || dirs.has("大纲") || files.has("正文.md")) return true;
@@ -875,7 +906,15 @@ async function isNovelBookDirectory(realm: WorkspaceRealm, bookTarget: FsTarget,
   return false;
 }
 
-async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly truncated: boolean }> {
+/** Enough to find one's own file again; the empty video page is not a file browser. */
+const MAX_FOOTAGE = 6;
+
+/** A folder with upstream's settings file, or with episodes when the project was started without one. */
+function isDramaProject(entries: readonly FsDirEntry[]): boolean {
+  return entries.some((entry) => entry.type === "file" ? entry.name === DRAMA_PROJECT_FILE : entry.type === "directory" && entry.name === "剧集");
+}
+
+async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly footage: string[]; readonly truncated: boolean; readonly looseChapters: number }> {
   const files: WorkspaceFile[] = [];
   const seenFiles = new Set<string>();
   const visitedDirs = new Set<string>([realm.root.targetKey]);
@@ -902,10 +941,10 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
       const childPath = `${path}/${entry.name}`;
       if (entry.type === "directory") {
         if (!skipVideoDirectory(childPath)) await walk(childPath, entry.target, depth + 1);
-      } else if (entry.type === "file" && (editableCreativePath(childPath) || MEDIA_TYPES.has(pathExtension(entry.name)))) {
+      } else if (entry.type === "file" && (editableCreativePath(childPath) || isDeliveryDocument(childPath) || MEDIA_TYPES.has(pathExtension(entry.name)))) {
         const info = entry.version === undefined || entry.size === undefined ? await realm.fs.stat(entry.target, signal) : undefined;
         const version = entry.version ?? info?.version;
-        const mimeType = MEDIA_TYPES.get(pathExtension(entry.name));
+        const mimeType = MEDIA_TYPES.get(pathExtension(entry.name)) ?? DELIVERY_DOCUMENT_TYPES.get(pathExtension(childPath));
         if (version !== undefined && (!childPath.startsWith(`${VIDEO_DIRECTORY}/`) || visibleVideoPath(childPath))) {
           if (!pushFile({ path: childPath, bytes: entry.size ?? info?.size ?? 0, version, kind: mimeType === undefined ? "text" : "media", mimeType })) {
             return;
@@ -940,6 +979,10 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
     }
   }
   const rootEntries = await realm.fs.listDir(realm.root, signal).catch(() => []);
+  const dramaRoots: { readonly folder: FsDirEntry; readonly entries: readonly FsDirEntry[] }[] = [];
+  const footage = rootEntries
+    .filter((entry) => entry.type === "file" && !entry.name.startsWith(".") && MEDIA_TYPES.get(pathExtension(entry.name))?.startsWith("video/") === true)
+    .map((entry) => entry.name).sort(compareVideoNames).slice(0, MAX_FOOTAGE);
   for (const entry of rootEntries) {
     if (truncated) break;
     if (entry.name.startsWith(".") || SKIPPED_SCAN_DIRECTORIES.has(entry.name) || !realm.fs.contains(realm.root, entry.target)) continue;
@@ -948,13 +991,17 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
       const version = entry.version ?? info?.version;
       if (version !== undefined) pushFile({ path: entry.name, bytes: entry.size ?? info?.size ?? 0, version, kind: "text" });
     } else if (entry.type === "directory" && !creativeDirSet.has(entry.name)) {
-      if (bookRoots.has(entry.name) || await isNovelBookDirectory(realm, entry.target, signal)) {
-        bookRoots.add(entry.name);
-      }
+      // Read once for both questions: an ordinary folder beside the work can hold thousands of files.
+      const entries = await realm.fs.listDir(entry.target, signal).catch(() => []);
+      if (await isNovelBook(realm, entries, signal)) bookRoots.add(entry.name);
+      if (isDramaProjectFolder(entry.name) && isDramaProject(entries)) dramaRoots.push({ folder: entry, entries });
     }
   }
 
-  for (const book of [...bookRoots].sort((left, right) => left.localeCompare(right, "zh-Hans-CN"))) {
+  const looseChapters = countLooseChapters(rootEntries.flatMap((entry) => entry.type === "file" ? [entry.name] : []));
+  const inOrder = createPathOrder();
+
+  for (const book of [...bookRoots].sort(inOrder)) {
     if (truncated) break;
     const bookTarget = await realm.fs.resolve(book, resolveOpts).catch(() => undefined);
     if (bookTarget === undefined || !realm.fs.contains(realm.root, bookTarget)) continue;
@@ -975,16 +1022,66 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
     }
   }
 
-  for (const path of ROOT_FILES) {
-    if (truncated) break;
+  const pushTextFile = async (path: string): Promise<void> => {
     const target = await creativeTarget(realm, path, "text", signal).catch(() => undefined);
-    if (target === undefined) continue;
+    if (target === undefined) return;
     const info = await realm.fs.stat(target, signal);
     if (info?.type === "file") pushFile({ path, bytes: info.size ?? 0, version: info.version, kind: "text" });
+  };
+  for (const path of ROOT_FILES) {
+    if (truncated) break;
+    await pushTextFile(path);
+  }
+
+  const dramaDirSet = new Set<string>(DRAMA_DIRECTORIES);
+  for (const { folder, entries } of dramaRoots) {
+    if (truncated) break;
+    await pushTextFile(`${folder.name}/${DRAMA_PROJECT_FILE}`);
+    for (const entry of entries) {
+      if (truncated) break;
+      if (entry.type === "directory" && dramaDirSet.has(entry.name) && realm.fs.contains(folder.target, entry.target)) {
+        await walk(`${folder.name}/${entry.name}`, entry.target, 2);
+      }
+    }
   }
   return {
-    files: files.sort((left, right) => left.path.localeCompare(right.path, "zh-Hans-CN")),
-    truncated
+    files: files.sort((left, right) => inOrder(left.path, right.path)),
+    footage,
+    truncated,
+    looseChapters
+  };
+}
+
+/** Chapters read at the same time while a book is counted. */
+const COUNT_CONCURRENCY = 16;
+
+/** Counts books, reading again only the chapters that changed since the last count. */
+function createBookCounter(): (realm: WorkspaceRealm, book: string, options: WorkspaceRouteOptions, signal?: AbortSignal) => Promise<BookWords> {
+  const counted = new Map<string, ReadonlyMap<string, { readonly version: string; readonly words: number }>>();
+  return async (realm, book, options, signal) => {
+    const { files } = await listFiles(realm, options.fileLimit(), signal);
+    const chapters = files.filter((file) => isChapterPath(file.path) && storyBook(file.path) === book);
+    const key = `${realm.root.targetKey}\0${book}`;
+    const before = counted.get(key);
+    const now = new Map<string, { readonly version: string; readonly words: number }>();
+    const maxBytes = options.maxBytes();
+    for (let start = 0; start < chapters.length; start += COUNT_CONCURRENCY) {
+      await Promise.all(chapters.slice(start, start + COUNT_CONCURRENCY).map(async ({ path, version }) => {
+        const known = before?.get(path);
+        if (known?.version === version) {
+          now.set(path, known);
+          return;
+        }
+        // One chapter that is too large, not UTF-8 or just being written must not hide the rest.
+        const content = await workspaceText(realm, path, maxBytes, signal).catch(() => undefined);
+        if (content !== undefined) now.set(path, { version, words: countWords(content, path) });
+      }));
+      signal?.throwIfAborted();
+    }
+    counted.set(key, now);
+    let words = 0;
+    for (const chapter of now.values()) words += chapter.words;
+    return { chapters: chapters.length, words, unread: chapters.length - now.size };
   };
 }
 
@@ -1053,7 +1150,7 @@ export function gameProjectTitle(content: string | undefined, fallback: string):
   const heading = content?.split(/\r?\n/u).find((line) => /^#\s+/u.test(line));
   const title = heading?.replace(/^#\s+/u, "")
     .replace(/^(?:PRODUCT[_ ]BRIEF|产品简报)/iu, "")
-    .replace(/^[\s·・:：|—–-]+/u, "")
+    .replace(/^[\s·・:：|｜—–-]+/u, "")
     .trim()
     .replace(/^《([^《》]+)》$/u, "$1")
     .trim();
@@ -1094,14 +1191,35 @@ async function workspaceGameProjects(
   }));
 }
 
+/** Files whose age decides, with that of films and `.srt` files, what belongs together. */
+const recordNames: ReadonlySet<string> = new Set(["timeline.json", "check.json", "assembly_manifest.json"]);
+/** How many `timeline*.json` and `check*.json` one project gets read; a pass writes one of each. */
+const MAX_VIDEO_RECORDS = 12;
+
+function fileName(path: string): string {
+  return path.split("/").at(-1) ?? "";
+}
+
+/** When this host sees the same file DSH does; its filesystem API reports no time. */
+async function hostModified(realm: WorkspaceRealm, file: WorkspaceFile, signal?: AbortSignal): Promise<number | undefined> {
+  try {
+    const target = await realm.fs.resolve(file.path, signal === undefined ? { cwd: realm.cwd } : { cwd: realm.cwd, signal });
+    const path = await hostWorkspaceFile(realm, target, file.bytes);
+    return path === undefined ? undefined : (await nodeStat(path)).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
 async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly WorkspaceFile[], maxBytes: number, signal?: AbortSignal): Promise<VideoProjectSummary[]> {
   const roots = [...new Set(files.flatMap((file) => {
     const root = videoProjectRoot(file.path);
     return root === undefined ? [] : [root];
   }))].sort((left, right) => left.localeCompare(right, "zh-Hans-CN"));
   return Promise.all(roots.map(async (root) => {
+    const projectFiles = files.filter((file) => file.path.startsWith(`${root}/`));
     const findPath = (name: string): string | undefined => {
-      const matches = files.filter((file) => file.path.startsWith(`${root}/`) && file.path.split("/").at(-1) === name);
+      const matches = projectFiles.filter((file) => fileName(file.path) === name);
       return matches.length === 1 ? matches[0]?.path : undefined;
     };
     const readTextFile = async (name: string): Promise<string | undefined> => {
@@ -1115,6 +1233,18 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       try { return JSON.parse(content) as unknown; }
       catch { return undefined; }
     };
+    // A second pass numbers its files (`timeline_v2.json`), so every one is read and the film picks its own.
+    const readRecords = async (name: string): Promise<VideoRecord[]> => {
+      const paths = projectFiles.map((file) => file.path).filter((path) => videoRecordName(fileName(path)) === name)
+        .sort((left, right) => compareVideoNames(right, left)).slice(0, MAX_VIDEO_RECORDS);
+      const records = await Promise.all(paths.map(async (path): Promise<VideoRecord[]> => {
+        const content = await workspaceText(realm, path, maxBytes, signal).catch(() => undefined);
+        if (content === undefined) return [];
+        try { return [{ path, value: JSON.parse(content) as unknown }]; }
+        catch { return []; }
+      }));
+      return records.flat();
+    };
     const [
       project,
       runManifest,
@@ -1123,12 +1253,13 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       validatedClips,
       visualAudioBoard,
       storyPlan,
-      timeline,
-      qualityCheck,
+      timelines,
+      qualityChecks,
       storyboard,
       script,
       brief,
-      editPlan
+      editPlan,
+      timedFiles
     ] = await Promise.all([
       readJson("project.json"),
       readJson("recap_run_manifest.json"),
@@ -1137,14 +1268,19 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       readJson("clip_plan_validated.json"),
       readJson("visual_audio_board.json"),
       readJson("recap_story_plan.json"),
-      readJson("timeline.json"),
-      readJson("check.json"),
+      readRecords("timeline.json"),
+      readRecords("check.json"),
       readTextFile("STORYBOARD.md"),
       readTextFile("SCRIPT.md"),
       readTextFile("BRIEF.md"),
-      readTextFile("EDIT_PLAN.md")
+      readTextFile("EDIT_PLAN.md"),
+      Promise.all(projectFiles.map(async (file) => {
+        const timed = file.mimeType?.startsWith("video/") === true || pathExtension(file.path) === ".srt" || recordNames.has(videoRecordName(fileName(file.path)));
+        const modified = timed ? await hostModified(realm, file, signal) : undefined;
+        return modified === undefined ? file : { ...file, modified };
+      }))
     ]);
-    return summarizeVideoProject(root, files, {
+    return summarizeVideoProject(root, timedFiles, {
       workspaceRoot: realm.cwd,
       project,
       runManifest,
@@ -1153,8 +1289,8 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       validatedClips,
       visualAudioBoard,
       storyPlan,
-      timeline,
-      qualityCheck,
+      timelines,
+      qualityChecks,
       storyboard,
       script,
       brief,
@@ -1203,7 +1339,13 @@ export function previewContentType(path: string): string {
   }
 }
 
-const GAME_PREVIEW_ERROR_BRIDGE = `<script>(function(){if(window.__ohStoryErrorBridge)return;window.__ohStoryErrorBridge=true;var post=function(m,f,l,c){try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:"oh-story:game-preview-error",message:String(m||"Unknown error").slice(0,500),filename:typeof f==="string"?f.slice(0,300):undefined,lineno:typeof l==="number"&&isFinite(l)?l:undefined,colno:typeof c==="number"&&isFinite(c)?c:undefined},"*");}}catch(_){}};window.addEventListener("error",function(e){if(!e)return;var t=e.target;if(t&&t!==window&&(t.src||t.href)){post("Resource failed to load: "+(t.src||t.href),t.src||t.href);return;}post(e.message||(e.error&&e.error.message)||"Script error",e.filename,e.lineno,e.colno);},true);window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;post(r&&typeof r==="object"&&"message"in r?r.message:String(r||"Unhandled promise rejection"));});})();</script>`;
+/**
+ * Answers 讨论试玩 with the words on screen: what the game announces to screen readers, else its
+ * visible heading. A canvas game has neither, and the creator names the scene.
+ */
+const GAME_PREVIEW_SCENE = `var said=function(q){var found="";try{document.querySelectorAll(q).forEach(function(n){var t=(n.textContent||"").replace(/\\s+/g," ").trim();if(t&&n.getClientRects().length>0)found=found||t;});}catch(_){}return found;};window.addEventListener("message",function(e){if(!e||e.source!==window.parent||window.parent===window||!e.data||e.data.type!=="oh-story:game-preview-scene-request")return;window.parent.postMessage({type:"oh-story:game-preview-scene",scene:(said("[aria-live],[role=status]")||said("h1,h2,h3")).slice(0,120)},"*");});`;
+
+const GAME_PREVIEW_ERROR_BRIDGE = `<script>(function(){if(window.__ohStoryErrorBridge)return;window.__ohStoryErrorBridge=true;var post=function(m,f,l,c){try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:"oh-story:game-preview-error",message:String(m||"Unknown error").slice(0,500),filename:typeof f==="string"?f.slice(0,300):undefined,lineno:typeof l==="number"&&isFinite(l)?l:undefined,colno:typeof c==="number"&&isFinite(c)?c:undefined},"*");}}catch(_){}};window.addEventListener("error",function(e){if(!e)return;var t=e.target;if(t&&t!==window&&(t.src||t.href)){post("Resource failed to load: "+(t.src||t.href),t.src||t.href);return;}post(e.message||(e.error&&e.error.message)||"Script error",e.filename,e.lineno,e.colno);},true);window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;post(r&&typeof r==="object"&&"message"in r?r.message:String(r||"Unhandled promise rejection"));});${GAME_PREVIEW_SCENE}})();</script>`;
 
 /**
  * Inject a tiny read-only runtime error bridge immediately after the opening `<head>`
@@ -1395,8 +1537,8 @@ function mapFsError(error: unknown): WorkspaceHttpError | undefined {
     case "FS_TOO_LARGE": return new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
     case "FS_NOT_TEXT":
     case "FS_NOT_REGULAR_FILE": return new WorkspaceHttpError(415, "unsupported-file", "目标不是可编辑的文本文件。");
-    case "FS_PERMISSION_DENIED":
-    case "FS_SANDBOX_DENIED": return new WorkspaceHttpError(403, "permission-denied", "当前 DSH 权限不允许修改该文件。");
+    case "FS_PERMISSION_DENIED": return new WorkspaceHttpError(403, "permission-denied", "系统没有允许读写这个文件，请检查文件和所在文件夹的访问权限。");
+    case "FS_SANDBOX_DENIED": return new WorkspaceHttpError(403, "sandbox-denied", "这个会话的权限模式不允许写入这个文件，切换权限模式后可以再试。");
     case "FS_STALE_VERSION":
     case "FS_NOT_OBSERVED": return new WorkspaceHttpError(412, "stale-version", "文件已在磁盘上更新。请处理冲突后再保存。");
     case "FS_ABORTED": return new WorkspaceHttpError(409, "aborted", "文件操作已取消。");
@@ -1411,9 +1553,15 @@ function errorToFetchResponse(context: Context, error: unknown): Response {
   return jsonResponse(mapped?.status ?? 500, errorBody(mapped));
 }
 
+/** What the routes keep between requests. */
+interface RouteState {
+  readonly preflights: ReturnType<typeof createMediaPreflights>;
+  readonly countBook: ReturnType<typeof createBookCounter>;
+}
+
 async function handleApiFetch(
   context: Context,
-  preflights: ReturnType<typeof createMediaPreflights>,
+  { preflights, countBook }: RouteState,
   routeName: string,
   request: Request,
   options: WorkspaceRouteOptions,
@@ -1426,18 +1574,20 @@ async function handleApiFetch(
     if (routeName === "workspace" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
       const fileLimit = options.fileLimit();
-      const { files, truncated } = await listFiles(realm, fileLimit, signal);
+      const { files, footage, truncated, looseChapters } = await listFiles(realm, fileLimit, signal);
       const trackingPaths = files
         .map((file) => file.path)
         .filter((path) => path === "追踪/_tracking-state.json" || path.endsWith("/追踪/_tracking-state.json"));
+      const dramaPaths = files.map((file) => file.path).filter((path) => dramaPath(path)?.inProject === DRAMA_PROJECT_FILE);
       const requestHost = request.headers.get("host") ?? undefined;
-      const [trackingErrors, dramaError, games, videos] = await Promise.all([
+      const [trackingErrors, dramaErrors, games, videos, shortStory] = await Promise.all([
         Promise.all(trackingPaths.map((path) => metadataError(realm, files, path, maxBytes, signal))),
-        metadataError(realm, files, "short-drama.json", maxBytes, signal),
+        Promise.all(dramaPaths.map((path) => metadataError(realm, files, path, maxBytes, signal))),
         workspaceGameProjects(realm, files, maxBytes, previewSecret, requestHost, url.searchParams.get("base") ?? undefined, signal),
-        workspaceVideoProjects(realm, files, maxBytes, signal)
+        workspaceVideoProjects(realm, files, maxBytes, signal),
+        files.some((file) => file.path === "正文.md") ? workspaceText(realm, "正文.md", maxBytes, signal).catch(() => undefined) : undefined
       ]);
-      const metadataErrors = [...trackingErrors, dramaError].filter((value) => value !== undefined);
+      const metadataErrors = [...trackingErrors, ...dramaErrors].filter((value) => value !== undefined);
       const payload: WorkspacePayload = {
         cwd: realm.cwd,
         files,
@@ -1445,9 +1595,16 @@ async function handleApiFetch(
         fileLimit,
         games,
         videos,
-        metadataErrors
+        footage,
+        metadataErrors,
+        looseChapters,
+        shortStoryTitle: shortStory === undefined ? undefined : storyTitle(shortStory)
       };
       return jsonResponse(200, payload);
+    }
+    if (routeName === "book-words" && request.method === "GET") {
+      const realm = await workspaceRealm(context, url, signal);
+      return jsonResponse(200, await countBook(realm, url.searchParams.get("book") ?? "", options, signal));
     }
     if (routeName === "skill-shadows" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
@@ -1494,17 +1651,19 @@ async function handleApiFetch(
       if (path === null) throw new WorkspaceHttpError(400, "bad-request", "缺少文件路径。");
       const input = await fetchJsonBody(request, maxBytes * 6 + 1_024);
       if (typeof input.content !== "string") throw new WorkspaceHttpError(400, "bad-request", "content 必须是字符串。");
-      if (typeof input.baseVersion !== "string" || input.baseVersion === "") throw new WorkspaceHttpError(400, "bad-request", "baseVersion 必须是有效版本。");
+      // `create` writes back a file that is gone; one that came back meanwhile answers as a changed file does.
+      const create = input.create === true;
+      if (!create && (typeof input.baseVersion !== "string" || input.baseVersion === "")) throw new WorkspaceHttpError(400, "bad-request", "baseVersion 必须是有效版本。");
       const target = await creativeTarget(realm, path, "text", signal);
       const content = input.content.startsWith(BYTE_ORDER_MARK) ? input.content.slice(1) : input.content;
-      const text = await byteOrderMark(realm.fs, target, maxBytes, signal) + content;
+      const text = (create ? "" : await byteOrderMark(realm.fs, target, maxBytes, signal)) + content;
       const bytes = Buffer.byteLength(text);
       if (bytes > maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
       const writer: VersionedTextWriter = realm.fs;
       const outcome = await writer.writeText(
         target,
         text,
-        replaceIfVersion(input.baseVersion as FsVersion),
+        create ? createIfAbsent() : replaceIfVersion(input.baseVersion as FsVersion),
         signal,
         realm.sandboxPolicy.resolve({ session: realm.agent.session })
       );
@@ -1556,49 +1715,55 @@ function buildConnectionFetchRoutes(
   options: WorkspaceRouteOptions,
   previewSecret: Uint8Array
 ): readonly ConnectionFetchRoute[] {
-  const preflights = createMediaPreflights(context, options.dramaAdapterConfig);
+  const state: RouteState = { preflights: createMediaPreflights(context, options.dramaAdapterConfig), countBook: createBookCounter() };
   return [
     {
       path: "/api/oh-story/workspace",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "workspace", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "workspace", request, options, previewSecret)
+    },
+    {
+      path: "/api/oh-story/book-words",
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: (request) => handleApiFetch(context, state, "book-words", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/file",
       methods: ["GET", "POST"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "file", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "file", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/media",
       methods: ["GET", "HEAD"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "media", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "media", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/media-settings",
       methods: ["POST"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "media-settings", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "media-settings", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/drama-preflight",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "drama-preflight", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "drama-preflight", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/skill-shadows",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "skill-shadows", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "skill-shadows", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/video-preflight",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "video-preflight", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "video-preflight", request, options, previewSecret)
     }
   ];
 }

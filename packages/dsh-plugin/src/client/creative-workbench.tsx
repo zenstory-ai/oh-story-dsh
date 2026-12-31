@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { isDeliveryDocument } from "../creative-paths.js";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
 import { useAgentActivity, useAgentFollow, useAgentFollowing, useDocumentMode, type AgentWrites } from "./agent-follow.js";
@@ -21,9 +22,12 @@ import type { GameDocumentEditor } from "./game-documents.js";
 import { GameStudio } from "./game-studio.js";
 import { editedContent, isHumanDraft } from "./game-workspace-types.js";
 import { useI18n } from "./i18n.js";
+import { useLastOpened, type OpenedWork } from "./last-opened.js";
+import { selectedPassage } from "./passage.js";
 import { useProductionIntents } from "./production-intents.js";
 import type { ProductionQueueEntry } from "./production-runtime.js";
 import { SkillShadowNotice, useSkillShadows } from "./skill-shadow-banner.js";
+import { useBookWords } from "./use-book-words.js";
 import { dramaDiscussionPrompt, useDramaEpisode } from "./use-drama-episode.js";
 import { useReadingPosition } from "./use-reading-position.js";
 import { useStableCallback } from "./use-stable-callback.js";
@@ -35,7 +39,7 @@ import { ColumnHandles } from "./workbench-column-resize.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
 import { useFileGroups, WorkbenchFileTree } from "./workbench-file-tree.js";
 import { WorkbenchLauncher } from "./workbench-launcher.js";
-import type { WorkbenchLayout } from "./workbench-layout.js";
+import { showNewestMessage, type WorkbenchLayout } from "./workbench-layout.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import type { WorkbenchMemory, WorkbenchSlotProps } from "./workbench-memory.js";
 import { useFallbackSelection, useOfficialFileLinks, useWorkbenchNavigation, useWorkbenchTabFocus } from "./workbench-navigation.js";
@@ -44,7 +48,7 @@ import type { WorkbenchPreference } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { useWorkbenchShortcuts } from "./workbench-shortcuts.js";
-import { CreateEmpty, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
+import { CreateEmpty, LooseChaptersNotice, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
 import { CompactPaneSwitch, DramaToolbar, StoryToolbar } from "./workbench-toolbars.js";
 import { useImageSrc } from "./workspace-images.js";
 
@@ -53,11 +57,14 @@ import { useImageSrc } from "./workspace-images.js";
  * effects write the selection in one commit, and the last write wins.
  */
 export function CreativeWorkbench({
-  sessionId, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, cwd, workbench, workbenchModes, error,
+  sessionId, firstVisit, lastOpened, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, cwd, workbench, workbenchModes, error,
   workspaceLoading, reload, open, onOpenChange, layout, creativeProject,
-  sendProductionPrompt, focusProductionChat, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
+  sendProductionPrompt, focusProductionChat, appendToChat, onChatSent, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
 }: {
   readonly sessionId: string;
+  readonly firstVisit: boolean;
+  /** What this Session showed before the page was loaded. */
+  readonly lastOpened: OpenedWork | undefined;
   readonly agentWrites: AgentWrites;
   readonly sessionRunning: boolean;
   readonly mediaRuns: readonly MediaRun[];
@@ -76,7 +83,7 @@ export function CreativeWorkbench({
   readonly onOpenChange: (preference: WorkbenchPreference) => void;
   readonly layout: WorkbenchLayout;
   readonly creativeProject: boolean;
-} & Partial<Pick<WorkbenchSlotProps, "useContextMenu">> & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "onNextReference" | "cancelProduction" | "removeQueuedProduction">) {
+} & Partial<Pick<WorkbenchSlotProps, "useContextMenu">> & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "appendToChat" | "onChatSent" | "onNextReference" | "cancelProduction" | "removeQueuedProduction">) {
   const runtime = useClientRuntime();
   const { compact: compactLayout, drawer: treeDrawer } = layout;
   const skillShadows = useSkillShadows(sessionId, sessionRunning);
@@ -84,13 +91,14 @@ export function CreativeWorkbench({
   const navRef = useRef<HTMLElement>(null);
   const selected = useStore((memory) => memory.selected);
   const editorMode = useStore((memory) => memory.editorMode);
+  const productionIntentSeq = useStore((memory) => memory.productionIntentSeq);
   const expanded = useStore((memory) => memory.expanded);
   const gameTab = useStore((memory) => memory.gameTab);
   const gameProjectId = useStore((memory) => memory.gameProjectId);
   const videoTab = useStore((memory) => memory.videoTab);
   const videoProjectId = useStore((memory) => memory.videoProjectId);
   const videoCanvasByProject = useStore((memory) => memory.videoCanvas);
-  const agent = useAgentActivity(agentWrites, workspace?.cwd);
+  const agent = useAgentActivity(agentWrites, workspace);
   const { normalizedActivities, activityPaths, activityPath } = agent;
   const following = useAgentFollowing(agentWrites, useStore, actions);
   const i18n = useI18n();
@@ -100,7 +108,7 @@ export function CreativeWorkbench({
   const documents = useDocumentBuffers(useStore, actions);
   const { buffers, retryReadFile } = documents;
   const documentState = useDocumentPaneState(selected);
-  const discussion = useChatDiscussion(focusProductionChat);
+  const discussion = useChatDiscussion({ focusProductionChat, appendToChat, onChatSent });
   const awaitReference = useAddedReference(onNextReference, open, () => {
     if (panes.chatVisible) return;
     panes.selectCompactPane("chat");
@@ -132,12 +140,21 @@ export function CreativeWorkbench({
   const { rememberEditorPosition } = reading;
   const navigation = useWorkbenchNavigation({ workspace, workbench, workbenchModes, selected, rememberEditorPosition, keepTabFocus, useStore, actions });
   const { expandPath, revealPath, modeSelection, initialWorkbenchFor } = navigation;
-  useProductionIntents({ productionIntents, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions });
-  useDocumentMode({ agent, workbench, selected, selectedMedia, draft: isHumanDraft(buffer), previewable: format.previewable, modeSelection, useStore, actions });
+  const asked = useProductionIntents({ productionIntents, followedSeq: lastOpened?.intentSeq ?? -1, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions });
+  useDocumentMode({ agent, workbench, selected, selectedMedia, draft: isHumanDraft(buffer), empty: buffer?.source === "disk" && buffer.saved.trim() === "", previewable: format.previewable, modeSelection, useStore, actions });
   useFallbackSelection({
     workspace, workspaceLoading, workbench, selected, buffers, activityPath,
     activeProjectRoot: workbench === "game" ? activeGame?.root : workbench === "video" ? activeVideo?.root : undefined,
     useStore, actions
+  });
+  useLastOpened({
+    sessionId, workspace, firstVisit, session: lastOpened, writing: activityPath !== undefined, asked, workbenchModes, navigation, actions,
+    shown: {
+      workbench,
+      path: selectedFile !== undefined && (workbench === "game" ? gameTab === "design" : workbench === "video" ? videoTab === "docs" : !dramaCanvasActive) ? selected : undefined,
+      project: workbench === "game" ? activeGame?.id : workbench === "video" ? activeVideo?.id : workbench === "drama" ? episode.episodeDirectory : undefined,
+      intentSeq: productionIntentSeq
+    }
   });
   const preloadPaths = useMemo(() => {
     if (workbench === "game") return gameDocuments.map((file) => file.path);
@@ -157,7 +174,7 @@ export function CreativeWorkbench({
     revealPath(path);
   });
   useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, compactLayout, revealPath: choosePath, actions });
-  const { savePath, saveDocument, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
+  const { savePath, saveDocument, recreateDocument, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
   const studio = workbench === "game" || workbench === "video";
   const editing = workbench === "video" ? videoTab === "docs"
     : workbench === "game" ? gameTab === "design" && activeGame !== undefined
@@ -179,6 +196,7 @@ export function CreativeWorkbench({
     onToggleReading: editing && editorReady && (studio || modes.length > 0) ? () => { selectEditorMode(editorMode === "source" ? "preview" : "source"); } : undefined
   });
   const fileGroups = useFileGroups({ files: workspace?.files, workbench, activityPath, missingPaths });
+  const bookWords = useBookWords({ sessionId, files: workspace?.files, selected, enabled: open && workbench === "story" });
   useDirectoryDrawerDismissal({ surfaceRef, workbench, treeDrawer, panes, actions });
 
   // Latch first entry into the game workbench: before that the Studio must not mount, or every
@@ -232,8 +250,10 @@ export function CreativeWorkbench({
     reload();
   };
   const discuss = (mode: WorkbenchMode, prompt?: string, path?: string): void => {
+    // Read before Chat takes the place of the document in a compact workbench.
+    const passage = path === undefined ? undefined : selectedPassage(surfaceRef.current, path);
     panes.openChat(mode);
-    discussion.discuss(prompt, path === undefined || workspace === undefined ? undefined : fileMention(workspace.cwd, path));
+    discussion.discuss(prompt, path === undefined || workspace === undefined ? undefined : fileMention(workspace.cwd, path), passage);
   };
   const discussDrama = (targetId?: string, prompt?: string): void => { discuss("drama", prompt ?? dramaDiscussionPrompt(i18n, episode, targetId)); };
   /** 文稿 follows the episode picker. Unsaved edits stay in their own file's buffer. */
@@ -286,6 +306,7 @@ export function CreativeWorkbench({
     }
     actions.setTreeDrawerOpen(false);
     choosePath(path);
+    if (isDeliveryDocument(path) && workspace !== undefined) runtime.fileViewer.open(sessionId, workspace.cwd, path);
   };
   const gameEditor: GameDocumentEditor = {
     selected, buffers: documents.buffers, mode: editorMode, textareaRef: reading.textareaRef, errors: documents.fileReadErrors,
@@ -295,6 +316,7 @@ export function CreativeWorkbench({
       const existing = current[path];
       return existing === undefined || existing.source === "agent" ? current : { ...current, [path]: { ...existing, content: editedContent(existing.saved, content), source: "human", settled: undefined } };
     }); },
+    onRecreate: recreateDocument,
     onDiscard: (path) => { documents.setBuffers((current) => { const next = { ...current }; delete next[path]; return next; }); actions.setSelected(undefined); },
     onRememberPosition: rememberEditorPosition, onRetry: refresh
   };
@@ -321,12 +343,13 @@ export function CreativeWorkbench({
     && workbenchModes.includes(workbenchModeForPath(activityPath) ?? "story");
   const writingStrip = <AgentWritingStrip activity={agent.activity} activityPath={activityPath} onReturn={canReturn ? () => { openDramaDocument(activityPath); } : undefined} />;
   const headerHidden = dramaCanvasActive || selected === undefined || pending;
-  // 制作/文稿 and 预览/源码 switch the same area, so it is named by whichever of their tabs are on.
+  // 制作/文稿 and 预览/编辑 switch the same area, so it is named by whichever of their tabs are on.
   const panelTabs = [workbench === "drama" && (hasFiles || opening) && dramaPane, !headerHidden && modes.includes(editorMode) && editorMode]
     .flatMap((tab) => tab === false ? [] : [`${panelId}-${tab}`]);
   const notices = <>
     <div className="oh-workbench-notices">
       {error !== undefined && !pending && <WorkspaceFailureNotice failure={error} stale={workspace !== undefined} busy={workspaceLoading} onRetry={refresh} />}
+      {workbench === "story" && <LooseChaptersNotice workspace={workspace} onTakeOver={(prompt) => { discuss("story", prompt); }} />}
       {skillShadows !== undefined && <SkillShadowNotice advice={skillShadows} />}
     </div>
     {/* The studios say themselves when their build runs; here only the way back is missing. */}
@@ -336,7 +359,7 @@ export function CreativeWorkbench({
   return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-refreshing={refreshStarted || undefined} data-workbench={workbench} data-drama-pane={dramaPane}>
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
     {panes.chatVisible && <ChatDiscussionFallback discussion={discussion} />}
-    <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} />
+    <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} drama={workbench === "drama" && (hasFiles || opening) ? { pane: dramaPane, onPane: selectDramaPane } : undefined} />
     <ColumnHandles columns={layout.columns} />
     {workbench === "game" && workspace === undefined && <StudioPending {...toolbar} workbench="game" id={studioId} chatOpen={panes.gameChatOpen} onChatOpen={panes.setGameChatVisible}>{notices}{pendingWork}</StudioPending>}
     {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label="游戏工作台" onCollapse={collapse}>
@@ -344,6 +367,7 @@ export function CreativeWorkbench({
         workspace={workspace}
         notices={workbench === "game" ? notices : undefined}
         building={gameBuilding}
+        sessionRunning={sessionRunning}
         gameTab={gameTab}
         gameProjectId={gameProjectId}
         hidden={workbench !== "game"}
@@ -378,6 +402,9 @@ export function CreativeWorkbench({
         canvasByProject={videoCanvasByProject}
         onCanvasChange={(id, value) => { actions.setVideoCanvas((current) => ({ ...current, [id]: value })); }}
         running={videoBuilding}
+        sessionRunning={sessionRunning}
+        folder={workspace.cwd.split(/[\\/]/u).findLast((part) => part !== "")}
+        footage={workspace.footage}
         projectId={videoProjectId}
         tab={videoTab}
         hidden={workbench !== "video"}
@@ -401,13 +428,14 @@ export function CreativeWorkbench({
     </WorkbenchErrorBoundary>}
     {workbench !== "game" && workbench !== "video" && <>
       {workbench === "drama" && <DramaToolbar {...toolbar} panes={panes} episodes={episode.dramaEpisodes} episode={episode.episodeDirectory} onEpisode={selectDramaEpisode} hasFiles={hasFiles || opening} panelId={panelId} onPane={selectDramaPane} />}
-      {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles || opening} manuscript={format.markdown && editorReady ? buffer.content : undefined} />}
+      {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles || opening} manuscript={(format.markdown || format.text) && editorReady ? buffer.content : undefined} manuscriptPath={selected} bookWords={bookWords} />}
       {opening && !hasFiles ? <TreeOpening /> : <WorkbenchFileTree
         key={workbench}
         sessionId={sessionId}
         useContextMenu={useContextMenu}
         onMenu={awaitReference}
         fileGroups={fileGroups}
+        shortStoryTitle={workspace?.shortStoryTitle}
         navRef={navRef}
         workbench={workbench}
         hidden={storyEmpty}
@@ -466,7 +494,9 @@ export function CreativeWorkbench({
               onDispatchPrompt={async (prompt) => {
                 panes.openChat("drama");
                 await sendProductionPrompt(prompt);
+                showNewestMessage(surfaceRef.current);
               }}
+              onOpenChat={() => { discuss("drama"); showNewestMessage(surfaceRef.current); }}
               onCancelTurn={cancelProduction}
               onRemoveQueued={removeQueuedProduction}
               onRefresh={refresh}
@@ -475,6 +505,7 @@ export function CreativeWorkbench({
               ? createEmpty
               : <DocumentContent
                 sessionId={sessionId}
+                cwd={cwd}
                 selected={selected}
                 file={selectedFile}
                 buffer={buffer}
@@ -486,6 +517,7 @@ export function CreativeWorkbench({
                 reading={reading}
                 resolveImageSrc={resolveImageSrc}
                 setBuffers={documents.setBuffers}
+                onRecreate={() => { recreateDocument(selected); }}
                 onDiscard={() => {
                   documents.setBuffers((current) => {
                     const next = { ...current };

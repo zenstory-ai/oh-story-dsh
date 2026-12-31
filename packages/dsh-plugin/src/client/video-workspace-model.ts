@@ -1,4 +1,5 @@
 import type { VideoNarrativeProjection, VideoNarrativeSegment, VideoTimeRange } from "../video-narrative.js";
+import { isVideoNote, videoRecordName } from "../video-files.js";
 import type { VideoPreviewAsset, VideoProjectSummary, VideoArtifactSummary } from "../video-project.js";
 import type { CreativeCanvasNode, CreativeCanvasEdge } from "./creative-canvas.js";
 import type { GameWorkspaceFile } from "./game-workspace-types.js";
@@ -89,15 +90,33 @@ export function videoPreviewLabel(asset: Pick<VideoPreviewAsset, "role" | "label
   return asset.label === "剪后片" ? "剪后片" : "剪后画面";
 }
 
-export function videoDocumentTitle(artifact: VideoArtifactSummary): string {
+/** Whether the timeline is this project's script: its narration can be edited line by line. */
+export function isTimelineScript(project: VideoProject, path: string | undefined): boolean {
+  return path !== undefined && path === project.timelinePath
+    && (project.narrative?.segments.some((segment) => segment.kind === "narration" && (segment.index !== undefined || segment.subtitleIndex !== undefined)) ?? false)
+    && (project.narrationPath === undefined || project.narrative?.clips !== undefined);
+}
+
+export function videoDocumentTitle(artifact: VideoArtifactSummary, project?: VideoProject): string {
+  if (project !== undefined && isTimelineScript(project, artifact.path)) return "成片解说稿";
   return DOCUMENT_TITLES[artifactFileName(artifact.path)] ?? artifact.label;
 }
 
 export function videoCreativeDocuments(project: VideoProject): readonly VideoArtifactSummary[] {
   const order: readonly string[] = CREATIVE_DOCUMENT_ORDER;
+  const records: readonly string[] = PRODUCTION_RECORD_ORDER;
+  // The script of the film comes right after the plan, and notes the Agent named itself come last.
+  const rank = (artifact: VideoArtifactSummary): number => {
+    const name = artifactFileName(artifact.path);
+    if (order.includes(name)) return order.indexOf(name);
+    if (isTimelineScript(project, artifact.path)) return 0.5;
+    const relative = artifact.path.slice(project.root.length + 1);
+    if (!isVideoNote(relative) || records.includes(name) || name === "final_qc.md") return -1;
+    return order.length + (/^readme\.md$/iu.test(name) ? 1 : 0);
+  };
   return project.artifacts
-    .filter((artifact) => order.includes(artifactFileName(artifact.path)))
-    .sort((a, b) => order.indexOf(artifactFileName(a.path)) - order.indexOf(artifactFileName(b.path)));
+    .filter((artifact) => rank(artifact) >= 0)
+    .sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path, "zh-Hans-CN"));
 }
 
 /** Non-primary artifacts (e.g. v0.8.0 `timeline.json`, `check.json`, `REFERENCE_NOTES.md`, `reference_metrics.json`, custom `*.srt`). */
@@ -106,7 +125,7 @@ export function videoProductionRecords(project: VideoProject): readonly VideoArt
   const priority: readonly string[] = PRODUCTION_RECORD_ORDER;
   const rank = (artifact: VideoArtifactSummary): number => {
     const name = artifactFileName(artifact.path);
-    const index = priority.indexOf(name);
+    const index = priority.indexOf(videoRecordName(name));
     if (index >= 0) return index;
     const lower = name.toLocaleLowerCase();
     if (lower.endsWith(".srt") || lower.endsWith(".ass")) return priority.length;
@@ -117,10 +136,40 @@ export function videoProductionRecords(project: VideoProject): readonly VideoArt
     .sort((left, right) => rank(left) - rank(right) || left.path.localeCompare(right.path, "zh-Hans-CN"));
 }
 
-/** Preferred exportable `.srt` subtitle artifact (`subtitles.srt` first, then any project `.srt`). */
-export function videoSubtitleArtifact(project: VideoProject): VideoArtifactSummary | undefined {
-  return project.artifacts.find((artifact) => artifact.path.endsWith("/subtitles.srt"))
-    ?? project.artifacts.find((artifact) => artifact.path.toLocaleLowerCase().endsWith(".srt"));
+/** The subtitles render.py burned in, as it would have written them with `--out-srt`. */
+export function timelineSubtitles(content: string): string | undefined {
+  const document = parseDraft(content);
+  if (typeof document !== "object" || document === null || !("subtitles" in document) || !Array.isArray(document.subtitles)) return undefined;
+  const style: unknown = "subtitle_style" in document ? document.subtitle_style : undefined;
+  const keepPunctuation = typeof style === "object" && style !== null && "strip_trailing_punct" in style && style.strip_trailing_punct === false;
+  const stamp = (seconds: number): string => {
+    const total = Math.round(seconds * 1000);
+    const part = (value: number, width = 2): string => String(value).padStart(width, "0");
+    return `${part(Math.floor(total / 3_600_000))}:${part(Math.floor(total / 60_000) % 60)}:${part(Math.floor(total / 1000) % 60)},${part(total % 1000, 3)}`;
+  };
+  const cues = document.subtitles.flatMap((cue: unknown) => {
+    if (typeof cue !== "object" || cue === null || !("start" in cue) || !("end" in cue) || !("text" in cue)) return [];
+    const { start, end, text } = cue;
+    if (typeof start !== "number" || typeof end !== "number" || typeof text !== "string" || end <= start || text.trim() === "") return [];
+    const line = keepPunctuation ? text.trim() : text.trim().replace(/[。，、；：,.;:،؛]+$/u, "");
+    return [`${stamp(start)} --> ${stamp(end)}\n${line}\n`];
+  });
+  return cues.length === 0 ? undefined : cues.map((cue, index) => `${String(index + 1)}\n${cue}`).join("\n");
+}
+
+/** 请 AI 重配: the lines whose words changed, for the creator to send. Never an order for more than those. */
+export function videoRevoicePrompt(project: VideoProject, lines: readonly { readonly index: number; readonly text: string; readonly reading?: string | undefined }[]): string {
+  const changed = lines.map((line) => `第 ${String(line.index + 1)} 段：${line.text}${line.reading === undefined ? "" : `（原来的读法：${line.reading}）`}`).join("\n");
+  const scope = changed === "" ? `请先对照 ${project.timelinePath ?? "解说稿"} 告诉我哪几段的文字和配音不一样，再只重做那几段配音`
+    : `\n${changed}\n请按 ${project.timelinePath ?? "解说稿"} 里的新文字只重做这几段配音`;
+  const reading = lines.some((line) => line.reading !== undefined) ? "原来的读法请按新文字改好，没改的部分照旧读。" : "";
+  return `我改了《${project.title}》解说稿的文字，配音还是旧的。${scope}，同步字幕，再重新出片和体检。${reading}画面和其他段落不要动，其他段落也不要重新配音；如果只能整篇重配，先告诉我一共几段、会重新收费，等我同意。新配音放不下时也先告诉我。`;
+}
+
+/** 请 AI 重新体检, for a film its report does not describe. */
+export function videoRecheckPrompt(project: VideoProject): string {
+  const film = project.previews.find((asset) => asset.role === "final") ?? project.previews.find((asset) => asset.role === "edited");
+  return `请给《${project.title}》现在的成片重新体检${film === undefined ? "" : `：${film.path}`}。有问题先告诉我在第几秒、听起来或看起来怎样，再商量要不要改。`;
 }
 
 /** Changes one authored sentence and keeps timing, unknown metadata and array order intact. An undo returns `saved` as it is on disk. */

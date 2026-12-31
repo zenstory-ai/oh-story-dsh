@@ -41,6 +41,22 @@ describe("ProductionCanvas", () => {
     expect(markup).not.toContain("条关系</span>");
   });
 
+  it.each([[.3, true], [.85, false]])("at zoom %s names cards in large letters: %s", (zoom, far) => {
+    const episode = "剧集/EP001";
+    const markup = renderToStaticMarkup(<ProductionCanvas
+      production={parseEpisodeProduction({ [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 抬头\n- 时长：3s" }, episode)}
+      selectedId={undefined}
+      canvas={{}}
+      viewport={{ x: 0, y: 0, zoom }}
+      onSelect={() => undefined}
+      onNavigate={() => undefined}
+      onCanvasChange={() => undefined}
+      onViewportChange={() => undefined}
+    />);
+    expect(markup.includes('class="oh-story-canvas" data-far="true"')).toBe(far);
+    expect(markup).toContain('data-mark="镜 01"');
+  });
+
   it("shows 去写图片提示词 instead of 准备素材 for unresolved VISUAL-* cards and deduplicates GROUP-* video versions", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const episode = "剧集/EP001";

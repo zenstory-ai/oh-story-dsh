@@ -28,7 +28,7 @@ const EDITABLE_COMMANDS: readonly { readonly command: Exclude<WorkbenchCommand, 
 const SEARCH_WORDS: Readonly<Record<(typeof EDITABLE_COMMANDS)[number]["command"], readonly string[]>> = {
   toggleWorkbench: ["创作", "工作台", "creative", "workbench"],
   toggleDirectory: ["创作", "文件", "creative", "files"],
-  toggleReading: ["创作", "预览", "源码", "creative", "preview", "source"],
+  toggleReading: ["创作", "预览", "编辑", "源码", "creative", "preview", "edit", "source"],
   previousChapter: ["创作", "章节", "creative", "chapter"],
   nextChapter: ["创作", "章节", "creative", "chapter"]
 };

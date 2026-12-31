@@ -20,6 +20,10 @@ export interface MediaServiceField {
   readonly names: readonly [string, ...string[]];
   readonly label: MediaKey;
   readonly note?: MediaKey;
+  /** A value the service takes today, shown in the empty box. */
+  readonly example?: string;
+  /** Where to create what the field asks for: one page, or one per region. */
+  readonly pages?: readonly { readonly label: MediaKey; readonly url: string }[];
   /** Without it the service asks the creator for more before it can run. */
   readonly needed?: true;
   /** Rarely needed, so folded away. */
@@ -37,7 +41,13 @@ const API_KEY = "media.field.apiKey";
 const API_URL = "media.field.apiUrl";
 const MODEL = "media.field.model";
 
-const MINIMAX_KEY: MediaServiceField = { names: ["MINIMAX_API_KEY"], label: API_KEY, needed: true, note: "media.note.minimaxKey" };
+const OPENAI_KEY_PAGES: MediaServiceField["pages"] = [{ label: "media.page.openai", url: "https://platform.openai.com/api-keys" }];
+const MINIMAX_KEY: MediaServiceField = {
+  names: ["MINIMAX_API_KEY"], label: API_KEY, needed: true, note: "media.note.minimaxKey", pages: [
+    { label: "media.page.minimaxChina", url: "https://platform.minimaxi.com/user-center/basic-information/interface-key" },
+    { label: "media.page.minimaxInternational", url: "https://platform.minimax.io/user-center/basic-information/interface-key" }
+  ]
+};
 
 const MINIMAX_URL: MediaServiceField = { names: ["MINIMAX_BASE_URL"], label: API_URL, note: "media.note.minimaxUrlV1" };
 
@@ -45,15 +55,15 @@ const MINIMAX_URL: MediaServiceField = { names: ["MINIMAX_BASE_URL"], label: API
 export const DRAMA_MEDIA_SERVICES: readonly MediaService[] = [
   {
     id: "openai-image", name: "media.openaiImage.name", purpose: "media.openaiImage.purpose", fields: [
-      { names: ["OPENAI_API_KEY"], label: API_KEY, needed: true, note: "media.note.keySharedWithSpeech" },
-      { names: ["OPENAI_IMAGE_MODEL"], label: MODEL, needed: true, note: "media.note.modelPerRun" },
+      { names: ["OPENAI_API_KEY"], label: API_KEY, needed: true, note: "media.note.keySharedWithSpeech", pages: OPENAI_KEY_PAGES },
+      { names: ["OPENAI_IMAGE_MODEL"], label: MODEL, needed: true, example: "gpt-image-2.6", note: "media.note.modelPerRun" },
       { names: ["OPENAI_BASE_URL"], label: API_URL, note: "media.note.openaiUrl" }
     ]
   },
   {
     id: "seedance", name: "media.seedance.name", purpose: "media.shotVideo.purpose", fields: [
-      { names: ["ARK_API_KEY"], label: API_KEY, needed: true, note: "media.note.arkKey" },
-      { names: ["SEEDANCE_MODEL"], label: MODEL, needed: true, note: "media.note.arkModel" },
+      { names: ["ARK_API_KEY"], label: API_KEY, needed: true, pages: [{ label: "media.page.ark", url: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey" }] },
+      { names: ["SEEDANCE_MODEL"], label: MODEL, needed: true, example: "doubao-seedance-2-6-261215", note: "media.note.arkModel" },
       { names: ["SEEDANCE_BASE_URL"], label: API_URL, note: "media.note.arkUrl" },
       { names: ["SEEDANCE_ALLOWED_RATIOS"], label: "media.field.ratios", note: "media.note.ratios", advanced: true },
       { names: ["SEEDANCE_MIN_DURATION"], label: "media.field.minDuration", note: "media.note.withMaxDuration", advanced: true },
@@ -65,7 +75,7 @@ export const DRAMA_MEDIA_SERVICES: readonly MediaService[] = [
   {
     id: "minimax-h3", name: "media.minimaxVideo.name", purpose: "media.shotVideo.purpose", fields: [
       MINIMAX_KEY,
-      { names: ["MINIMAX_VIDEO_MODEL"], label: MODEL, needed: true },
+      { names: ["MINIMAX_VIDEO_MODEL"], label: MODEL, needed: true, example: "MiniMax-H3", note: "media.note.enabledModel" },
       { names: ["MINIMAX_VIDEO_BASE_URL"], label: API_URL, note: "media.note.minimaxUrlV2" },
       { names: ["MINIMAX_VIDEO_ALLOWED_RATIOS", "MINIMAX_VIDEO_RATIOS"], label: "media.field.ratios", note: "media.note.ratios", advanced: true },
       { names: ["MINIMAX_VIDEO_ALLOWED_RESOLUTIONS", "MINIMAX_VIDEO_RESOLUTIONS"], label: "media.field.resolutions", note: "media.note.resolutions", advanced: true },
@@ -78,7 +88,7 @@ export const DRAMA_MEDIA_SERVICES: readonly MediaService[] = [
   {
     id: "minimax-music", name: "media.minimaxMusic.name", purpose: "media.minimaxMusic.purpose", fields: [
       MINIMAX_KEY,
-      { names: ["MINIMAX_MUSIC_MODEL"], label: MODEL, needed: true, note: "media.note.modelPerRun" },
+      { names: ["MINIMAX_MUSIC_MODEL"], label: MODEL, needed: true, example: "music-2.6", note: "media.note.modelPerRun" },
       MINIMAX_URL
     ]
   },
@@ -89,7 +99,7 @@ export const DRAMA_MEDIA_SERVICES: readonly MediaService[] = [
 export const VIDEO_MEDIA_SERVICES: readonly MediaService[] = [
   {
     id: "fish", name: "media.fish.name", purpose: "media.fish.purpose", fields: [
-      { names: ["FISH_API_KEY", "FISH_AUDIO_API_KEY"], label: API_KEY, needed: true },
+      { names: ["FISH_API_KEY", "FISH_AUDIO_API_KEY"], label: API_KEY, needed: true, pages: [{ label: "media.page.fish", url: "https://fish.audio/app/api-keys/" }] },
       { names: ["FISH_VOICE_ID"], label: "media.field.voice", note: "media.note.fishVoice" },
       { names: ["FISH_MODEL", "FISH_TTS_MODEL"], label: MODEL, note: "media.note.defaultModel" },
       { names: ["FISH_TTS_URL"], label: API_URL, note: "media.note.fishUrl" }
@@ -97,7 +107,7 @@ export const VIDEO_MEDIA_SERVICES: readonly MediaService[] = [
   },
   {
     id: "openai-speech", name: "media.openaiSpeech.name", purpose: "media.openaiSpeech.purpose", fields: [
-      { names: ["OPENAI_API_KEY"], label: API_KEY, needed: true, note: "media.note.keySharedWithImages" },
+      { names: ["OPENAI_API_KEY"], label: API_KEY, needed: true, note: "media.note.keySharedWithImages", pages: OPENAI_KEY_PAGES },
       { names: ["TTS_API_URL"], label: API_URL, needed: true, note: "media.note.openaiSpeechUrl" },
       { names: ["TTS_MODEL"], label: MODEL, note: "media.note.defaultModel" }
     ]

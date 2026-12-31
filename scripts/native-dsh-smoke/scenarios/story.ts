@@ -1,7 +1,7 @@
 /** The novel workbench: streamed Agent writes, follow-the-agent, editor drafts, saves and conflicts. */
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Request } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 import { dshFetch, sessionEvents } from "../../native-dsh-helpers.js";
 import { COMPOSER_SEAT, SESSION_SLOT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
@@ -12,6 +12,9 @@ import {
   assertElementFocused,
   assertTabFocused,
   captureDemoFrame,
+  clearComposer,
+  composerInput,
+  composerText,
   expandTurnProcesses,
   openSourceAfterWrite,
   openFolder,
@@ -41,6 +44,32 @@ import {
 } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
 import { fixtureModel, type SmokeWorld } from "../world.js";
+
+/** 复制全文 gives the chapter as readers will see it; 讨论 brings the selected paragraph to the Composer. */
+async function assertCopyAndDiscuss(page: Page): Promise<void> {
+  const chapterText = await documentPreview(page, chapterPath).innerText();
+  // Caught on its way out, so a run on someone's machine leaves their clipboard alone.
+  // A string: the bundler names functions through a helper that the page does not have.
+  await page.evaluate('Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: async (text) => { globalThis.__ohSmokeCopied = text; } })');
+  const copy = page.locator(".oh-document-copy");
+  if ((await copy.innerText()).trim() !== "复制全文") throw new Error("The chapter does not offer 复制全文.");
+  await copy.click();
+  await copy.filter({ hasText: "已复制" }).waitFor({ state: "visible", timeout: 10_000 });
+  const copied = await page.evaluate(() => (globalThis as { __ohSmokeCopied?: string }).__ohSmokeCopied);
+  const words = (text: string | undefined): string => (text ?? "").replace(/\s+/gu, "");
+  if (words(copied) === "" || words(copied) !== words(chapterText) || /^\s*#|\*\*|<!--/mu.test(copied ?? "")) {
+    throw new Error(`复制全文 did not give the chapter without its Markdown marks: ${JSON.stringify({ copied: copied?.slice(0, 300), shown: chapterText.slice(0, 300) })}`);
+  }
+
+  const composer = composerInput(page);
+  if (await composerText(composer) !== "") throw new Error("The Composer was not empty before 讨论.");
+  const paragraph = documentPreview(page, chapterPath).locator("p").filter({ hasText: /\S{12}/u }).first();
+  const passage = (await paragraph.innerText()).trim().slice(0, 12);
+  await paragraph.click({ clickCount: 3 });
+  await page.locator(".oh-document-discuss").click();
+  await waitForValue(() => composerText(composer), (text) => text.includes(passage), `讨论 did not bring the selected paragraph ${passage} to the Composer`);
+  await clearComposer(composer);
+}
 
 export const storyScenario = browserScenario<SmokeWorld>("story", async (world, scope) => {
   const { origin } = world;
@@ -157,7 +186,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     if (await agentTreeFile.getAttribute("aria-current") !== "page") throw new Error("Official Chat tool file did not expand and locate the Agent-written file.");
 
     await selectFile(page, chapterPath);
-    await page.getByRole("tab", { name: "源码", exact: true }).click();
+    await page.getByRole("tab", { name: "编辑", exact: true }).click();
     const protectedEditor = documentEditor(page, chapterPath);
     const protectedDraft = `${chapter.content}\n<!-- focused human draft -->\n`;
     await protectedEditor.fill(protectedDraft);
@@ -230,16 +259,17 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await selectFile(page, chapterPath);
   await documentPreview(page, chapterPath).waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "story", 1);
+  await assertCopyAndDiscuss(page);
   await page.locator(`button[data-file-path=${JSON.stringify(chapterPath)}]`).click({ button: "right" });
   const addToChat = page.getByRole("menuitem", { name: /^(?:添加到对话|Add to chat)$/u });
   await addToChat.waitFor({ state: "visible", timeout: 10_000 });
   await page.keyboard.press("Escape");
   await addToChat.waitFor({ state: "detached", timeout: 10_000 });
-  await page.getByRole("button", { name: "搜索章节或文稿", exact: true }).click();
+  await page.getByRole("button", { name: "按文件名查找", exact: true }).click();
   await page.keyboard.type("1");
   await page.getByRole("status").filter({ hasText: /^\d+ 个结果$/u }).waitFor({ state: "visible", timeout: 10_000 });
   await page.keyboard.press("Escape");
-  const sourceTab = page.getByRole("tab", { name: "源码", exact: true });
+  const sourceTab = page.getByRole("tab", { name: "编辑", exact: true });
   await previewTab.focus();
   await previewTab.press("End");
   await assertTabFocused(sourceTab, "Editor tabs did not support End-key navigation.");
@@ -266,7 +296,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     || restoredPosition.selectionEnd !== editorPosition.selectionEnd) {
     throw new Error(`Editor preview/source toggle lost its position: ${JSON.stringify({ editorPosition, restoredPosition })}`);
   }
-  // Reading on in 预览 moves 源码 along, and coming back lands on the same paragraph.
+  // Reading on in 预览 moves 编辑 along, and coming back lands on the same paragraph.
   await previewTab.click();
   const chapterPreview = documentPreview(page, chapterPath);
   await chapterPreview.evaluate(async (element) => {
@@ -275,9 +305,8 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   });
   await sourceTab.click();
   const followedSource = await chapterEditor.evaluate((element) => element.scrollTop);
-  // 讨论 stands between the tabs and the text.
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  // 复制全文 and 讨论 stand between the tabs and the text.
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press("Tab");
   const caret = await chapterEditor.evaluate((node) => {
     const element = node as HTMLTextAreaElement;
     return { focused: document.activeElement === element, start: element.selectionStart, end: element.selectionEnd };
@@ -344,7 +373,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await openGroup(page, "大纲");
   await selectFile(page, "大纲/细纲_第001章.md");
   await selectFile(page, chapterPath);
-  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page.getByRole("tab", { name: "编辑", exact: true }).click();
   const conflictEditor = documentEditor(page, chapterPath);
   await conflictEditor.waitFor({ state: "visible", timeout: 10_000 });
   if (await conflictEditor.inputValue() !== chapter.content) throw new Error("Editor did not reconcile the authoritative restored file.");
@@ -367,7 +396,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   if (await page.getByRole("alert").count() !== 0) throw new Error("A file conflict leaked into a different editor tab.");
   await selectFile(page, chapterPath);
   await conflictAlert.waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page.getByRole("tab", { name: "编辑", exact: true }).click();
   const conflictDraft = await conflictEditor.inputValue();
   await page.getByRole("button", { name: "用新版本", exact: true }).click();
   await page.getByRole("button", { name: "撤销", exact: true }).click();

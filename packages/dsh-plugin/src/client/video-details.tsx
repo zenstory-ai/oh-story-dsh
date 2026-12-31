@@ -12,10 +12,19 @@ import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 const CHECK_STATUS_LABEL: Readonly<Record<VideoCheckItemStatus, string>> = {
   pass: "通过",
-  warn: "需复核",
-  fail: "失败",
-  skip: "跳过"
+  warn: "看一下",
+  fail: "没通过",
+  skip: "没检查"
 };
+
+/** What `check.py` itself wrote, folded away under the plain conclusions. */
+export function VideoCheckTechnical({ qualityCheck }: { readonly qualityCheck: NonNullable<VideoProject["qualityCheck"]> }) {
+  const lines = [
+    ...qualityCheck.checks.flatMap((check) => check.technical === undefined ? [] : [`${check.key}: ${check.technical}`]),
+    ...qualityCheck.reviewHints.flatMap((hint) => hint.technical === undefined ? [] : [`${hint.code}: ${hint.technical}`])
+  ];
+  return lines.length === 0 ? null : <details className="oh-video-qc-technical"><summary>技术详情</summary><pre>{lines.join("\n")}</pre></details>;
+}
 
 /** Safely open a native `<dialog>` without throwing `InvalidStateError` if already open. */
 export function openDialogSafely(element: { readonly open: boolean; showModal?: () => void } | null): boolean {
@@ -188,10 +197,10 @@ export function VideoDetails({
           </dl>
         </section>
         : <p className="oh-video-details-empty-note">当前还没有视频项目。开始创作后，这里会展示制作阶段、可用预览与解说分段。</p>}
-      {qualityCheck !== undefined && <section className="oh-video-details-qc" aria-label="成片物理体检">
+      {qualityCheck !== undefined && <section className="oh-video-details-qc" aria-label="成片体检">
         <header>
-          <span className="oh-video-qc-pill" data-status={qualityCheck.status}>
-            {qualityCheck.status === "pass" ? "通过" : qualityCheck.status === "warn" ? "需复核" : "失败"}
+          <span className="oh-video-qc-pill" data-status={qualityCheck.stale === true ? undefined : qualityCheck.status}>
+            {qualityCheck.stale === true ? "上一版" : qualityCheck.status === "pass" ? "通过" : qualityCheck.status === "warn" ? "看一下" : "没通过"}
           </span>
           <strong>{qualityCheck.summary}</strong>
         </header>
@@ -205,7 +214,7 @@ export function VideoDetails({
         {qualityCheck.reviewHints.length > 0 && <ul className="oh-video-qc-hints">
           {qualityCheck.reviewHints.map((hint, index) => <li key={`${hint.check}-${hint.code}-${String(index)}`} className="oh-video-qc-hint" data-severity={hint.severity}>
             <div className="oh-video-qc-hint-copy">
-              <span className="oh-video-qc-hint-badge" data-severity={hint.severity}>{hint.severity === "fail" ? "失败" : "待复核"}</span>
+              <span className="oh-video-qc-hint-badge" data-severity={hint.severity}>{hint.severity === "fail" ? "没通过" : "看一下"}</span>
               <strong>{hint.label}</strong>
               <p>{hint.message}</p>
             </div>
@@ -217,6 +226,7 @@ export function VideoDetails({
             </div>
           </li>)}
         </ul>}
+        <VideoCheckTechnical qualityCheck={qualityCheck} />
       </section>}
       <VideoEnvironment calmDiagnostics={hasPreviews} />
       {project !== undefined && artifacts.length > 0 && <details className="oh-video-details-card oh-video-details-records">

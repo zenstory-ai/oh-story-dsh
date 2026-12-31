@@ -18,6 +18,7 @@
   "client/jsonl-preview.tsx",
   "client/markdown-preview.tsx",
   "client/skill-shadow-banner.tsx",
+  "client/text-preview.tsx",
   "client/tool-cards.tsx",
   "client/welcome-guide.tsx",
   "client/workbench-column-resize.tsx",

@@ -115,7 +115,7 @@ describe("workbench shortcuts", () => {
     locale.setLocale("zh");
     expect(refreshed).toEqual(["保存文稿", "展开或收起创作工作台", "显示或隐藏目录", "切换阅读与编辑", "上一章", "下一章"]);
     expect(commands.map(({ aliases }) => aliases)).toEqual([
-      ["创作", "工作台", "creative", "workbench"], ["创作", "文件", "creative", "files"], ["创作", "预览", "源码", "creative", "preview", "source"],
+      ["创作", "工作台", "creative", "workbench"], ["创作", "文件", "creative", "files"], ["创作", "预览", "编辑", "源码", "creative", "preview", "edit", "source"],
       ["创作", "章节", "creative", "chapter"], ["创作", "章节", "creative", "chapter"]
     ]);
   });

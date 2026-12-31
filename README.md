@@ -99,7 +99,7 @@ DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 A
 <details>
 <summary>配置视频解说本地依赖（Python / ffmpeg）</summary>
 
-视频解说 1.2.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情」的语音与转写设置中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
+视频解说 1.2.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情」的语音与转写设置中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。改稿后只重配改过的段落；整篇重配会重新收费，Agent 要先告诉你段数并得到同意。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
 
 </details>
 
@@ -155,13 +155,13 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 
 ![游戏工作台：左侧试玩，右侧对话](docs/images/game-workbench.webp)
 
-围绕 `game-adaptations/<project>/` 提供「试玩 / 文稿」两种视图。左侧独立沙箱直接运行 `build/app/index.html` 可玩版本，边玩边把感受说给右侧对话；「文稿」收着原著依据、玩法与人物设定。切视图或收起对话不会打断试玩进度，新构建生成后也由你决定何时载入。
+围绕 `game-adaptations/<project>/` 提供「试玩 / 文稿」两种视图。左侧独立沙箱直接运行 `build/app/index.html` 可玩版本，边玩边把感受说给右侧对话；「文稿」收着原著依据、玩法与人物设定。切视图或收起对话不会打断试玩进度，开始玩以后，新构建也由你决定何时载入。
 
 ### 视频解说工作台
 
 ![视频工作台：成片预览、解说时间轴与解说稿](docs/images/video-workbench.webp)
 
-围绕 `video-recaps/<project>/` 提供「预览 / 文稿」两种视图。播放器下方的时间轴标出每段解说和保留的原声，点哪段就跳到哪段；有剪辑映射时可一键跳回原片对应区间；解说词可逐段改写保存，保留原有时间轴且不会擅自重做已有配音。原片放在 `sources/`，中间文件在 `work/`，成片输出到 `outputs/`。
+围绕 `video-recaps/<project>/` 提供「预览 / 文稿」两种视图。播放器下方的时间轴标出每段解说和保留的原声，点哪段就跳到哪段；有剪辑映射时可一键跳回原片对应区间；解说词可逐段改写保存，保留原有时间轴且不会擅自重做已有配音；改过的段落会标出来，可以请 AI 只重配这几段。原片放在 `sources/`，中间文件在 `work/`，成片输出到 `work/out/`（旧项目为 `outputs/`）。
 
 ### 共同原则
 
@@ -174,6 +174,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 点击左侧 **Workspaces** 旁的 **添加工作区 / Add workspace**，选定作品目录并新建会话：
 
 - **已有工程目录**：自动打开对应工作台，点击当前名称可切换小说、短剧、游戏或视频。连载文件很多时，可在「插件 → Oh Story 创作工作台」调高「工作区文件上限」（默认 10000，最多 30000）和「单个文件大小上限」，保存后立即生效。选用远程执行主机的会话暂时不能打开工作台。
+- **只有散放的稿子**：章节文件（如 `第一章.txt`）直接放在文件夹里时，工作台不会自动展开；欢迎卡片会写明找到几个，点「让 AI 接管」，看过填好的话再发送，稿子会收进工作台的目录，原文件保留。
 - **全新空目录**：选用支持技能的会话模式（默认模式即可：DSH `0.4.0` 是 `Standard`，`0.4.1` 是 `Agent Mode`），在空白会话的欢迎卡片里选一个方向，把填好的那句话写完再发送；也可以直接发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap`。写出第一份项目文件后工作台自动展开。欢迎卡片可点「不再显示欢迎引导」关闭（随后可「撤销」），也可在「插件 → Oh Story 创作工作台」随时开关（或通过 `cordis.patch.yml` 的 `welcomeGuide: false` 控制）。
 
 可直接复制下面的开局提示词（替换方括号内容）：

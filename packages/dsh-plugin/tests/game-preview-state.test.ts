@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appendRuntimeError,
   clearRuntimeError,
+  onlyMissingFiles,
   formatRuntimeErrorPrompt,
   formatRuntimeErrorsPrompt,
   gamePreviewStatus,
@@ -62,7 +63,14 @@ describe("game preview status", () => {
       type: "oh-story:game-preview-error",
       message: "Resource failed to load: http://localhost:3180/app/missing.png",
       filename: "http://localhost:3180/app/missing.png"
-    })).toBe("Resource failed to load: http://localhost:3180/app/missing.png");
+    })).toBe("缺少 http://localhost:3180/app/missing.png");
+    // The signed preview address is long and says nothing; the file does.
+    const address = "http://localhost:3180/oh-story/game-preview/eyJzZXNzaW9u.c2ln";
+    expect(normalizeRuntimeError({ message: `Resource failed to load: ${address}/styles.css`, filename: `${address}/styles.css` })).toBe("缺少 styles.css");
+    expect(normalizeRuntimeError({ message: "TypeError: x", filename: `${address}/src/%E4%B8%BB.js?build=2`, lineno: 4, colno: 2 })).toBe("TypeError: x (src/主.js:4:2)");
+    expect(onlyMissingFiles(["缺少 styles.css"])).toBe(true);
+    expect(onlyMissingFiles(["缺少 styles.css", "TypeError: x"])).toBe(false);
+    expect(gamePreviewStatus({ ...settled, unfinished: true })).toEqual({ tone: "building", label: "正在更新 · 还有文件没写完" });
     expect(normalizeRuntimeError({
       type: "oh-story:game-preview-error",
       message: "Unhandled promise rejection"
@@ -128,6 +136,7 @@ describe("game project title", () => {
     expect(gameProjectTitle("# PRODUCT_BRIEF · 雪夜渡", "id")).toBe("雪夜渡");
     expect(gameProjectTitle("# Product Brief: Snow Ferry", "id")).toBe("Snow Ferry");
     expect(gameProjectTitle("# 《雪夜渡》", "id")).toBe("雪夜渡");
+    expect(gameProjectTitle("# 产品简报｜[audit]末班来电", "id")).toBe("[audit]末班来电");
   });
 
   it("keeps 书名号 that do not wrap the whole name", () => {

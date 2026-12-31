@@ -11,15 +11,22 @@ export interface VersionedTextWriter {
 }
 
 /**
- * Replace a file only while it still has this version.
- *
  * DSH 0.4.1 takes `{ createMode, expected }` and rejects the bare guard. DSH 0.4.0 takes the bare
  * guard and ignores the new shape without an error, overwriting whatever is there, so the shape must
  * follow the host. An existing file keeps its mode. Remove when 0.4.0 is no longer supported.
  */
-export function replaceIfVersion(version: FsVersion): VersionGuard {
-  const expected: FsWriteIntent = { kind: "replaceIfVersion", version };
+function guarded(expected: FsWriteIntent): VersionGuard {
   return "isFsCreateMode" in dshFs ? { createMode: 0o644, expected } : expected;
+}
+
+/** Replace a file only while it still has this version. */
+export function replaceIfVersion(version: FsVersion): VersionGuard {
+  return guarded({ kind: "replaceIfVersion", version });
+}
+
+/** Write a file, and its folders, only while nothing is there. */
+export function createIfAbsent(): VersionGuard {
+  return guarded({ kind: "createIfAbsent" });
 }
 
 /**

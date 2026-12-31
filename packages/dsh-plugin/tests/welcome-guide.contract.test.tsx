@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Config } from "../src/config.js";
-import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
+import { CREATIVE_STARTERS, importChaptersStarter } from "../src/client/creative-starters.js";
 import { CHINESE } from "../src/client/i18n.js";
 import {
   OhStoryPluginConfig,
@@ -12,6 +12,7 @@ import {
 } from "../src/client/welcome-guide.js";
 import { endpoint, ohStoryEndpointUrl, workspaceEndpoint } from "../src/client/workbench-ui.js";
 import type { WorkbenchPreferenceStorage } from "../src/client/workbench-presence.js";
+import { enI18n } from "./support/i18n.js";
 
 function memoryStorage(entries: Record<string, string> = {}): WorkbenchPreferenceStorage & { readonly entries: Record<string, string> } {
   return {
@@ -69,9 +70,11 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(markup).toContain('aria-label="不再显示欢迎引导"');
     expect(markup).toContain("插件 → Oh Story 创作工作台");
     const [visible = "", folded = ""] = markup.split("<details");
-    expect(visible).toContain("用默认的会话模式就可以");
-    expect(visible).not.toContain("聊天模式");
-    expect(folded).toContain("如果你启用了聊天模式，它不能读写文件，写不了作品");
+    // 0.4.1 shows no mode choice, so only the folded help mentions one, and says so.
+    expect(visible).not.toContain("模式");
+    expect(folded).toContain("如果输入框旁有会话模式可选，用默认的就行；聊天模式不能读写文件，写不了作品");
+    expect(folded).toContain("里面有「正文」「大纲」「设定」这类文件夹时，工作台会自动展开");
+    expect(visible).toContain("接着写已有的稿子");
     expect(markup).toContain('class="oh-story-welcome-starters"');
     for (const starter of WELCOME_STARTERS) {
       expect(markup).toContain(starter.title);
@@ -86,6 +89,10 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(compactMarkup).toContain('data-compact="true"');
     expect(compactMarkup).toContain("展开引导");
     expect(compactMarkup).toContain("已填入输入框，接着写完这句话再发送");
+    expect(renderToStaticMarkup(<WelcomeGuide compact compactPrompt={importChaptersStarter(CHINESE, 3)} />)).toContain("已填入输入框，看过没问题再发送");
+    // Whether a sentence is left open is told by its colon, which each language writes its own way.
+    expect(renderToStaticMarkup(<WelcomeGuide compact compactPrompt={enI18n.t(CREATIVE_STARTERS.story)} />)).toContain("接着写完这句话再发送");
+    expect(renderToStaticMarkup(<WelcomeGuide compact compactPrompt={importChaptersStarter(enI18n, 3)} />)).toContain("看过没问题再发送");
     expect(compactMarkup).not.toContain(CHINESE.t(CREATIVE_STARTERS.story));
     expect(compactMarkup).not.toContain('class="oh-story-welcome-starters"');
   });
