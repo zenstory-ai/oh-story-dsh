@@ -62,9 +62,12 @@ test("version boundaries order prereleases numerically and put a release after i
 });
 
 test("the temporary DSH install keeps pnpm's release cooldown and exempts only DeepSeek Harness", () => {
-  const workspace = dshInstallWorkspace();
+  const workspace = dshInstallWorkspace("0.4.0-rc.2");
   assert.doesNotMatch(workspace, /minimumReleaseAge:/u);
   assert.match(workspace, /minimumReleaseAgeExclude:\n {2}- '@deepseek-ai\/\*'\n/u);
+  assert.doesNotMatch(workspace, /overrides:/u);
+  // cordis 4.3.1-alpha.2, which this DSH's own range accepts, breaks its approval plugin.
+  assert.match(dshInstallWorkspace("0.4.1-alpha.1"), /\noverrides:\n {2}'@deepseek-ai\/cordis': 4\.3\.1-alpha\.1\n$/u);
 });
 
 test("the console tripwire is DSH's own and fails a scenario at the first warning", async () => {
