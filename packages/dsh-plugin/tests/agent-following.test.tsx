@@ -96,6 +96,14 @@ describe("following the Agent's writing", () => {
     expect(page.memory().selected).toBeUndefined();
     // The tree still lists them.
     expect(page.find(".oh-story-tree").textContent).toContain("拆文库");
+    // Nobody is asked to start a new work in the middle of this one.
+    expect(page.visibleText()).toContain("和 AI 聊聊新故事");
+    await page.run(true);
+    expect(page.visibleText()).not.toContain("开始一部新作品");
+    expect(page.visibleText()).toContain("AI 正在工作，写好的文稿会在这里打开。");
+    await page.stream({ path: "拆文库/雨夜/拆文报告.md", content: "# 报告", callId: "r2" });
+    expect(page.memory().selected).toBe("拆文库/雨夜/拆文报告.md");
+    expect(page.visibleText()).not.toContain("AI 正在工作");
   });
 
   it("stays paused when the reader leaves the Session and comes back", async () => {

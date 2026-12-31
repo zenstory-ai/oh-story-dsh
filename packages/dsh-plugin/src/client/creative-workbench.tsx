@@ -47,7 +47,7 @@ import type { WorkbenchPreference } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { useWorkbenchShortcuts } from "./workbench-shortcuts.js";
-import { CreateEmpty, LooseChaptersNotice, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
+import { CreateEmpty, FirstDocumentPending, LooseChaptersNotice, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
 import { CompactPaneSwitch, DramaToolbar, StoryToolbar } from "./workbench-toolbars.js";
 import { useImageSrc } from "./workspace-images.js";
 
@@ -501,7 +501,7 @@ export function CreativeWorkbench({
               onRefresh={refresh}
             />
             : selected === undefined
-              ? createEmpty
+              ? agentWorking && hasFiles ? <FirstDocumentPending /> : createEmpty
               : <DocumentContent
                 sessionId={sessionId}
                 cwd={cwd}

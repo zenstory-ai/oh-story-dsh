@@ -30,7 +30,7 @@ export interface HeroWelcomeEntry {
   readonly suppress: boolean;
   readonly focusChat?: ((prompt: string) => boolean) | undefined;
   /** Calls back when the creator empties the Composer; the returned function stops it. */
-  readonly onDraftCleared?: ((cleared: () => void) => () => void) | undefined;
+  readonly onDraftCleared?: ((cleared: (draft: string) => void, filled?: string) => () => void) | undefined;
   /** Chapter files found in the root of its workspace, which is not a creative one yet; none while the Agent works. */
   readonly looseChapters?: number | undefined;
 }

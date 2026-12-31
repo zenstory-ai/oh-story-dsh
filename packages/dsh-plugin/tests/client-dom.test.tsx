@@ -315,12 +315,14 @@ describe("audit regression behaviors in DOM", () => {
     expect(focusChat).toHaveBeenLastCalledWith(IMPORT_STARTER);
   });
 
-  /** The Composer's side of the welcome frame: `empty` is the creator deleting what is in it. */
+  /** The Composer's side of the welcome frame: `empty` is the creator deleting what is in it, `replace` writing over it. */
   function draftWatch() {
-    const listeners = new Set<() => void>();
+    const listeners = new Map<(draft: string) => void, string | undefined>();
+    const tell = (draft: string, all: boolean): void => { act(() => { for (const [listener, filled] of [...listeners]) if (all || filled !== undefined) listener(draft); }); };
     return {
-      onDraftCleared: (cleared: () => void) => { listeners.add(cleared); return () => { listeners.delete(cleared); }; },
-      empty: () => { act(() => { for (const listener of [...listeners]) listener(); }); }
+      onDraftCleared: (cleared: (draft: string) => void, filled?: string) => { listeners.set(cleared, filled); return () => { listeners.delete(cleared); }; },
+      empty: () => { tell("", true); },
+      replace: (draft: string) => { tell(draft, false); }
     };
   }
 
@@ -329,7 +331,7 @@ describe("audit regression behaviors in DOM", () => {
     try {
       const runtime = createClientRuntime();
       runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
-      const { onDraftCleared, empty } = draftWatch();
+      const { onDraftCleared, empty, replace } = draftWatch();
       for (const id of ["s", "t"]) runtime.heroWelcome.set(id, { suppress: false, focusChat: () => false, onDraftCleared, looseChapters: 3 });
       const content = conversation("s", runtime);
       const hint = (): string | null | undefined => content.querySelector("[data-feedback]")?.textContent;
@@ -340,6 +342,9 @@ describe("audit regression behaviors in DOM", () => {
       press(".oh-story-welcome-starter");
       expect(content.querySelectorAll("[data-feedback]")).toHaveLength(1);
       expect(content.querySelector(".oh-story-welcome-import [data-feedback]")).toBeNull();
+      // Another text is still a text in the way.
+      replace("帮我想一个书名");
+      expect(hint()).toBe("输入框已有内容，清空后再点一次");
       empty();
       expect(hint()).toBeUndefined();
     } finally { vi.useRealTimers(); }
@@ -356,18 +361,26 @@ describe("audit regression behaviors in DOM", () => {
     expect(content.querySelector("[data-feedback]")).toBeNull();
   });
 
-  it("unfolds the card when the filled-in request is deleted, with the offer in reach", () => {
+  it("unfolds the card when the filled-in request is deleted or written over, with the offer in reach", () => {
     const runtime = createClientRuntime();
     runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
-    const { onDraftCleared, empty } = draftWatch();
+    const { onDraftCleared, empty, replace } = draftWatch();
     runtime.heroWelcome.set("s", { suppress: false, focusChat: () => true, onDraftCleared, looseChapters: 3 });
     const content = conversation("s", runtime);
-    act(() => { content.querySelector<HTMLButtonElement>(".oh-story-welcome-import button")!.click(); });
-    expect(content.textContent).toContain("已填入输入框，看过没问题再发送");
-    expect(content.querySelector(".oh-story-welcome-import")).toBeNull();
-    empty();
+    const takeOver = (): void => { act(() => { content.querySelector<HTMLButtonElement>(".oh-story-welcome-import button")!.click(); }); };
+    for (const leave of [empty, () => { replace("帮我想一个书名"); }]) {
+      takeOver();
+      expect(content.textContent).toContain("已填入输入框，看过没问题再发送");
+      expect(content.querySelector(".oh-story-welcome-import")).toBeNull();
+      leave();
+      expect(content.textContent).not.toContain("已填入输入框");
+      expect(content.querySelector(".oh-story-welcome-import button")?.textContent).toBe("让 AI 接管");
+    }
+    // A command keeps the card folded, as it does without a request.
+    takeOver();
+    replace("/");
     expect(content.textContent).not.toContain("已填入输入框");
-    expect(content.querySelector(".oh-story-welcome-import button")?.textContent).toBe("让 AI 接管");
+    expect(content.querySelector('.oh-story-welcome[data-compact="true"]')).not.toBeNull();
   });
 
   describe("closing the welcome guide", () => {

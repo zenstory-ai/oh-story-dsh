@@ -218,7 +218,7 @@ export interface ProductionConversationFace {
   readonly focusProductionChat: (context?: string, mention?: string, passage?: Passage) => boolean;
   readonly appendToChat: (prompt: string) => boolean;
   readonly onChatSent: (sent: () => void) => () => void;
-  readonly onDraftCleared: (cleared: () => void) => () => void;
+  readonly onDraftCleared: (cleared: (draft: string) => void, filled?: string) => () => void;
   readonly onNextReference: (added: () => void) => () => void;
   readonly cancelProduction: () => Promise<void>;
   readonly removeQueuedProduction: (itemId: string) => Promise<void>;

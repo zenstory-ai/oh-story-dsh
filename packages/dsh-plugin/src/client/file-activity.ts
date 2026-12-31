@@ -594,7 +594,7 @@ export function workbenchWithWork(
  * It stays in the tree, but only the creator opens it. A chapter is prose whatever its name.
  */
 export function isAgentRecord(path: string): boolean {
-  return /(?:^|\/)(?:_[^/]+|_analysis_cache\/[^/]+)$/u.test(path) && !isChapterPath(path);
+  return /(?:^|\/)(?:_[^/]+|_analysis_cache\/.+)$/u.test(path) && !isChapterPath(path);
 }
 
 /** Choose the first useful document when a creative workbench opens. */

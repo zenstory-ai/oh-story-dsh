@@ -80,6 +80,13 @@ describe("chapters outside 正文", () => {
     expect(state.draft).toBe(importChaptersStarter(3));
     await shown.settle(10_000);
     expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
+    await type(`${state.draft}书名叫雨夜。`);
+    expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
+    await type("帮我想一个书名");
+    expect(line()).toBe(offer);
+    await type("");
+    await shown.click(".oh-story-welcome-offer button");
+    expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
     await type("");
     expect(line()).toBe(offer);
 

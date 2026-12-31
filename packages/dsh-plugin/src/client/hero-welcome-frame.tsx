@@ -42,10 +42,11 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
     setCompactPrompt(undefined);
   }, [sessionId, showWelcome]);
   const { focusChat, onDraftCleared, looseChapters = 0 } = sessionHero;
-  useEffect(() => compactPrompt === undefined ? undefined : onDraftCleared?.(() => {
-    setCompact(false);
+  useEffect(() => compactPrompt === undefined ? undefined : onDraftCleared?.((draft) => {
+    // DSH's command menu needs the room, as below.
+    setCompact(draft.trimStart().startsWith("/"));
     setCompactPrompt(undefined);
-  }), [compactPrompt, onDraftCleared]);
+  }, compactPrompt), [compactPrompt, onDraftCleared]);
   const [closed, setClosed] = useState(false);
   useEffect(() => { setClosed(false); }, [sessionId]);
   useEffect(() => {

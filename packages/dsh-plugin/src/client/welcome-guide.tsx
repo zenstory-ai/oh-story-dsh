@@ -131,20 +131,20 @@ type StarterId = WelcomeStarterCard["id"] | "import";
 
 interface StarterProps {
   readonly onStartPrompt?: ((prompt: string) => boolean) | undefined;
-  /** Calls back when the creator empties the Composer. */
-  readonly onDraftCleared?: ((cleared: () => void) => () => void) | undefined;
+  /** Calls back when the creator empties the Composer, or replaces the sentence `filled` into it. */
+  readonly onDraftCleared?: ((cleared: (draft: string) => void, filled?: string) => () => void) | undefined;
   readonly looseChapters: number;
 }
 
 const filledHint = (prompt: string): string => prompt.endsWith("：") ? "已填入输入框，接着写完这句话再发送" : "已填入输入框，看过没问题再发送";
 
-/** Fills the Composer. What became of it stays beside the button until the next one is pressed or the Composer is emptied. */
+/** Fills the Composer. What became of it stays beside the button until the next one is pressed or that is no longer so. */
 function useStarter({ onStartPrompt, onDraftCleared }: Pick<StarterProps, "onStartPrompt" | "onDraftCleared">) {
-  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly text: string }>();
-  useEffect(() => feedback === undefined ? undefined : onDraftCleared?.(() => { setFeedback(undefined); }), [feedback, onDraftCleared]);
+  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly text: string; readonly filled?: string | undefined }>();
+  useEffect(() => feedback === undefined ? undefined : onDraftCleared?.(() => { setFeedback(undefined); }, feedback.filled), [feedback, onDraftCleared]);
   const start = (id: StarterId, prompt: string): void => {
     if (onStartPrompt !== undefined) {
-      setFeedback({ id, text: onStartPrompt(prompt) ? filledHint(prompt) : "输入框已有内容，清空后再点一次" });
+      setFeedback(onStartPrompt(prompt) ? { id, text: filledHint(prompt), filled: prompt } : { id, text: "输入框已有内容，清空后再点一次" });
       return;
     }
     void copyText(prompt).then((copied) => { setFeedback({ id, text: copied ? "已复制，粘贴到输入框即可" : `请输入：${prompt}` }); });

@@ -115,6 +115,11 @@ export function CreateEmpty({ workbench, onStart }: { readonly workbench: keyof 
   </div>;
 }
 
+/** In place of that invitation while the Agent works and has written nothing yet but its own records. */
+export function FirstDocumentPending() {
+  return <div className="oh-story-empty oh-loading-state" role="status">AI 正在工作，写好的文稿会在这里打开。</div>;
+}
+
 export function GameCreateEmpty({ onStart }: { readonly onStart: () => void }) {
   return <div className="oh-game-create-empty"><span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span><h2>把故事做成可玩的世界</h2><p>聊聊题材或想法，直接开始做试玩。</p><button type="button" className="oh-game-primary" onClick={onStart}>和 AI 讨论游戏想法</button></div>;
 }
