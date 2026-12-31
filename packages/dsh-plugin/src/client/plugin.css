@@ -441,8 +441,8 @@
 
 .oh-game-source { box-sizing: border-box; min-height: 0; flex: 1; overflow: auto; margin: 0; padding: 18px 22px 48px; color: var(--os-fg2); background: var(--dsw-alias-markdown-code-block); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.65 var(--ds-font-family-code); }
 
-/* Narrow layouts only: it floats over the transcript, so the tray tint sits on an opaque base. Sticky in
-   the scrollport's single cell keeps it in place while 对话 scrolls. */
+/* Narrow layouts only: beside the toolbar's first row, and a row of its own above 对话 (workbench-layout.css).
+   Sticky, so the toolbar and it stay together. */
 .oh-game-mobile-switcher {
   display: none;
   grid-column: 1;
@@ -819,7 +819,7 @@
   background: transparent;
   font: calc(16px + var(--dsh-content-font-delta))/1.85 ui-serif, "Songti SC", "STSong", Georgia, serif;
 }
-/* 预览 and 源码 share one 42rem text column, so switching between them moves nothing sideways. */
+/* 预览 and 编辑 share one 42rem text column, so switching between them moves nothing sideways. */
 .oh-story-editor textarea[data-format="prose"] { padding: clamp(24px, 6%, 48px) max(clamp(24px, 6%, 48px), calc((100% - 42rem) / 2)) 64px; }
 .oh-story-editor textarea[data-format="structured"] {
   tab-size: 2;
@@ -1750,9 +1750,10 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 /* Transparent borders, not padding: the clamped third line would show through padding. */
 .oh-story-context-fallback blockquote { display: -webkit-box; overflow: hidden; margin: 0 0 10px; border: solid transparent; border-width: 7px 10px; border-radius: var(--dsw-radius-sm); background: var(--os-surface-subtle); -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
 .oh-story-context-fallback blockquote[data-full] { display: block; max-height: 30dvh; overflow: auto; }
-.oh-story-context-fallback > button { border: 0; border-radius: var(--dsw-radius-sm); padding: 5px 12px; color: inherit; background: var(--os-surface-subtle); cursor: pointer; font: inherit; }
-.oh-story-context-fallback > button:hover { background: var(--os-surface-hover); }
-.oh-story-context-fallback > button:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+.oh-story-context-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.oh-story-context-actions button { border: 0; border-radius: var(--dsw-radius-sm); padding: 5px 12px; color: inherit; background: var(--os-surface-subtle); cursor: pointer; font: inherit; }
+.oh-story-context-actions button:hover { background: var(--os-surface-hover); }
+.oh-story-context-actions button:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 
 .oh-confirm-inline { display: inline-flex; align-items: center; gap: 6px; }
 .oh-confirm-danger { border-color: var(--dsw-alias-state-error-primary) !important; color: var(--dsw-alias-state-error-primary) !important; background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, var(--dsw-alias-bg-base)) !important; font-weight: 500; }

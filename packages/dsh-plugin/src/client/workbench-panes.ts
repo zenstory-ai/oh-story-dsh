@@ -1,5 +1,6 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { WorkbenchMode } from "./file-activity.js";
+import type { WorkbenchColumns } from "./workbench-columns.js";
 import type { WorkbenchActions, WorkbenchMemory, WorkbenchStore } from "./workbench-memory.js";
 import { onEscape } from "./workbench-ui.js";
 
@@ -10,6 +11,43 @@ export function compactPaneOf(memory: WorkbenchMemory, workbench: WorkbenchMode)
 
 export function showCompactPane(actions: WorkbenchActions, workbench: WorkbenchMode, pane: "studio" | "chat"): void {
   ({ story: actions.setStoryPane, drama: actions.setDramaCompactPane, game: actions.setGamePane, video: actions.setVideoPane })[workbench](pane);
+}
+
+/**
+ * A blank Session has nothing but its Composer to start with: shows Chat in every workbench, beside
+ * the work or, where only one fits, instead of it, and puts the cursor there. Only once, so putting
+ * Chat away stays the creator's choice. Runs after the layout, which tells whether both fit.
+ */
+export function useBlankSessionChat({ blank, unseen, open, seated, columns, focusChat, actions }: {
+  readonly blank: boolean;
+  /** Neither this page nor this browser has shown the Session before. */
+  readonly unseen: boolean;
+  readonly open: boolean;
+  /** The workbench has its place beside DSH's Chat. */
+  readonly seated: boolean;
+  readonly columns: WorkbenchColumns;
+  readonly focusChat: () => void;
+  readonly actions: WorkbenchActions;
+}): void {
+  const pending = useRef(unseen);
+  const focusing = useRef(false);
+  useLayoutEffect(() => {
+    if (!pending.current || !blank || !open || !seated) return;
+    pending.current = false;
+    focusing.current = true;
+    for (const show of [actions.setStoryChatOpen, actions.setDramaChatOpen, actions.setGameChatOpen, actions.setVideoChatOpen]) show(true);
+    // Beside the work the narrow pane stays the work, which a window made narrower later must not replace.
+    if (columns.get().compact) for (const workbench of ["story", "drama", "game", "video"] as const) showCompactPane(actions, workbench, "chat");
+  }, [actions, blank, columns, open, seated]);
+  useEffect(() => {
+    if (!focusing.current || !seated) return;
+    // The Composer cannot take the cursor before its column has been laid out.
+    const frame = globalThis.requestAnimationFrame(() => {
+      focusing.current = false;
+      if (document.activeElement?.matches("input, textarea, [contenteditable]") !== true) focusChat();
+    });
+    return () => { globalThis.cancelAnimationFrame(frame); };
+  }, [blank, focusChat, open, seated]);
 }
 
 /** Which of the directory, the studio and the conversation each workbench shows, and how that changes. */

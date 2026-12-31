@@ -17,7 +17,7 @@ export type ResolveCommand = (command: WorkbenchCommand) => (() => void) | undef
 const EDITABLE_COMMANDS: readonly { readonly command: WorkbenchCommand; readonly id: string; readonly label: string; readonly aliases: readonly string[] }[] = [
   { command: "toggleWorkbench", id: "oh-story.workbench", label: "展开或收起创作工作台", aliases: ["创作", "工作台"] },
   { command: "toggleDirectory", id: "oh-story.directory", label: "显示或隐藏目录", aliases: ["创作", "文件"] },
-  { command: "toggleReading", id: "oh-story.reading", label: "切换阅读与编辑", aliases: ["创作", "预览", "源码"] },
+  { command: "toggleReading", id: "oh-story.reading", label: "切换阅读与编辑", aliases: ["创作", "预览", "编辑", "源码"] },
   { command: "previousChapter", id: "oh-story.previousChapter", label: "上一章", aliases: ["创作", "章节"] },
   { command: "nextChapter", id: "oh-story.nextChapter", label: "下一章", aliases: ["创作", "章节"] }
 ];

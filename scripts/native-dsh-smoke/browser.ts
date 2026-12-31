@@ -109,6 +109,7 @@ export async function prepareDemoSurface(page: Page): Promise<void> {
  * The narrow-layout 制作/对话 switch is a group of two pressed-state toggles. The studio toggle
  * controls a plugin element; the conversation toggle controls nothing by id, because DSH's Chat
  * is not the plugin's to relabel — and the plugin leaves DSH's Chat root without tab semantics.
+ * Beside Chat only the way back is left (`compactWayBack`).
  */
 export async function compactSwitchContract(page: Page, studio: Locator, chat: Locator): Promise<Record<string, unknown>> {
   const controlled = await studio.getAttribute("aria-controls");
@@ -125,6 +126,11 @@ export async function compactSwitchContract(page: Page, studio: Locator, chat: L
     looks: [await look(studio), await look(chat)],
     chatRootUntouched: await page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)[role="tabpanel"]`).count() === 0
   };
+}
+
+/** The one button of the narrow switch while Chat fills the surface: 回到文稿 or 回到制作. */
+export function compactWayBack(group: Locator): Locator {
+  return group.getByRole("button", { name: /^回到(?:文稿|制作)$/u });
 }
 
 export function compactSwitchHolds(contract: Record<string, unknown>): boolean {
@@ -346,12 +352,12 @@ export async function assertTabFocused(
  * Poll `probe` until `accept` holds and return the accepted value; on timeout fail with the last
  * value read, so a layout or projection that never converged says where it stopped.
  */
-/** Once an Agent's write ends, the document is back in its reading mode, as rendered text; then open 源码 for the caller. */
+/** Once an Agent's write ends, the document is back in its reading mode, as rendered text; then open 编辑 for the caller. */
 export async function openSourceAfterWrite(page: Page, path: string): Promise<void> {
   await page.locator('.oh-story-editor-tabs button[aria-selected="true"]').filter({ hasText: "预览" }).waitFor({ state: "visible", timeout: 20_000 });
   const rendered = await page.locator(".oh-story-editor .oh-story-markdown").innerText();
   if (/^\s*#/mu.test(rendered)) throw new Error(`The finished chapter ${path} shows its Markdown source: ${JSON.stringify(rendered.slice(0, 200))}`);
-  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page.getByRole("tab", { name: "编辑", exact: true }).click();
 }
 
 export async function waitForValue<T>(probe: () => Promise<T>, accept: (value: T) => boolean, describe: string, timeout = 10_000): Promise<T> {

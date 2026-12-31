@@ -110,7 +110,7 @@ describe("the save key with unsaved text", () => {
     await open();
     await page.openFile(chapter);
     expect(await save()).toBe(false);
-    await page.click(".oh-story-editor-tabs button", "源码");
+    await page.click(".oh-story-editor-tabs button", "编辑");
     await page.write("# 第一章\n\n改过了\n");
     await page.click(".oh-workbench-switcher-trigger");
     await page.click('[role^="menuitem"]', "短剧");

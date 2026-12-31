@@ -208,13 +208,14 @@ export function VideoDocuments({
   const narration = path?.endsWith("/narration.json") === true;
   const rows = buffer === undefined || !narration ? [] : narrationRows(buffer.content);
   const rowList = useRef<HTMLDivElement>(null);
-  const lastRow = useRef("0");
+  /** The segment edited last. Its text box alone stands for the document, for 保存 and 讨论. */
+  const [lastRow, setLastRow] = useState(0);
   const { textareaRef } = editor;
-  /** Where 保存 hands its focus: the text box, or the narration segment last edited, else the first. */
+  /** Where 保存 hands its focus: the text box, or the narration segment edited last, else the first. */
   const editorRef = useMemo<RefObject<HTMLTextAreaElement | null>>(() => ({
     get current() {
       const boxes = [...rowList.current?.querySelectorAll<HTMLTextAreaElement>("[data-row]") ?? []];
-      return boxes.find((box) => box.dataset.row === lastRow.current) ?? boxes[0] ?? textareaRef.current;
+      return boxes.find((box) => box.dataset.document !== undefined) ?? boxes[0] ?? textareaRef.current;
     }
   }), [textareaRef]);
   const [unmatchedPath, setUnmatchedPath] = useState<string>();
@@ -305,8 +306,8 @@ export function VideoDocuments({
             {unmatchedPath === path && <div className="oh-video-notice" role="status">文稿版本或段落已变化，请核对原文后再改稿。</div>}
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
             <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
-            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${title} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
-              : narration && rows.length > 0 ? <div ref={rowList} className="oh-video-script-document" onFocus={(event) => { lastRow.current = event.target.dataset.row ?? lastRow.current; }}>{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{videoRange(row)}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value, buffer.saved); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
+            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。「重新创建」会按原来的位置写回去。</p><textarea aria-label={`${title} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions">{editor.onRecreate !== undefined && <button type="button" disabled={buffer.saving === true} onClick={() => { editor.onRecreate?.(path); }}>重新创建</button>}<button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
+              : narration && rows.length > 0 ? <div ref={rowList} className="oh-video-script-document" onFocus={(event) => { if (event.target.dataset.row !== undefined) setLastRow(Number(event.target.dataset.row)); }}>{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{videoRange(row)}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} data-document={row.index === lastRow ? path : undefined} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value, buffer.saved); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
                 : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={path} value={editorText(buffer.content)} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
                   : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} />
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>

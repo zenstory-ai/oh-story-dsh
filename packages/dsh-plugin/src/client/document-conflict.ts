@@ -1,5 +1,12 @@
 import { keptDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 
+/** A draft beside the text now on disk. It is only a question when that is not the text the draft started from: a file can come back, or be written again, unchanged. */
+export function draftOverDisk(draft: GameDocumentBuffer, disk: { readonly content: string; readonly version: string }): GameDocumentBuffer {
+  const kept = { ...draft, missing: false, error: undefined, conflict: undefined };
+  if (draft.version === disk.version) return kept;
+  return draft.saved === disk.content ? { ...kept, version: disk.version } : { ...kept, conflict: { theirs: disk.content, theirsVersion: disk.version } };
+}
+
 /** Answer a conflict. The buffer keeps the creator's draft as it was, so 撤销 can ask the question again. */
 export function settleConflict(buffer: GameDocumentBuffer, keepLocal: boolean): GameDocumentBuffer {
   const { theirs, theirsVersion } = buffer.conflict ?? {};

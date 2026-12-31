@@ -171,6 +171,20 @@ describe("document header", () => {
     expect(document.activeElement).toBe(button(host, "讨论"));
   });
 
+  it("calls the text box 编辑 for prose and 源码 for data", () => {
+    const labels = (name: string): string[] => {
+      const format = documentFormat(name);
+      const host = render(<DocumentHeader
+        hidden={false} workbench="story" selected={name} buffer={human} format={format} justSaved={false} modes={["preview", "source"]}
+        editorMode="preview" panelId="panel" editorRef={editorRef} onMode={vi.fn()} onSave={onSave} onDiscuss={onDiscuss}
+      />);
+      return [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+    };
+    expect(labels("正文/第1章.md")).toEqual(["预览", "编辑"]);
+    expect(labels("正文/第2章.txt")).toEqual(["预览", "编辑"]);
+    expect(labels("素材/记录.jsonl")).toEqual(["预览", "源码"]);
+  });
+
   it("offers 讨论 beside the reading modes, and points them at their panel", () => {
     const host = render(<Header initial={human} mode="preview" />);
     act(() => { button(host, "讨论").click(); });

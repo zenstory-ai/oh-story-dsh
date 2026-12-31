@@ -7,6 +7,7 @@ import {
   WORKBENCH_SESSION_SLOT,
   assertChatAnchorContract,
   assertTabFocused,
+  compactWayBack,
   openFolder,
   openGroup,
   resizeTo,
@@ -154,7 +155,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`500px Chat mode did not give the native conversation the compact surface: ${JSON.stringify({ compactScroller, compactChatBoxes, compactEditorWhileChatOpen, compactTreeWhileChatOpen, pageOverflow })}`);
   }
   await assertChatAnchorContract(page, chatLocator, scrollerLocator, composerLocator, "compact");
-  await dramaCompactSwitch.getByRole("button", { name: "制作", exact: true }).click();
+  await compactWayBack(dramaCompactSwitch).click();
   await page.locator(".oh-story-editor").waitFor({ state: "visible", timeout: 10_000 });
   await panelToggle(page, "目录", false).click();
   const compactFileTextWidth = await page.locator(`button[data-file-path=${JSON.stringify(compactPath)}]`).evaluate((element) => {
@@ -185,7 +186,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await dramaProductionTab.press("ArrowRight");
   await assertTabFocused(dramaDocumentsTab, "ArrowRight did not return the drama workspace tabs to 文稿.", true);
   await panelToggle(page, "目录", false).waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("tab", { name: "源码" }).click();
+  await page.getByRole("tab", { name: "编辑" }).click();
   const compactSource = documentEditor(page, compactPath);
   await compactSource.press("End");
   await compactSource.type(" ");
@@ -193,12 +194,14 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     const editor = element.closest(".oh-story-editor")?.getBoundingClientRect();
     const tabs = element.querySelector(".oh-story-editor-tabs")?.getBoundingClientRect();
     const save = element.querySelector(".oh-story-save")?.getBoundingClientRect();
-    return { editor, tabs, save };
+    const discuss = element.querySelector(".oh-document-discuss")?.getBoundingClientRect();
+    return { editor, tabs, save, discuss };
   });
-  if (compactHeaderControls.editor === undefined || compactHeaderControls.tabs === undefined || compactHeaderControls.save === undefined
+  if (compactHeaderControls.editor === undefined || compactHeaderControls.tabs === undefined || compactHeaderControls.save === undefined || compactHeaderControls.discuss === undefined
     || compactHeaderControls.save.right > compactHeaderControls.tabs.left + 1
     || compactHeaderControls.save.left < compactHeaderControls.editor.left - 1
-    || compactHeaderControls.tabs.right > compactHeaderControls.editor.right + 1) {
+    || compactHeaderControls.tabs.right > compactHeaderControls.discuss.left + 1
+    || compactHeaderControls.discuss.right > compactHeaderControls.editor.right + 1) {
     throw new Error(`500px dirty editor controls overlapped or escaped the editor: ${JSON.stringify(compactHeaderControls)}`);
   }
 });

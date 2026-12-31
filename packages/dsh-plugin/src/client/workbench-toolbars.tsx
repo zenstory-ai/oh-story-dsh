@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { countWords, WORD_COUNT_RULE } from "../manuscript.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { BookWords } from "./use-book-words.js";
-import { CloseIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
+import { ArrowLeftIcon, CloseIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
 import type { WorkbenchMemory } from "./workbench-memory.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import type { WorkbenchPanes } from "./workbench-panes.js";
@@ -36,7 +36,9 @@ export interface WorkbenchToolbarActions {
 
 /**
  * A pair of pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the
- * plugin neither owns nor relabels, so it cannot be a tabpanel of a plugin tablist.
+ * plugin neither owns nor relabels, so it cannot be a tabpanel of a plugin tablist. Beside Chat
+ * only the way back is offered, because DSH's own tab above already says 对话; it is the element
+ * that was pressed to get there, so the keyboard stays on it.
  */
 export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane }: {
   readonly workbench: WorkbenchMode;
@@ -44,14 +46,12 @@ export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane }: 
   readonly studioId: string;
   readonly onPane: (pane: "studio" | "chat") => void;
 }) {
+  const studio = workbench === "story" ? "文稿" : "制作";
   return <div className="oh-game-mobile-switcher" role="group" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : workbench === "drama" ? "窄屏短剧工作台" : "窄屏小说工作台"}>
-    {(["studio", "chat"] as const).map((pane) => <button
-      type="button"
-      key={pane}
-      aria-controls={pane === "chat" ? undefined : studioId}
-      aria-pressed={compactPane === pane}
-      onClick={() => { onPane(pane); }}
-    >{pane === "studio" ? (workbench === "story" ? "文稿" : "制作") : "对话"}</button>)}
+    {compactPane === "studio" && <button type="button" key="studio" aria-controls={studioId} aria-pressed onClick={() => { onPane("studio"); }}>{studio}</button>}
+    {compactPane === "studio"
+      ? <button type="button" key="chat" aria-pressed={false} onClick={() => { onPane("chat"); }}>对话</button>
+      : <button type="button" key="chat" aria-controls={studioId} onClick={() => { onPane("studio"); }}><ArrowLeftIcon size={14} />回到{studio}</button>}
   </div>;
 }
 

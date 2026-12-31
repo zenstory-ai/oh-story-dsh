@@ -30,7 +30,7 @@ import {
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
-import { replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
+import { createIfAbsent, replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
 import { countLooseChapters, countWords, createPathOrder, isChapterPath, storyTitle } from "./manuscript.js";
 import { isChildSessionHeader } from "./session-origin.js";
 import { DRAMA_PYTHON, hostCommandLookup, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandLookup, type CommandProbe, type PythonProbe } from "./host-python.js";
@@ -1442,8 +1442,8 @@ function mapFsError(error: unknown): WorkspaceHttpError | undefined {
     case "FS_TOO_LARGE": return new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
     case "FS_NOT_TEXT":
     case "FS_NOT_REGULAR_FILE": return new WorkspaceHttpError(415, "unsupported-file", "目标不是可编辑的文本文件。");
-    case "FS_PERMISSION_DENIED":
-    case "FS_SANDBOX_DENIED": return new WorkspaceHttpError(403, "permission-denied", "当前 DSH 权限不允许修改该文件。");
+    case "FS_PERMISSION_DENIED": return new WorkspaceHttpError(403, "permission-denied", "系统没有允许读写这个文件，请检查文件和所在文件夹的访问权限。");
+    case "FS_SANDBOX_DENIED": return new WorkspaceHttpError(403, "sandbox-denied", "这个会话的权限模式不允许写入这个文件，切换权限模式后可以再试。");
     case "FS_STALE_VERSION":
     case "FS_NOT_OBSERVED": return new WorkspaceHttpError(412, "stale-version", "文件已在磁盘上更新。请处理冲突后再保存。");
     case "FS_ABORTED": return new WorkspaceHttpError(409, "aborted", "文件操作已取消。");
@@ -1554,17 +1554,19 @@ async function handleApiFetch(
       if (path === null) throw new WorkspaceHttpError(400, "bad-request", "缺少文件路径。");
       const input = await fetchJsonBody(request, maxBytes * 6 + 1_024);
       if (typeof input.content !== "string") throw new WorkspaceHttpError(400, "bad-request", "content 必须是字符串。");
-      if (typeof input.baseVersion !== "string" || input.baseVersion === "") throw new WorkspaceHttpError(400, "bad-request", "baseVersion 必须是有效版本。");
+      // `create` writes back a file that is gone; one that came back meanwhile answers as a changed file does.
+      const create = input.create === true;
+      if (!create && (typeof input.baseVersion !== "string" || input.baseVersion === "")) throw new WorkspaceHttpError(400, "bad-request", "baseVersion 必须是有效版本。");
       const target = await creativeTarget(realm, path, "text", signal);
       const content = input.content.startsWith(BYTE_ORDER_MARK) ? input.content.slice(1) : input.content;
-      const text = await byteOrderMark(realm.fs, target, maxBytes, signal) + content;
+      const text = (create ? "" : await byteOrderMark(realm.fs, target, maxBytes, signal)) + content;
       const bytes = Buffer.byteLength(text);
       if (bytes > maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
       const writer: VersionedTextWriter = realm.fs;
       const outcome = await writer.writeText(
         target,
         text,
-        replaceIfVersion(input.baseVersion as FsVersion),
+        create ? createIfAbsent() : replaceIfVersion(input.baseVersion as FsVersion),
         signal,
         realm.sandboxPolicy.resolve({ session: realm.agent.session })
       );

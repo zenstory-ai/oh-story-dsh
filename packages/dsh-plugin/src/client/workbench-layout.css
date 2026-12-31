@@ -17,8 +17,13 @@
 [data-oh-story-tree="closed"] .oh-story-tree { display: none; }
 [data-oh-story-tree="drawer"] .oh-story-tree { z-index: 11; grid-column: 1 / 3; justify-self: start; width: min(240px, 78%); box-shadow: var(--dsw-elevation-prominent); }
 
-/* The sticky 文稿/对话 (制作/对话) pill sits over the top of the transcript; start the first line below it. */
-[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] [data-oh-story-chat-flow] { padding-top: 52px; }
+/* Where Chat fills the surface the switch is a row above DSH's scrollport, which gives up that height. Inside it the
+   row would lie over messages, since DSH scrolls the one it goes to right to the top. The scrollport must not be
+   positioned: then it neither clips nor scrolls the row, which DSH's Conversation body places instead. */
+[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] { position: static; margin-top: 44px; }
+[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] .oh-game-mobile-switcher { position: absolute; top: 0; right: 0; left: 0; height: 44px; justify-self: stretch; margin: 0; padding: 0 12px; border-bottom: 1px solid var(--os-border); border-radius: 0; background: var(--os-bg); box-shadow: none; }
+[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] .oh-game-mobile-switcher button:not([aria-pressed]) { display: inline-flex; height: 28px; align-items: center; gap: 4px; padding: 0 10px 0 6px; color: var(--os-fg); }
+[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] .oh-game-mobile-switcher button:not([aria-pressed]):hover { background: var(--os-surface-hover); }
 
 .oh-workbench-resize { position: sticky; z-index: 13; top: 0; grid-column: 3; grid-row: 1 / -1; align-self: start; justify-self: start; width: 8px; height: var(--oh-story-scroll-height, 100%); margin-left: -4px; cursor: col-resize; touch-action: none; }
 .oh-workbench-resize[data-column="tree"] { top: var(--oh-workbench-toolbar-height, 46px); grid-column: 2; grid-row: 2; height: calc(var(--oh-story-scroll-height, 100%) - var(--oh-workbench-toolbar-height, 46px)); }

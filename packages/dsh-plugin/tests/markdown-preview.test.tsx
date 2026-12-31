@@ -3,11 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import { isSafeImageSrc, MarkdownPreview, parseMarkdownBlocks } from "../src/client/markdown-preview.js";
 
 describe("MarkdownPreview", () => {
+  it("shows a heading written without the space, and leaves tags and rows of marks alone", () => {
+    const kinds = (text: string) => parseMarkdownBlocks(text).map((block) => block.kind === "heading" ? `${String(block.level)}:${block.text}` : block.kind);
+    expect(kinds("###1.\n正文\n##第三章 归途\n#第十二章 雪\n# 尾声\n#　番外")).toEqual(["3:1.", "paragraph", "2:第三章 归途", "1:第十二章 雪", "1:尾声", "1:番外"]);
+    expect(kinds("#悬疑 #短篇\n\n####\n\n#######七")).toEqual(["paragraph", "paragraph", "paragraph"]);
+  });
   it("hides YAML front matter, and only front matter", () => {
     const frontMatter = "---\nname: 江晨\n别名:\n  - 小江\n\n# 备注\ntags: [主角]\n---\n\n# 江晨\n";
     expect(parseMarkdownBlocks(frontMatter)).toEqual([{ kind: "heading", level: 1, text: "江晨" }]);
     expect(parseMarkdownBlocks(frontMatter.replaceAll("\n", "\r\n"))).toHaveLength(1);
-    expect(renderToStaticMarkup(<MarkdownPreview content={"---\nname: 江晨\n---\n"} label="人物" />)).toContain("内容可在源码里查看");
+    expect(renderToStaticMarkup(<MarkdownPreview content={"---\nname: 江晨\n---\n"} label="人物" />)).toContain("切到编辑就能看到内容");
     expect(renderToStaticMarkup(<MarkdownPreview content="" label="人物" />)).toContain("还是空的");
     // Still streaming, or never closed: nothing may disappear.
     expect(parseMarkdownBlocks("---\nname: 江晨\n\n正文").map(({ kind }) => kind)).toEqual(["rule", "paragraph", "paragraph"]);

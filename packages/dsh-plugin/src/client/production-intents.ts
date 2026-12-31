@@ -1,20 +1,26 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import { endPreparation, trackJob } from "./production-runtime.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
 
-/** Applies what the Agent asked of the drama workbench through the production tool, each intent once. */
-export function useProductionIntents({ productionIntents, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions }: {
+/**
+ * Applies what the Agent asked of the drama workbench through the production tool, each intent once.
+ * A loaded page replays them all; those up to `followedSeq` had moved the workbench before, and the
+ * creator has gone on from there. The ref tells the effects after this one that an intent did move it.
+ */
+export function useProductionIntents({ productionIntents, followedSeq, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions }: {
   readonly productionIntents: readonly ProductionIntentEntry[];
+  readonly followedSeq: number;
   readonly workspace: WorkspacePayload | undefined;
   readonly workbenchModes: readonly WorkbenchMode[];
   readonly initialWorkbenchFor: RefObject<string | undefined>;
   readonly expandPath: (path: string) => void;
   readonly useStore: WorkbenchStore;
   readonly actions: WorkbenchActions;
-}): void {
+}): RefObject<boolean> {
+  const moved = useRef(false);
   const { setWorkbench, setSelected, setEditorMode, setProductionSection } = actions;
   const productionIntentSeq = useStore((memory) => memory.productionIntentSeq);
   useEffect(() => {
@@ -22,12 +28,13 @@ export function useProductionIntents({ productionIntents, workspace, workbenchMo
     const pending = productionIntents.filter(({ seq }) => seq > productionIntentSeq);
     const latest = pending.at(-1);
     if (latest === undefined) return;
-    for (const { intent, inherited } of pending) {
+    for (const { seq, intent, inherited } of pending) {
       if (intent.action === "open_section" || intent.action === "focus_target") {
         const documentPath = ["分镜.md", "图片提示词.md", "视觉设定.md", "剧本.md", "视频提示词.md"]
           .map((name) => `${intent.episode}/${name}`)
           .find((path) => workspace.files.some((file) => file.path === path));
-        if (documentPath !== undefined && workbenchModes.includes("drama")) {
+        if (documentPath !== undefined && seq > followedSeq && workbenchModes.includes("drama")) {
+          moved.current = true;
           initialWorkbenchFor.current = workspace.cwd;
           setWorkbench("drama");
           actions.setDramaEpisode(intent.episode);
@@ -55,5 +62,6 @@ export function useProductionIntents({ productionIntents, workspace, workbenchMo
       }
     }
     actions.setProductionIntentSeq(latest.seq);
-  }, [actions, expandPath, productionIntentSeq, productionIntents, setEditorMode, setProductionSection, setSelected, setWorkbench, workbenchModes, workspace]);
+  }, [actions, expandPath, followedSeq, productionIntentSeq, productionIntents, setEditorMode, setProductionSection, setSelected, setWorkbench, workbenchModes, workspace]);
+  return moved;
 }

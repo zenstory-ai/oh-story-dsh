@@ -161,7 +161,7 @@ function parseBracketTarget(source: string, openBracket: number): {
 
 export type ImageSrcResolver = (src: string, basePath?: string) => string | undefined;
 
-function inline(
+export function inline(
   source: string,
   key: string,
   depth = 0,
@@ -427,10 +427,21 @@ function parseListBlock(lines: readonly string[], startIndex: number): { readonl
 
 const FENCE = /^(`{3,}|~{3,})\s*([^\s`~]*)(?:\s+[^\n]*)?$/u;
 
+/**
+ * A heading as authors write them, also without the space Markdown asks for (`###1.`, `##第三章`).
+ * One `#` without it is a tag unless a chapter number follows.
+ */
+const HEADING = /^(?:(#{1,6})\s+|(#{2,6})(?![#\s])|(#)(?=第[\d零〇一二两三四五六七八九十百千]+[章节回卷部幕集场篇]))(.+)$/u;
+
+export function markdownHeading(line: string): { readonly level: number; readonly text: string } | undefined {
+  const match = HEADING.exec(line);
+  return match === null ? undefined : { level: (match[1] ?? match[2] ?? match[3] ?? "#").length, text: match[4] ?? "" };
+}
+
 function beginsBlock(lines: readonly string[], index: number): boolean {
   const line = lines[index] ?? "";
   return FENCE.test(line)
-    || /^#{1,6}\s+/u.test(line)
+    || markdownHeading(line) !== undefined
     || /^(?:-{3,}|\*{3,}|_{3,})\s*$/u.test(line)
     || /^>\s?/u.test(line)
     || matchListLine(line) !== undefined
@@ -527,9 +538,9 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    const heading = /^(#{1,6})\s+(.+)$/u.exec(line);
-    if (heading !== null) {
-      result.push({ kind: "heading", text: heading[2] ?? "", level: heading[1]?.length ?? 1 });
+    const heading = markdownHeading(line);
+    if (heading !== undefined) {
+      result.push({ kind: "heading", ...heading });
       index += 1;
       continue;
     }
@@ -617,7 +628,7 @@ export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, on
   readonly onScroll?: UIEventHandler<HTMLElement> | undefined;
 }) {
   const parsed = parseMarkdownBlocks(content);
-  if (parsed.length === 0) return <div className="oh-story-markdown-empty">{content.trim() === "" ? "这个 Markdown 文件还是空的。" : "这个文件没有可预览的正文，内容可在源码里查看。"}</div>;
+  if (parsed.length === 0) return <div className="oh-story-markdown-empty">{content.trim() === "" ? "这份文稿还是空的。" : "这份文稿没有可预览的正文，切到编辑就能看到内容。"}</div>;
   return <article ref={scrollRef} onScroll={onScroll} className="oh-story-markdown" aria-label={`${label} 渲染预览`}>
     {parsed.map((block, index) => {
       const key = `block-${String(index)}`;

@@ -43,7 +43,7 @@ const press = async (label: string): Promise<void> => {
 const editPrompt = async (prompt: string): Promise<void> => {
   await tab("文稿");
   await page.openFile(storyboard);
-  await tab("源码");
+  await tab("编辑");
   const editor = page.surface()!.querySelector("textarea")!;
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor, written(prompt));
@@ -106,7 +106,7 @@ describe("generating with a prompt that was changed but not saved", () => {
     await page.settle(5000);
     await tab("文稿");
     await page.openFile(storyboard);
-    await tab("源码");
+    await tab("编辑");
     await page.write(both("晴天正午"));
     await toShots();
     const shot = async (index: number): Promise<void> => {

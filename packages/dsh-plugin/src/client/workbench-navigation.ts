@@ -116,6 +116,8 @@ export function useWorkbenchNavigation({ workspace, workbench, workbenchModes, s
   return { expandPath, revealPath, selectWorkbench, modeSelection, initialWorkbenchFor };
 }
 
+export type WorkbenchNavigation = ReturnType<typeof useWorkbenchNavigation>;
+
 /** Selects a document of the current workbench whenever the selection does not belong to it. */
 export function useFallbackSelection({ workspace, workspaceLoading, workbench, selected, buffers, activityPath, activeProjectRoot, useStore, actions }: {
   readonly workspace: WorkspacePayload | undefined;
