@@ -104,7 +104,7 @@ describe("oh_story_media_run", () => {
     const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => process.env, [probeScript(DRAMA_ADAPTER_CREDENTIALS)]);
     const run = () => tool.execute({ script: "probe.py", args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
     const result = await run() as MediaRunResult;
-    expect(spawned.at(-1)?.env).toEqual({ OPENAI_API_KEY: "stored-key", SEEDANCE_MODEL: "stored-model" });
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1", OPENAI_API_KEY: "stored-key", SEEDANCE_MODEL: "stored-model" });
     expect(result.stdout).toContain("stored-model");
     expect(JSON.stringify(result)).not.toContain("stored-key");
     stored.set("OPENAI_API_KEY", "xyz");
@@ -167,10 +167,10 @@ describe("oh_story_media_run", () => {
     const run = (script: string) => tool.execute({ script, args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
     await run("video-recap/tts.py");
     expect(spawned.at(-1)?.env).toEqual({
-      TTS_API_URL: "https://speech.example", TTS_MODEL: "tts-model", FISH_MODEL: "fish-model", INDEX_TTS_ENDPOINT: "https://index.example", INDEX_TTS_VOICE: "demo-voice"
+      PYTHONUTF8: "1", TTS_API_URL: "https://speech.example", TTS_MODEL: "tts-model", FISH_MODEL: "fish-model", INDEX_TTS_ENDPOINT: "https://index.example", INDEX_TTS_VOICE: "demo-voice"
     });
     expect(JSON.stringify(await run("video-recap/transcribe.py"))).not.toContain("asr-secret");
-    expect(spawned.at(-1)?.env).toEqual({ ASR_API_URL: "https://asr.example", ASR_API_KEY: "asr-secret", ASR_MODEL: "asr-model" });
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1", ASR_API_URL: "https://asr.example", ASR_API_KEY: "asr-secret", ASR_MODEL: "asr-model" });
   });
 
   it("isolates unrelated invalid endpoints without switching the automatic TTS provider", async () => {
@@ -183,9 +183,9 @@ describe("oh_story_media_run", () => {
     const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => ({}), scripts);
     const run = (script: string, args: string[]) => tool.execute({ script, args }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
     await run("video-recap/tts.py", ["--engine", "local"]);
-    expect(spawned.at(-1)?.env).toEqual({});
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1" });
     await run("video-recap/tts.py", ["--engine=fish"]);
-    expect(spawned.at(-1)?.env).toEqual({ FISH_API_KEY: "fish-key" });
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1", FISH_API_KEY: "fish-key" });
     await run("video-recap/tts.py", []);
     expect(spawned.at(-1)?.env?.FISH_API_KEY).toBe("fish-key");
     stored.set("INDEX_TTS_ENDPOINT", "https://localhost/\0");
@@ -195,7 +195,7 @@ describe("oh_story_media_run", () => {
     await expect(run("video-recap/tts.py", [])).rejects.toThrow(/INDEX_TTS_ENDPOINT/u);
     stored.set("OPENAI_BASE_URL", "https://example.org/" + "x".repeat(4096));
     await run("short-drama-produce/production_tool.py", ["collect"]);
-    expect(spawned.at(-1)?.env).toEqual({ ARK_API_KEY: "seedance-key", OPENAI_BASE_URL: "" });
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1", ARK_API_KEY: "seedance-key", OPENAI_BASE_URL: "" });
   });
 
   it("clears project-level interpreter overrides while retaining approved media settings", async () => {
@@ -205,7 +205,7 @@ describe("oh_story_media_run", () => {
     const spawned: SubprocessSpawnSpec[] = [];
     const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => project, [probeScript(["FISH_API_KEY", "FISH_MODEL"])]);
     const result = await tool.execute({ script: "probe.py", args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } })) as MediaRunResult;
-    expect(spawned.at(-1)?.env).toStrictEqual({ PYTHONUSERBASE: undefined, TMPDIR: undefined, FISH_MODEL: "selected", FISH_API_KEY: "stored-key" });
+    expect(spawned.at(-1)?.env).toStrictEqual({ PYTHONUTF8: "1", PYTHONUSERBASE: undefined, TMPDIR: undefined, FISH_MODEL: "selected", FISH_API_KEY: "stored-key" });
     expect(result.forwarded.sort()).toEqual(["FISH_API_KEY", "FISH_MODEL"]);
   });
 

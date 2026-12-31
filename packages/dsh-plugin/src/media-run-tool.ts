@@ -315,12 +315,13 @@ export function createOhStoryMediaRunTool(
       script: script.id,
       credentials,
       spawn: (signal) => runtime.spawn({
-        argv: [command, ...(video ? ["-I", "-B", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
+        argv: [command, ...(video ? ["-I", "-B", "-X", "utf8", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
         cwd: windowsVideo ? script.root() : cwd,
         stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
         graceMs: GRACE_MS,
         signal,
-        env: childEnv
+        // A report in Chinese must not end a paid run: Windows writes to a pipe in its own code page. Isolated Python reads -X instead.
+        env: { ...childEnv, PYTHONUTF8: "1" }
       })
     };
   };

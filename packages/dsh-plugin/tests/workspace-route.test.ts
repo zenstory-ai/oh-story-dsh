@@ -708,7 +708,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const readBytes = vi.mocked(fs.readBytes);
     readBytes.mockClear();
     expect(await count("")).toEqual({ chapters: 3, words: 9, unread: 1 });
-    expect(readBytes.mock.calls.map(([target]) => target.displayPath.split("/").at(-1)).sort()).toEqual(["第三章.txt", "第二章.md"].sort());
+    expect(readBytes.mock.calls.map(([target]) => target.displayPath.split(/[/\\]/u).at(-1)).sort()).toEqual(["第三章.txt", "第二章.md"].sort());
   });
 
   it("lists short-drama projects in folders of the workspace beside one at its root, and guards their paths", async () => {
