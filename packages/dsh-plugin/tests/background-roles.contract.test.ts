@@ -30,6 +30,9 @@ async function start(parent: (text: string) => ModelTurn = () => "ok") {
       const all = JSON.stringify(request.messages);
       const task = /task-\w+/u.exec(all)?.[0] ?? "";
       requests.push({ task, tools: (request.tools ?? []).map((tool) => tool.name), system: all });
+      if (last.includes("write-now")) {
+        return ["正文/第001章.md", "拆文库/某书/_analysis_cache/输入-RAW-1-3.md"].map((file_path) => ({ tool: "write", args: { file_path, content: "x" } }));
+      }
       if (all.includes("fails")) throw new Error("model is down");
       await new Promise<void>((accept) => {
         gates.set(task, accept);
@@ -148,6 +151,20 @@ describe("oh_story_role in the background", () => {
     await release("task-long");
     await vi.waitFor(() => { expect(requests).toHaveLength(3); });
     expect([...requests[2]!.tools].sort()).toEqual(["glob", "grep", OH_STORY_REFERENCE_TOOL_NAME, "read"].sort());
+  }, 20_000);
+
+  it("keeps a background chapter-extractor to its batch input file, also while the plugin is unloaded", async () => {
+    const { host, agent, requests, release, unload } = await start();
+    const { runId } = await call(host, agent, "chapter-extractor", "task-extract");
+    await vi.waitFor(() => { expect(requests).toHaveLength(1); });
+    const child = host.context.agents.get(runId)!;
+    await unload();
+    child.steer(createUserMessage({ content: [{ type: "text", text: "write-now" }], source: { kind: "user" } }));
+    await release("task-extract");
+    await vi.waitFor(async () => { expect(await toolResults(child)).toHaveLength(2); });
+    const [outside, own] = await toolResults(child);
+    expect(outside).toContain("Oh Story 阻止 chapter-extractor 写入");
+    expect(own).not.toContain("阻止");
   }, 20_000);
 
   it("never lets a Role make a request when its tools cannot be restricted", async () => {
