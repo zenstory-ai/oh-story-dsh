@@ -12,7 +12,7 @@ Status: implemented
 
 ## Decision
 
-- 采用持久生效的欢迎屏配置开关方案，修改旧笔记中「新的空白会话照常显示欢迎卡」的无条件行为：在宿主 `Config` 上声明 `welcomeGuide: z.boolean().default(true).volatile()`，通过 `settings.configure({ auto: false })` 关闭通用自动表单，并在 `/oh-story/workspace` 与新增无会话轻接口 `/oh-story/config` 中同步返回实时 `welcomeGuide` 值。
+- 采用持久生效的欢迎屏配置开关方案，修改旧笔记中「新的空白会话照常显示欢迎卡」的无条件行为：在宿主 `Config` 上声明 `welcomeGuide: z.boolean().default(true).volatile()`，通过 `settings.configure({ auto: false })` 关闭通用自动表单，并在 `/oh-story/workspace` 与新增无会话轻接口 `/oh-story/config` 中同步返回实时 `welcomeGuide` 值。浏览器后来改读 DSH 送达的配置，不再请求它们，见 [浏览器端改用 DSH 送达的状态](../architecture/2026-12-31-client-reads-dsh-delivered-state.md)。
 - 浏览器端通过可选注入 `configForms.get("oh-story")` 读写当前 profile 的 `cordis.patch.yml`，同时在 `plugins.bundle.config`（key `@oh-story/dsh`）注册「空白会话欢迎引导」开关，并在 `WelcomeGuide` 标题栏提供一键「关闭欢迎引导」按钮。
 - 加载阶段（`formStatus === "loading"` 或尚未拿到宿主初始配置）先不渲染欢迎卡，避免已关闭欢迎屏的用户在刷新页面时闪出卡片；当宿主设置不可写或未启用 `ui-settings`（无 profile 的 `--config` 启动等）时，若宿主静态配置未强制设为 `false`，回退到浏览器 `localStorage`（`oh-story.welcome-guide`）保存开关选择。
 - 欢迎卡标题改为「Oh Story 创作工作台」，正文与 README、英文 README、插件包 README 明确区分两件事：打开已有作品工作区会自动展开工作台（不依赖会话模式）；从空白会话调用创作技能新建作品则需要所选会话模式启用技能加载（如 `Standard`、`PTC`，`Minimal` 模式不加载插件技能）。关闭欢迎引导不影响任何已有会话或含创作文件工作区的工作台自动展开。

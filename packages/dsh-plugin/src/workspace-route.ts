@@ -69,7 +69,6 @@ export interface WorkspaceRouteOptions {
   readonly fileLimit: () => number;
   /** The `dramaAdapterConfig` setting. */
   readonly dramaAdapterConfig?: () => string | undefined;
-  readonly welcomeGuide?: () => boolean;
   /** Optional override for signed game-preview tokens (defaults to a per-mount random 32-byte key). */
   readonly previewTokenSecret?: Uint8Array;
   /** Plugin-published Skills a nearer DSH skill layer shadows for the Session's Agent (`skill-shadowing.ts`). */
@@ -137,7 +136,6 @@ export interface WorkspacePayload {
   readonly games: readonly GameProjectSummary[];
   readonly videos: readonly VideoProjectSummary[];
   readonly metadataErrors: readonly string[];
-  readonly welcomeGuide: boolean;
 }
 
 export interface PreviewTokenPayload {
@@ -1421,9 +1419,6 @@ async function handleApiFetch(
   const url = new URL(request.url);
   const maxBytes = options.maxBytes();
   try {
-    if (routeName === "config" && request.method === "GET") {
-      return jsonResponse(200, { welcomeGuide: options.welcomeGuide?.() ?? true });
-    }
     if (routeName === "workspace" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
       const fileLimit = options.fileLimit();
@@ -1446,8 +1441,7 @@ async function handleApiFetch(
         fileLimit,
         games,
         videos,
-        metadataErrors,
-        welcomeGuide: options.welcomeGuide?.() ?? true
+        metadataErrors
       };
       return jsonResponse(200, payload);
     }
@@ -1560,12 +1554,6 @@ function buildConnectionFetchRoutes(
 ): readonly ConnectionFetchRoute[] {
   const preflights = createMediaPreflights(context, options.dramaAdapterConfig);
   return [
-    {
-      path: "/api/oh-story/config",
-      methods: ["GET"],
-      requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "config", request, options, previewSecret)
-    },
     {
       path: "/api/oh-story/workspace",
       methods: ["GET"],

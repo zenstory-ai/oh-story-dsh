@@ -20,7 +20,7 @@ import {
 import type { MediaSettingState } from "../media-credentials.js";
 import { MediaSettingEditor, MediaSettingsHelp, useMediaSettingsRefresh } from "./media-setting-editor.js";
 import { CheckIcon, ChevronRightIcon, ClapperIcon } from "./workbench-icons.js";
-import { endpoint, handleTabKey } from "./workbench-ui.js";
+import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 
 export { targetDisplayName };
 import type { CanvasViewport } from "./canvas-viewport.js";
@@ -628,17 +628,14 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
         setOpen(false);
       }
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
+    const stopEscape = onEscape(() => {
+      setOpen(false);
+      triggerRef.current?.focus();
+    });
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      stopEscape();
     };
   }, [open]);
 

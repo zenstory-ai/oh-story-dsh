@@ -60,19 +60,19 @@ function conversation(sessionId: string, runtime: ClientRuntime): HTMLElement {
 
 describe("apply-scoped client runtime", () => {
   it("suppresses the welcome guide only in the Session that asked for it", () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
     const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
     // Session A has creative work (its workbench suppresses the guide); Session B is a blank home.
-    runtime.heroWelcome.set("session-a", { suppress: true, workspaceWelcomeGuide: true });
-    runtime.heroWelcome.set("session-b", { suppress: false, workspaceWelcomeGuide: true });
+    runtime.heroWelcome.set("session-a", { suppress: true });
+    runtime.heroWelcome.set("session-b", { suppress: false });
     const a = conversation("session-a", runtime);
     const b = conversation("session-b", runtime);
     expect(a.querySelector(".oh-story-welcome")).toBeNull();
     expect(b.querySelector(".oh-story-welcome")).not.toBeNull();
     // A Session that later suppresses hides only its own guide.
-    act(() => { runtime.heroWelcome.set("session-b", { suppress: true, workspaceWelcomeGuide: true }); });
+    act(() => { runtime.heroWelcome.set("session-b", { suppress: true }); });
     expect(b.querySelector(".oh-story-welcome")).toBeNull();
-    act(() => { runtime.heroWelcome.set("session-a", { suppress: false, workspaceWelcomeGuide: true }); });
+    act(() => { runtime.heroWelcome.set("session-a", { suppress: false }); });
     expect(a.querySelector(".oh-story-welcome")).not.toBeNull();
   });
 
@@ -259,10 +259,10 @@ describe("shadowed-Skill banner", () => {
 
 describe("audit regression behaviors in DOM", () => {
   it("auto-collapses HeroWelcomeFrame when a starter card is clicked or '/' is typed in the composer, and expands on demand", () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
     const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
     const focusChat = vi.fn(() => true);
-    runtime.heroWelcome.set("session-welcome", { suppress: false, workspaceWelcomeGuide: true, focusChat });
+    runtime.heroWelcome.set("session-welcome", { suppress: false, focusChat });
     const content = document.createElement("div");
     content.setAttribute(CONVERSATION_CONTENT.slice(1, -1), "");
     content.setAttribute("data-conversation-session", "session-welcome");

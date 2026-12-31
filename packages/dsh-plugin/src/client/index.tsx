@@ -1,13 +1,16 @@
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
+import type {} from "@deepseek-ai/dsh-api-remote-access/client";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
+import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
+import type {} from "@deepseek-ai/dsh-client-connection/client";
 import { defineStore } from "@deepseek-ai/dsh-client-store";
 import type { IConversation, RunningToolCall } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
+import type {} from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { PropsRenderSlots, PropsRuntime, PropsStore } from "@deepseek-ai/dsh-client-ui-slots";
-import type { ToolCallViewProps } from "@deepseek-ai/dsh-client-ui-tool/client";
 import { Component, createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type UIEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -63,8 +66,8 @@ import { createPendingJob, type
   type ProductionQueueEntry,
   type ProductionSequenceItem
 } from "./production-runtime.js";
-import { sameSettledProductionIntents, settledProductionIntents, type SettledProductionIntent } from "./production-intents.js";
-import { OH_STORY_PRODUCTION_TOOL_NAME } from "../production-intent.js";
+import type { ClientConfig } from "../config.js";
+import { OH_STORY_PRODUCTION_TOOL_NAME, type ProductionIntentEntry } from "../production-intent.js";
 import { VideoStudio, type VideoProject, type VideoWorkspaceTab } from "./video-studio.js";
 import {
   hasCreativeProject,
@@ -74,10 +77,7 @@ import {
   writeWorkbenchPreference,
   type WorkbenchPreference
 } from "./workbench-presence.js";
-import {
-  OhStoryPluginConfig,
-  type WelcomeConfigForm
-} from "./welcome-guide.js";
+import { OhStoryPluginConfig } from "./welcome-guide.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
 import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
 import { editedContent, editorText, isHumanDraft, keptDraft, type GameDocumentBuffer as FileBuffer, type GameCanvasState, type GameProject, type GameWorkspaceTab } from "./game-workspace-types.js";
@@ -91,12 +91,13 @@ import { positionAfterPreviewScroll, scrollRatio, scrollTopForRatio, textWidth, 
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { TruncatedBanner } from "./workbench-limits.js";
-import { endpoint, handleTabKey, workspaceEndpoint } from "./workbench-ui.js";
+import { endpoint, handleTabKey, onEscape, workspaceEndpoint } from "./workbench-ui.js";
 import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
 import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { ClientRuntimeContext, createClientRuntime, FileReadOrder, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
+import { ProductionToolView, RoleToolView } from "./tool-cards.js";
 import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
 
 
@@ -151,23 +152,12 @@ class WorkbenchErrorBoundary extends Component<
 }
 
 export const name = "oh-story";
-export const inject = ["slots", "sessions", "conversation"];
-
-declare module "@deepseek-ai/cordis" {
-  interface Events {
-    "connection/reset"(): void;
-  }
-}
+export const inject = ["slots", "sessions", "conversation", "remoteAccess"];
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "oh-story.workspace": { kind: "single"; scope: "session" };
-    "plugins.bundle.config": { kind: "keyed"; scope: "root"; owner: { readonly view: "summary" | "page" } };
   }
-}
-
-interface ConfigFormsService {
-  get(entryId: string): WelcomeConfigForm;
 }
 
 interface WorkspaceFile {
@@ -185,7 +175,6 @@ interface WorkspacePayload {
   readonly games: readonly GameProject[];
   readonly videos: readonly VideoProject[];
   readonly metadataErrors: readonly string[];
-  readonly welcomeGuide?: boolean | undefined;
 }
 interface FilePayload {
   readonly path: string;
@@ -226,7 +215,8 @@ interface WorkbenchMemory {
   productionSequence: Record<string, ProductionSequenceItem[]>;
   productionCanvas: Record<string, Record<string, CanvasPoint>>;
   productionViewport: Record<string, CanvasViewport>;
-  productionIntentCalls: Record<string, boolean>;
+  /** Session event of the latest production intent this workbench has applied; -1 before the first. */
+  productionIntentSeq: number;
   /** Latest settled Agent write the workbench has already followed or taken as history. */
   settledMutation: string | undefined;
   /** False only in a Store instance the plugin has not restored this Session's memory into yet. */
@@ -300,7 +290,7 @@ function createWorkbenchStore() {
       productionSequence: {},
       productionCanvas: {},
       productionViewport: {},
-      productionIntentCalls: {},
+      productionIntentSeq: -1,
       settledMutation: undefined,
       hydrated: false
     }),
@@ -388,9 +378,7 @@ function createWorkbenchStore() {
       setProductionViewport: (draft, update: Update<Record<string, CanvasViewport>>) => {
         draft.productionViewport = applyUpdate(draft.productionViewport, update);
       },
-      setProductionIntentCalls: (draft, update: Update<Record<string, boolean>>) => {
-        draft.productionIntentCalls = applyUpdate(draft.productionIntentCalls, update);
-      }
+      setProductionIntentSeq: (draft, seq: number) => { draft.productionIntentSeq = seq; }
     }
   });
 }
@@ -510,6 +498,7 @@ const READ_FAILED_MESSAGE = "没能读到最新内容，请点刷新再试。";
 const conflictMessage = (path: string): string => `${path} 刚在别处改过，可能是 AI 写的。用哪一版？`;
 
 const EMPTY_FILE_TREE: readonly FileTreeNode[] = [];
+const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
 
 /** How often the workspace is re-listed while the Session runs; see {@link useWorkspace}. */
 const LIVE_WORKSPACE_REFRESH_MS = 4_000;
@@ -941,7 +930,7 @@ function CreativeWorkbench({
   readonly liveTurn: number | undefined;
   readonly sessionRunning: boolean;
   readonly productionQueue: readonly ProductionQueueEntry[];
-  readonly productionIntents: readonly SettledProductionIntent[];
+  readonly productionIntents: readonly ProductionIntentEntry[];
   readonly workspace: WorkspacePayload | undefined;
   readonly workbench: WorkbenchMode;
   readonly workbenchModes: readonly WorkbenchMode[];
@@ -1038,7 +1027,7 @@ function CreativeWorkbench({
   const productionSequenceByEpisode = useStore((memory) => memory.productionSequence);
   const productionCanvasByEpisode = useStore((memory) => memory.productionCanvas);
   const productionViewportByEpisode = useStore((memory) => memory.productionViewport);
-  const productionIntentCalls = useStore((memory) => memory.productionIntentCalls);
+  const productionIntentSeq = useStore((memory) => memory.productionIntentSeq);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const followWorkbenchTabFocus = useRef(false);
   useLayoutEffect(() => {
@@ -1355,8 +1344,9 @@ function CreativeWorkbench({
 
   useEffect(() => {
     if (workspace === undefined) return;
-    const pending = productionIntents.filter(({ callId }) => productionIntentCalls[callId] !== true);
-    if (pending.length === 0) return;
+    const pending = productionIntents.filter(({ seq }) => seq > productionIntentSeq);
+    const latest = pending.at(-1);
+    if (latest === undefined) return;
     for (const { intent } of pending) {
       if (intent.action === "open_section" || intent.action === "focus_target") {
         const documentPath = ["分镜.md", "图片提示词.md", "视觉设定.md", "剧本.md", "视频提示词.md"]
@@ -1417,11 +1407,8 @@ function CreativeWorkbench({
         });
       }
     }
-    actions.setProductionIntentCalls((current) => ({
-      ...current,
-      ...Object.fromEntries(pending.map(({ callId }) => [callId, true]))
-    }));
-  }, [actions, expandPath, productionIntentCalls, productionIntents, setEditorMode, setProductionSection, setSelected, setWorkbench, workbenchModes, workspace]);
+    actions.setProductionIntentSeq(latest.seq);
+  }, [actions, expandPath, productionIntentSeq, productionIntents, setEditorMode, setProductionSection, setSelected, setWorkbench, workbenchModes, workspace]);
 
   // Latch first entry into the game workbench: before that the Studio must not mount, or every
   // session downloads and runs a game in a display:none iframe. Once mounted it
@@ -1846,23 +1833,21 @@ function CreativeWorkbench({
     if (!compactLayout || !(drama ? dramaFilesOpen && !dramaChatOpen : workbench === "story" && storyFilesOpen)) return;
     const close = drama ? actions.setDramaFilesOpen : actions.setStoryFilesOpen;
     const toggle = drama ? ".oh-drama-files-toggle" : ".oh-story-files-toggle";
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
+    const stopEscape = onEscape(() => {
       close(false);
       globalThis.requestAnimationFrame(() => {
         surfaceRef.current?.querySelector<HTMLButtonElement>(toggle)?.focus();
       });
-    };
+    });
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest(".oh-story-tree") !== null || target.closest(toggle) !== null) return;
       close(false);
     };
-    globalThis.addEventListener("keydown", onKeyDown);
     globalThis.addEventListener("pointerdown", onPointerDown, true);
     return () => {
-      globalThis.removeEventListener("keydown", onKeyDown);
+      stopEscape();
       globalThis.removeEventListener("pointerdown", onPointerDown, true);
     };
   }, [actions, compactLayout, dramaChatOpen, dramaFilesOpen, storyFilesOpen, workbench]);
@@ -2456,7 +2441,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const settledMutation = useChat((snapshot) => latestSettledMutation(snapshot));
   const settledMutationTurn = useChat((snapshot) => latestSettledMutationTurn(snapshot));
   const liveTurn = useChat((snapshot) => openTurn(snapshot));
-  const productionIntents = useChat(settledProductionIntents, sameSettledProductionIntents);
+  const productionIntents = useProjection("ohStoryProduction") ?? NO_PRODUCTION_INTENTS;
   const selectedWorkbench = useStore((memory) => memory.workbench);
   const gamePane = useStore((memory) => memory.gamePane);
   const gameChatOpen = useStore((memory) => memory.gameChatOpen);
@@ -2501,15 +2486,9 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   }, [actions, selectedWorkbench, workbench]);
   const chosenPreference = useStore((memory) => memory.workbenchPreference);
   const creativeProject = hasCreativeProject(workspace);
-  const welcomeController = runtime.welcome;
   // DSH 0.1.7 opens a fresh home straight into a blank Session in its default workspace, so
   // "no Session yet" no longer marks a first launch. A blank Session without creative work does.
   const sessionBlank = useSessions((state) => state.byId[sessionId]?.blank === true);
-  useEffect(() => {
-    if (sessionBlank && workspace !== undefined && !creativeProject && workspace.welcomeGuide === undefined) {
-      welcomeController.ensureFallbackHostConfig();
-    }
-  }, [creativeProject, sessionBlank, welcomeController, workspace]);
   // The Session Store holds this Session's choice; localStorage carries the workspace's
   // last choice across restarts. Reading it here keeps the decision in the same render
   // that learns the workspace, so a collapsed workbench never flashes the layout open.
@@ -2526,7 +2505,6 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     const suppress = !sessionBlank || workspaceLoading || workspace === undefined || creativeProject || open;
     heroWelcome.set(sessionId, {
       suppress,
-      workspaceWelcomeGuide: workspace?.welcomeGuide,
       focusChat: startWelcomePrompt
     });
   }, [creativeProject, heroWelcome, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
@@ -2788,54 +2766,8 @@ function WorkbenchSeat({ SessionProvider, renderSlot }: WorkbenchSeatProps) {
   return <SessionProvider>{renderSlot("oh-story.workspace", {})}</SessionProvider>;
 }
 
-function argsOf(block: ToolCallViewProps["block"]): Record<string, unknown> {
-  const raw = ("kind" in block ? block.call?.argsRaw : block.phase === "start" ? block.argsRaw : undefined) ?? "{}";
-  try {
-    const value = JSON.parse(raw) as unknown;
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  } catch { return {}; }
-}
-
-function resultOf(block: ToolCallViewProps["block"]): string | undefined {
-  if (!("kind" in block)) return undefined;
-  return block.content.map((item) => item.type === "text" ? item.text : JSON.stringify(item, null, 2)).join("\n");
-}
-
-function RoleToolView({ block, inspect }: ToolCallViewProps) {
-  const args = argsOf(block);
-  const role = typeof args.role === "string" ? args.role : "story-role";
-  const output = resultOf(block);
-  const state = !("kind" in block) ? "running" : block.isError ? "error" : "done";
-  return <details className="oh-story-role" data-state={state}>
-    <summary><span>✦ Role</span><strong>{role}</strong><em>{state === "running" ? "运行中" : state === "error" ? "失败" : "完成"}</em></summary>
-    {output !== undefined && <pre>{output}</pre>}
-    {inspect !== undefined && <button type="button" onClick={inspect}>在轨迹中检查</button>}
-  </details>;
-}
-
-const PRODUCTION_ACTION_LABELS: Readonly<Record<string, string>> = {
-  focus_target: "聚焦目标",
-  record_decision: "记录决策",
-  sync_sequence: "同步镜头顺序",
-  open_section: "切换生产视图"
-};
-
-function ProductionToolView({ block, inspect }: ToolCallViewProps) {
-  const args = argsOf(block);
-  const rawAction = typeof args.action === "string" ? args.action : "production";
-  const action = PRODUCTION_ACTION_LABELS[rawAction] ?? rawAction;
-  const episode = typeof args.episode === "string" ? args.episode : "短剧";
-  const output = resultOf(block);
-  const state = !("kind" in block) ? "running" : block.isError ? "error" : "done";
-  return <details className="oh-story-role" data-state={state}>
-    <summary><span>▦ 生产</span><strong>{episode} · {action}</strong><em>{state === "running" ? "执行中" : state === "error" ? "失败" : "已应用"}</em></summary>
-    {output !== undefined && <pre>{output}</pre>}
-    {inspect !== undefined && <button type="button" onClick={inspect}>在轨迹中检查</button>}
-  </details>;
-}
-
 /** Register only official DSH surfaces; the split bridge never replaces Chat. */
-export function apply(context: ClientContext): void {
+export function apply(context: ClientContext, config: ClientConfig): void {
   // Everything that outlives a render belongs to this plugin instance: a reload, a second
   // instance or a test gets its own welcome form, mode choices, Session memory and file targets.
   const runtime = createClientRuntime();
@@ -2843,57 +2775,60 @@ export function apply(context: ClientContext): void {
   const reconnect = new WorkspaceReconnectSignal();
   context.on("connection/reset", () => { reconnect.emit(); });
   const controller = runtime.welcome;
+  context.effect(() => controller.connectHost(config.welcomeGuide));
   const withRuntime = (node: ReactNode): ReactNode => <ClientRuntimeContext.Provider value={runtime}>
     <ReconnectSignalContext.Provider value={reconnect}>
       <WorkbenchMemoryContext.Provider value={memory}>{node}</WorkbenchMemoryContext.Provider>
     </ReconnectSignalContext.Provider>
   </ClientRuntimeContext.Provider>;
-  void context.inject(["configForms"], (child) => {
-    const configForms = child.get("configForms") as ConfigFormsService | undefined;
-    if (configForms === undefined) return;
-    const form = configForms.get("oh-story");
-    child.effect(() => controller.connectForm(form));
-  });
-  context.slots.inject("plugins.bundle.config", () => context.slots.register({
-    name: "plugins.bundle.config",
-    key: "@oh-story/dsh"
-  }, ({ view }) => <OhStoryPluginConfig view={view} controller={controller} />));
-  context.slots.inject("conversation.hero.frame", () => context.slots.register({
-    name: "conversation.hero.frame",
-    id: "oh-story-welcome"
-  }, (props: { readonly hero: boolean; readonly children?: ReactNode }) => withRuntime(<HeroWelcomeFrame {...props} />)));
-  context.slots.inject("shell.overlay", () => {
-    const disposeSeat = context.slots.register({
-      name: "shell.overlay",
-      id: "oh-story-workspace",
-      order: -100,
-      children: { "oh-story.workspace": { kind: "single", scope: "session" } }
-    }, (props: WorkbenchSeatProps) => withRuntime(<WorkbenchSeat {...props} />));
-    const disposeWorkbench = context.slots.register({
-      name: "oh-story.workspace",
-      store: createWorkbenchStore,
-      inject: (sessionId) => {
-        const binding = (context.sessions as unknown as ISessions).binding(sessionId);
-        const conversation = binding?.ctx.get("conversation");
-        if (binding === undefined || conversation === undefined) {
+  // Viewers of a shared Session run this plugin too, but the Host answers its `/api/oh-story` routes
+  // to the owner only. They hold no Workspace file access either, so that answer tells them apart.
+  context.remoteAccess.whenAccess("workspaceFiles/list", function* () {
+    const forms = context.inject(["configForms"], (child) => {
+      child.effect(() => controller.connectForm(child.configForms.get("oh-story")));
+    });
+    yield () => { void forms.dispose(); };
+    yield context.slots.inject("plugins.bundle.config", () => context.slots.register({
+      name: "plugins.bundle.config",
+      key: "@oh-story/dsh"
+    }, ({ view }) => <OhStoryPluginConfig view={view} controller={controller} />));
+    yield context.slots.inject("conversation.hero.frame", () => context.slots.register({
+      name: "conversation.hero.frame",
+      id: "oh-story-welcome"
+    }, (props: { readonly hero: boolean; readonly children?: ReactNode }) => withRuntime(<HeroWelcomeFrame {...props} />)));
+    yield context.slots.inject("shell.overlay", () => {
+      const disposeSeat = context.slots.register({
+        name: "shell.overlay",
+        id: "oh-story-workspace",
+        order: -100,
+        children: { "oh-story.workspace": { kind: "single", scope: "session" } }
+      }, (props: WorkbenchSeatProps) => withRuntime(<WorkbenchSeat {...props} />));
+      const disposeWorkbench = context.slots.register({
+        name: "oh-story.workspace",
+        store: createWorkbenchStore,
+        inject: (sessionId) => {
+          const binding = (context.sessions as unknown as ISessions).binding(sessionId);
+          const conversation = binding?.ctx.get("conversation");
+          if (binding === undefined || conversation === undefined) {
+            return {
+              sendProductionPrompt: () => Promise.reject(new Error("DSH 会话当前不可用。")),
+              focusProductionChat: () => false,
+              cancelProduction: () => Promise.reject(new Error("DSH 会话当前不可用。")),
+              removeQueuedProduction: () => Promise.reject(new Error("DSH 会话当前不可用。"))
+            };
+          }
           return {
-            sendProductionPrompt: () => Promise.reject(new Error("DSH 会话当前不可用。")),
-            focusProductionChat: () => false,
-            cancelProduction: () => Promise.reject(new Error("DSH 会话当前不可用。")),
-            removeQueuedProduction: () => Promise.reject(new Error("DSH 会话当前不可用。"))
+            sendProductionPrompt: (prompt: string) => conversation.send(prompt),
+            focusProductionChat: (prompt?: string) => {
+              return focusChatContext(conversation.input, binding, prompt);
+            },
+            cancelProduction: () => conversation.cancel(),
+            removeQueuedProduction: (itemId: string) => conversation.updateQueue(itemId as Parameters<IConversation["updateQueue"]>[0], { kind: "remove" })
           };
         }
-        return {
-          sendProductionPrompt: (prompt: string) => conversation.send(prompt),
-          focusProductionChat: (prompt?: string) => {
-            return focusChatContext(conversation.input, binding, prompt);
-          },
-          cancelProduction: () => conversation.cancel(),
-          removeQueuedProduction: (itemId: string) => conversation.updateQueue(itemId as Parameters<IConversation["updateQueue"]>[0], { kind: "remove" })
-        };
-      }
-    }, (props: WorkbenchSlotProps) => withRuntime(<CreativeSplitBridge {...props} />));
-    return [disposeSeat, disposeWorkbench];
+      }, (props: WorkbenchSlotProps) => withRuntime(<CreativeSplitBridge {...props} />));
+      return [disposeSeat, disposeWorkbench];
+    });
   });
   context.slots.inject("tool.call.toolview", () => context.slots.register({
     name: "tool.call.toolview",

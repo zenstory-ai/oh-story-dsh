@@ -11,7 +11,7 @@ type Snapshot = ReturnType<WelcomeConfigForm["getSnapshot"]>;
 
 function createForm(initial: Partial<Snapshot> = {}, accept = true) {
   const listeners = new Set<() => void>();
-  let snapshot: Snapshot = { status: "ready", writable: true, value: { workspaceFileLimit: 10_000, editorMaxBytes: 2_097_152 }, ...initial };
+  let snapshot: Snapshot = { status: "ready", writable: true, value: { workspaceFileLimit: 10_000, editorMaxBytes: 2_097_152 }, base: undefined, user: undefined, revision: 1, ...initial };
   const set = vi.fn(async (field: string, value: boolean | number) => {
     if (accept) {
       snapshot = { ...snapshot, value: { ...snapshot.value, [field]: value } };

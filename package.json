@@ -41,7 +41,7 @@
     "dsh:boundary": "tsx scripts/check-dsh-boundary.ts",
     "hosts:check": "tsx scripts/dsh-hosts.ts",
     "hosts:write": "tsx scripts/dsh-hosts.ts --write",
-    "verify": "pnpm lint && pnpm typecheck && pnpm assets:check && pnpm dsh:boundary && pnpm hosts:check && pnpm typecheck:hosts && pnpm test:release && pnpm test:upstream-updates && pnpm test:hosts && pnpm test:unit && pnpm build",
+    "verify": "pnpm lint && pnpm typecheck && pnpm assets:check && pnpm hosts:check && pnpm typecheck:hosts && pnpm dsh:boundary && pnpm test:release && pnpm test:upstream-updates && pnpm test:hosts && pnpm test:unit && pnpm build",
     "verify:portable": "pnpm assets:check && pnpm test:release && pnpm test:unit && pnpm build",
     "verify:release": "pnpm verify && pnpm test:dsh && pnpm test:dsh:alpha",
     "pack:release": "pnpm --filter @oh-story/dsh pack --pack-destination release",

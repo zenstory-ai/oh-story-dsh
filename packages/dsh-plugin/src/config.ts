@@ -1,4 +1,5 @@
 import type { Volatile } from "@deepseek-ai/cordis";
+import type { SyncedConfig } from "@deepseek-ai/dsh-client-config/types";
 import z from "@deepseek-ai/schemastery";
 
 /** DSH owns models, providers, presets, permissions, roots, runs, and sessions. */
@@ -9,6 +10,9 @@ export interface Config {
   readonly dramaAdapterConfig: Volatile<string | null | undefined>;
   readonly welcomeGuide: Volatile<boolean>;
 }
+
+/** The volatile fields as DSH delivers them to the browser entry's `apply`; each may read undefined. */
+export type ClientConfig = SyncedConfig<Config>;
 
 /** What a profile patch may write; omitted fields take the schema defaults. */
 export interface ConfigInput {
@@ -49,8 +53,3 @@ export const Config: z<ConfigInput, Config> = z.object({
     "在空白会话中显示 Oh Story 使用引导；修改后立即生效，无需重启 DSH。"
   )
 });
-
-/** Read the live welcome-guide switch; an unmounted or legacy value keeps the guide on. */
-export function readWelcomeGuideConfig(value: Volatile<boolean> | undefined): boolean {
-  return value?.get() ?? true;
-}

@@ -33,6 +33,14 @@ export const agentModeWritingScenario = browserScenario<SmokeWorld>("agent-mode-
   await waitForValue(() => editor.inputValue({ timeout: 1_000 }).catch(() => ""),
     (value) => value.length > 0 && value.length < agentMutationContent.length && agentMutationContent.startsWith(value),
     "Editor did not show the chapter while its Agent Mode program was still streaming", 20_000);
+  // DSH stops the running Turn on a second Escape. The Escape that closes a workbench dialog is not
+  // the first of the two: were the Turn stopped here, the chapter below would never be written.
+  const settings = page.getByRole("dialog", { name: "工作台设置", exact: true });
+  await page.getByRole("button", { name: "工作台设置", exact: true }).click();
+  await settings.waitFor({ state: "visible" });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await settings.waitFor({ state: "detached" });
   mock.release("write");
   await approveUntilDone(page, turn);
   await waitForValue(() => editor.inputValue(), (value) => value === agentMutationContent, "Editor did not settle on the chapter the program wrote");

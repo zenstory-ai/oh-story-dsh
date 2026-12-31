@@ -4,7 +4,7 @@ import type {} from "@deepseek-ai/dsh-settings";
 import type {} from "@deepseek-ai/dsh-skill";
 import type {} from "@deepseek-ai/dsh-subagent";
 import type {} from "@deepseek-ai/dsh-tools";
-import { Config, readWelcomeGuideConfig } from "./config.js";
+import { Config } from "./config.js";
 import { createDramaSkillProvider, createNovelToGameSkillProvider, createOhStorySkillProvider, createVideoRecapSkillProvider, defaultDramaSkillRoot } from "./skill-provider.js";
 import { createSkillShadowCheck, PublishedSkills, skillShadows } from "./skill-shadowing.js";
 import { ensureDramaAdapterConfig } from "./drama-adapters.js";
@@ -46,7 +46,6 @@ export async function apply(context: Context, config: Config): Promise<void> {
     maxBytes: () => config.editorMaxBytes.get(),
     fileLimit: () => config.workspaceFileLimit.get(),
     dramaAdapterConfig: adapterConfig,
-    welcomeGuide: () => readWelcomeGuideConfig(config.welcomeGuide),
     skillShadows: (agent, cwd, signal) => skillShadows(context.skills, published, agent, cwd, signal)
   });
   // Pre-warm the bundled Drama adapter config asynchronously so plugin activation

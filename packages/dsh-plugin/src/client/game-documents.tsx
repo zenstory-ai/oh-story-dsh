@@ -11,7 +11,7 @@ export interface GameDocumentEditor {
   readonly selected: string | undefined;
   readonly buffers: Readonly<Record<string, GameDocumentBuffer>>;
   readonly mode: "preview" | "source" | "production";
-  readonly textareaRef: RefObject<HTMLTextAreaElement>;
+  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   readonly errors: Readonly<Record<string, string>>;
   readonly onSelect: (path: string) => void;
   readonly onEdit: (path: string, content: string) => void;

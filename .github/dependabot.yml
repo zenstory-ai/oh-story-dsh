@@ -19,7 +19,8 @@ updates:
       # DSH host/runtime packages are pinned in lockstep via pnpm-workspace.yaml
       # overrides and tracked by .github/workflows/upstream-updates.yml.
       - dependency-name: "@deepseek-ai/*"
-      # Host DSH runs React 18 (peerDependencies: ^18.3.1); never bump React/React-DOM to v19 independently.
+      # The running DSH provides React (^19.3.1 on every line in dsh-hosts.json), so a new major waits
+      # until DSH itself ships it. Bump compat/hosts/*/package.json together with the plugin's pins.
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
       - dependency-name: "react-dom"

@@ -1,15 +1,14 @@
-/** Public input capabilities differ between DSH 0.2.0 and 0.2.1. */
-interface ChatInput<Binding extends { readonly ctx: unknown }> {
-  readonly requestDraftInitialization?: ((binding: Binding, initial: { readonly prompt: string; readonly whenDraftExists: "keep" }) => "applied" | "preserved" | "blocked") | undefined;
+import type { IConversation } from "@deepseek-ai/dsh-client-ui-conversation/client";
+
+type Binding = Parameters<IConversation["input"]["requestDraftInitialization"]>[0];
+
+interface ChatInput extends Pick<IConversation["input"], "requestDraftInitialization"> {
   for(context: Binding["ctx"]): { focus(): void };
 }
 
-/** False asks the workbench to retain the context visibly when the host did not apply it. */
-export function focusChatContext<Binding extends { readonly ctx: unknown }>(input: ChatInput<Binding>, binding: Binding, prompt?: string): boolean {
-  const canInitialize = typeof input.requestDraftInitialization === "function";
-  const result = prompt !== undefined && canInitialize ? input.requestDraftInitialization?.(binding, { prompt, whenDraftExists: "keep" }) : undefined;
+/** Offer `prompt` as the Composer draft and focus it; false asks the workbench to keep the context visible because the Composer already had a draft. */
+export function focusChatContext(input: ChatInput, binding: Binding, prompt?: string): boolean {
+  const result = prompt === undefined ? "applied" : input.requestDraftInitialization(binding, { prompt, whenDraftExists: "keep" });
   input.for(binding.ctx).focus();
-  // Legacy setDraft replaces reference chips and cannot see detached optimistic drafts.
-  // Focus only: never replace text or send a message to emulate the newer transaction.
-  return prompt === undefined || result === "applied";
+  return result === "applied";
 }

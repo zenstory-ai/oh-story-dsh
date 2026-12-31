@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { onEscape } from "./workbench-ui.js";
 
 const CONFIRM_TIMEOUT_MS = 3_500;
 
@@ -32,13 +33,10 @@ export function ConfirmButton({
     if (!armed) return;
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => { setArmed(false); }, CONFIRM_TIMEOUT_MS);
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") setArmed(false);
-    };
-    globalThis.addEventListener("keydown", onKeyDown);
+    const stopEscape = onEscape(() => { setArmed(false); });
     return () => {
       clearTimeout(timerRef.current);
-      globalThis.removeEventListener("keydown", onKeyDown);
+      stopEscape();
     };
   }, [armed]);
 

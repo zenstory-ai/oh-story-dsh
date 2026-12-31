@@ -221,9 +221,10 @@ export const routesScenario = apiScenario<SmokeWorld>("routes", async (world) =>
   // The game preview's loopback alias origin must not reach the workbench API. A browser sends
   // the host-only, SameSite=Strict auth cookie neither to the alias nor from a frame embedded
   // under the DSH page; even if it did, DSH refuses the cross-site request.
-  const aliasApi = `http://localhost:${new URL(origin).port}/api/oh-story/config`;
-  const aliasAnonymous = await rawStatus(aliasApi, { origin: `http://localhost:${new URL(origin).port}`, "sec-fetch-site": "same-origin" });
-  const aliasWithCookie = await rawStatus(aliasApi, { cookie: authCookie, origin: `http://localhost:${new URL(origin).port}`, "sec-fetch-site": "cross-site" });
+  const aliasOrigin = `http://localhost:${new URL(origin).port}`;
+  const aliasApi = chapterUrl.replace(origin, aliasOrigin);
+  const aliasAnonymous = await rawStatus(aliasApi, { origin: aliasOrigin, "sec-fetch-site": "same-origin" });
+  const aliasWithCookie = await rawStatus(aliasApi, { cookie: authCookie, origin: aliasOrigin, "sec-fetch-site": "cross-site" });
   if (![401, 403].includes(aliasAnonymous) || ![401, 403].includes(aliasWithCookie)) {
     throw new Error(`The game preview alias origin reached the workbench API: ${String(aliasAnonymous)} / ${String(aliasWithCookie)}.`);
   }
