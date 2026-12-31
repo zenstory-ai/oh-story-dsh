@@ -44,6 +44,20 @@ describe("file tree", () => {
     ]);
   });
 
+  it("lists a book's folders and an episode's documents in the order they are worked on", () => {
+    const names = (paths: readonly string[], group: string): string[] => buildFileTree(paths.map((path) => ({ path, bytes: 1 })), group).map(({ name }) => name);
+    expect(names(["青云志/正文/第1章.md", "青云志/追踪/伏笔.md", "青云志/设定/人物.md", "青云志/对标/a.md", "青云志/大纲/大纲.md", "青云志/发布资料.md"], "青云志"))
+      .toEqual(["大纲", "设定", "追踪", "正文", "对标", "发布资料.md"]);
+    const episode = ["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md", "剪辑单.md", "备注.md"].map((name) => `剧集/EP001/${name}`);
+    const [folder] = buildFileTree([...episode].sort().map((path) => ({ path, bytes: 1 })), "剧集");
+    expect(folder?.kind === "directory" ? folder.children.map(({ path }) => path) : []).toEqual(episode);
+  });
+
+  it("lists 第一章 to 第十二章 in that order", () => {
+    const chapters = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"].map((numeral) => `第${numeral}章.md`);
+    expect(buildFileTree([...chapters].sort().map((name) => ({ path: `正文/${name}`, bytes: 1 })), "正文").map(({ name }) => name)).toEqual(chapters);
+  });
+
   it("keeps group-level files such as short-drama.json", () => {
     expect(buildFileTree([{ path: "short-drama.json", bytes: 42 }], "项目")).toEqual([
       { kind: "file", name: "short-drama.json", path: "short-drama.json", bytes: 42 }

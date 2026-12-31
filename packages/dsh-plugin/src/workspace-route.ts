@@ -26,10 +26,12 @@ import {
   SHORT_STORY_FILES,
   SKIPPED_SCAN_DIRECTORIES,
   STORY_DIRECTORIES,
+  storyBook,
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
 import { replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
+import { countWords, createPathOrder, isChapterPath, isLooseChapterName, storyTitle } from "./manuscript.js";
 import { isChildSessionHeader } from "./session-origin.js";
 import { DRAMA_PYTHON, hostCommandLookup, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandLookup, type CommandProbe, type PythonProbe } from "./host-python.js";
 import {
@@ -136,6 +138,18 @@ export interface WorkspacePayload {
   readonly games: readonly GameProjectSummary[];
   readonly videos: readonly VideoProjectSummary[];
   readonly metadataErrors: readonly string[];
+  /** Files named like chapters that lie in the workspace root, where no workbench lists them. They never make the workspace creative. */
+  readonly looseChapters: number;
+  /** What the short story in the workspace root calls itself. */
+  readonly shortStoryTitle?: string | undefined;
+}
+
+/** The length of one book's saved chapters, by the rule of `countWords`. */
+export interface BookWords {
+  readonly chapters: number;
+  readonly words: number;
+  /** Chapters left out because they could not be read. */
+  readonly unread: number;
 }
 
 export interface PreviewTokenPayload {
@@ -873,7 +887,7 @@ async function isNovelBookDirectory(realm: WorkspaceRealm, bookTarget: FsTarget,
   return false;
 }
 
-async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly truncated: boolean }> {
+async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly truncated: boolean; readonly looseChapters: number }> {
   const files: WorkspaceFile[] = [];
   const seenFiles = new Set<string>();
   const visitedDirs = new Set<string>([realm.root.targetKey]);
@@ -952,7 +966,10 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
     }
   }
 
-  for (const book of [...bookRoots].sort((left, right) => left.localeCompare(right, "zh-Hans-CN"))) {
+  const looseChapters = rootEntries.filter((entry) => entry.type === "file" && isLooseChapterName(entry.name)).length;
+  const inOrder = createPathOrder();
+
+  for (const book of [...bookRoots].sort(inOrder)) {
     if (truncated) break;
     const bookTarget = await realm.fs.resolve(book, resolveOpts).catch(() => undefined);
     if (bookTarget === undefined || !realm.fs.contains(realm.root, bookTarget)) continue;
@@ -981,8 +998,42 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
     if (info?.type === "file") pushFile({ path, bytes: info.size ?? 0, version: info.version, kind: "text" });
   }
   return {
-    files: files.sort((left, right) => left.path.localeCompare(right.path, "zh-Hans-CN")),
-    truncated
+    files: files.sort((left, right) => inOrder(left.path, right.path)),
+    truncated,
+    looseChapters
+  };
+}
+
+/** Chapters read at the same time while a book is counted. */
+const COUNT_CONCURRENCY = 16;
+
+/** Counts books, reading again only the chapters that changed since the last count. */
+function createBookCounter(): (realm: WorkspaceRealm, book: string, options: WorkspaceRouteOptions, signal?: AbortSignal) => Promise<BookWords> {
+  const counted = new Map<string, ReadonlyMap<string, { readonly version: string; readonly words: number }>>();
+  return async (realm, book, options, signal) => {
+    const { files } = await listFiles(realm, options.fileLimit(), signal);
+    const chapters = files.filter((file) => isChapterPath(file.path) && storyBook(file.path) === book);
+    const key = `${realm.root.targetKey}\0${book}`;
+    const before = counted.get(key);
+    const now = new Map<string, { readonly version: string; readonly words: number }>();
+    const maxBytes = options.maxBytes();
+    for (let start = 0; start < chapters.length; start += COUNT_CONCURRENCY) {
+      await Promise.all(chapters.slice(start, start + COUNT_CONCURRENCY).map(async ({ path, version }) => {
+        const known = before?.get(path);
+        if (known?.version === version) {
+          now.set(path, known);
+          return;
+        }
+        // One chapter that is too large, not UTF-8 or just being written must not hide the rest.
+        const content = await workspaceText(realm, path, maxBytes, signal).catch(() => undefined);
+        if (content !== undefined) now.set(path, { version, words: countWords(content) });
+      }));
+      signal?.throwIfAborted();
+    }
+    counted.set(key, now);
+    let words = 0;
+    for (const chapter of now.values()) words += chapter.words;
+    return { chapters: chapters.length, words, unread: chapters.length - now.size };
   };
 }
 
@@ -1049,7 +1100,7 @@ export function gameProjectTitle(content: string | undefined, fallback: string):
   const heading = content?.split(/\r?\n/u).find((line) => /^#\s+/u.test(line));
   const title = heading?.replace(/^#\s+/u, "")
     .replace(/^(?:PRODUCT[_ ]BRIEF|产品简报)/iu, "")
-    .replace(/^[\s·・:：|—–-]+/u, "")
+    .replace(/^[\s·・:：|｜—–-]+/u, "")
     .trim()
     .replace(/^《([^《》]+)》$/u, "$1")
     .trim();
@@ -1407,9 +1458,15 @@ function errorToFetchResponse(context: Context, error: unknown): Response {
   return jsonResponse(mapped?.status ?? 500, errorBody(mapped));
 }
 
+/** What the routes keep between requests. */
+interface RouteState {
+  readonly preflights: ReturnType<typeof createMediaPreflights>;
+  readonly countBook: ReturnType<typeof createBookCounter>;
+}
+
 async function handleApiFetch(
   context: Context,
-  preflights: ReturnType<typeof createMediaPreflights>,
+  { preflights, countBook }: RouteState,
   routeName: string,
   request: Request,
   options: WorkspaceRouteOptions,
@@ -1422,16 +1479,17 @@ async function handleApiFetch(
     if (routeName === "workspace" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
       const fileLimit = options.fileLimit();
-      const { files, truncated } = await listFiles(realm, fileLimit, signal);
+      const { files, truncated, looseChapters } = await listFiles(realm, fileLimit, signal);
       const trackingPaths = files
         .map((file) => file.path)
         .filter((path) => path === "追踪/_tracking-state.json" || path.endsWith("/追踪/_tracking-state.json"));
       const requestHost = request.headers.get("host") ?? undefined;
-      const [trackingErrors, dramaError, games, videos] = await Promise.all([
+      const [trackingErrors, dramaError, games, videos, shortStory] = await Promise.all([
         Promise.all(trackingPaths.map((path) => metadataError(realm, files, path, maxBytes, signal))),
         metadataError(realm, files, "short-drama.json", maxBytes, signal),
         workspaceGameProjects(realm, files, maxBytes, previewSecret, requestHost, url.searchParams.get("base") ?? undefined, signal),
-        workspaceVideoProjects(realm, files, maxBytes, signal)
+        workspaceVideoProjects(realm, files, maxBytes, signal),
+        files.some((file) => file.path === "正文.md") ? workspaceText(realm, "正文.md", maxBytes, signal).catch(() => undefined) : undefined
       ]);
       const metadataErrors = [...trackingErrors, dramaError].filter((value): value is string => value !== undefined);
       const payload: WorkspacePayload = {
@@ -1441,9 +1499,15 @@ async function handleApiFetch(
         fileLimit,
         games,
         videos,
-        metadataErrors
+        metadataErrors,
+        looseChapters,
+        shortStoryTitle: shortStory === undefined ? undefined : storyTitle(shortStory)
       };
       return jsonResponse(200, payload);
+    }
+    if (routeName === "book-words" && request.method === "GET") {
+      const realm = await workspaceRealm(context, url, signal);
+      return jsonResponse(200, await countBook(realm, url.searchParams.get("book") ?? "", options, signal));
     }
     if (routeName === "skill-shadows" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
@@ -1552,49 +1616,55 @@ function buildConnectionFetchRoutes(
   options: WorkspaceRouteOptions,
   previewSecret: Uint8Array
 ): readonly ConnectionFetchRoute[] {
-  const preflights = createMediaPreflights(context, options.dramaAdapterConfig);
+  const state: RouteState = { preflights: createMediaPreflights(context, options.dramaAdapterConfig), countBook: createBookCounter() };
   return [
     {
       path: "/api/oh-story/workspace",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "workspace", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "workspace", request, options, previewSecret)
+    },
+    {
+      path: "/api/oh-story/book-words",
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: (request) => handleApiFetch(context, state, "book-words", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/file",
       methods: ["GET", "POST"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "file", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "file", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/media",
       methods: ["GET", "HEAD"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "media", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "media", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/media-settings",
       methods: ["POST"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "media-settings", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "media-settings", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/drama-preflight",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "drama-preflight", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "drama-preflight", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/skill-shadows",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "skill-shadows", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "skill-shadows", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/video-preflight",
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleApiFetch(context, preflights, "video-preflight", request, options, previewSecret)
+      fetch: (request) => handleApiFetch(context, state, "video-preflight", request, options, previewSecret)
     }
   ];
 }

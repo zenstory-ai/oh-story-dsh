@@ -273,6 +273,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     tempDirs.push(root);
     const harness = createHarness(root, makeLocalFs(root));
     expect([...harness.fetchRoutes.keys()].sort()).toEqual([
+      "/api/oh-story/book-words",
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",
@@ -577,6 +578,48 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(payload.truncated).toBe(false);
   });
 
+  it("lists 第一章 first, counts loose chapters without making the workspace creative, and titles the short story", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-loose-"));
+    tempDirs.push(root);
+    const harness = createHarness(root, makeLocalFs(root));
+    const list = async (): Promise<WorkspacePayload> => JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    for (const name of ["README.md", "01-intro.md", "package.json"]) await writeFile(join(root, name), "x");
+    expect(await list()).toMatchObject({ files: [], looseChapters: 0 });
+    for (const name of ["第一章 雨.txt", "第二章 晴.txt", "第三章 雪.md"]) await writeFile(join(root, name), "雨");
+    await mkdir(join(root, "第四章.txt"));
+    expect(await list()).toMatchObject({ files: [], games: [], videos: [], looseChapters: 3 });
+
+    await mkdir(join(root, "正文"));
+    for (const numeral of ["一", "二", "三", "八", "十", "十二"]) await writeFile(join(root, "正文", `第${numeral}章.md`), "雨");
+    await writeFile(join(root, "正文.md"), "# 《外婆死过三回》\n\n雨");
+    const listed = await list();
+    expect(listed.files.map(({ path }) => path).filter((path) => path.startsWith("正文/"))).toEqual(["一", "二", "三", "八", "十", "十二"].map((numeral) => `正文/第${numeral}章.md`));
+    expect(listed.shortStoryTitle).toBe("外婆死过三回");
+  });
+
+  it("adds up one book's chapters, and reads again only those that changed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-words-"));
+    tempDirs.push(root);
+    for (const directory of ["正文/第一卷", "大纲", "青云志/正文"]) await mkdir(join(root, directory), { recursive: true });
+    await writeFile(join(root, "正文", "第一卷", "第一章.txt"), "雨，下了。");
+    await writeFile(join(root, "正文", "第二章.md"), "# 第二章\n\n天亮！");
+    await writeFile(join(root, "正文", "第三章.txt"), Buffer.from([0xd3, 0xea]));
+    await writeFile(join(root, "大纲", "大纲.md"), "不算正文");
+    await writeFile(join(root, "青云志", "正文", "第1章.md"), "另一本书");
+    const fs = makeLocalFs(root);
+    const harness = createHarness(root, fs);
+    const count = async (book: string): Promise<unknown> => JSON.parse((await harness.invokeApi("GET", `/api/oh-story/book-words?sessionId=sess-1&book=${encodeURIComponent(book)}`)).body.toString("utf8"));
+    expect(await count("")).toEqual({ chapters: 3, words: 8, unread: 1 });
+    expect(await count("青云志")).toEqual({ chapters: 1, words: 4, unread: 0 });
+    expect(await count("../other")).toEqual({ chapters: 0, words: 0, unread: 0 });
+
+    await writeFile(join(root, "正文", "第二章.md"), "# 第二章\n\n天亮了！");
+    const readBytes = vi.mocked(fs.readBytes);
+    readBytes.mockClear();
+    expect(await count("")).toEqual({ chapters: 3, words: 9, unread: 1 });
+    expect(readBytes.mock.calls.map(([target]) => target.displayPath.split("/").at(-1)).sort()).toEqual(["第三章.txt", "第二章.md"].sort());
+  });
+
   // Every refresh runs the real Host probes (python, ffmpeg, whisper…) again, nine rounds in all; a
   // busy macOS or Windows runner has needed more than Vitest's default 5 seconds for that.
   it("refreshes both preflights immediately after an authenticated change or a DSH credential event", async () => {
@@ -746,6 +789,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
 
     // All non-game endpoints register on connection.fetch under /api/oh-story/*
     expect([...harness.fetchRoutes.keys()].sort()).toEqual([
+      "/api/oh-story/book-words",
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
       "/api/oh-story/media",
