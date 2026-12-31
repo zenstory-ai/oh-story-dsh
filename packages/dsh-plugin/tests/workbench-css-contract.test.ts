@@ -34,9 +34,9 @@ describe("workbench stylesheet contracts", () => {
       expect(css("video-studio.css")).not.toContain(`${tabs} button[aria-selected`);
     }
     expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3");
-    // The switcher renders aria-pressed (index.tsx), so no rule may key it on aria-selected again.
+    // The switcher renders aria-pressed (workbench-toolbars.tsx), so no rule may key it on aria-selected again.
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher button\[aria-selected/u);
-    expect(source("index.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
+    expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
   });
 
   it("stacks game preview banners above the status bar without widening the shell", () => {

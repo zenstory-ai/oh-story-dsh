@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[工作台桥接](../../../../packages/dsh-plugin/src/client/index.tsx) 用 `useChat` 选择 DSH 提供的 `timeline` 和工具调用数据。[文件活动模块](../../../../packages/dsh-plugin/src/client/file-activity.ts) 解析流式参数与调用树，据此跟随创作文件。调用落定后重新通过 `/api/oh-story/workspace` 和 `/api/oh-story/file` 读取项目及落盘版本。用户尚未保存的编辑缓冲优先，外部变更通过冲突提示呈现。
+[文件跟随模块](../../../../packages/dsh-plugin/src/client/agent-follow.ts) 用 `useChat` 选择 DSH 提供的 `timeline` 和工具调用数据。[文件活动模块](../../../../packages/dsh-plugin/src/client/file-activity.ts) 解析流式参数与调用树，据此跟随创作文件。调用落定后重新通过 `/api/oh-story/workspace` 和 `/api/oh-story/file` 读取项目及落盘版本。用户尚未保存的编辑缓冲优先，外部变更通过冲突提示呈现。
 
 ## Alternatives considered
 
