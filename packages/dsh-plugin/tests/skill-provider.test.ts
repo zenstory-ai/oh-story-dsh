@@ -537,6 +537,9 @@ describe("NovelToGame bundled provider", () => {
       expect(skill?.content).toContain("run it as a DSH subagent visible in this preset, giving it only the playable entry, the run instructions game-qa allows, and normal player input");
       expect(skill?.content).toContain("game-build's graybox playtest or game-qa's first-round blind playtest");
       expect(skill?.content).toContain("tell the user in one sentence that they can already play it in the 游戏 tab");
+      expect(skill?.content).toContain("they may stop or redirect the remaining checks at any time");
+      expect(skill?.content).toContain("Write index.html after the styles and scripts it loads");
+      expect(skill?.content).toContain("Internal field names (experienceProfile, targetFinish and the like) belong in JSON files only");
       expect(skill?.content).toContain("tell the user that the 游戏 tab cannot run that package");
       expect(skill?.resourceBase).toEqual({ kind: "directory", path: resolve(gameRoot, candidate.name) });
     }
@@ -573,6 +576,8 @@ describe("video-recap bundled provider", () => {
     // The bridge tells the Agent which of the two is safe to repeat.
     const videoScript = (script: string) => readFile(resolve(videoRoot, "video-recap/scripts", script), "utf8");
     expect(await videoScript("tts.py")).toContain("cached_hit");
+    for (const flag of ["--update-timeline", "--sync-subtitles"]) expect(await videoScript("tts.py")).toContain(`"${flag}"`);
+    expect(await videoScript("render.py")).toContain('"--out-srt"');
     expect(await videoScript("transcribe.py")).not.toMatch(/cache/iu);
     for (const candidate of listed) {
       const skill = await provider.get(candidate, {});
@@ -590,6 +595,12 @@ describe("video-recap bundled provider", () => {
       expect(skill?.content).toContain("video-recap 1.x ships no dashboard or resource library");
       expect(skill?.content).toContain("ASR_API_KEY, FISH_API_KEY, FISH_AUDIO_API_KEY, OPENAI_API_KEY");
       expect(skill?.content).toContain("meta.voice.consent");
+      // What the Studio goes by: one film with its own subtitles, timeline and report (src/video-project.ts).
+      expect(skill?.content).toContain("--out-srt work/out/final.srt");
+      expect(skill?.content).toContain("trial renders out of work/out/");
+      expect(skill?.content).toContain("write its words as text on that audio.sfx item");
+      expect(skill?.content).toContain("the user may stop there");
+      expect(skill?.content).toContain("tts.py again with its earlier arguments plus --update-timeline --sync-subtitles");
       expect(skill?.content).toContain("repeating tts.py with the same arguments reuses the segments already in its cache, but repeating a remote transcribe.py is charged again");
       expect(skill?.resourceBase).toEqual({ kind: "directory", path: resolve(videoRoot, candidate.name) });
     }
