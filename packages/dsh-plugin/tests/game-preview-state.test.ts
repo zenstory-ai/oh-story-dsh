@@ -128,6 +128,7 @@ describe("game project title", () => {
     expect(gameProjectTitle("# PRODUCT_BRIEF · 雪夜渡", "id")).toBe("雪夜渡");
     expect(gameProjectTitle("# Product Brief: Snow Ferry", "id")).toBe("Snow Ferry");
     expect(gameProjectTitle("# 《雪夜渡》", "id")).toBe("雪夜渡");
+    expect(gameProjectTitle("# 产品简报｜[audit]末班来电", "id")).toBe("[audit]末班来电");
   });
 
   it("keeps 书名号 that do not wrap the whole name", () => {

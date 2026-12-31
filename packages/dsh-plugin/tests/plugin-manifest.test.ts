@@ -110,5 +110,10 @@ describe("plugin display metadata", () => {
     const svg = await readFile(path, "utf8");
     expect(svg.trimStart().startsWith("<svg")).toBe(true);
     expect(svg).not.toMatch(/<script|href=|url\(/iu);
+    // DSH's plugin page shows the same mark as the welcome card and the workbench button.
+    const mark = await readFile(resolve(packageRoot, "src/client/zenstory-mark.tsx"), "utf8");
+    const shapes = (source: string): string[] => [...source.matchAll(/\sd="([^"]+)"/gu)].map((match) => match[1]!);
+    expect(shapes(svg)).toHaveLength(4);
+    expect(shapes(svg)).toEqual(shapes(mark));
   });
 });

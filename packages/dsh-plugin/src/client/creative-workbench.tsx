@@ -23,6 +23,7 @@ import { editedContent, isHumanDraft } from "./game-workspace-types.js";
 import { useProductionIntents } from "./production-intents.js";
 import type { ProductionQueueEntry } from "./production-runtime.js";
 import { SkillShadowNotice, useSkillShadows } from "./skill-shadow-banner.js";
+import { useBookWords } from "./use-book-words.js";
 import { dramaDiscussionPrompt, useDramaEpisode } from "./use-drama-episode.js";
 import { useReadingPosition } from "./use-reading-position.js";
 import { useStableCallback } from "./use-stable-callback.js";
@@ -43,7 +44,7 @@ import type { WorkbenchPreference } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { useWorkbenchShortcuts } from "./workbench-shortcuts.js";
-import { CreateEmpty, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
+import { CreateEmpty, LooseChaptersNotice, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
 import { CompactPaneSwitch, DramaToolbar, StoryToolbar } from "./workbench-toolbars.js";
 import { useImageSrc } from "./workspace-images.js";
 
@@ -176,6 +177,7 @@ export function CreativeWorkbench({
     onToggleReading: editing && editorReady && (studio || modes.length > 0) ? () => { selectEditorMode(editorMode === "source" ? "preview" : "source"); } : undefined
   });
   const fileGroups = useFileGroups({ files: workspace?.files, workbench, activityPath, missingPaths });
+  const bookWords = useBookWords({ sessionId, files: workspace?.files, selected, enabled: open && workbench === "story" });
   useDirectoryDrawerDismissal({ surfaceRef, workbench, treeDrawer, panes, actions });
 
   // Latch first entry into the game workbench: before that the Studio must not mount, or every
@@ -324,6 +326,7 @@ export function CreativeWorkbench({
   const notices = <>
     <div className="oh-workbench-notices">
       {error !== undefined && !pending && <WorkspaceFailureNotice failure={error} stale={workspace !== undefined} busy={workspaceLoading} onRetry={refresh} />}
+      {workbench === "story" && <LooseChaptersNotice workspace={workspace} onTakeOver={(prompt) => { discuss("story", prompt); }} />}
       {skillShadows !== undefined && <SkillShadowNotice advice={skillShadows} />}
     </div>
     {/* The studios say themselves when their build runs; here only the way back is missing. */}
@@ -398,13 +401,14 @@ export function CreativeWorkbench({
     </WorkbenchErrorBoundary>}
     {workbench !== "game" && workbench !== "video" && <>
       {workbench === "drama" && <DramaToolbar {...toolbar} panes={panes} episodes={episode.dramaEpisodes} episode={episode.episodeDirectory} onEpisode={selectDramaEpisode} hasFiles={hasFiles || opening} panelId={panelId} onPane={selectDramaPane} />}
-      {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles || opening} manuscript={format.markdown && editorReady ? buffer.content : undefined} />}
+      {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles || opening} manuscript={(format.markdown || format.text) && editorReady ? buffer.content : undefined} manuscriptPath={selected} bookWords={bookWords} />}
       {opening && !hasFiles ? <TreeOpening /> : <WorkbenchFileTree
         key={workbench}
         sessionId={sessionId}
         useContextMenu={useContextMenu}
         onMenu={awaitReference}
         fileGroups={fileGroups}
+        shortStoryTitle={workspace?.shortStoryTitle}
         navRef={navRef}
         workbench={workbench}
         hidden={storyEmpty}

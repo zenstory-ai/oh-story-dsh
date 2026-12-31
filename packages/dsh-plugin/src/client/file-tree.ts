@@ -1,4 +1,10 @@
+import { createPathOrder, isChapterPath } from "../manuscript.js";
 import { SHORT_STORY_FILES } from "./file-activity.js";
+
+/** The folders a novelist works with, in creator order: what a chapter is written from comes before the chapters. */
+export const STORY_FOLDER_ORDER = ["大纲", "设定", "追踪", "正文"] as const;
+/** An episode's documents in the order they are made, as its overview lists them. */
+const EPISODE_DOCUMENT_ORDER = ["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md", "剪辑单.md"] as const;
 
 export interface FileTreeInput {
   readonly path: string;
@@ -33,19 +39,27 @@ function directory(name: string, path: string): MutableDirectory {
   return { name, path, directories: new Map(), files: [] };
 }
 
-function compareNames(left: { readonly name: string }, right: { readonly name: string }): number {
-  return left.name.localeCompare(right.name, "zh-Hans-CN", { numeric: true });
+type NameOrder = (left: string, right: string) => number;
+
+/** Known names in creator order, then the rest by name. */
+function sortNodes<T extends { readonly name: string }>(nodes: readonly T[], known: readonly string[], byName: NameOrder): T[] {
+  const rank = (name: string): number => {
+    const index = known.indexOf(name);
+    return index < 0 ? known.length : index;
+  };
+  return [...nodes].sort((left, right) => rank(left.name) - rank(right.name) || byName(left.name, right.name));
 }
 
-function freezeDirectory(value: MutableDirectory): FileTreeDirectory {
-  const directories = [...value.directories.values()].map(freezeDirectory).sort(compareNames);
-  const files = [...value.files].sort(compareNames);
+/** Folders before files, except among chapters: those are read in one order, 序章.md before 第一卷/ and 尾声.md after it. */
+function freezeDirectory(value: MutableDirectory, byName: NameOrder): FileTreeDirectory {
+  const directories = sortNodes([...value.directories.values()].map((child) => freezeDirectory(child, byName)), STORY_FOLDER_ORDER, byName);
+  const files = sortNodes(value.files, EPISODE_DOCUMENT_ORDER, byName);
   return {
     kind: "directory",
     name: value.name,
     path: value.path,
     fileCount: files.length + directories.reduce((sum, child) => sum + child.fileCount, 0),
-    children: [...directories, ...files]
+    children: isChapterPath(`${value.path}/1.md`) ? sortNodes([...directories, ...files], [], byName) : [...directories, ...files]
   };
 }
 
@@ -75,7 +89,7 @@ export function buildFileTree(files: readonly FileTreeInput[], group: string): r
     }
     parent.files.push({ kind: "file", name, path: file.path, bytes: file.bytes });
   }
-  return freezeDirectory(root).children;
+  return freezeDirectory(root, createPathOrder()).children;
 }
 
 /** The top-level group a workspace file is listed under. */

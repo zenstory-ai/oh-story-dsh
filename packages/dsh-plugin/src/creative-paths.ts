@@ -73,6 +73,14 @@ function multiBookCreativeRoot(path: string): string | undefined {
   return undefined;
 }
 
+/** The book folder a novel path belongs to: `青云志` for `青云志/正文/第1章.md`, "" when the workspace itself is the book. */
+export function storyBook(path: string): string {
+  const root = multiBookCreativeRoot(path);
+  if (root === undefined) return "";
+  const slash = root.lastIndexOf("/");
+  return STORY_DIRECTORY_SET.has(root.slice(slash + 1)) ? root.slice(0, slash) : root;
+}
+
 /** Multi-book novel layouts keep books in `{书名}/{正文|大纲|设定|追踪|...}/` or `{书名}/正文.md` (up to depth 4). */
 export function isMultiBookStoryPath(path: string): boolean {
   return multiBookCreativeRoot(path) !== undefined;

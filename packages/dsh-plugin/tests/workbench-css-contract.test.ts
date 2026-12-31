@@ -410,6 +410,8 @@ describe("workbench stylesheet contracts", () => {
       expect(dialog).toContain("var(--dsw-alias-bg-layer-2)");
       expect(dialog).toContain("var(--dsw-elevation-prominent)");
     }
+    expect(declarations(sheet, ".oh-workbench-settings")).toContain("overflow: hidden;");
+    expect(declarations(sheet, ".oh-workbench-settings-scroll")).toContain("overflow: auto;");
     expect(declarations(video, ".oh-video-details-header")).toContain("background:var(--vbg)");
     expect(sheet).toContain(":is(.oh-workbench-settings, .oh-video-details)::backdrop { background: var(--dsw-alias-bg-mask-1); }");
     expect(video).not.toContain("::backdrop");

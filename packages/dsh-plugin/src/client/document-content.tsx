@@ -5,6 +5,7 @@ import { documentTitle } from "./file-tree.js";
 import { editedContent, editorText, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { JsonlPreview } from "./jsonl-preview.js";
 import { MarkdownPreview } from "./markdown-preview.js";
+import { TextPreview } from "./text-preview.js";
 import type { ReadingPositionControls } from "./use-reading-position.js";
 import type { WorkspaceFile } from "./use-workspace.js";
 import { ArrowLeftIcon, ArrowRightIcon } from "./workbench-icons.js";
@@ -14,6 +15,8 @@ import { endpoint } from "./workbench-ui.js";
 
 export interface DocumentFormat {
   readonly markdown: boolean;
+  /** Plain text, shown as paragraphs. */
+  readonly text: boolean;
   readonly structured: boolean;
   readonly previewable: boolean;
 }
@@ -21,8 +24,9 @@ export interface DocumentFormat {
 export function documentFormat(path: string | undefined): DocumentFormat {
   const lower = path?.toLocaleLowerCase();
   const markdown = lower?.endsWith(".md") === true;
+  const text = lower?.endsWith(".txt") === true;
   const jsonl = lower?.endsWith(".jsonl") === true;
-  return { markdown, structured: jsonl || lower?.endsWith(".json") === true, previewable: markdown || jsonl };
+  return { markdown, text, structured: jsonl || lower?.endsWith(".json") === true, previewable: markdown || text || jsonl };
 }
 
 function isTrackingPath(path: string | undefined): boolean {
@@ -56,7 +60,7 @@ export function TrackingGuard({ locked, onToggle }: { readonly locked: boolean; 
 }
 
 /** The text, media or remaining draft of the story and drama workbenches' selected document. */
-export function DocumentContent({ sessionId, selected, file, buffer, format: { markdown, structured, previewable }, editorMode, readError, onRetryRead, state: { missingCopyStatus, setMissingCopyStatus, trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onDiscard }: {
+export function DocumentContent({ sessionId, selected, file, buffer, format: { markdown, text, structured, previewable }, editorMode, readError, onRetryRead, state: { missingCopyStatus, setMissingCopyStatus, trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onDiscard }: {
   readonly sessionId: string;
   readonly selected: string;
   readonly file: WorkspaceFile | undefined;
@@ -106,6 +110,7 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
     </div>;
   }
   if (previewable && editorMode === "preview") {
+    if (text) return <TextPreview content={buffer.content} label={title} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />;
     return markdown
       ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />
       : <JsonlPreview content={buffer.content} label={title} />;

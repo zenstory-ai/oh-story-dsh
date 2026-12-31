@@ -1,8 +1,9 @@
 import type { ContextMenuTargetMap } from "@deepseek-ai/dsh-client-ui-context-menu/client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { workbenchModeForPath, type WorkbenchMode } from "./file-activity.js";
-import { buildFileTree, groupForPath, type FileTreeNode } from "./file-tree.js";
-import { FileSearch } from "./file-search-view.js";
+import { createPathOrder } from "../manuscript.js";
+import { buildFileTree, groupForPath, STORY_FOLDER_ORDER, type FileTreeNode } from "./file-tree.js";
+import { FileSearch, SEARCH_LABEL } from "./file-search-view.js";
 import { handleTreeKey } from "./file-tree-keys.js";
 import { FileTreeNodes, type FileTreeRows, type RowMenu } from "./file-tree-view.js";
 import { useStableCallback } from "./use-stable-callback.js";
@@ -14,7 +15,7 @@ import { WorkbenchTooltip } from "./workbench-tooltip.js";
 const STORY_AUXILIARY_GROUPS = new Set(["拆文库", "扫榜", "封面", "发布资料", "对标", "参考资料"]);
 
 const GROUP_ORDER: Readonly<Record<WorkbenchMode, readonly string[]>> = {
-  story: ["短篇", "正文", "大纲", "设定", "追踪", "拆文库", "扫榜", "封面", "发布资料", "对标", "参考资料"],
+  story: ["短篇", ...STORY_FOLDER_ORDER, "拆文库", "扫榜", "封面", "发布资料", "对标", "参考资料"],
   drama: ["项目", "输入", "项目开发", "设定集", "剧集", "审查", "创作者决策", "交付"],
   game: ["game-adaptations"],
   video: ["video-recaps"]
@@ -50,7 +51,8 @@ export function useFileGroups({ files, workbench, activityPath, missingPaths }: 
         seen.add(path);
       }
     }
-    all.sort((left, right) => left.path.localeCompare(right.path, "zh-Hans-CN"));
+    const inOrder = createPathOrder();
+    all.sort((left, right) => inOrder(left.path, right.path));
     for (const file of all) {
       const directory = groupForPath(file.path);
       const grouped = value.get(directory) ?? [];
@@ -70,7 +72,7 @@ export function useFileGroups({ files, workbench, activityPath, missingPaths }: 
       return idx < 0 ? order.length : idx;
     };
     return [...value.entries()].sort(([left], [right]) => (
-      groupRank(left) - groupRank(right) || left.localeCompare(right, "zh-Hans-CN")
+      groupRank(left) - groupRank(right) || inOrder(left, right)
     ));
   }, [activityPath, files, missingPaths, workbench]);
   const groupTrees = useMemo(() => new Map(groups.map(([directory, grouped]) => [directory, buildFileTree(grouped, directory)])), [groups]);
@@ -91,8 +93,10 @@ function useRevealSelectedFile(navRef: RefObject<HTMLElement | null>, selected: 
 }
 
 /** The project tree of the story and drama workbenches. */
-export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, workbench, hidden, collapsed, expanded, onExpanded, selected, activityPath, dirtyPaths, missingPaths, onSelect, sessionId, useContextMenu, onMenu }: {
+export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, shortStoryTitle, navRef, workbench, hidden, collapsed, expanded, onExpanded, selected, activityPath, dirtyPaths, missingPaths, onSelect, sessionId, useContextMenu, onMenu }: {
   readonly fileGroups: FileGroups;
+  /** Names the 短篇 group, so several stories can be told apart. */
+  readonly shortStoryTitle?: string | undefined;
   readonly navRef: RefObject<HTMLElement | null>;
   readonly workbench: WorkbenchMode;
   readonly hidden: boolean;
@@ -137,6 +141,7 @@ export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, 
     returnFocus.current = false;
   }, [searching]);
   useRevealSelectedFile(navRef, filtered ? undefined : selected);
+  const groupName = (group: string): string => group === "短篇" ? shortStoryTitle ?? group : group;
   const label = workbench === "story" ? "小说项目文件" : "短剧项目文件";
   return <aside className="oh-story-tree" hidden={hidden} aria-hidden={hidden || collapsed || undefined} onKeyDown={(event) => {
     // Before the listeners on `document`, so the same press does not also close the compact drawer.
@@ -144,15 +149,15 @@ export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, 
     event.preventDefault();
     closeSearch();
   }}>
-    {searching ? <FileSearch groups={groups} label={label} rows={rows} onActive={setFiltered} onClose={closeSearch} />
-      : <div className="oh-tree-bar"><span>目录</span><WorkbenchTooltip label="搜索章节或文稿"><button ref={searchButton} type="button" className="oh-tree-tool" aria-label="搜索章节或文稿" onClick={() => { setSearching(true); }}><SearchIcon size={14} /></button></WorkbenchTooltip></div>}
+    {searching ? <FileSearch groups={groups} groupName={groupName} label={label} rows={rows} onActive={setFiltered} onClose={closeSearch} />
+      : <div className="oh-tree-bar"><span>目录</span><WorkbenchTooltip label={SEARCH_LABEL}><button ref={searchButton} type="button" className="oh-tree-tool" aria-label={SEARCH_LABEL} onClick={() => { setSearching(true); }}><SearchIcon size={14} /></button></WorkbenchTooltip></div>}
     <nav ref={navRef} hidden={filtered} aria-label={label} onKeyDown={handleTreeKey}>
       {groups.map(([directory, files]) => {
         const groupOpen = selectedGroup === directory || expanded[directory] === true;
         // 短篇 and 项目 gather files of the project root; only a real folder has a folder menu.
         const folderMenu = files.some((file) => file.path.startsWith(`${directory}/`)) ? rowMenu?.("directory", directory) : undefined;
         return <details className="oh-story-file-group" key={directory} open={groupOpen} onToggle={(event) => { toggleGroup(directory, event.currentTarget.open); }}>
-          <summary {...folderMenu}>{directory}<span>{files.length}</span></summary>
+          <summary {...folderMenu}>{groupName(directory)}<span>{files.length}</span></summary>
           {groupOpen && <FileTreeNodes {...rows} nodes={groupTrees.get(directory) ?? EMPTY_FILE_TREE} depth={1} expanded={expanded} onToggle={toggleGroup} />}
         </details>;
       })}

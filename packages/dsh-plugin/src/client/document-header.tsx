@@ -24,7 +24,7 @@ export function readingModes({ previewable, buffer, media, showProduction }: {
 }
 
 /** The name, save state and reading modes of the story and drama workbenches' selected document. */
-export function DocumentHeader({ hidden, workbench, selected, buffer, format: { markdown }, justSaved, modes, editorMode, panelId, editorRef, onMode, onSave, onDiscuss }: {
+export function DocumentHeader({ hidden, workbench, selected, buffer, format: { markdown, text }, justSaved, modes, editorMode, panelId, editorRef, onMode, onSave, onDiscuss }: {
   readonly hidden: boolean;
   readonly workbench: WorkbenchMode;
   readonly selected: string | undefined;
@@ -51,7 +51,7 @@ export function DocumentHeader({ hidden, workbench, selected, buffer, format: { 
     <div className="oh-story-editor-actions">
       {justSaved && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}
       {(isHumanDraft(buffer) || saving) && selected !== undefined && buffer?.missing !== true && <SaveButton saving={saving} editorRef={editorRef} onSave={() => { onSave(selected); }} />}
-      {modes.length > 0 && <div className="oh-story-editor-tabs" role="tablist" aria-label={modes.includes("production") ? "短剧文档查看方式" : markdown ? "Markdown 查看方式" : "JSONL 查看方式"}>
+      {modes.length > 0 && <div className="oh-story-editor-tabs" role="tablist" aria-label={modes.includes("production") ? "短剧文档查看方式" : markdown ? "Markdown 查看方式" : text ? "文稿查看方式" : "JSONL 查看方式"}>
         {modes.map((mode) => <button
           type="button"
           role="tab"

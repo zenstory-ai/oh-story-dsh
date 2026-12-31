@@ -29,6 +29,8 @@ export class FileReadOrder {
 export interface HeroWelcomeEntry {
   readonly suppress: boolean;
   readonly focusChat?: ((prompt: string) => boolean) | undefined;
+  /** Chapter files found in the root of its workspace, which is not a creative one yet. */
+  readonly looseChapters?: number | undefined;
 }
 
 const NO_HERO_WELCOME: HeroWelcomeEntry = { suppress: false };

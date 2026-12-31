@@ -36,6 +36,13 @@ describe("video recap project projection", () => {
     expect(summary.previews.map((item) => item.role)).toEqual(["source", "edited", "final"]);
   });
 
+  it("keeps the name the creator gave the project folder while the Agent's documents bring their own titles", () => {
+    const named = "video-recaps/[audit]老收音机解说";
+    expect(summarizeVideoProject(named, [file(`${named}/work/timeline.json`)], { storyboard: "# 分镜\n", timeline: { version: 1, meta: { title: "老收音机" } } }).title).toBe("[audit]老收音机解说");
+    expect(summarizeVideoProject(named, [file(`${named}/project.json`)], { project: { title: "正式片名" } }).title).toBe("正式片名");
+    expect(summarizeVideoProject("video-recaps/old-radio", [file("video-recaps/old-radio/work/SCRIPT.md")], { script: "# 老收音机\n" }).title).toBe("老收音机");
+  });
+
   it("surfaces optional reference and 0.7.1 packaging/promo artifacts without inventing a production stage", () => {
     const root = "video-recaps/reference";
     const names = ["production_reference.json", "reference_measurements.json", "reference_breakdown.json", "promo_copy.json", "sfx_plan.json", "original_subtitles.json", "narration_lint.json"];

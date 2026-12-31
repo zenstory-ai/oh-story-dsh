@@ -48,20 +48,22 @@ export interface WorkbenchTooltipProps {
   /** One keycap per entry, e.g. `["⌘", "S"]`. */
   readonly keys?: readonly string[] | undefined;
   readonly side?: TooltipSide | undefined;
+  /** For a button whose only purpose is this explanation: a click or tap opens the bubble, the next one closes it. */
+  readonly opensOnClick?: boolean | undefined;
   /** One element that takes DOM handlers; its own handlers run first. */
   readonly children: ReactElement<AnchorProps>;
 }
 
 /**
  * DSH's tooltip for a workbench control: after 500ms of hover, at once on keyboard focus, gone on
- * click, Escape or when both hover and focus have left. It replaces `title`, so an icon-only anchor
+ * click, Escape, a press elsewhere or when both hover and focus have left. It replaces `title`, so an icon-only anchor
  * still needs its own `aria-label`.
  *
  * The bubble is a manual popover: the top layer keeps scrolling panes from clipping it, and it is
  * mounted on the anchor's dialog or workbench root rather than beside the anchor, where the
  * workbench sheets' descendant rules would restyle it.
  */
-export function WorkbenchTooltip({ label, keys = [], side = "bottom", children }: WorkbenchTooltipProps) {
+export function WorkbenchTooltip({ label, keys = [], side = "bottom", opensOnClick = false, children }: WorkbenchTooltipProps) {
   const id = useId();
   const bubble = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -97,8 +99,14 @@ export function WorkbenchTooltip({ label, keys = [], side = "bottom", children }
     if (anchor === undefined) return;
     // Escape is not consumed: it still does what it would have done without the bubble.
     const onKeyDown = (event: KeyboardEvent): void => { if (event.key === "Escape") dismiss(); };
+    // After a tap there is no hover to leave, and Safari gives the button no focus to lose.
+    const onPointerDown = (event: PointerEvent): void => { if (!anchor.contains(event.target as Node)) dismiss(); };
     document.addEventListener("keydown", onKeyDown, true);
-    return () => { document.removeEventListener("keydown", onKeyDown, true); };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, [anchor]);
 
   const own = children.props;
@@ -117,7 +125,8 @@ export function WorkbenchTooltip({ label, keys = [], side = "bottom", children }
       },
       onClick: (event) => {
         own.onClick?.(event);
-        dismiss();
+        if (opensOnClick && anchor === undefined) show(event.currentTarget, 0);
+        else dismiss();
       },
       onFocus: (event) => {
         own.onFocus?.(event);
