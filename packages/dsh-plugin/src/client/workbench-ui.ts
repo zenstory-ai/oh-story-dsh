@@ -23,6 +23,20 @@ export function handleTabKey<T extends string>(
 }
 
 /**
+ * Close transient workbench UI on Escape. DSH stops the running Turn on two Escapes that reach its
+ * bubbling `window` listener without `preventDefault`, so this listens on `document`, which runs first.
+ */
+export function onEscape(close: () => void): () => void {
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    close();
+  };
+  document.addEventListener("keydown", onKeyDown);
+  return () => { document.removeEventListener("keydown", onKeyDown); };
+}
+
+/**
  * Resolve a canonical `/api/oh-story/*` endpoint relative to `document.baseURI` when running on
  * HTTP(S) so mount-prefix proxies, Electron IPC, and Web Workers work natively, falling back
  * cleanly to a root-relative path in non-HTTP / jsdom environments.

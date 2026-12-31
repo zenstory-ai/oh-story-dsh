@@ -156,6 +156,10 @@ export function VideoDetails({
   return <dialog
     ref={dialog}
     className="oh-video-details"
+    // DSH recognises an open modal by these two attributes and then leaves Escape to it; a native
+    // <dialog> carries neither, and without them Escape would stop the running Turn instead.
+    role="dialog"
+    aria-modal="true"
     aria-label="视频制作详情"
     onClose={notifyClose}
     onPointerDown={(event) => {

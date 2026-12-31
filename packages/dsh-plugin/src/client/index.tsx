@@ -90,7 +90,7 @@ import { WorkbenchSelect } from "./workbench-select.js";
 import { positionAfterPreviewScroll, scrollRatio, scrollTopForRatio, textWidth, type ReadingPosition } from "./reading-position.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
-import { endpoint, handleTabKey } from "./workbench-ui.js";
+import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
 import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
@@ -1844,23 +1844,21 @@ function CreativeWorkbench({
     if (!compactLayout || !(drama ? dramaFilesOpen && !dramaChatOpen : workbench === "story" && storyFilesOpen)) return;
     const close = drama ? actions.setDramaFilesOpen : actions.setStoryFilesOpen;
     const toggle = drama ? ".oh-drama-files-toggle" : ".oh-story-files-toggle";
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
+    const stopEscape = onEscape(() => {
       close(false);
       globalThis.requestAnimationFrame(() => {
         surfaceRef.current?.querySelector<HTMLButtonElement>(toggle)?.focus();
       });
-    };
+    });
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest(".oh-story-tree") !== null || target.closest(toggle) !== null) return;
       close(false);
     };
-    globalThis.addEventListener("keydown", onKeyDown);
     globalThis.addEventListener("pointerdown", onPointerDown, true);
     return () => {
-      globalThis.removeEventListener("keydown", onKeyDown);
+      stopEscape();
       globalThis.removeEventListener("pointerdown", onPointerDown, true);
     };
   }, [actions, compactLayout, dramaChatOpen, dramaFilesOpen, storyFilesOpen, workbench]);

@@ -10,7 +10,7 @@ import { VideoDocuments, type VideoEditTarget } from "./video-documents.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
-import { endpoint, handleTabKey } from "./workbench-ui.js";
+import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 import { routeErrorBody } from "./request-error.js";
 import {
   videoDiscussPrompt,
@@ -950,7 +950,7 @@ function VideoWorkspace(props: VideoStudioProps & {
   useEffect(() => { setNotice(undefined); }, [effectiveTab]);
   useEffect(() => { if (props.chatOpen) setShowScript(false); }, [props.chatOpen]);
   useEffect(() => { if (!narrow && !props.chatOpen) setShowScript(false); }, [narrow, props.chatOpen]);
-  useEffect(() => { if (!showScript) return; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setShowScript(false); }; globalThis.addEventListener("keydown", escape); return () => { globalThis.removeEventListener("keydown", escape); }; }, [showScript]);
+  useEffect(() => showScript ? onEscape(() => { setShowScript(false); }) : undefined, [showScript]);
   useEffect(() => {
     if (loaded === undefined && initial !== undefined) {
       acknowledgePreviewVersion(acknowledgedVersions.current, project.previews, initial);
