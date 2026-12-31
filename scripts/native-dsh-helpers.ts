@@ -118,12 +118,21 @@ async function authorizeDsh(tokenUrl: string): Promise<void> {
 }
 
 /**
- * Companion packages a DSH version is tested with when its own range has since picked up a release
- * that breaks it. DSH 0.4.1-alpha.1 accepts cordis `~4.3.1-alpha.1`; from 4.3.1-alpha.2 (2026-12-31)
- * its `approval` plugin fails at startup, so DSH refuses every call that needs the creator's consent.
+ * Companion packages a DSH version is tested with when its own ranges have since picked up releases
+ * that break it. The Cordis packages below release together and do not work in a mix, so all of them
+ * are named. DSH 0.4.1-alpha.1 accepts their `alpha.2` (2026-12-31), with which its `approval` plugin
+ * fails at startup: DSH then refuses every call that needs the creator's consent.
  */
 const COMPANION_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  "0.4.1-alpha.1": { "@deepseek-ai/cordis": "4.3.1-alpha.1" }
+  "0.4.1-alpha.1": {
+    "@deepseek-ai/cordis": "4.3.1-alpha.1",
+    "@deepseek-ai/cordis-plugin-group": "1.3.1-alpha.1",
+    "@deepseek-ai/cordis-plugin-include": "1.3.1-alpha.1",
+    "@deepseek-ai/cordis-plugin-loader": "1.3.1-alpha.1",
+    "@deepseek-ai/cordis-plugin-timer": "1.4.1-alpha.1",
+    "@deepseek-ai/cosmokit": "1.11.1-alpha.1",
+    "@deepseek-ai/schemastery": "3.21.1-alpha.1"
+  }
 };
 
 /**
