@@ -69,7 +69,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const mediaRuns = useMediaRuns(runtime.jobs, sessionId, useProjection("ohStoryBackground"));
   const roleWorking = useSessions((sessions) => childWorking(sessions, sessionId));
   const stopMediaRun = useCallback((jobId: string) => runtime.jobs.stop(sessionId, jobId), [runtime.jobs, sessionId]);
-  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning || roleWorking || mediaRuns.some(isLiveRun));
+  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning || roleWorking || mediaRuns.some(isLiveRun), useProjection("workingDirectory"));
   // A subagent's Session has no workbench, whatever its folder holds.
   const subagent = useSessions((sessions) => sessions.byId[sessionId]?.origin === "subagent");
   const headerCwd = useSession((snapshot) => snapshot.cwd);

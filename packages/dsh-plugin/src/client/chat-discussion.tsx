@@ -26,12 +26,13 @@ export function useChatDiscussion(focusProductionChat: (prompt?: string, mention
 
 /**
  * DSH's file menu puts a file into the Composer and focuses it, which shows nothing while the
- * workbench hides Chat. Call the returned function as a menu opens: `show` runs once a file is added.
+ * workbench hides Chat. Call the returned function as a menu opens: `show` runs once a file is added
+ * while the workbench is still `open`.
  */
-export function useAddedReference(onNextReference: (added: () => void) => () => void, show: () => void): () => void {
+export function useAddedReference(onNextReference: (added: () => void) => () => void, open: boolean, show: () => void): () => void {
   const stop = useRef<() => void>(undefined);
   const added = useStableCallback(show);
-  useEffect(() => () => { stop.current?.(); }, []);
+  useEffect(() => () => { stop.current?.(); }, [open]);
   return useStableCallback(() => {
     stop.current?.();
     stop.current = onNextReference(added);

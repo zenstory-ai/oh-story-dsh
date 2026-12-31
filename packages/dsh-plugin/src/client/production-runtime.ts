@@ -371,7 +371,8 @@ export function reconcileProductionJobs(
     // `outputPath`: a shared deliverable name carries no job identity, so without this guard
     // the next cut would complete a job the creator canceled, and bury the error a failed one
     // reported. A job-id correlated failure keeps its old behaviour — that output really is its own.
-    if (job.status === "canceled" || job.status === "succeeded") return job;
+    // Nobody said how much a batch holds when it is `uncounted`, so a later run can still belong to it.
+    if (job.status === "canceled" || job.status === "succeeded" && job.uncounted !== true) return job;
     if (job.status === "failed" && job.outputPath !== undefined) return job;
     const outputs = outputsForJob(job, versions);
 

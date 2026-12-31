@@ -67,6 +67,17 @@ describe("DSH's 添加到对话 on a file while Chat is hidden", () => {
     expect(focus).toHaveBeenCalledOnce();
   });
 
+  it("stops waiting for the file once the workbench is closed", async () => {
+    const { world, focus, openMenu, add } = dsh();
+    await open(world);
+    await page.click(".oh-story-chat-toggle");
+    await openMenu();
+    await page.click('button[aria-label="收起创作工作台"]');
+    await add();
+    expect(page.memory().storyChatOpen).toBe(false);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it("leaves a hidden Chat alone when a file arrives without the menu", async () => {
     const { world, focus, add } = dsh();
     await open(world);
@@ -74,6 +85,17 @@ describe("DSH's 添加到对话 on a file while Chat is hidden", () => {
     await add();
     expect(page.memory().storyChatOpen).toBe(false);
     expect(focus).not.toHaveBeenCalled();
+  });
+});
+
+describe("a Session DSH moves to another directory", () => {
+  it("lists the new directory at once, also while nothing runs", async () => {
+    await open();
+    await page.project({ workingDirectory: "/books/demo" });
+    page.world.files["正文/第002章.md"] = "# 第二章";
+    expect(document.querySelector('button[data-file-path="正文/第002章.md"]')).toBeNull();
+    await page.project({ workingDirectory: "/worktrees/demo" });
+    expect(document.querySelector('button[data-file-path="正文/第002章.md"]')).not.toBeNull();
   });
 });
 

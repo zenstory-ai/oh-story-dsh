@@ -19,7 +19,7 @@ The workbench updates while the Agent writes. You can edit and save there as wel
 
 **Costs and keys**
 
-Writing uses the model you selected in DSH. Images, video, speech, and music for a short drama, and cloud speech or transcription for a recap, need your own provider API keys. Enter them on this page under 图片、视频与配音服务 (image, video, and speech services); 制作详情 (production details) and 工作台设置 (workbench settings) open the same list. DSH stores the keys on this machine. Providers charge for these jobs, and each run asks for your confirmation first.
+Writing uses the model you selected in DSH. Images, video, speech, and music for a short drama, and cloud speech or transcription for a recap, need your own provider API keys. Enter them on this page under 图片、视频与配音服务 (image, video, and speech services); 工作台设置 (workbench settings) opens the same list, and 制作详情 (production details) in short drama and video shows the services that workbench uses. DSH stores the keys on this machine. Providers charge for these jobs, and each run asks for your confirmation first, except in full-access mode.
 
 **Settings**
 

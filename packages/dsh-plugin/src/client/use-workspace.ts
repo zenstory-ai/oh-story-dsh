@@ -56,7 +56,7 @@ export const ReconnectSignalContext = createContext<WorkspaceReconnectSignal | u
 /** How often the workspace is re-listed while the Session runs; see {@link useWorkspace}. */
 const LIVE_WORKSPACE_REFRESH_MS = 4_000;
 
-export function useWorkspace(sessionId: string, live: boolean): {
+export function useWorkspace(sessionId: string, live: boolean, directory?: string | null): {
   readonly workspace: WorkspacePayload | undefined;
   readonly error: WorkspaceFailure | undefined;
   readonly loading: boolean;
@@ -96,7 +96,8 @@ export function useWorkspace(sessionId: string, live: boolean): {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => { controller.abort(); };
-  }, [sessionId, version]);
+    // DSH can move a Session to another directory, also while nothing runs.
+  }, [directory, sessionId, version]);
   // Writes by Role subagents, background jobs and scripts happen outside this Session's own tool
   // calls, so nothing here settles until the whole run ends (a Role can write for ten minutes).
   // While the Session or its background work runs, re-list the workspace quietly so new files reach

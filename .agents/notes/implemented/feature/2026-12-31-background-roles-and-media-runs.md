@@ -48,4 +48,4 @@ Role 和付费媒体脚本常常比一次工具调用、一段 Agent Mode 程序
 
 - `lost-work.test.ts`、`background-work-projection.test.ts`、`background-work.test.tsx`、`production-media-runs.test.tsx`、`tool-cards.test.tsx`；`media-run-jobs.contract.test.ts` 与 `background-roles.contract.test.ts` 用 DSH 真实写下的日志核对投影。
 - `pnpm typecheck:hosts` 对两条线编译同一份源码。
-- 打包冒烟 `background-roles` 与 `background-media` 检查会话空闲时文件仍会刷新、卡片从运行中变成真实结局，以及刷新页面后结局不变。它们尚未运行。
+- 打包冒烟 `background-roles` 与 `background-media` 检查会话空闲时文件仍会刷新、卡片从运行中变成真实结局，以及刷新页面后结局不变。两个场景在 `0.4.0-rc.2` 与 `0.4.1-alpha.1` 上均已通过。

@@ -129,6 +129,12 @@ describe("production jobs and the media runs that generate them", () => {
       expect(idle([batch!], [run(args, "lost")], [output("B")])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringContaining("可能还在运行") });
       expect(idle([batch!], [run(args, "finished")], [output("B")])[0]?.status).toBe("succeeded");
     }
+    // Its shots may be run one by one: each finish looks like the end until the next run starts.
+    const first = run("run . --job-id B-SHOT-001", "finished");
+    const [between] = idle([batch!], [first], [output("B")]);
+    expect(between?.status).toBe("succeeded");
+    const second = run("run . --job-id B-SHOT-002", "running", "oh-story-media-2");
+    expect(idle([between!], [first, second], [output("B")])[0]).toMatchObject({ status: "running", completedOutputs: 1 });
     // Named targets are a count, and so is a later registration.
     const listed = trackJob([], { action: "track_job", episode, jobId: "B", targetId: "SHOT-EP001-001、SHOT-EP001-002", jobKind: "image" }, undefined);
     expect(listed[0]).toMatchObject({ expectedOutputs: 2, uncounted: undefined });

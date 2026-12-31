@@ -25,7 +25,7 @@ export function runsForEpisode(runs: readonly MediaRun[], jobs: Readonly<Record<
   return runs.filter((run) => named(run, true) || !named(run, false));
 }
 
-const isUnfinished = (job: ProductionJob): boolean => job.status === "running" || job.status === "dispatched_unknown";
+const isUnfinished = (job: ProductionJob): boolean => job.status === "running" || job.status === "dispatched_unknown" || job.status === "succeeded" && job.uncounted === true;
 
 /**
  * The runs that can tell how this job stands: those that name it, or else, while it is unfinished, the
@@ -136,7 +136,7 @@ export function checkOrder(
       return { refusal, unseen: [] };
     }
     const run = unseenRun(job, jobs, runs);
-    const delivered = job.status === "succeeded" || versions.some((version) => isTarget(version.targetId) && mediaVersionMatchesJob(version, job.id));
+    const delivered = job.status === "succeeded" && job.uncounted !== true || versions.some((version) => isTarget(version.targetId) && mediaVersionMatchesJob(version, job.id));
     if (run !== undefined && !delivered) unseen.push({ id: job.id, run });
   }
   return { unseen };

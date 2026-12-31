@@ -98,7 +98,7 @@ export function CreativeWorkbench({
   const { buffers, retryReadFile } = documents;
   const documentState = useDocumentPaneState(selected);
   const discussion = useChatDiscussion(focusProductionChat);
-  const awaitReference = useAddedReference(onNextReference, () => {
+  const awaitReference = useAddedReference(onNextReference, open, () => {
     if (panes.chatVisible) return;
     panes.selectCompactPane("chat");
     discussion.discuss();
