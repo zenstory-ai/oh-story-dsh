@@ -219,6 +219,10 @@ export async function workspaceInSidebar(page: Page, workspaceTitle: string): Pr
 export async function selectSession(page: Page, workspaceTitle: string, sessionTitle: string): Promise<void> {
   await workspaceInSidebar(page, workspaceTitle);
   const sessionRow = page.getByRole("treeitem").filter({ hasText: sessionTitle }).first();
+  // DSH lists a workspace's five most recent Sessions and folds the older ones.
+  const foldedSessions = page.getByText(/^(?:Show \d+ more sessions|展开其余 \d+ 个会话)$/u).first();
+  await sessionRow.or(foldedSessions).first().waitFor({ state: "visible", timeout: 10_000 });
+  if (!await sessionRow.isVisible()) await foldedSessions.click();
   await sessionRow.waitFor({ state: "visible", timeout: 10_000 });
   await sessionRow.click();
   // The compact sidebar can close after navigation. Verify the destination in

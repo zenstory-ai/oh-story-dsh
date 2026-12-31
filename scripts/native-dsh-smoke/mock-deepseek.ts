@@ -230,9 +230,10 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
       const direct = ((payload as { readonly tools?: readonly { readonly name?: unknown }[] }).tools ?? []).map((tool) => tool.name).filter((name): name is string => typeof name === "string");
       const ptc = direct.includes("run_code") && !direct.includes("write");
       const offeredTools = ptc ? [...serialized.matchAll(/Available `run_code` tool `([^`]+)`/gu)].map((match) => match[1]!) : direct;
-      const messagesToolCall = (id: string, name: string, args: unknown): MessagesEvent[] => ptc
-        ? directToolCalls([{ id, name: "run_code", args: { code: toolProgram(name, args), description: name } }])
-        : directToolCalls([{ id, name, args }]);
+      const messagesToolCalls = (calls: Parameters<typeof directToolCalls>[0]): MessagesEvent[] => ptc
+        ? directToolCalls([{ id: calls[0]!.id, name: "run_code", args: { code: calls.map(({ name, args }) => toolProgram(name, args)).join("\n"), description: calls[0]!.name } }])
+        : directToolCalls(calls);
+      const messagesToolCall = (id: string, name: string, args: unknown): MessagesEvent[] => messagesToolCalls([{ id, name, args }]);
       const messages = (payload as { readonly messages?: readonly WireMessage[] }).messages ?? [];
       const lastUserIndex = messages.findLastIndex((message) => message.role === "user" && !isToolResult(message));
       const currentTurn = JSON.stringify(messages.slice(Math.max(lastUserIndex, 0)));
@@ -337,7 +338,7 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
         events = messagesText([mediaJobWaitingReply]);
       } else if (backgroundRolesTurn) {
         record("background-roles-start");
-        events = directToolCalls(backgroundRoles.map(({ role, prompt }, index) => ({ id: `call_background_role_${String(index)}`, name: "oh_story_role", args: { role, prompt } })));
+        events = messagesToolCalls(backgroundRoles.map(({ role, prompt }, index) => ({ id: `call_background_role_${String(index)}`, name: "oh_story_role", args: { role, prompt } })));
       } else if (mediaJob !== undefined) {
         record("media-job-start");
         events = messagesToolCall(`call_media_job_${mediaJob.name}`, "oh_story_media_run", { script: "video-recap/tts.py", args: mediaJob.args });
