@@ -57,19 +57,36 @@ async function treeDigest(root: string): Promise<string> {
   return hash.digest("hex");
 }
 
-async function waitForCompletedTurn(origin: string, sessionId: string): Promise<readonly HistoryEvent[]> {
+/** The messages in which DSH reported a finished Role to the main Agent. */
+function roleNotices(events: readonly HistoryEvent[]): readonly string[] {
+  return events.filter((event) => event.type === "user/message")
+    .map((event) => event.data as { readonly source?: { readonly kind?: string }; readonly content?: readonly { readonly text?: string }[] })
+    .filter((message) => message.source?.kind === "subagent-settled")
+    .map((message) => (message.content ?? []).map((block) => block.text ?? "").join("\n"));
+}
+
+/** The names of the Roles the main Agent started; each reports later in a message that begins with its name. */
+function startedRoles(events: readonly HistoryEvent[]): readonly string[] {
+  return events.filter((event) => event.type === "tool/result")
+    .flatMap((event) => [...JSON.stringify(event.data).matchAll(/Started Role [\w-]+ as ([\w-]+)\./gu)].map((match) => match[1]!));
+}
+
+/** Wait until the last turn has completed and every started Role has reported in an earlier or the same turn. */
+async function waitForFinishedWork(origin: string, sessionId: string): Promise<readonly HistoryEvent[]> {
   const deadline = Date.now() + 600_000;
   while (Date.now() < deadline) {
     const events = await sessionEvents(origin, sessionId);
-    const end = [...events].reverse().find((event) => event.type === "turn/end");
-    if (end !== undefined) {
+    const lastTurnEvent = events.findLast((event) => event.type === "turn/start" || event.type === "turn/end");
+    const end = lastTurnEvent?.type === "turn/end" ? lastTurnEvent : undefined;
+    const notices = roleNotices(events);
+    if (end !== undefined && startedRoles(events).every((name) => notices.some((notice) => notice.startsWith(`Background subagent ${name} `)))) {
       const reason = (end.data as { readonly reason?: { readonly kind?: string } }).reason?.kind;
       if (reason !== "completed") throw new Error(`DSH Agent turn ended with ${String(reason)}.`);
       return events;
     }
     await new Promise((accept) => setTimeout(accept, 750));
   }
-  throw new Error("DSH Agent turn did not complete within ten minutes.");
+  throw new Error("The DSH Agent and its Roles did not finish within ten minutes.");
 }
 
 async function main(): Promise<void> {
@@ -147,7 +164,7 @@ async function main(): Promise<void> {
       }
     });
 
-    const storyEvents = await waitForCompletedTurn(origin, session.sessionId);
+    const storyEvents = await waitForFinishedWork(origin, session.sessionId);
     const roleCalls = storyEvents.filter((event) => event.type === "tool/call")
       .map((event) => event.data as { readonly callId?: string; readonly name?: string; readonly arguments?: unknown })
       .filter((data) => data.name === "oh_story_role");
@@ -157,6 +174,7 @@ async function main(): Promise<void> {
         readonly isError?: boolean;
         readonly content?: readonly { readonly type?: string; readonly text?: string }[];
       } }).message);
+    const notices = roleNotices(storyEvents);
     const requiredRoles = ["story-explorer", "consistency-checker"];
     let successfulRoles = 0;
     for (const role of requiredRoles) {
@@ -167,9 +185,14 @@ async function main(): Promise<void> {
         } catch { return false; }
       });
       if (calls.length === 0) throw new Error(`Real DSH Agent did not call required Role ${role}.`);
-      const succeeded = calls.some((call) => call.callId !== undefined && roleResults.some((message) =>
-        message !== undefined && message.toolCallId === call.callId && message.isError !== true
-        && message.content?.some((block) => block.type === "text" && (block.text?.trim().length ?? 0) > 0) === true));
+      // A started Role succeeded when its later message carries a closing answer; a Role that finished in the call has it there.
+      const succeeded = calls.some((call) => call.callId !== undefined && roleResults.some((message) => {
+        if (message === undefined || message.toolCallId !== call.callId || message.isError === true) return false;
+        const text = (message.content ?? []).map((block) => block.text ?? "").join("\n").trim();
+        const name = /^Started Role [\w-]+ as ([\w-]+)\./u.exec(text)?.[1];
+        return name === undefined ? text !== "" : notices.some((notice) =>
+          notice.startsWith(`Background subagent ${name} finished`) && /Its closing message:\s*\S/u.test(notice));
+      }));
       if (!succeeded) throw new Error(`Real DSH Role ${role} has no successful non-empty result.`);
       successfulRoles += 1;
     }
@@ -191,7 +214,7 @@ async function main(): Promise<void> {
         clientTimeZone: "America/Los_Angeles"
       }
     });
-    const dramaEvents = await waitForCompletedTurn(origin, dramaSession.sessionId);
+    const dramaEvents = await waitForFinishedWork(origin, dramaSession.sessionId);
     if (!dramaEvents.some((event) => event.type === "assistant/message")) throw new Error("Short-drama review Session has no durable assistant result.");
     const after = await treeDigest(projectRoot);
     if (after !== before) throw new Error("Read-only release flows unexpectedly modified the project.");
