@@ -26,14 +26,13 @@
  */
 import { basename, join, win32 } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
-import type { Agent } from "@deepseek-ai/dsh-agent";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
 import type { SubprocessHandle, SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME, redactCredentials } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, ensureDramaAdapterConfig } from "./drama-adapters.js";
 import { DRAMA_PYTHON, mediaPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
-import { backgroundJobs, reportLostMediaRuns, startMediaJob } from "./media-run-jobs.js";
+import { backgroundJobs, startMediaJob } from "./media-run-jobs.js";
 import { ASR_SETTINGS, mediaChildEnv, projectAdapterConfig, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
 import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
 import { OhStoryToolError } from "./tool-error.js";
@@ -391,16 +390,6 @@ export function createMediaRunApproval() {
 
 /** Register the tool and its approval while DSH's subprocess service is composed. */
 export function registerOhStoryMediaRunTool(context: Context, adapterConfig?: () => string | undefined): void {
-  const logger = context.logger("oh-story");
-  const report = (agent: Agent): Promise<void> => reportLostMediaRuns(agent).catch((error: unknown) => {
-    logger.warn("checking Session %s for lost media runs failed: %s", agent.session.id, error);
-  });
-  context.on("agent/created", async ({ agent, source }) => {
-    if (source !== "startup") await report(agent);
-    return undefined;
-  });
-  // Sessions DSH opened before the plugin was loaded.
-  for (const agent of context.get("agents")?.list() ?? []) void report(agent);
   void context.inject(["subprocess"], (child) => {
     child.tools.register(createOhStoryMediaRunTool(() => child.subprocess, undefined, undefined, adapterConfig));
     child.on("tools/pre-execute", createMediaRunApproval());

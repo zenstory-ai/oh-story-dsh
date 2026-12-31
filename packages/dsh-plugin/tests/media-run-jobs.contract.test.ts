@@ -1,16 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { JobId, JobOutcome } from "@deepseek-ai/dsh-jobs";
+import type { SessionId } from "@deepseek-ai/dsh-session";
 import type { SubprocessRuntime, SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import type { ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundWork } from "../src/background-work.js";
 import { backgroundWorkProjection } from "../src/background-work-projection.js";
 import { DRAMA_PYTHON } from "../src/host-python.js";
+import { registerLostWorkNotice } from "../src/lost-work.js";
 import { MEDIA_JOB_KIND } from "../src/media-run-jobs.js";
 import { createOhStoryMediaRunTool, OH_STORY_MEDIA_RUN_TOOL_NAME, registerOhStoryMediaRunTool, type MediaRunOutput, type MediaRunScript } from "../src/media-run-tool.js";
 import { delivered, DshHost, prompt, toolResults, type DshHostOptions } from "./support/dsh-host.js";
@@ -67,7 +69,7 @@ const starts = async (host: DshHost): Promise<number> => existsSync(join(host.ro
 const open = (host: DshHost, gate: string): Promise<void> => writeFile(join(host.root, gate), "");
 const jobs = (host: DshHost, agent: Agent) => host.context.jobs.list(agent.id);
 /** What the browser is told, from the log DSH really wrote. */
-const work = async (agent: Agent): Promise<BackgroundWork> => (await agent.session.readEvents()).reduce(backgroundWorkProjection.apply, backgroundWorkProjection.init());
+const work = async (agent: Agent): Promise<BackgroundWork> => (await agent.session.readEvents()).reduce(backgroundWorkProjection.apply, backgroundWorkProjection.init(agent.session.header)).work;
 
 describe("oh_story_media_run as a DSH background job", () => {
   it("returns at once, outlives the turn, and wakes the idle Session with its redacted output", async () => {
@@ -238,17 +240,13 @@ describe("oh_story_media_run as a DSH background job", () => {
 });
 
 describe("a media job whose end the model missed", () => {
-  const recovery = (context: Context): void => {
-    context.provide("subprocess", dshLikeSubprocess() as never);
-    registerOhStoryMediaRunTool(context);
-  };
-  const notices = async (agent: Agent) => (await delivered(agent)).filter((message) => message.kind === "oh-story-media-lost").map((message) => message.text);
+  const notices = async (agent: Agent) => (await delivered(agent)).filter((message) => message.kind === "oh-story-lost-work").map((message) => message.text);
   const background = async (host: DshHost, agent: Agent, args: readonly string[]): Promise<string> => {
     const result = await run(host, agent, args);
     if (result.kind !== "background") throw new Error("expected a background job");
     return result.jobId;
   };
-  const settled = (host: DshHost, agent: Agent, id: string) => vi.waitFor(() => { expect(jobs(host, agent).find((job) => job.id === id)?.status).toBe("completed"); }, { timeout: 5_000 });
+  const ended = (host: DshHost, agent: Agent, id: string, status = "completed") => vi.waitFor(() => { expect(jobs(host, agent).find((job) => job.id === id)?.status).toBe(status); }, { timeout: 5_000 });
 
   it("is reported once after a restart, with the next prompt and without starting a turn", async () => {
     const first = await start();
@@ -256,55 +254,55 @@ describe("a media job whose end the model missed", () => {
     const { id } = agent.session;
     const running = await background(first, agent, ["gate"]);
     const finished = await background(first, agent, ["none"]);
-    await settled(first, agent, finished);
+    await ended(first, agent, finished);
     await agent.whenIdle();
     await first.close();
 
     const requests: string[] = [];
     const model: DshHostOptions["model"] = ({ messages }) => { requests.push(JSON.stringify(messages)); return "ok"; };
-    // DSH drops a queued notice when it closes, so opening the Session without a prompt must not use it up.
-    const second = await start({ root: first.root, setup: recovery, model });
-    await second.open(id);
-    await second.close();
+    const second = await start({ root: first.root, setup: registerLostWorkNotice, model });
+    const reopened = (await second.open(id)).agent;
     expect(requests).toEqual([]);
-
-    const third = await start({ root: first.root, setup: recovery, model });
-    const reopened = (await third.open(id)).agent;
     await prompt(reopened, "continue");
     const [notice, ...others] = await notices(reopened);
     expect(others).toEqual([]);
-    expect(notice).toContain(`how these media jobs ended: ${running} (fake_provider.py gate), interrupted. None`);
+    // This host closes its storage before the script has stopped, so the log looks the same as after a kill.
+    expect(notice).toContain(`could record how these media jobs ended: ${running} (fake_provider.py gate). Their scripts may still be running outside DSH`);
+    expect(notice).toMatch(/Do not run them again yet\. First look in the shell for a process that still runs the script.*audit.*collect --job-id/u);
+    expect(notice).not.toContain("None of them is running");
+    expect(notice).not.toContain(finished);
     expect((await work(reopened)).media).toEqual([
-      { jobId: running, label: "fake_provider.py gate", outcome: "interrupted" },
+      { jobId: running, label: "fake_provider.py gate", outcome: "lost" },
       { jobId: finished, label: "fake_provider.py none", outcome: "finished" }
     ]);
-    expect(notice).toMatch(/may already have charged.*Do not run them again yet.*audit.*collect --job-id/u);
-    expect(requests.at(-1)).toContain(running);
-    await third.close();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain(running);
+    await second.close();
 
-    const fourth = await start({ root: first.root, setup: recovery });
-    const again = (await fourth.open(id)).agent;
+    const third = await start({ root: first.root, setup: registerLostWorkNotice });
+    const again = (await third.open(id)).agent;
     await prompt(again, "continue");
     expect(await notices(again)).toHaveLength(1);
   }, 40_000);
 
-  it("is reported when only the Session was closed, and not twice while the notice waits", async () => {
+  it("is reported when only the Session was closed, also by a plugin that is loaded later", async () => {
     const host = await start();
-    const plugin = () => host.context.plugin({ name: "recovery", inject: ["agents", "jobs"], apply: (context: Context) => { registerOhStoryMediaRunTool(context); } });
-    const loaded = await plugin();
     const opened = await host.open();
     const { id } = opened.agent.session;
     const job = await background(host, opened.agent, ["gate"]);
     await opened.dispose();
     const { agent } = await host.open(id);
-    // The plugin reloads and looks again before the model has seen the notice.
-    await loaded.dispose();
-    await plugin();
+    await host.context.plugin({ name: "lost-work", apply: registerLostWorkNotice });
     await prompt(agent, "continue");
-    expect(await notices(agent)).toEqual([expect.stringContaining(`how these media jobs ended: ${job} (fake_provider.py gate), interrupted. None`)]);
+    await prompt(agent, "and now?");
+    const [notice, ...others] = await notices(agent);
+    expect(others).toEqual([]);
+    expect(notice).toContain(`closed or archived: ${job} (fake_provider.py gate), interrupted. None of them is running now`);
+    expect(notice).toMatch(/may already have charged.*Do not run them again yet.*audit.*collect --job-id/u);
+    expect((await work(agent)).media).toEqual([{ jobId: job, label: "fake_provider.py gate", outcome: "interrupted" }]);
   }, 20_000);
 
-  it("is reported when the job finished but its notice was dropped, and not when the model read the result or stopped the job", async () => {
+  it("is reported when the finished job's notice was dropped, and not when the model read the result or stopped the job", async () => {
     let release!: () => void;
     const blocked = new Promise<string>((accept) => { release = () => { accept("ok"); }; });
     let read = "";
@@ -322,35 +320,75 @@ describe("a media job whose end the model missed", () => {
     const reading = prompt(agent, "read it");
     await open(host, "gate");
     await reading;
-    const ended = (job: string) => vi.waitFor(() => { expect(jobs(host, agent).find((candidate) => candidate.id === job)?.status).toBe("killed"); }, { timeout: 5_000 });
     stop = await background(host, agent, ["never"]);
     await prompt(agent, "stop it");
-    await ended(stop);
+    await ended(host, agent, stop, "killed");
     const thinking = prompt(agent, "think");
     const unread = await background(host, agent, ["none"]);
-    await settled(host, agent, unread);
+    await ended(host, agent, unread);
     // The creator stops this one in DSH's job panel; the model did not see that.
     const stopped = await background(host, agent, ["never"]);
     host.context.jobs.kill(stopped as JobId, id);
-    await ended(stopped);
+    await ended(host, agent, stopped, "killed");
     const closing = opened.dispose();
     release();
     await Promise.all([closing, thinking]);
 
-    // This Session is open before the plugin is loaded.
     const reopened = (await host.open(id)).agent;
-    await host.context.plugin({ name: "recovery", inject: ["agents", "jobs"], apply: (context: Context) => { registerOhStoryMediaRunTool(context); } });
-    await vi.waitFor(() => { expect(reopened.inbox.nextStep).toHaveLength(1); });
+    await host.context.plugin({ name: "lost-work", apply: registerLostWorkNotice });
     await prompt(reopened, "continue");
-    expect(await notices(reopened)).toEqual([expect.stringContaining(`how these media jobs ended: ${unread} (fake_provider.py none), exit code: 0; ${stopped} (fake_provider.py never), killed. None`)]);
+    expect(await notices(reopened)).toEqual([expect.stringContaining(`: ${unread} (fake_provider.py none), exit code: 0; ${stopped} (fake_provider.py never), killed. None`)]);
   }, 30_000);
 
-  it("does not report a job that still runs when the plugin loads again", async () => {
+  it("is reported after an archived Session is used again", async () => {
+    let archived = false;
     const host = await start();
+    // As DSH's archived-session gate does.
+    host.context.on("agent/pre-step", (_step, next) => archived ? Promise.resolve({ kind: "reject" as const }) : next());
+    await host.context.plugin({ name: "lost-work", apply: registerLostWorkNotice });
     const { agent } = await host.open();
-    await background(host, agent, ["gate"]);
-    await host.context.plugin({ name: "recovery", inject: ["agents", "jobs"], apply: (context: Context) => { registerOhStoryMediaRunTool(context); } });
+    const job = await background(host, agent, ["never"]);
+    archived = true;
+    host.context.jobs.kill(job as JobId, agent.id, "session stopped");
+    await ended(host, agent, job, "killed");
+    await agent.whenIdle();
+    archived = false;
     await prompt(agent, "continue");
+    expect((await delivered(agent)).map((message) => message.kind)).toEqual(["oh-story-lost-work", "user"]);
+    expect(await notices(agent)).toEqual([expect.stringContaining(`${job} (fake_provider.py never), killed. None`)]);
+  }, 20_000);
+
+  it("stays silent while the job runs and while DSH's own notice is on its way", async () => {
+    const host = await start();
+    await host.context.plugin({ name: "lost-work", apply: registerLostWorkNotice });
+    const { agent } = await host.open();
+    const job = await background(host, agent, ["gate"]);
+    await prompt(agent, "continue");
+    await open(host, "gate");
+    await vi.waitFor(async () => { expect((await delivered(agent)).filter((message) => message.kind === "tool-jobs" && message.text.includes(job))).toHaveLength(1); }, { timeout: 5_000 });
+    await agent.whenIdle();
+    await prompt(agent, "continue");
+    expect(await notices(agent)).toEqual([]);
+  }, 20_000);
+
+  it("belongs to the original Session after a fork, whose Agent is told once that no notice will come", async () => {
+    const host = await start();
+    await host.context.plugin({ name: "lost-work", apply: registerLostWorkNotice });
+    const { agent } = await host.open();
+    await prompt(agent, "hello");
+    const job = await background(host, agent, ["gate"]);
+    const at = (await agent.session.readEvents()).at(-1)!.seq;
+    const data = await agent.session.readonlyView().fork(`session-${randomUUID()}` as SessionId, { at, meta: {} });
+    const fork = (await host.context.agents.createFromData(data, { agentOptions: { provider: "scripted", model: "scripted" } })).agent;
+    await prompt(fork, "is it done?");
+    await prompt(fork, "and now?");
+    expect(await notices(fork)).toEqual([expect.stringContaining(`belong to the original conversation that this one was copied from: ${job} (fake_provider.py gate). No notice about them will arrive here`)]);
+    await open(host, "gate");
+    await ended(host, agent, job);
+    await agent.whenIdle();
+    // The run's end reaches the original only, so here it stays open instead of being called ended.
+    expect((await work(agent)).media).toEqual([{ jobId: job, label: "fake_provider.py gate", outcome: "finished" }]);
+    expect((await work(fork)).media).toEqual([{ jobId: job, label: "fake_provider.py gate", elsewhere: true }]);
     expect(await notices(agent)).toEqual([]);
   }, 20_000);
 });
