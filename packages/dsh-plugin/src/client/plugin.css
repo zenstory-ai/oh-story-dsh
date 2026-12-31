@@ -1047,7 +1047,7 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 .oh-story-task-board details { margin-top: 8px; color: var(--os-muted); }
 .oh-story-task-board details p,
 .oh-story-card-details p { max-height: 120px; overflow: auto; margin: 6px 0; padding: 8px; border-radius: var(--dsw-radius-sm); background: var(--os-surface-subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
-.oh-story-card-details strong { display: block; margin-top: 8px; color: var(--os-fg2); font-weight: 500; }
+.oh-story-card-details strong { display: flex; min-height: 24px; align-items: center; justify-content: space-between; margin-top: 8px; color: var(--os-fg2); font-weight: 500; }
 .oh-story-card-details small { margin-left: 8px; }
 .oh-story-task-board footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-top: 8px; }
 .oh-story-projection-note { padding: 7px 10px; border: 1px solid var(--os-border); border-radius: var(--dsw-radius-sm); color: var(--os-muted); background: var(--os-l1); }

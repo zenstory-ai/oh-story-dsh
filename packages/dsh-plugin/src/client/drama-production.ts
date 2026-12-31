@@ -58,6 +58,8 @@ export interface DramaShot {
   readonly shotSpec?: string | undefined;
   readonly start?: string | undefined;
   readonly end?: string | undefined;
+  /** What is heard: lines spoken here, effects and pauses. */
+  readonly sound?: string | undefined;
   readonly references: readonly string[];
   readonly keyframePrompt?: string | undefined;
   readonly motion?: DramaMotionPrompt | undefined;
@@ -96,6 +98,8 @@ export interface DramaVisualAsset {
   readonly description: string;
   readonly stableId: boolean;
   readonly declaredId?: string | undefined;
+  /** One of a character's outfits (`造型`), not the character. */
+  readonly outfit?: true;
 }
 
 export interface DramaEpisodeProduction {
@@ -277,6 +281,7 @@ export function parseStoryboard(path: string, content: string): DramaShot[] {
       shotSpec: firstField(fields, "景别/机位", "景别", "镜头规格"),
       start: firstField(fields, "起点", "起始"),
       end: firstField(fields, "终点", "结束"),
+      sound: firstField(fields, "声音", "对白", "台词"),
       references: splitReferences(referenceText),
       keyframePrompt: quoteUnderHeading(section.body, "首帧提示词") ?? quoteUnderHeading(section.body, "冻结关键帧提示词")
     }];
@@ -377,7 +382,7 @@ export function parseVisualAssets(path: string, content: string): DramaVisualAss
     const declaredId = firstField(fields, "ID", "资产 ID", "资产ID")?.trim().toLocaleUpperCase();
     const stableId = declaredId !== undefined && /^VISUAL-[A-Z0-9-]+$/u.test(declaredId);
     const id = stableId ? declaredId : `VISUAL-${slug(`${match[1]}-${title}`)}`;
-    return [{ id, title, kind: inferAssetKind(`${match[1]} ${title}`), path, offset: section.offset, description: section.body.trim(), stableId, declaredId }];
+    return [{ id, title, kind: inferAssetKind(`${match[1]} ${title}`), path, offset: section.offset, description: section.body.trim(), stableId, declaredId, ...match[1] === "造型" ? { outfit: true as const } : {} }];
   });
 }
 
@@ -719,9 +724,19 @@ function primaryVisualFor(asset: DramaAsset, covered: readonly DramaVisualAsset[
     ?? [...covered].sort((left, right) => normalizeAssetTitle(right.title).length - normalizeAssetTitle(left.title).length)[0];
 }
 
+/** The character an outfit (`造型 · 顾仲衡—酒红立领外套`) belongs to. */
+function wearerOf(outfit: DramaVisualAsset, visuals: readonly DramaVisualAsset[]): DramaVisualAsset | undefined {
+  if (outfit.outfit !== true) return undefined;
+  return visuals
+    .filter((other) => other.kind === "character" && other.outfit !== true && outfit.title.startsWith(other.title))
+    .sort((left, right) => right.title.length - left.title.length)[0];
+}
+
 /**
  * Merge IMG-* image prompt entries with VISUAL-* setting entries without duplicating
- * the same character, location, or prop (e.g. `江晨角色板` + `江晨`).
+ * the same character, location, or prop (e.g. `江晨角色板` + `江晨`). A character's sheet shows them
+ * dressed, so an outfit needs no picture of its own when the sheet's 用途 names it, or when it is the
+ * only one they have and no IMG-* of its own is announced.
  */
 export function deduplicateEpisodeAssets(production: DramaEpisodeProduction): EpisodeAssetEntry[] {
   const matchedVisualIds = new Set<string>();
@@ -730,8 +745,16 @@ export function deduplicateEpisodeAssets(production: DramaEpisodeProduction): Ep
     for (const visual of covered) matchedVisualIds.add(visual.id);
     return { kind: "prompt", asset, visual: primaryVisualFor(asset, covered) };
   });
+  const wornOnSheet = (visual: DramaVisualAsset): boolean => {
+    const wearer = wearerOf(visual, production.visualAssets);
+    if (wearer === undefined) return false;
+    if (production.assets.some((asset) => asset.purpose?.includes(`「${visual.title}」`) === true)) return true;
+    return matchedVisualIds.has(wearer.id)
+      && !/IMG-[A-Z0-9]/u.test(visual.description.toLocaleUpperCase())
+      && production.visualAssets.filter((other) => wearerOf(other, production.visualAssets) === wearer).length === 1;
+  };
   const visualEntries: EpisodeAssetEntry[] = production.visualAssets
-    .filter((visual) => !matchedVisualIds.has(visual.id))
+    .filter((visual) => !matchedVisualIds.has(visual.id) && !wornOnSheet(visual))
     .map((visual) => ({ kind: "visual", asset: visual }));
   return [...promptEntries, ...visualEntries];
 }

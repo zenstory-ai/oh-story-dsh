@@ -1320,8 +1320,9 @@ function OverviewBoard(props: Props) {
     dedupAssets.length > 0 ? `${String(dedupAssets.length)} 项设定` : undefined
   ].filter((value): value is string => value !== undefined);
 
-  const promptPath = props.production.documentPaths.includes(videoPromptPath) || props.documents?.[videoPromptPath] !== undefined
-    ? videoPromptPath : imagePromptPath;
+  const videoPromptsWritten = props.production.documentPaths.includes(videoPromptPath) || props.documents?.[videoPromptPath] !== undefined;
+  // The row leads to what is still missing; pictures come before the video that uses them.
+  const promptPath = videoPromptsWritten && imagePromptCount >= dedupAssets.length ? videoPromptPath : imagePromptPath;
   const stages: ReadonlyArray<{
     readonly id: string;
     readonly label: string;
@@ -1581,6 +1582,7 @@ function ShotBoard(props: Props & {
     const selectedVideo = selectShotVersion(shot, props.versions, props.selections, "video");
     const selected = selectShotCardPreview(shot, versions, props.selections, selectedImage, selectedVideo);
     const videoPrompt = shot.group?.prompt ?? shot.motion?.prompt;
+    const editPrompt = (entry: DramaDocumentTarget | undefined, prompt: string | undefined) => promptEditor(props, entry, prompt);
     const videoTargetId = shot.group?.prompt !== undefined
       ? shot.group.id
       : shot.motion?.prompt !== undefined
@@ -1606,9 +1608,9 @@ function ShotBoard(props: Props & {
         props.onSelect(shot.id);
       }}
     >
-      {selected === undefined ? <div className="oh-story-shot-placeholder"><strong>镜 {String(index + 1).padStart(2, "0")}</strong><span>还没有画面</span></div> : <MediaPreview version={selected} />}<header><h3>{shot.title}</h3><span>{shot.durationSeconds === undefined ? "时长待定" : `${String(shot.durationSeconds)} 秒`}</span></header>{shot.shotSpec !== undefined && <p>{shot.shotSpec}</p>}<dl><dt>起</dt><dd>{shot.start ?? "未填写"}</dd><dt>终</dt><dd>{shot.end ?? "未填写"}</dd></dl>
+      {selected === undefined ? <div className="oh-story-shot-placeholder"><strong>镜 {String(index + 1).padStart(2, "0")}</strong><span>还没有画面</span></div> : <MediaPreview version={selected} />}<header><h3>{shot.title}</h3><span>{shot.durationSeconds === undefined ? "时长待定" : `${String(shot.durationSeconds)} 秒`}</span></header>{shot.shotSpec !== undefined && <p>{shot.shotSpec}</p>}<dl><dt>起</dt><dd>{shot.start ?? "未填写"}</dd><dt>终</dt><dd>{shot.end ?? "未填写"}</dd>{shot.sound !== undefined && <><dt>声</dt><dd>{shot.sound}</dd></>}</dl>
       {versions.length > 0 && <div className="oh-story-shot-status">{selectedImage !== undefined && <span><CheckIcon size={12} />关键帧</span>}{selectedVideo !== undefined && <span><CheckIcon size={12} />视频</span>}</div>}<div className="oh-story-reference-links">{shot.sceneIds.length > 0 ? shot.sceneIds.map((sceneId) => <ReferenceButton updatingPaths={props.updatingPaths} key={sceneId} id={sceneId} production={props.production} documents={props.documents} onNavigate={props.onNavigate} />) : shot.source !== undefined && <ReferenceButton updatingPaths={props.updatingPaths} id={shot.source} production={props.production} documents={props.documents} onNavigate={props.onNavigate} />}{shot.references.map((id) => <ReferenceButton updatingPaths={props.updatingPaths} id={id} production={props.production} onNavigate={props.onNavigate} key={id} />)}{shot.group !== undefined && <ReferenceButton updatingPaths={props.updatingPaths} id={shot.group.id} production={props.production} onNavigate={props.onNavigate} />}</div>
-      <div className="oh-story-card-actions">{shot.keyframePrompt !== undefined && <button type="button" data-quiet={selectedImage !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`image:${shot.id}`)} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(shot.id, "image", shot.keyframePrompt ?? ""); }}>{props.submittingIds.has(`image:${shot.id}`) ? "正在提交…" : selectedImage !== undefined ? "重新生成关键帧" : "生成关键帧"}</button>}{videoPrompt !== undefined && <button type="button" data-quiet={selectedVideo !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`video:${videoTargetId}`)} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(videoTargetId, "video", videoPrompt, shot.id); }}>{props.submittingIds.has(`video:${videoTargetId}`) ? "正在提交…" : selectedVideo !== undefined ? "重新生成视频" : "生成视频"}</button>}</div>{props.orderNote(`image:${shot.id}`)}{videoPrompt !== undefined && props.orderNote(`video:${videoTargetId}`, shot.id)}{versions.length > 1 && <VersionStrip targetId={shot.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}<details className="oh-story-card-details" onClick={(event) => { event.stopPropagation(); }}><summary>提示词与原文</summary><PromptText label="关键帧" text={shot.keyframePrompt} /><PromptText label="视频" text={videoPrompt} /><button type="button" disabled={props.updatingPaths?.includes(shot.path)} onClick={() => { props.onNavigate({ path: shot.path, offset: shot.offset, id: shot.id }); }}>查看原文</button><small>{shot.id}</small></details>
+      <div className="oh-story-card-actions">{shot.keyframePrompt !== undefined && <button type="button" data-quiet={selectedImage !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`image:${shot.id}`)} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(shot.id, "image", shot.keyframePrompt ?? ""); }}>{props.submittingIds.has(`image:${shot.id}`) ? "正在提交…" : selectedImage !== undefined ? "重新生成关键帧" : "生成关键帧"}</button>}{videoPrompt !== undefined && <button type="button" data-quiet={selectedVideo !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`video:${videoTargetId}`)} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(videoTargetId, "video", videoPrompt, shot.id); }}>{props.submittingIds.has(`video:${videoTargetId}`) ? "正在提交…" : selectedVideo !== undefined ? "重新生成视频" : "生成视频"}</button>}</div>{props.orderNote(`image:${shot.id}`)}{videoPrompt !== undefined && props.orderNote(`video:${videoTargetId}`, shot.id)}{versions.length > 1 && <VersionStrip targetId={shot.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}<details className="oh-story-card-details" onClick={(event) => { event.stopPropagation(); }}><summary>提示词与原文</summary><PromptText label="关键帧" text={shot.keyframePrompt} onEdit={editPrompt(shot, shot.keyframePrompt)} /><PromptText label="视频" text={videoPrompt} onEdit={editPrompt(shot.group?.prompt !== undefined ? shot.group : shot.motion, videoPrompt)} /><button type="button" disabled={props.updatingPaths?.includes(shot.path)} onClick={() => { props.onNavigate({ path: shot.path, offset: shot.offset, id: shot.id }); }}>查看原文</button><small>{shot.id}</small></details>
     </article>;
   })}</div></section>;
 }
@@ -1676,7 +1678,7 @@ function AssetBoard(props: Props & {
           : prompt !== undefined && <button type="button" data-quiet={selected !== undefined ? "true" : undefined} disabled={props.submittingIds.has(`image:${asset.id}`)} onClick={() => { void props.onCreateJob(asset.id, "image", prompt); }}>{props.submittingIds.has(`image:${asset.id}`) ? "正在提交…" : selected !== undefined ? "重新生成" : "生成素材"}</button>}</div>
         {props.orderNote(`${unresolvedVisual ? "prompt" : "image"}:${asset.id}`)}
         {versions.length > 1 && <VersionStrip targetId={asset.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}
-        <details className="oh-story-card-details"><summary>提示词与原文</summary><PromptText label="图片" text={prompt} /><button type="button" disabled={props.updatingPaths?.includes(asset.path)} onClick={() => { props.onNavigate({ path: asset.path, offset: asset.offset, id: asset.id }); }}>查看原文</button><small>{asset.id}</small></details>
+        <details className="oh-story-card-details"><summary>提示词与原文</summary><PromptText label="图片" text={prompt} onEdit={prompt === undefined ? undefined : promptEditor(props, asset, prompt)} /><button type="button" disabled={props.updatingPaths?.includes(asset.path)} onClick={() => { props.onNavigate({ path: asset.path, offset: asset.offset, id: asset.id }); }}>查看原文</button><small>{asset.id}</small></details>
       </article>;
     })}{musicItems.map((music) => {
       const versions = props.versions.filter((version) => version.targetId === music.id);
@@ -2053,8 +2055,19 @@ function useScrollIntoView(selectedId: string | undefined) {
   return ref;
 }
 
-function PromptText({ label, text }: { readonly label: string; readonly text: string | undefined }) {
-  return <><strong>{label}</strong><p>{text?.trim() || "还没有提示词"}</p></>;
+/** Opens the document a prompt is written in, with the cursor at the prompt. Undefined while there is none to edit, or the Agent writes it. */
+function promptEditor({ documents, updatingPaths, onNavigate }: Pick<Props, "documents" | "updatingPaths" | "onNavigate">, entry: DramaDocumentTarget | undefined, prompt: string | undefined): (() => void) | undefined {
+  const [first] = prompt?.trim().split("\n") ?? [];
+  if (entry === undefined || first === undefined || first === "" || updatingPaths?.includes(entry.path) === true) return undefined;
+  const text = documents?.[entry.path] ?? "";
+  // The words can stand in the heading too; the quoted line is the prompt.
+  const quoted = text.indexOf(`> ${first}`, entry.offset);
+  const at = quoted < 0 ? text.indexOf(first, entry.offset) : quoted + 2;
+  return () => { onNavigate({ path: entry.path, offset: at < 0 ? entry.offset : at, id: entry.id }); };
+}
+
+function PromptText({ label, text, onEdit }: { readonly label: string; readonly text: string | undefined; readonly onEdit?: (() => void) | undefined }) {
+  return <><strong>{label}{onEdit !== undefined && <button type="button" aria-label={`改${label}提示词`} onClick={onEdit}>改提示词</button>}</strong><p>{text?.trim() || "还没有提示词"}</p></>;
 }
 
 function MissingDocument({ document, documentPaths, what, onNavigate, onDiscuss, updatingPaths }: {

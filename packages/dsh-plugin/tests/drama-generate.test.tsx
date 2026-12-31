@@ -745,3 +745,47 @@ describe("a job that waits for the creator's reply", () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe("finding the text behind a card", () => {
+  const documents = {
+    [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 雨夜停步\n- 时长：4s\n- 声音：雨声\n\n### 冻结关键帧提示词\n> 雨夜停步\n\n## SHOT-EP001-002 · 回头\n- 时长：4s",
+    [`${episode}/图片提示词.md`]: "## IMG-EP001-DOOR · 旧门\n### 可复制提示词\n> 旧门",
+    [`${episode}/视频提示词.md`]: "## GROUP-EP001-01 · 门外\n- 镜头：SHOT-EP001-001\n### 可复制提示词\n> 收手"
+  };
+
+  it.each([
+    ["shots", "改关键帧提示词", "分镜.md", "> 雨夜停步"],
+    ["shots", "改视频提示词", "视频提示词.md", "> 收手"],
+    ["assets", "改图片提示词", "图片提示词.md", "> 旧门"]
+  ] as const)("in %s, %s opens the document at the prompt", (section, label, file, line) => {
+    const onNavigate = vi.fn();
+    const { host } = view({ section, props: { production: parseEpisodeProduction(documents, episode), documents, onNavigate } });
+    act(() => { host.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click(); });
+    const path = `${episode}/${file}` as keyof typeof documents;
+    expect(onNavigate).toHaveBeenCalledOnce();
+    expect(onNavigate.mock.calls[0]?.[0]).toMatchObject({ path, offset: documents[path]!.indexOf(line) + 2 });
+  });
+
+  it("offers no edit where there is no prompt or the Agent is writing it, and shows a shot's sound", () => {
+    const shots = parseEpisodeProduction(documents, episode);
+    const { host } = view({ section: "shots", props: { production: shots, documents, updatingPaths: [`${episode}/分镜.md`] } });
+    const cards = [...host.querySelectorAll(".oh-story-shot-card")];
+    expect(host.querySelectorAll('[aria-label="改关键帧提示词"]')).toHaveLength(0);
+    expect(host.querySelectorAll('[aria-label="改视频提示词"]')).toHaveLength(1);
+    expect([...cards[0]!.querySelectorAll("dt")].map((item) => item.textContent)).toEqual(["起", "终", "声"]);
+    expect([...cards[1]!.querySelectorAll("dt")].map((item) => item.textContent)).toEqual(["起", "终"]);
+  });
+
+  it("opens the picture prompts from 概况 until every picture has one", () => {
+    const missing = { ...documents, [`${episode}/视觉设定.md`]: "## 人物 · 江辰\n- 识别锚点：左眉尾旧疤" };
+    const opened = (texts: Readonly<Record<string, string>>): unknown => {
+      const onNavigate = vi.fn();
+      const { host, unmount } = view({ section: "overview", props: { production: parseEpisodeProduction(texts, episode), documents: texts, onNavigate } });
+      act(() => { host.querySelector<HTMLElement>('button[data-stage="prompts"], [data-stage="prompts"] button')!.click(); });
+      unmount();
+      return onNavigate.mock.calls[0]?.[0].path;
+    };
+    expect(opened(missing)).toBe(`${episode}/图片提示词.md`);
+    expect(opened(documents)).toBe(`${episode}/视频提示词.md`);
+  });
+});
