@@ -32,6 +32,9 @@ describe("video narrative projection", () => {
     expect(holdsTimelineSubtitles(srt.replace("愣住", "笑"), timeline)).toBe(false);
     // The same words at another time come from another render.
     expect(holdsTimelineSubtitles(srt.replace("00:00:46,200", "00:00:47,000"), timeline)).toBe(false);
+    // A line that is shorter now, whether the file has the rest in one entry or in two.
+    expect(holdsTimelineSubtitles(srt.replace("愣住了", "愣住了，没有出声"), timeline)).toBe(false);
+    expect(holdsTimelineSubtitles(srt.replace("留着一个人的声音", "留着一个人的声音和一句话"), timeline)).toBe(false);
   });
 
   it("projects full-mode narration onto the identical source clock", () => {

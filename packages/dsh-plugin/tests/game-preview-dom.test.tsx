@@ -168,6 +168,18 @@ describe("the game studio while the creator reads", () => {
     expect(host.textContent).not.toContain("可以试玩了");
   });
 
+  it("says the work goes on when a later version still misses a file after 可以试玩了 was shown", () => {
+    const shown = () => [host.textContent?.includes("可以试玩了"), host.querySelector(".oh-game-making") !== null];
+    show(game("1", { previewUnfinished: true }), "design", true);
+    expect(shown()).toEqual([false, true]);
+    show(game("2"), "design");
+    expect(shown()).toEqual([true, false]);
+    show(game("3", { previewUnfinished: true }), "design");
+    expect(shown()).toEqual([false, true]);
+    show(game("4"), "design");
+    expect(shown()).toEqual([true, false]);
+  });
+
   it("keeps the line about the work in place between two writes, until the Session stops", () => {
     show(game("1"), "design");
     expect(host.querySelector(".oh-game-making")).toBeNull();

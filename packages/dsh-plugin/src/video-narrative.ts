@@ -261,17 +261,28 @@ function spokenWords(value: unknown): string {
   return typeof value === "string" ? value.replace(/[\s\p{P}]+/gu, "") : "";
 }
 
-/** Whether an `.srt` has every line of the timeline at its time; it may have more, or break a line in two. */
+/**
+ * Whether an `.srt` has every line of the timeline at its time, in the same words from beginning to
+ * end; it may have entries of its own, or break a line in two.
+ */
 export function holdsTimelineSubtitles(srt: string, timeline: unknown): boolean {
-  const starts: number[] = [];
-  const said = spokenWords(srt.replace(/^(?:\d+[ \t]*\r?\n)?(\d+):(\d\d):(\d\d)[,.](\d{3})[ \t]*-->.*$/gmu, (_line, hours: string, minutes: string, seconds: string, ms: string) => {
-    starts.push(Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds) + Number(ms) / 1000);
-    return "";
-  }));
+  const parts = srt.split(/^(?:\d+[ \t]*\r?\n)?(\d+):(\d\d):(\d\d)[,.](\d{3})[ \t]*-->.*$/mu);
+  const entries = Array.from({ length: (parts.length - 1) / 5 }, (_, index) => {
+    const [hours, minutes, seconds, ms, said] = parts.slice(index * 5 + 1);
+    return { at: Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds) + Number(ms) / 1000, said: spokenWords(said) };
+  });
   return (list(record(timeline)?.subtitles) ?? []).map(record).every((cue) => {
     const start = finiteTime(cue?.start);
+    const end = finiteTime(cue?.end);
     const words = spokenWords(cue?.text);
-    return words === "" || (said.includes(words) && start !== undefined && starts.some((at) => Math.abs(at - start) <= 0.05));
+    if (words === "") return true;
+    if (start === undefined || end === undefined) return false;
+    let rest = words;
+    for (const { at, said } of entries) {
+      const follows = rest === words ? Math.abs(at - start) <= 0.05 : at > start && at < end;
+      if (follows && rest.startsWith(said)) rest = rest.slice(said.length);
+    }
+    return rest === "";
   });
 }
 

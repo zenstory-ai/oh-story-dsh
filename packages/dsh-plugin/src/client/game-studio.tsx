@@ -102,7 +102,7 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
     {notices}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
     {news && complete && <div className="oh-game-new-version" role="status"><p><strong>可以试玩了</strong><span>{sessionRunning ? "AI 还在继续完善，你可以先玩。" : "第一版已经做好。"}</span></p><button type="button" onClick={() => { selectTab("preview"); }}>去试玩</button></div>}
-    {making && effectiveTab === "design" && !news && <p className="oh-game-making" role="status">● 正在制作画面与玩法</p>}
+    {making && effectiveTab === "design" && !(news && complete) && <p className="oh-game-making" role="status">● 正在制作画面与玩法</p>}
     {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(CREATIVE_STARTERS.game); }} />
       : <div className="oh-game-panels">
         <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
