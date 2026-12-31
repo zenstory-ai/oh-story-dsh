@@ -79,7 +79,7 @@ describe("workbench stylesheet contracts", () => {
     expect(article).toContain("min-height: auto");
   });
 
-  it("keeps the narrow toggle opaque and on screen, and the first transcript line below it", () => {
+  it("keeps the narrow toggle opaque and on screen, and out of the transcript's scrollport", () => {
     const sheet = css("plugin.css");
     const switcher = declarations(sheet, ".oh-game-mobile-switcher");
     expect(switcher).toContain("position: sticky");
@@ -87,11 +87,26 @@ describe("workbench stylesheet contracts", () => {
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher \{[^}]*position: absolute/u);
     const layout = css("workbench-layout.css");
     expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
-    // Beside Chat it is an opaque row across the whole width, so no line shows half behind it.
+    // Beside Chat it is a row above DSH's scrollport, which DSH scrolls messages to the very top of. Only
+    // a scrollport that is not positioned leaves the row to DSH's Conversation body, neither clipped nor scrolled.
     const chat = '[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"]';
     const row = declarations(layout, `${chat} .oh-game-mobile-switcher`);
-    expect(row).toMatch(/top: 0; height: 44px; justify-self: stretch;.* margin: 0;.* background: var\(--os-bg\)/u);
-    expect(Number(/padding-top: (\d+)px/u.exec(declarations(layout, `${chat} [data-oh-story-chat-flow]`))?.[1])).toBeGreaterThan(44);
+    expect(row).toMatch(/position: absolute; top: 0; right: 0; left: 0; height: 44px; justify-self: stretch; margin: 0;/u);
+    expect(declarations(layout, chat).trim()).toBe("position: static; margin-top: 44px;");
+  });
+
+  it("fits 保存, both modes, 复制全文 and 讨论 beside the title of a 320px document", () => {
+    const sheet = css("workbench-documents.css");
+    expect(sheet).toContain(".oh-story-editor { container: oh-document / inline-size; }");
+    const narrow = sheet.slice(sheet.indexOf("@container oh-document (max-width: 420px)"));
+    const px = (selector: string, property: string): number => Number(new RegExp(`(?:^|[; ])${property}: (?:0 )?(\\d+)px`, "u").exec(declarations(narrow.slice(narrow.indexOf("{") + 1), selector))?.[1]);
+    const [padding, gap, between, tab, discuss] = [
+      px(".oh-story-editor > header.oh-document-header", "padding"), px(".oh-story-editor > header.oh-document-header", "gap"), px(".oh-document-header > .oh-story-editor-actions", "gap"),
+      px(".oh-document-header .oh-story-editor-tabs button", "padding"), px(".oh-document-header .oh-document-discuss", "padding")
+    ];
+    // Two characters of 13px each in both modes and in 讨论, 5em of title, 保存 at its 64px and the tray's 8px.
+    expect(2 * padding! + 5 * 13 + gap! + 64 + 3 * between! + 2 * (26 + 2 * tab!) + 8 + px(".oh-document-copy", "width") + 26 + 2 * discuss!).toBeLessThanOrEqual(320);
+    expect(declarations(narrow, ".oh-document-copy > span")).toContain("clip-path: inset(50%)");
   });
 
   it("leaves the Chat transcript scrollable in every game and video layout", () => {

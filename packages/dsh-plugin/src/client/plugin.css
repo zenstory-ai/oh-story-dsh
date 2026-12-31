@@ -442,7 +442,7 @@
 .oh-game-source { box-sizing: border-box; min-height: 0; flex: 1; overflow: auto; margin: 0; padding: 18px 22px 48px; color: var(--os-fg2); background: var(--dsw-alias-markdown-code-block); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.65 var(--ds-font-family-code); }
 
 /* Narrow layouts only: beside the toolbar's first row, and a row of its own above 对话 (workbench-layout.css).
-   Sticky in the scrollport's single cell keeps it in place while 对话 scrolls. */
+   Sticky, so the toolbar and it stay together. */
 .oh-game-mobile-switcher {
   display: none;
   grid-column: 1;

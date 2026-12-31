@@ -194,12 +194,14 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     const editor = element.closest(".oh-story-editor")?.getBoundingClientRect();
     const tabs = element.querySelector(".oh-story-editor-tabs")?.getBoundingClientRect();
     const save = element.querySelector(".oh-story-save")?.getBoundingClientRect();
-    return { editor, tabs, save };
+    const discuss = element.querySelector(".oh-document-discuss")?.getBoundingClientRect();
+    return { editor, tabs, save, discuss };
   });
-  if (compactHeaderControls.editor === undefined || compactHeaderControls.tabs === undefined || compactHeaderControls.save === undefined
+  if (compactHeaderControls.editor === undefined || compactHeaderControls.tabs === undefined || compactHeaderControls.save === undefined || compactHeaderControls.discuss === undefined
     || compactHeaderControls.save.right > compactHeaderControls.tabs.left + 1
     || compactHeaderControls.save.left < compactHeaderControls.editor.left - 1
-    || compactHeaderControls.tabs.right > compactHeaderControls.editor.right + 1) {
+    || compactHeaderControls.tabs.right > compactHeaderControls.discuss.left + 1
+    || compactHeaderControls.discuss.right > compactHeaderControls.editor.right + 1) {
     throw new Error(`500px dirty editor controls overlapped or escaped the editor: ${JSON.stringify(compactHeaderControls)}`);
   }
 });

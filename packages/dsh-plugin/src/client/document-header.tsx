@@ -7,8 +7,9 @@ import { documentTitle } from "./file-tree.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { plainManuscript } from "./plain-text.js";
 import { SaveButton } from "./save-button.js";
-import { CheckIcon } from "./workbench-icons.js";
+import { CheckIcon, CopyIcon, InfoIcon } from "./workbench-icons.js";
 import type { WorkbenchMemory } from "./workbench-memory.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { handleTabKey } from "./workbench-ui.js";
 
 type EditorMode = WorkbenchMemory["editorMode"];
@@ -25,7 +26,12 @@ function CopyManuscript({ text }: { readonly text: () => string }) {
     timer.current = globalThis.setTimeout(() => { setResult(undefined); }, copied ? 1800 : 6000);
   };
   return <>
-    <button type="button" className="oh-document-copy" title={result === "failed" ? "浏览器没有允许复制，请切到编辑后全选复制" : undefined} onClick={() => { void copy(); }}>{result === undefined ? "复制全文" : result === "copied" ? "已复制" : "没能复制"}</button>
+    <WorkbenchTooltip label={result === "failed" ? "浏览器没有允许复制，请切到编辑后全选复制" : "复制全文，不带 Markdown 标记"}>
+      <button type="button" className="oh-document-copy" onClick={() => { void copy(); }}>
+        {result === undefined ? <CopyIcon size={15} /> : result === "copied" ? <CheckIcon size={15} /> : <InfoIcon size={15} />}
+        <span>{result === undefined ? "复制全文" : result === "copied" ? "已复制" : "没能复制"}</span>
+      </button>
+    </WorkbenchTooltip>
     <span className="oh-hidden-text" role="status">{result === undefined ? "" : result === "copied" ? "已复制全文" : "没能复制，请切到编辑后全选复制"}</span>
   </>;
 }
@@ -63,7 +69,7 @@ export function DocumentHeader({ hidden, workbench, selected, buffer, format: { 
   const prose = selected !== undefined && (markdown || /\.txt$/iu.test(selected)) && buffer !== undefined && buffer.missing !== true && buffer.source !== "agent" && buffer.content.trim() !== "";
   const title = selected === undefined ? `在当前工作区中选择${workbenchLabel(workbench)}文件` : documentTitle(selected);
   const selectedDirname = selected !== undefined && selected.includes("/") ? selected.slice(0, selected.lastIndexOf("/") + 1) : undefined;
-  return <header hidden={hidden}>
+  return <header className="oh-document-header" hidden={hidden}>
     <span className="oh-story-editor-path" title={selected}>
       <span>{selectedDirname !== undefined && <em>{selectedDirname}</em>}<b>{title}</b></span>
       <strong>{title}</strong>

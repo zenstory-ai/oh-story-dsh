@@ -38,6 +38,19 @@
 .oh-document-discuss:hover,
 .oh-document-copy:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
 
+/* The header stays one row in the narrowest column (320px) with 保存 in it: 复制全文 keeps its icon, and the gaps close. */
+.oh-story-editor { container: oh-document / inline-size; }
+.oh-document-copy > svg { display: none; }
+@container oh-document (max-width: 420px) {
+  .oh-story-editor > header.oh-document-header { gap: 8px; padding: 0 8px; }
+  .oh-document-header > .oh-story-editor-actions { gap: 4px; }
+  .oh-document-header .oh-story-editor-tabs button { padding: 0 6px; }
+  .oh-document-header .oh-document-discuss { padding: 0 6px; }
+  .oh-document-copy { display: inline-flex; width: 28px; align-items: center; justify-content: center; padding: 0; }
+  .oh-document-copy > svg { display: block; }
+  .oh-document-copy > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
 .oh-story-document-panel { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
 .oh-story-document-panel > .oh-story-markdown { padding: clamp(24px, 6%, 48px) clamp(24px, 6%, 48px) 64px; }
 

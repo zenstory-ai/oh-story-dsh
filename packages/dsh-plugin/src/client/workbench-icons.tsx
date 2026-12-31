@@ -43,6 +43,14 @@ export function SearchIcon(props: WorkbenchIconProps) {
   </IconBase>;
 }
 
+/** Two sheets for copying text. */
+export function CopyIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <rect x="5.75" y="5.75" width="7.5" height="7.5" rx="1.5" />
+    <path d="M10.25 3.25v-.5a1 1 0 0 0-1-1h-5.5a2 2 0 0 0-2 2v5.5a1 1 0 0 0 1 1h.5" />
+  </IconBase>;
+}
+
 /** Clean cross for dismissing panels, notices, and collapsing the workbench. */
 export function CloseIcon(props: WorkbenchIconProps) {
   return <IconBase stroke={REGULAR_STROKE} {...props}>
