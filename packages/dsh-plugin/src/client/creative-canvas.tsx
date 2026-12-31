@@ -73,7 +73,7 @@ export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeC
   const selectedNode = props.nodes.find((node) => node.id === props.state.selectedId);
   const gridSize = 20 * canvas.viewport.zoom;
 
-  return <section className="oh-game-canvas-shell" aria-label={props.ariaLabel}>
+  return <section className="oh-game-canvas-shell" aria-label={props.ariaLabel} onKeyDown={canvas.onCanvasKeyDown}>
     <div className="oh-game-canvas-toolbar">
       <div className="oh-game-canvas-help" id={helpId}>{props.helpText}</div>
       <div className="oh-game-canvas-controls">
