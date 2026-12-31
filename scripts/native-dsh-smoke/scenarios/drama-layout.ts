@@ -185,7 +185,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await dramaProductionTab.press("ArrowRight");
   await assertTabFocused(dramaDocumentsTab, "ArrowRight did not return the drama workspace tabs to 文稿.", true);
   await panelToggle(page, "目录", false).waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("tab", { name: "源码" }).click();
+  await page.getByRole("tab", { name: "编辑" }).click();
   const compactSource = documentEditor(page, compactPath);
   await compactSource.press("End");
   await compactSource.type(" ");

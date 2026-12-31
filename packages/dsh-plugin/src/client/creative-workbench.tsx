@@ -20,6 +20,7 @@ import { gameCreativeDocuments } from "./game-canvas-model.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { GameStudio } from "./game-studio.js";
 import { editedContent, isHumanDraft } from "./game-workspace-types.js";
+import { selectedPassage } from "./passage.js";
 import { useProductionIntents } from "./production-intents.js";
 import type { ProductionQueueEntry } from "./production-runtime.js";
 import { SkillShadowNotice, useSkillShadows } from "./skill-shadow-banner.js";
@@ -54,7 +55,7 @@ import { useImageSrc } from "./workspace-images.js";
 export function CreativeWorkbench({
   sessionId, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, cwd, workbench, workbenchModes, error,
   workspaceLoading, reload, open, onOpenChange, layout, creativeProject,
-  sendProductionPrompt, focusProductionChat, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
+  sendProductionPrompt, focusProductionChat, appendToChat, onChatSent, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
 }: {
   readonly sessionId: string;
   readonly agentWrites: AgentWrites;
@@ -75,7 +76,7 @@ export function CreativeWorkbench({
   readonly onOpenChange: (preference: WorkbenchPreference) => void;
   readonly layout: WorkbenchLayout;
   readonly creativeProject: boolean;
-} & Partial<Pick<WorkbenchSlotProps, "useContextMenu">> & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "onNextReference" | "cancelProduction" | "removeQueuedProduction">) {
+} & Partial<Pick<WorkbenchSlotProps, "useContextMenu">> & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "appendToChat" | "onChatSent" | "onNextReference" | "cancelProduction" | "removeQueuedProduction">) {
   const runtime = useClientRuntime();
   const { compact: compactLayout, drawer: treeDrawer } = layout;
   const skillShadows = useSkillShadows(sessionId, sessionRunning);
@@ -97,7 +98,7 @@ export function CreativeWorkbench({
   const documents = useDocumentBuffers(useStore, actions);
   const { buffers, retryReadFile } = documents;
   const documentState = useDocumentPaneState(selected);
-  const discussion = useChatDiscussion(focusProductionChat);
+  const discussion = useChatDiscussion({ focusProductionChat, appendToChat, onChatSent });
   const awaitReference = useAddedReference(onNextReference, open, () => {
     if (panes.chatVisible) return;
     panes.selectCompactPane("chat");
@@ -229,8 +230,10 @@ export function CreativeWorkbench({
     reload();
   };
   const discuss = (mode: WorkbenchMode, prompt?: string, path?: string): void => {
+    // Read before Chat takes the place of the document in a compact workbench.
+    const passage = path === undefined ? undefined : selectedPassage(surfaceRef.current, path);
     panes.openChat(mode);
-    discussion.discuss(prompt, path === undefined || workspace === undefined ? undefined : fileMention(workspace.cwd, path));
+    discussion.discuss(prompt, path === undefined || workspace === undefined ? undefined : fileMention(workspace.cwd, path), passage);
   };
   const discussDrama = (targetId?: string, prompt?: string): void => { discuss("drama", prompt ?? dramaDiscussionPrompt(episode, targetId)); };
   /** 文稿 follows the episode picker. Unsaved edits stay in their own file's buffer. */

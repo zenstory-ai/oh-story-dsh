@@ -156,7 +156,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     if (await agentTreeFile.getAttribute("aria-current") !== "page") throw new Error("Official Chat tool file did not expand and locate the Agent-written file.");
 
     await selectFile(page, chapterPath);
-    await page.getByRole("tab", { name: "源码", exact: true }).click();
+    await page.getByRole("tab", { name: "编辑", exact: true }).click();
     const protectedEditor = documentEditor(page, chapterPath);
     const protectedDraft = `${chapter.content}\n<!-- focused human draft -->\n`;
     await protectedEditor.fill(protectedDraft);
@@ -238,7 +238,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await page.keyboard.type("1");
   await page.getByRole("status").filter({ hasText: /^\d+ 个结果$/u }).waitFor({ state: "visible", timeout: 10_000 });
   await page.keyboard.press("Escape");
-  const sourceTab = page.getByRole("tab", { name: "源码", exact: true });
+  const sourceTab = page.getByRole("tab", { name: "编辑", exact: true });
   await previewTab.focus();
   await previewTab.press("End");
   await assertTabFocused(sourceTab, "Editor tabs did not support End-key navigation.");
@@ -265,7 +265,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     || restoredPosition.selectionEnd !== editorPosition.selectionEnd) {
     throw new Error(`Editor preview/source toggle lost its position: ${JSON.stringify({ editorPosition, restoredPosition })}`);
   }
-  // Reading on in 预览 moves 源码 along, and coming back lands on the same paragraph.
+  // Reading on in 预览 moves 编辑 along, and coming back lands on the same paragraph.
   await previewTab.click();
   const chapterPreview = documentPreview(page, chapterPath);
   await chapterPreview.evaluate(async (element) => {
@@ -274,9 +274,8 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   });
   await sourceTab.click();
   const followedSource = await chapterEditor.evaluate((element) => element.scrollTop);
-  // 讨论 stands between the tabs and the text.
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  // 复制全文 and 讨论 stand between the tabs and the text.
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press("Tab");
   const caret = await chapterEditor.evaluate((node) => {
     const element = node as HTMLTextAreaElement;
     return { focused: document.activeElement === element, start: element.selectionStart, end: element.selectionEnd };
@@ -343,7 +342,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await openGroup(page, "大纲");
   await selectFile(page, "大纲/细纲_第001章.md");
   await selectFile(page, chapterPath);
-  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page.getByRole("tab", { name: "编辑", exact: true }).click();
   const conflictEditor = documentEditor(page, chapterPath);
   await conflictEditor.waitFor({ state: "visible", timeout: 10_000 });
   if (await conflictEditor.inputValue() !== chapter.content) throw new Error("Editor did not reconcile the authoritative restored file.");
@@ -366,7 +365,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   if (await page.getByRole("alert").count() !== 0) throw new Error("A file conflict leaked into a different editor tab.");
   await selectFile(page, chapterPath);
   await conflictAlert.waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("tab", { name: "源码", exact: true }).click();
+  await page.getByRole("tab", { name: "编辑", exact: true }).click();
   const conflictDraft = await conflictEditor.inputValue();
   await page.getByRole("button", { name: "用新版本", exact: true }).click();
   await page.getByRole("button", { name: "撤销", exact: true }).click();

@@ -1747,9 +1747,10 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 /* Transparent borders, not padding: the clamped third line would show through padding. */
 .oh-story-context-fallback blockquote { display: -webkit-box; overflow: hidden; margin: 0 0 10px; border: solid transparent; border-width: 7px 10px; border-radius: var(--dsw-radius-sm); background: var(--os-surface-subtle); -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
 .oh-story-context-fallback blockquote[data-full] { display: block; max-height: 30dvh; overflow: auto; }
-.oh-story-context-fallback > button { border: 0; border-radius: var(--dsw-radius-sm); padding: 5px 12px; color: inherit; background: var(--os-surface-subtle); cursor: pointer; font: inherit; }
-.oh-story-context-fallback > button:hover { background: var(--os-surface-hover); }
-.oh-story-context-fallback > button:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
+.oh-story-context-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.oh-story-context-actions button { border: 0; border-radius: var(--dsw-radius-sm); padding: 5px 12px; color: inherit; background: var(--os-surface-subtle); cursor: pointer; font: inherit; }
+.oh-story-context-actions button:hover { background: var(--os-surface-hover); }
+.oh-story-context-actions button:focus-visible { outline: 2px solid var(--os-accent); outline-offset: 2px; }
 
 .oh-confirm-inline { display: inline-flex; align-items: center; gap: 6px; }
 .oh-confirm-danger { border-color: var(--dsw-alias-state-error-primary) !important; color: var(--dsw-alias-state-error-primary) !important; background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, var(--dsw-alias-bg-base)) !important; font-weight: 500; }

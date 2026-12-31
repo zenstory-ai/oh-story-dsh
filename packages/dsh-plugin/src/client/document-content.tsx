@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmButton } from "./confirm-button.js";
+import { copyText } from "./copy-text.js";
 import { adjacentStoryChapters } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { editedContent, editorText, type GameDocumentBuffer } from "./game-workspace-types.js";
@@ -90,9 +91,7 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
         <div className="oh-story-missing-draft-actions">
           <button type="button" disabled={buffer.saving === true} onClick={onRecreate}>重新创建</button>
           <button type="button" onClick={() => {
-            void navigator.clipboard.writeText(buffer.content)
-              .then(() => { setMissingCopyStatus("已复制本地草稿。"); })
-              .catch(() => { setMissingCopyStatus("复制暂不可用，请在下方文本框全选复制。"); });
+            void copyText(buffer.content).then((copied) => { setMissingCopyStatus(copied ? "已复制本地草稿。" : "复制暂不可用，请在下方文本框全选复制。"); });
           }}>复制草稿</button>
           <ConfirmButton
             label="放弃本地草稿"

@@ -97,9 +97,6 @@ export function useDocumentMode({ agent: { activityPaths }, workbench, selected,
   /** The document that opened as a text box only because nothing is written in it yet. */
   const openedEmpty = useRef<string>(undefined);
   useEffect(() => { chapterMode.current = undefined; }, [workbench]);
-  useEffect(() => {
-    if (chapter && !writing && heldMode === undefined && modeSelection.current === selected && openedEmpty.current !== selected) chapterMode.current = editorMode;
-  });
 
   useEffect(() => {
     if (!writing) return;
@@ -118,6 +115,9 @@ export function useDocumentMode({ agent: { activityPaths }, workbench, selected,
     if (opens && openedEmpty.current !== selected) setEditorMode("source");
     openedEmpty.current = opens ? selected : undefined;
   }, [empty, selected, workbench]);
+  useEffect(() => {
+    if (chapter && !writing && heldMode === undefined && modeSelection.current === selected && openedEmpty.current !== selected) chapterMode.current = editorMode;
+  });
 
   useEffect(() => {
     if (heldMode === undefined) return;

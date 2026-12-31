@@ -1,15 +1,34 @@
-import type { RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { ConflictNotice } from "./conflict-notice.js";
+import { copyText } from "./copy-text.js";
 import type { DocumentFormat } from "./document-content.js";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
+import { plainManuscript } from "./plain-text.js";
 import { SaveButton } from "./save-button.js";
 import { CheckIcon } from "./workbench-icons.js";
 import type { WorkbenchMemory } from "./workbench-memory.js";
 import { handleTabKey } from "./workbench-ui.js";
 
 type EditorMode = WorkbenchMemory["editorMode"];
+
+/** Takes the whole manuscript out of the workbench as readers will see it. */
+function CopyManuscript({ text }: { readonly text: () => string }) {
+  const [result, setResult] = useState<"copied" | "failed">();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => { globalThis.clearTimeout(timer.current); }, []);
+  const copy = async (): Promise<void> => {
+    const copied = await copyText(text());
+    globalThis.clearTimeout(timer.current);
+    setResult(copied ? "copied" : "failed");
+    timer.current = globalThis.setTimeout(() => { setResult(undefined); }, copied ? 1800 : 6000);
+  };
+  return <>
+    <button type="button" className="oh-document-copy" title={result === "failed" ? "浏览器没有允许复制，请切到编辑后全选复制" : undefined} onClick={() => { void copy(); }}>{result === undefined ? "复制全文" : result === "copied" ? "已复制" : "没能复制"}</button>
+    <span className="oh-hidden-text" role="status">{result === undefined ? "" : result === "copied" ? "已复制全文" : "没能复制，请切到编辑后全选复制"}</span>
+  </>;
+}
 
 /** The ways a story or drama document can be read; none when there is nothing to choose. */
 export function readingModes({ previewable, buffer, media, showProduction }: {
@@ -41,6 +60,7 @@ export function DocumentHeader({ hidden, workbench, selected, buffer, format: { 
   readonly onDiscuss: (path: string) => void;
 }) {
   const saving = buffer?.saving === true;
+  const prose = selected !== undefined && (markdown || /\.txt$/iu.test(selected)) && buffer !== undefined && buffer.missing !== true && buffer.source !== "agent" && buffer.content.trim() !== "";
   const title = selected === undefined ? `在当前工作区中选择${workbenchLabel(workbench)}文件` : documentTitle(selected);
   const selectedDirname = selected !== undefined && selected.includes("/") ? selected.slice(0, selected.lastIndexOf("/") + 1) : undefined;
   return <header hidden={hidden}>
@@ -64,6 +84,7 @@ export function DocumentHeader({ hidden, workbench, selected, buffer, format: { 
           onClick={() => { onMode(mode); }}
         >{mode === "preview" ? "预览" : mode === "production" ? "生产" : markdown ? "编辑" : "源码"}</button>)}
       </div>}
+      {prose && <CopyManuscript key={selected} text={() => markdown ? plainManuscript(buffer.content) : buffer.content} />}
       {selected !== undefined && <button type="button" className="oh-document-discuss" onClick={() => { onDiscuss(selected); }}>讨论</button>}
     </div>
   </header>;
