@@ -242,10 +242,28 @@ describe("Chat beside a DSH sidebar", () => {
     unsaved.resize(505);
     expect(unsaved.shown()).toBe("studio");
 
+    // Chat was the pane of an earlier narrow layout.
+    const returned = workbench("story", { selected: "正文/第001章.md", editorMode: "source", storyPane: "chat" });
+    returned.resize(505, "window");
+    expect(returned.shown()).toBe("studio");
+
     const alone = workbench("drama", { dramaChatOpen: false });
     alone.resize(505);
     expect(alone.shown()).toBe("studio");
     expect(alone.memory().dramaChatOpen).toBe(false);
+  });
+
+  it("shows Chat over a document that is off screen, and keeps it under a message being written", () => {
+    const playing = workbench("game", { gameChatOpen: true, gameTab: "preview", editorMode: "source" });
+    playing.resize(505);
+    expect(playing.shown()).toBe("chat");
+
+    const writing = workbench("story", { selected: "正文/第001章.md", editorMode: "source", storyPane: "chat" });
+    const seat = writing.scroller.appendChild(document.createElement("div"));
+    seat.setAttribute("data-composer-seat", "");
+    seat.appendChild(document.createElement("textarea")).focus();
+    writing.resize(505, "window");
+    expect(writing.shown()).toBe("chat");
   });
 
   it("opens in a narrow place on the work", () => {

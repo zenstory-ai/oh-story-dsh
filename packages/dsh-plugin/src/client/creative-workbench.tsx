@@ -135,7 +135,7 @@ export function CreativeWorkbench({
   const { rememberEditorPosition } = reading;
   const navigation = useWorkbenchNavigation({ workspace, workbench, workbenchModes, selected, rememberEditorPosition, keepTabFocus, useStore, actions });
   const { expandPath, revealPath, modeSelection, initialWorkbenchFor } = navigation;
-  useProductionIntents({ productionIntents, followedSeq: lastOpened?.intentSeq ?? -1, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions });
+  const asked = useProductionIntents({ productionIntents, followedSeq: lastOpened?.intentSeq ?? -1, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions });
   useDocumentMode({ agent, workbench, selected, selectedMedia, draft: isHumanDraft(buffer), empty: buffer?.source === "disk" && buffer.saved.trim() === "", previewable: format.previewable, modeSelection, useStore, actions });
   useFallbackSelection({
     workspace, workspaceLoading, workbench, selected, buffers, activityPath,
@@ -143,7 +143,7 @@ export function CreativeWorkbench({
     useStore, actions
   });
   useLastOpened({
-    sessionId, workspace, firstVisit, session: lastOpened, writing: activityPath !== undefined, workbenchModes, navigation, actions,
+    sessionId, workspace, firstVisit, session: lastOpened, writing: activityPath !== undefined, asked, workbenchModes, navigation, actions,
     shown: {
       workbench,
       path: selectedFile !== undefined && (workbench === "game" ? gameTab === "design" : workbench === "video" ? videoTab === "docs" : !dramaCanvasActive) ? selected : undefined,

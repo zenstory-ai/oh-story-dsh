@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { episodeDirectoryForPath } from "./drama-production.js";
 import { workbenchModeForPath, workbenchWithWork, type WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
@@ -68,9 +68,10 @@ export function rememberLastOpened(storage: WorkbenchPreferenceStorage | undefin
 /**
  * Opens once what this Session had on screen before the page was loaded, or for a Session new to this
  * browser what its folder had, and keeps the record current. A document that is no longer listed
- * stays closed. Runs after the hooks that choose a default document, so that its choice wins.
+ * stays closed. Runs after the hooks that choose a default document, so that its choice wins; what the
+ * Agent asked for since then goes before it.
  */
-export function useLastOpened({ sessionId, workspace, firstVisit, session, shown: { workbench, path, project, intentSeq }, writing, workbenchModes, navigation: { revealPath, initialWorkbenchFor }, actions }: {
+export function useLastOpened({ sessionId, workspace, firstVisit, session, shown: { workbench, path, project, intentSeq }, writing, asked, workbenchModes, navigation: { revealPath, initialWorkbenchFor }, actions }: {
   readonly sessionId: string;
   readonly workspace: WorkspacePayload | undefined;
   /** This page has no memory of the Session yet. */
@@ -80,6 +81,8 @@ export function useLastOpened({ sessionId, workspace, firstVisit, session, shown
   readonly shown: OpenedWork;
   /** The Agent is writing, and what it writes is on its way to the screen. */
   readonly writing: boolean;
+  /** The Agent's own request to show something has already moved the workbench. */
+  readonly asked: RefObject<boolean>;
   readonly workbenchModes: readonly WorkbenchMode[];
   readonly navigation: Pick<WorkbenchNavigation, "revealPath" | "initialWorkbenchFor">;
   readonly actions: WorkbenchActions;
@@ -99,7 +102,7 @@ export function useLastOpened({ sessionId, workspace, firstVisit, session, shown
     if (settled.current || workspace === undefined) return;
     settled.current = true;
     const work = session ?? folderLastOpened(storage, workspace.cwd);
-    if (work === undefined || writing || !workbenchModes.includes(work.workbench)) return;
+    if (work === undefined || writing || asked.current || !workbenchModes.includes(work.workbench)) return;
     if (workbenchWithWork(work.workbench, workspace.files, workspace.games, workspace.videos) !== work.workbench) return;
     if (work.workbench === "drama") actions.setDramaEpisode(work.project);
     if (work.workbench === "game" && workspace.games.some(({ id }) => id === work.project)) actions.setGameProjectId(work.project);
@@ -115,5 +118,5 @@ export function useLastOpened({ sessionId, workspace, firstVisit, session, shown
     }
     initialWorkbenchFor.current = workspace.cwd;
     actions.setWorkbench(work.workbench);
-  }, [actions, initialWorkbenchFor, revealPath, session, storage, workbenchModes, workspace, writing]);
+  }, [actions, asked, initialWorkbenchFor, revealPath, session, storage, workbenchModes, workspace, writing]);
 }

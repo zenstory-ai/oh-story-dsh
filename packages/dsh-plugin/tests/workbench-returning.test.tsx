@@ -17,9 +17,11 @@ const games = [{ id: "sun", root: "game-adaptations/sun", title: "晴天", previ
 const realFetch = globalThis.fetch;
 let page: WorkbenchPage | undefined;
 /** A page load: what is on screen comes from the browser's storage alone. */
-const load = async (over: Partial<PageWorld> = {}, session?: Record<string, unknown>): Promise<WorkbenchPage> => {
+const load = async (over: Partial<PageWorld> = {}, session?: Record<string, unknown>, intents?: readonly unknown[]): Promise<WorkbenchPage> => {
   await page?.close();
   page = await openPage(pageWorld({ files, games, ...over }), (ms) => vi.advanceTimersByTimeAsync(ms), session);
+  // The Session's projection arrives before the workspace has been read.
+  if (intents !== undefined) await page.project({ ohStoryProduction: intents });
   await page.settle();
   await page.settle();
   return page;
@@ -102,6 +104,25 @@ describe("after a reload", () => {
   });
 });
 
+describe("what the Agent asked to open while the page was closed", () => {
+  const asked = (seq: number) => ({ seq, intent: { action: "open_section", episode: "剧集/EP001", section: "shots" } });
+
+  it("comes before what this Session had open, and an older request does not", async () => {
+    before("s1", { workbench: "story", path: second, intentSeq: 4 });
+    await load({}, undefined, [asked(4)]);
+    expect(shown()).toEqual({ workbench: "story", selected: second });
+    await load({}, undefined, [asked(4), asked(9)]);
+    expect(page!.memory()).toMatchObject({ workbench: "drama", dramaEpisode: "剧集/EP001", productionSection: "shots" });
+    expect(sessionLastOpened(localStorage, "s1")).toMatchObject({ workbench: "drama", intentSeq: 9 });
+  });
+
+  it("comes before what its folder showed in another Session", async () => {
+    before("other", { workbench: "story", path: second });
+    await load({}, undefined, [asked(4)]);
+    expect(page!.memory()).toMatchObject({ workbench: "drama", dramaEpisode: "剧集/EP001" });
+  });
+});
+
 describe("the record of what was open", () => {
   it("keeps the latest 100 and forgets the oldest", () => {
     for (let index = 0; index < 150; index += 1) before(`s${String(index)}`, { workbench: "story", path: first });
@@ -128,14 +149,35 @@ describe("a blank Session in a folder with work", () => {
     return { open: [storyChatOpen, dramaChatOpen, gameChatOpen, videoChatOpen], narrow: [storyPane, dramaCompactPane, gamePane, videoPane] };
   };
 
-  it("shows the Composer in every workbench at every width, with the cursor in it", async () => {
+  /** The room beside DSH's sidebars; without it jsdom says 0, which is narrow. */
+  const roomFor = (width: number) => { vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width); };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("shows the Composer in every narrow workbench, with the cursor in it", async () => {
     await load({ conversation }, { blank: true });
     expect(chatShown()).toEqual({ open: [true, true, true, true], narrow: ["chat", "chat", "chat", "chat"] });
     expect(focus).toHaveBeenCalledOnce();
   });
 
+  it("shows it beside the work in a wide one, and leaves the narrow pane to the work", async () => {
+    roomFor(1200);
+    await load({ conversation }, { blank: true });
+    expect(chatShown()).toEqual({ open: [true, true, true, true], narrow: ["studio", "studio", "studio", "studio"] });
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it("returns to the document after a reload, with Chat as closed as it was", async () => {
+    await load({ conversation }, { blank: true });
+    await page!.click(".oh-game-mobile-switcher button", "回到文稿");
+    await page!.openFile(second);
+    await load({ conversation }, { blank: true });
+    expect(shown()).toEqual({ workbench: "story", selected: second });
+    expect(page!.memory()).toMatchObject({ storyPane: "studio", dramaChatOpen: false });
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
   it("leaves Chat away once the creator puts it away", async () => {
-    before("s1", { workbench: "drama", path: script });
+    before("other", { workbench: "drama", path: script });
     await load({ conversation }, { blank: true });
     await page!.click(".oh-drama-chat-toggle");
     await page!.remount();

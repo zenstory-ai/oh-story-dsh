@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import { endPreparation, trackJob } from "./production-runtime.js";
 import type { WorkbenchMode } from "./file-activity.js";
@@ -8,7 +8,7 @@ import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
 /**
  * Applies what the Agent asked of the drama workbench through the production tool, each intent once.
  * A loaded page replays them all; those up to `followedSeq` had moved the workbench before, and the
- * creator has gone on from there.
+ * creator has gone on from there. The ref tells the effects after this one that an intent did move it.
  */
 export function useProductionIntents({ productionIntents, followedSeq, workspace, workbenchModes, initialWorkbenchFor, expandPath, useStore, actions }: {
   readonly productionIntents: readonly ProductionIntentEntry[];
@@ -19,7 +19,8 @@ export function useProductionIntents({ productionIntents, followedSeq, workspace
   readonly expandPath: (path: string) => void;
   readonly useStore: WorkbenchStore;
   readonly actions: WorkbenchActions;
-}): void {
+}): RefObject<boolean> {
+  const moved = useRef(false);
   const { setWorkbench, setSelected, setEditorMode, setProductionSection } = actions;
   const productionIntentSeq = useStore((memory) => memory.productionIntentSeq);
   useEffect(() => {
@@ -33,6 +34,7 @@ export function useProductionIntents({ productionIntents, followedSeq, workspace
           .map((name) => `${intent.episode}/${name}`)
           .find((path) => workspace.files.some((file) => file.path === path));
         if (documentPath !== undefined && seq > followedSeq && workbenchModes.includes("drama")) {
+          moved.current = true;
           initialWorkbenchFor.current = workspace.cwd;
           setWorkbench("drama");
           actions.setDramaEpisode(intent.episode);
@@ -61,4 +63,5 @@ export function useProductionIntents({ productionIntents, followedSeq, workspace
     }
     actions.setProductionIntentSeq(latest.seq);
   }, [actions, expandPath, followedSeq, productionIntentSeq, productionIntents, setEditorMode, setProductionSection, setSelected, setWorkbench, workbenchModes, workspace]);
+  return moved;
 }
