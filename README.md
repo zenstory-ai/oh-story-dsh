@@ -53,6 +53,8 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 
 <!-- dsh-hosts:begin readme-zh -->
 安装和启动请保持同一个 DSH 版本（支持 `>=0.4.0-rc.2 <0.4.1-0` 与 `>=0.4.1-alpha.1 <0.4.2-0`；试用 `0.4.1-alpha.1` 时把两条命令里的版本号一起替换；DSH `>=0.3.0-rc.4 <0.4.0-rc.2` 请使用插件 `0.2.1` 或升级 DSH，更早的 DSH 需要升级）。
+
+> **`0.4.1-alpha.1` 的已知问题**：2026-12-31 起新安装的 DSH `0.4.1-alpha.1` 会装到不兼容的底层组件，启动时提示 `approval … did not activate`。这是 DSH 自身的问题。此时需要你确认的操作会直接被拒绝，包括付费生成。请改用 `0.4.0-rc.2`，或等 DSH 更新。
 <!-- dsh-hosts:end -->
 
 <details>

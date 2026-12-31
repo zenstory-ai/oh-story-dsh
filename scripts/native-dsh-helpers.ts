@@ -56,28 +56,10 @@ export interface DshWeb {
   readonly tokenUrl: string;
 }
 
-/**
- * The DSH plugins `dsh web` reported as not running, with DSH's reason. DSH 0.4.1-alpha.1 can lose a
- * race on a slow machine: `approval` waits for `systemPrompt`, fails when it is not there yet, and is
- * not tried again. Every paid run is then refused, because nothing can ask the creator.
- */
+/** The plugins `dsh web` reported as not running, with DSH's reason. */
 export function inactiveDshEntries(output: string): readonly string[] {
   const [, report] = /^dsh: warning: \d+ (?:entry|entries) did not activate\n([\s\S]*)/mu.exec(output) ?? [];
   return report === undefined ? [] : [...report.matchAll(/^\S+ \(@?[\w./-]+\): .+$/gmu)].map(([line]) => line);
-}
-
-/** Start `dsh web`, again when DSH itself came up without one of its own plugins; a plugin of ours that fails is a failure. */
-export async function startDshWeb(dshBin: string, cwd: string, env: NodeJS.ProcessEnv, logs: string[]): Promise<DshWeb> {
-  for (let attempt = 1; ; attempt += 1) {
-    const from = logs.length;
-    const dsh = await launchDshWeb(dshBin, cwd, env, logs);
-    const inactive = inactiveDshEntries(logs.slice(from).join(""));
-    if (inactive.length === 0) return dsh;
-    await stopDshProcess(dsh.child);
-    const reason = `DSH started without some of its plugins:\n${inactive.join("\n")}`;
-    if (attempt === 3 || inactive.some((entry) => !entry.includes("(@deepseek-ai/"))) throw new Error(reason);
-    console.warn(`[dsh] ${reason}\n[dsh] starting it again (${String(attempt)} of 2)`);
-  }
 }
 
 /**
@@ -85,8 +67,7 @@ export async function startDshWeb(dshBin: string, cwd: string, env: NodeJS.Proce
  * one-time token for the session cookie every later request carries. A Host that exits first fails
  * at once with its output instead of waiting out the timeout.
  */
-async function launchDshWeb(dshBin: string, cwd: string, env: NodeJS.ProcessEnv, logs: string[]): Promise<DshWeb> {
-  const from = logs.length;
+export async function startDshWeb(dshBin: string, cwd: string, env: NodeJS.ProcessEnv, logs: string[]): Promise<DshWeb> {
   const child = spawn(process.execPath, [dshBin, "web", "--no-open", "--port", "0"], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout?.on("data", (chunk: Buffer) => logs.push(chunk.toString("utf8")));
   child.stderr?.on("data", (chunk: Buffer) => logs.push(chunk.toString("utf8")));
@@ -96,8 +77,11 @@ async function launchDshWeb(dshBin: string, cwd: string, env: NodeJS.ProcessEnv,
       if (child.exitCode !== null || child.signalCode !== null) {
         throw new Error(`dsh web exited (${String(child.exitCode ?? child.signalCode)}) before printing its URL:\n${logs.join("").slice(-4_000)}`);
       }
-      const entry = parseDshWebEntry(logs.slice(from).join(""));
+      const entry = parseDshWebEntry(logs.join(""));
       if (entry !== undefined) {
+        // DSH still serves without them, and what they do then fails far from the cause.
+        const inactive = inactiveDshEntries(logs.join(""));
+        if (inactive.length > 0) throw new Error(`dsh web started without some of its plugins:\n${inactive.join("\n")}`);
         await authorizeDsh(entry.tokenUrl);
         return { child, ...entry };
       }
@@ -134,6 +118,15 @@ async function authorizeDsh(tokenUrl: string): Promise<void> {
 }
 
 /**
+ * Companion packages a DSH version is tested with when its own range has since picked up a release
+ * that breaks it. DSH 0.4.1-alpha.1 accepts cordis `~4.3.1-alpha.1`; from 4.3.1-alpha.2 (2026-12-31)
+ * its `approval` plugin fails at startup, so DSH refuses every call that needs the creator's consent.
+ */
+const COMPANION_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "0.4.1-alpha.1": { "@deepseek-ai/cordis": "4.3.1-alpha.1" }
+};
+
+/**
  * The temporary install's workspace file. pnpm 11's default 24-hour `minimumReleaseAge` stays on
  * (the repository's cooldown policy, notes/testing/2026-11-21); only the DeepSeek Harness packages
  * under test are exempt, because a host line is tested the day it is published. Leaving
@@ -141,13 +134,15 @@ async function authorizeDsh(tokenUrl: string): Promise<void> {
  * back to an older matching version instead of failing. The packed plugin is not installed here:
  * `dsh plugin add` takes it as a local tarball.
  */
-export function dshInstallWorkspace(): string {
+export function dshInstallWorkspace(version: string): string {
+  const pinned = COMPANION_PINS[version];
   return [
     "packages:", "  - .", "nodeLinker: hoisted",
     "minimumReleaseAgeExclude:", "  - '@deepseek-ai/*'",
     "allowBuilds:",
     "  '@deepseek-ai/dsh-subprocess-local': true", "  '@google/genai': false", "  koffi: true",
-    "  node-addon-require-builtin: false", "  node-pty: true", "  protobufjs: false", ""
+    "  node-addon-require-builtin: false", "  node-pty: true", "  protobufjs: false",
+    ...pinned === undefined ? [] : ["overrides:", ...Object.entries(pinned).map(([name, range]) => `  '${name}': ${range}`)], ""
   ].join("\n");
 }
 
@@ -159,7 +154,7 @@ export function dshInstallWorkspace(): string {
 export async function installDsh(repositoryRoot: string, installation: string, version: string): Promise<string> {
   await mkdir(installation, { recursive: true });
   await writeFile(join(installation, "package.json"), `${JSON.stringify({ private: true, dependencies: { "@deepseek-ai/dsh": version } }, null, 2)}\n`);
-  await writeFile(join(installation, "pnpm-workspace.yaml"), dshInstallWorkspace());
+  await writeFile(join(installation, "pnpm-workspace.yaml"), dshInstallWorkspace(version));
   try { runPnpm(repositoryRoot, ["--dir", installation, "install", "--offline"]); }
   catch (error) {
     const reason = (error instanceof Error ? error.message : String(error)).split("\n").find((line) => /ERR_PNPM|ERR!/u.test(line)) ?? "offline resolution failed";
