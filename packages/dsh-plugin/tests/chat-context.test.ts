@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { fileMention, focusChatContext, onNextReference } from "../src/client/chat-context.js";
+import { importChaptersStarter } from "../src/client/creative-starters.js";
+import { fileMention, focusChatContext, onDraftCleared, onNextReference } from "../src/client/chat-context.js";
 
 const binding = { ctx: {} } as Parameters<typeof focusChatContext>[1];
 
@@ -70,6 +71,53 @@ describe("native Chat context", () => {
     expect(added).toHaveBeenCalledOnce();
     onNextReference(input, binding, added)();
     expect(listeners.size).toBe(0);
+  });
+
+  it("tells when the creator empties the Composer, not when their message goes out", () => {
+    const listeners = new Set<() => void>();
+    let snapshot = { draft: "把我的书导进来", phase: "plain" };
+    const state = { getSnapshot: () => snapshot, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
+    const input = { requestDraftInitialization: vi.fn(), for: () => ({ focus: vi.fn(), state }) } as unknown as Parameters<typeof onDraftCleared>[0];
+    const change = (draft: string, phase = "plain"): void => { snapshot = { draft, phase }; for (const listener of [...listeners]) listener(); };
+    const cleared = vi.fn();
+    const stop = onDraftCleared(input, binding, cleared);
+    change("把我的书");
+    change("把我的书", "sending");
+    change("");
+    expect(cleared).not.toHaveBeenCalled();
+    change("雨");
+    change("");
+    change("");
+    expect(cleared).toHaveBeenCalledOnce();
+    stop();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("tells when the creator writes something else over a filled-in request, not when they edit it", () => {
+    const listeners = new Set<() => void>();
+    const filled = importChaptersStarter(3);
+    let snapshot = { draft: filled, phase: "plain" };
+    const state = { getSnapshot: () => snapshot, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
+    const input = { requestDraftInitialization: vi.fn(), for: () => ({ focus: vi.fn(), state }) } as unknown as Parameters<typeof onDraftCleared>[0];
+    const change = (draft: string, phase = "plain"): void => { snapshot = { draft, phase }; for (const listener of [...listeners]) listener(); };
+    const cleared = vi.fn();
+    const emptied = vi.fn();
+    onDraftCleared(input, binding, cleared, filled);
+    onDraftCleared(input, binding, emptied);
+    change(filled.replace("3 个", "4 个"));
+    change(`先别动手。${filled.slice(0, 40)}`);
+    change(filled, "sending");
+    change("");
+    change(filled);
+    expect(cleared).not.toHaveBeenCalled();
+    // It may begin with the same characters.
+    change("把我的主角改个名字");
+    expect(cleared).toHaveBeenCalledExactlyOnceWith("把我的主角改个名字");
+    expect(emptied).not.toHaveBeenCalled();
+    change(filled);
+    change("");
+    expect(cleared).toHaveBeenLastCalledWith("");
+    expect(emptied).toHaveBeenCalledOnce();
   });
 
   it("spells a file the way DSH's own file reference does", () => {

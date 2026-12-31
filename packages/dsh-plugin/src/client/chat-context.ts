@@ -73,6 +73,25 @@ export function appendToChat(input: ChatInput, binding: Binding, prompt: string)
   return applied;
 }
 
+/** Whether a clause of the sentence a button filled in still stands in the draft; edits leave some, another text typed over it none. */
+const keepsRequest = (draft: string, filled: string): boolean => filled.split(/[，。：]/u).some((clause) => clause !== "" && draft.includes(clause));
+
+/**
+ * Calls `cleared` with the new draft each time the creator empties the Composer, and with `filled` also when they
+ * replace that sentence by their own; sending its message is not that. The returned function stops it.
+ */
+export function onDraftCleared(input: ChatInput, binding: Binding, cleared: (draft: string) => void, filled?: string): () => void {
+  const state = input.for(binding.ctx).state;
+  if (state === undefined) return () => undefined;
+  let before = state.getSnapshot();
+  return state.subscribe(() => {
+    const { draft, phase } = before;
+    before = state.getSnapshot();
+    if ((phase === "plain" || phase === "claimed") && draft.trim() !== ""
+      && (filled === undefined ? before.draft.trim() === "" : !keepsRequest(before.draft, filled))) cleared(before.draft);
+  });
+}
+
 /** Calls `sent` each time DSH accepts the message in the Composer; the returned function stops it. */
 export function onChatSent(input: ChatInput, binding: Binding, sent: () => void): () => void {
   const state = input.for(binding.ctx).state;

@@ -1,5 +1,5 @@
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ClientConfig } from "../config.js";
 import { copyText } from "./copy-text.js";
 import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "./creative-starters.js";
@@ -129,34 +129,32 @@ export const WELCOME_STARTERS: readonly WelcomeStarterCard[] = [
 
 type StarterId = WelcomeStarterCard["id"] | "import";
 
-/** The four directions, and a way in for a creator who already has a manuscript. */
-function WelcomeStarters({ onStartPrompt, looseChapters }: { readonly onStartPrompt?: ((prompt: string) => boolean) | undefined; readonly looseChapters: number }) {
-  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly text: string }>();
-  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => { clearTimeout(timerRef.current); }, []);
+interface StarterProps {
+  readonly onStartPrompt?: ((prompt: string) => boolean) | undefined;
+  /** Calls back when the creator empties the Composer, or replaces the sentence `filled` into it. */
+  readonly onDraftCleared?: ((cleared: (draft: string) => void, filled?: string) => () => void) | undefined;
+  readonly looseChapters: number;
+}
 
-  const flash = (id: StarterId, text: string): void => {
-    clearTimeout(timerRef.current);
-    setFeedback({ id, text });
-    timerRef.current = setTimeout(() => { setFeedback(undefined); }, 1800);
-  };
+const filledHint = (prompt: string): string => prompt.endsWith("：") ? "已填入输入框，接着写完这句话再发送" : "已填入输入框，看过没问题再发送";
 
+/** Fills the Composer. What became of it stays beside the button until the next one is pressed or that is no longer so. */
+function useStarter({ onStartPrompt, onDraftCleared }: Pick<StarterProps, "onStartPrompt" | "onDraftCleared">) {
+  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly text: string; readonly filled?: string | undefined }>();
+  useEffect(() => feedback === undefined ? undefined : onDraftCleared?.(() => { setFeedback(undefined); }, feedback.filled), [feedback, onDraftCleared]);
   const start = (id: StarterId, prompt: string): void => {
     if (onStartPrompt !== undefined) {
-      const filled = onStartPrompt(prompt);
-      if (filled) {
-        flash(id, "已填入输入框");
-        return;
-      }
-      flash(id, "输入框已有内容，清空后再点一次");
+      setFeedback(onStartPrompt(prompt) ? { id, text: filledHint(prompt), filled: prompt } : { id, text: "输入框已有内容，清空后再点一次" });
       return;
     }
-    void copyText(prompt).then((copied) => { flash(id, copied ? "已复制，粘贴到输入框即可" : `请输入：${prompt}`); });
+    void copyText(prompt).then((copied) => { setFeedback({ id, text: copied ? "已复制，粘贴到输入框即可" : `请输入：${prompt}` }); });
   };
+  return { feedback, start, hint: onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框" };
+}
 
-  const hint = onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框";
+function ImportRow({ looseChapters, starter: { feedback, start, hint } }: { readonly looseChapters: number; readonly starter: ReturnType<typeof useStarter> }) {
   const found = looseChapters > 0;
-  const importRow = <div className="oh-story-welcome-import" data-found={found || undefined}>
+  return <div className="oh-story-welcome-import" data-found={found || undefined}>
     <span>{found ? `这个文件夹里有 ${String(looseChapters)} 个章节文件，还没收进工作台` : "已经写了一部分？"}</span>
     <WorkbenchTooltip label={hint}><button
       type="button"
@@ -164,6 +162,20 @@ function WelcomeStarters({ onStartPrompt, looseChapters }: { readonly onStartPro
     >{found ? "让 AI 接管" : "接着写已有的稿子"}</button></WorkbenchTooltip>
     {feedback?.id === "import" && <span data-feedback role="status">{feedback.text}</span>}
   </div>;
+}
+
+/** The way in for loose chapters where the creator has closed the welcome card. */
+export function LooseChaptersOffer({ looseChapters, ...composer }: StarterProps) {
+  const starter = useStarter(composer);
+  return <div className="oh-story-welcome-offer"><ImportRow looseChapters={looseChapters} starter={starter} /></div>;
+}
+
+/** The four directions, and a way in for a creator who already has a manuscript. */
+function WelcomeStarters({ looseChapters, ...composer }: StarterProps) {
+  const starter = useStarter(composer);
+  const { feedback, start, hint } = starter;
+  const found = looseChapters > 0;
+  const importRow = <ImportRow looseChapters={looseChapters} starter={starter} />;
   return <>
     {found && importRow}
     <div className="oh-story-welcome-starters" role="group" aria-label="快速开始创作">
@@ -197,6 +209,7 @@ export function WelcomeGuide({
   dismissing = false,
   error,
   onStartPrompt,
+  onDraftCleared,
   compact = false,
   compactPrompt,
   looseChapters = 0,
@@ -205,7 +218,8 @@ export function WelcomeGuide({
   readonly onDismiss?: (() => void) | undefined;
   readonly dismissing?: boolean | undefined;
   readonly error?: string | undefined;
-  readonly onStartPrompt?: ((prompt: string) => boolean) | undefined;
+  readonly onStartPrompt?: StarterProps["onStartPrompt"];
+  readonly onDraftCleared?: StarterProps["onDraftCleared"];
   readonly compact?: boolean | undefined;
   readonly compactPrompt?: string | undefined;
   /** Chapter files lying in the root of the Session's workspace. */
@@ -217,7 +231,7 @@ export function WelcomeGuide({
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
           <h2><ZenStoryMark size={18} /><span>Oh Story 创作工作台</span></h2>
-          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">{compactPrompt.endsWith("：") ? "已填入输入框，接着写完这句话再发送" : "已填入输入框，看过没问题再发送"}</span>}
+          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">{filledHint(compactPrompt)}</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
           {onToggleCompact !== undefined && <button
@@ -238,7 +252,7 @@ export function WelcomeGuide({
     </div>
     {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
     <p>选一个方向开始，或直接说说想写什么。</p>
-    <WelcomeStarters onStartPrompt={onStartPrompt} looseChapters={looseChapters} />
+    <WelcomeStarters onStartPrompt={onStartPrompt} onDraftCleared={onDraftCleared} looseChapters={looseChapters} />
     <details className="oh-story-welcome-details">
       <summary>使用说明</summary>
       <ol>

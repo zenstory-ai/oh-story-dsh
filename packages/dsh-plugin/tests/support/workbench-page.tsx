@@ -225,6 +225,15 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
       world.files[write.path] = write.content;
       await act(async () => { chat.set(chatWith(write, "settled", closed)); sessionState.set({ ...sessionState.get(), running: !closed }); await sleep(100); });
     },
+    /** The Session starts or stops working. */
+    run: async (running: boolean) => { await act(async () => { sessionState.set({ ...sessionState.get(), running }); await sleep(100); }); },
+    /** What DSH shows above the Composer of a blank Session. */
+    hero: async () => {
+      const root = createRoot(host.querySelector("[data-conversation-scroll]")!.insertBefore(document.createElement("div"), null));
+      const frame = registered.get("conversation.hero.frame")!;
+      await act(async () => { root.render(frame.render({ hero: true })); await sleep(0); });
+      return async () => { await act(async () => { root.unmount(); await sleep(0); }); };
+    },
     /** DSH's Session projections change. */
     project: async (values: Record<string, unknown>) => { await act(async () => { projections.set({ ...projections.get(), ...values }); await sleep(100); }); },
     /** Leave the Session and come back, as DSH does when the creator switches Sessions. */

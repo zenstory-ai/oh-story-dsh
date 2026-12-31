@@ -463,6 +463,12 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
     ], "video")).toBe("video-recaps/ep1/work/narration.json");
   });
 
+  it("never picks what the Skills keep for themselves, however deep in _analysis_cache/ it lies", () => {
+    const records = ["拆文库/雨夜/_meta.json", "拆文库/雨夜/_analysis_cache/legacy/拆文报告.md", "拆文库/雨夜/_analysis_cache/legacy/旧章号/第1章.md"];
+    expect(preferredWorkbenchFile(records.map((path) => ({ path })), "story")).toBeUndefined();
+    expect(preferredWorkbenchFile([...records, "拆文库/雨夜/拆文报告.md"].map((path) => ({ path })), "story")).toBe("拆文库/雨夜/拆文报告.md");
+  });
+
   it("recognizes Oh Story v0.11.0 directories, publish files and multi-book paths", () => {
     const cwd = "/books/demo";
     for (const [path, label] of [

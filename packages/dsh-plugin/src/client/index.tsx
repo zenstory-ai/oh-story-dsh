@@ -17,7 +17,7 @@ import type { PropsRenderSlots, PropsRuntime } from "@deepseek-ai/dsh-client-ui-
 import { useEffect, type ReactNode } from "react";
 import type { ClientConfig } from "../config.js";
 import { OH_STORY_PRODUCTION_TOOL_NAME } from "../production-intent.js";
-import { appendToChat, focusChatContext, onChatSent, onNextReference } from "./chat-context.js";
+import { appendToChat, focusChatContext, onChatSent, onDraftCleared, onNextReference } from "./chat-context.js";
 import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache, type DshNotifications, type DshSidebar } from "./client-runtime.js";
 import { isHumanDraft } from "./game-workspace-types.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
@@ -118,6 +118,7 @@ export function apply(context: ClientContext, config: ClientConfig): void {
               focusProductionChat: () => false,
               appendToChat: () => false,
               onChatSent: () => () => undefined,
+              onDraftCleared: () => () => undefined,
               onNextReference: () => () => undefined,
               cancelProduction: () => Promise.reject(new Error("DSH 会话当前不可用。")),
               removeQueuedProduction: () => Promise.reject(new Error("DSH 会话当前不可用。"))
@@ -128,6 +129,7 @@ export function apply(context: ClientContext, config: ClientConfig): void {
             focusProductionChat: (prompt?: string, mention?: string, passage?: Passage) => focusChatContext(conversation.input, binding, prompt, mention, passage),
             appendToChat: (prompt: string) => appendToChat(conversation.input, binding, prompt),
             onChatSent: (sent: () => void) => onChatSent(conversation.input, binding, sent),
+            onDraftCleared: (cleared: (draft: string) => void, filled?: string) => onDraftCleared(conversation.input, binding, cleared, filled),
             onNextReference: (added: () => void) => onNextReference(conversation.input, binding, added),
             cancelProduction: () => conversation.cancel(),
             removeQueuedProduction: (itemId: string) => conversation.updateQueue(itemId as Parameters<IConversation["updateQueue"]>[0], { kind: "remove" })
