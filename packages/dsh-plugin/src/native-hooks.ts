@@ -1,7 +1,7 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { FileSystem, FsDirEntry, FsTarget } from "@deepseek-ai/dsh-fs";
-import { boundContextSummary, createUserMessage, type ContextFormed } from "@deepseek-ai/dsh-llm";
-import type {} from "@deepseek-ai/dsh-session";
+import { boundContextSummary, createUserMessage, type ContextFormed, type Message } from "@deepseek-ai/dsh-llm";
+import type { Session } from "@deepseek-ai/dsh-session";
 import type { PostToolDecision, PreToolDecision, ToolErrorInfo, ToolExecution, ToolGuardDenial } from "@deepseek-ai/dsh-tools";
 import { resolvedOhStoryRole, resolveOhStoryRole, UNRECOGNIZED_OH_STORY_ROLE, type OhStoryRoleIdentity } from "./role-identity.js";
 import {
@@ -16,8 +16,15 @@ import { ensureSessionWorkingDirectory, sessionWorkingDirectory } from "./workin
 declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
     /** DSH 0.1.7 dropped the shared `plugin` kind: each producer declares its own. */
-    "oh-story-post-write": { kind: "oh-story-post-write" } & ContextFormed;
+    "oh-story-post-write": { kind: "oh-story-post-write"; tracking?: TrackingNotice } & ContextFormed;
   }
+}
+
+/** Which book a message's Tracking instructions are for, and the state they were written for. */
+interface TrackingNotice {
+  /** The book's workspace-relative directory; "" when the workspace is the book. */
+  readonly book: string;
+  readonly uninitialized: boolean;
 }
 
 export interface StoryMutation {
@@ -709,7 +716,7 @@ export interface PostWriteReminderOptions {
   readonly trackingUninitialized?: boolean;
   /** Deterministic hard-defect findings from the just-written prose file. */
   readonly hardDefects?: readonly string[];
-  /** Omit long-form Tracking commit instructions (short stories or setup-only books). */
+  /** Omit the Tracking instructions: the book does not use them, or the model already has them. */
   readonly hardDefectsOnly?: boolean;
 }
 
@@ -728,7 +735,7 @@ export function postWriteReminderText(path: string, options: PostWriteReminderOp
     ...(options.hardDefects !== undefined && options.hardDefects.length > 0
       ? [`检测到疑似硬伤（${options.hardDefects.join("；")}），请在收尾或继续前核查并修正正文，勿将占位词或工程词留到成稿。`]
       : []),
-    "每次写入正文都会出现这条提醒，一章写到一半时也会；它不表示本章已经完成，也不是作者的新写作要求，继续当前步骤即可。",
+    "这条提醒在会话里第一次写到这本书的正文时出现，追踪状态变化后会再出现一次；它不表示本章已经完成，也不是作者的新写作要求，继续当前步骤即可。",
     ...options.trackingUninitialized === true
       ? [
           "本书还没有 追踪/_tracking-state.json。新书写第一章时，draft 之前先按 story-long-write references/flow-drafting.md 与 references/tracking-protocol.md 的初始化步骤，构造 last_chapter=0 的初始化事务存书目录 .story/work/init.json，运行 scripts/tracking_commit.js init，再运行 tracking_commit.js check，通过后删掉 init.json；",
@@ -740,6 +747,25 @@ export function postWriteReminderText(path: string, options: PostWriteReminderOp
     "修改已提交的章节按 references/flow-revision.md 提交一次 mode=revision 事务；导入既有正文时由 story-import 在迁移后用 tracking_commit.js init 统一初始化。",
     "追踪/_tracking-state.json 以及 上下文.md、角色状态/、伏笔.md、时间线/、逐章记录/ 等派生 Tracking 视图只由这些脚本写入，绝不手改。</oh-story-post-write>"
   ].join("");
+}
+
+/** Notices attached to tool results of the current model step, which are not in the history yet. */
+const sentThisStep = new WeakMap<Session, { readonly step: Message["id"] | undefined; readonly notices: Map<string, boolean> }>();
+
+/**
+ * Whether the model still needs this book's Tracking instructions. They stay in the history, so they
+ * are sent again only when the Tracking state changed or compaction removed them.
+ */
+function needsTrackingNotice(session: Session, { book, uninitialized }: TrackingNotice): boolean {
+  const messages = session.deriveMessages();
+  const step = messages.findLast((message) => message.role === "assistant")?.id;
+  let sent = sentThisStep.get(session);
+  if (sent === undefined || sent.step !== step) sentThisStep.set(session, sent = { step, notices: new Map() });
+  const inHistory = messages.map((message) => message.source.kind === "oh-story-post-write" ? message.source.tracking : undefined)
+    .findLast((notice) => notice?.book === book);
+  if ((sent.notices.get(book) ?? inHistory?.uninitialized) === uninitialized) return false;
+  sent.notices.set(book, uninitialized);
+  return true;
 }
 
 /**
@@ -773,20 +799,22 @@ export function registerOhStoryHooks(context: Context): void {
         longFormTrackingBook ? hasImportSignal(fs, root, book, exec.signal) : Promise.resolve(false),
         inspectWrittenProse(fs, root, book, mutation.path, kind, exec.signal)
       ]);
-      if (!longFormTrackingBook && hardDefects.length === 0) continue;
-      const trackingUninitialized = longFormTrackingBook && !trackingPresent && !importing;
+      const tracking: TrackingNotice = { book, uninitialized: longFormTrackingBook && !trackingPresent && !importing };
+      const instruct = longFormTrackingBook && needsTrackingNotice(agent.session, tracking);
+      if (!instruct && hardDefects.length === 0) continue;
       reminders.push(createUserMessage({
         source: {
           kind: "oh-story-post-write",
+          ...instruct ? { tracking } : {},
           form: "notice",
           summary: boundContextSummary(hardDefects.length > 0 ? `正文 ${mutation.path} 已变更（含硬伤提醒）` : `正文 ${mutation.path} 已变更`)
         },
         content: [{
           type: "text",
           text: postWriteReminderText(mutation.path, {
-            trackingUninitialized,
+            trackingUninitialized: tracking.uninitialized,
             hardDefects,
-            hardDefectsOnly: !longFormTrackingBook
+            hardDefectsOnly: !instruct
           })
         }]
       }));

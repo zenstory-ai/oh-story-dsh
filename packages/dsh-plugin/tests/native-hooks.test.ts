@@ -762,6 +762,51 @@ describe("registered native hooks", () => {
     expect(committed).not.toContain("tracking-protocol.md");
   });
 
+  it("gives the Tracking instructions once per book, and again after compaction or a Tracking change", async () => {
+    const postExecute = registered().get("tools/post-execute")![0]!;
+    const accept = async (): Promise<PostToolDecision> => ({ kind: "accept" } as PostToolDecision);
+    const root = await workspace();
+    for (const book of ["甲", "乙"]) {
+      await mkdir(join(root, book, "大纲"), { recursive: true });
+      await mkdir(join(root, book, "正文"));
+      await writeFile(join(root, book, "正文", "第001章.md"), CLEAN_CHAPTER);
+    }
+    const history: { id: string; role: string; source: { kind: string } }[] = [];
+    const agent = agentOn(root, localDshFs(), mainSession(root, () => [...history]));
+    let steps = 0;
+    /** One model step that writes these books, whose notices join the history when it ends. */
+    const step = async (...books: string[]): Promise<string[]> => {
+      steps += 1;
+      history.push({ id: `step-${String(steps)}`, role: "assistant", source: { kind: "model" } });
+      const notices: { content: { text: string }[] }[] = [];
+      for (const book of books) {
+        const decision = await postExecute(execution("edit", { file_path: `${book}/正文/第001章.md`, old_string: "a", new_string: "b" }, agent), { isError: false }, accept);
+        notices.push(...(decision as { additionalContexts?: never[] }).additionalContexts ?? []);
+      }
+      history.push(...notices as never[]);
+      return notices.map((notice) => notice.content[0]!.text);
+    };
+    const uninitialized = (book: string): string => postWriteReminderText(`${book}/正文/第001章.md`, { trackingUninitialized: true });
+
+    // Two edits in one step, and one run_code program, both run before their notices are in the history.
+    expect(await step("甲", "甲")).toEqual([uninitialized("甲")]);
+    expect(await step("甲", "乙")).toEqual([uninitialized("乙")]);
+    expect(await step("甲", "乙")).toEqual([]);
+
+    // Hard defects are always reported, without the instructions the model already has.
+    await writeFile(join(root, "甲", "正文", "第001章.md"), `${CLEAN_CHAPTER}\n此处待填。\n`);
+    expect(await step("甲")).toEqual([postWriteReminderText("甲/正文/第001章.md", { hardDefectsOnly: true, hardDefects: ["出现未完成占位词"] })]);
+    await writeFile(join(root, "甲", "正文", "第001章.md"), CLEAN_CHAPTER);
+
+    await mkdir(join(root, "甲", "追踪"));
+    await writeFile(join(root, "甲", "追踪", "_tracking-state.json"), VALID_TRACKING_STATE);
+    expect(await step("甲")).toEqual([postWriteReminderText("甲/正文/第001章.md")]);
+    expect(await step("甲")).toEqual([]);
+
+    history.length = 0;
+    expect(await step("甲")).toEqual([postWriteReminderText("甲/正文/第001章.md")]);
+  });
+
   it("keeps the reminder out of oh_story_role children", async () => {
     const handlers = registered();
     const postExecute = handlers.get("tools/post-execute")![0]!;
@@ -783,7 +828,7 @@ describe("registered native hooks", () => {
     expect(text.startsWith("<oh-story-post-write>正文 正文/第003章.md 已变更。")).toBe(true);
     expect(text.endsWith("</oh-story-post-write>")).toBe(true);
     for (const rule of [
-      "每次写入正文都会出现这条提醒，一章写到一半时也会",
+      "第一次写到这本书的正文时出现",
       "不是作者的新写作要求",
       "等本章写完收尾时再提交追踪",
       "scripts/tracking_commit.js draft",
