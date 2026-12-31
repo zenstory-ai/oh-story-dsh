@@ -876,8 +876,8 @@
 .oh-story-markdown td { padding: 9px 8px; border: 0; border-bottom: 1px solid var(--os-border); vertical-align: top; white-space: nowrap; }
 .oh-story-markdown [data-long] { min-width: 12em; white-space: normal; }
 @container oh-markdown (max-width: 42rem) {
-  .oh-story-markdown [data-long] { min-width: 8em; }
-  .oh-story-markdown [data-medium] { min-width: 5em; white-space: normal; }
+  .oh-story-markdown [data-narrow] { min-width: 5em; white-space: normal; }
+  .oh-story-markdown [data-long][data-narrow] { min-width: 8em; }
 }
 .oh-story-markdown tbody tr:last-child td { border-bottom: 0; }
 .oh-story-markdown th { background: transparent; font-weight: 600; text-align: left; }

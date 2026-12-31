@@ -137,7 +137,7 @@ describe("workbench stylesheet contracts", () => {
   it("narrows table columns with the pane and shades the edge that hides the rest", () => {
     const sheet = css("plugin.css");
     expect(declarations(sheet, ".oh-story-markdown")).toContain("container: oh-markdown / inline-size");
-    expect(sheet).toContain("@container oh-markdown (max-width: 42rem) { .oh-story-markdown [data-long] { min-width: 8em; } .oh-story-markdown [data-medium] { min-width: 5em; white-space: normal; } }");
+    expect(sheet).toContain("@container oh-markdown (max-width: 42rem) { .oh-story-markdown [data-narrow] { min-width: 5em; white-space: normal; } .oh-story-markdown [data-long][data-narrow] { min-width: 8em; } }");
     const table = declarations(sheet, ".oh-story-markdown-table");
     for (const side of ["left", "right"]) {
       expect(table).toMatch(new RegExp(`var\\(--os-bg\\) 50%, transparent\\) ${side} / 48px 100% no-repeat local`, "u"));
