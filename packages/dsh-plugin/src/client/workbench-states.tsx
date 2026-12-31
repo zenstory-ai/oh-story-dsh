@@ -33,7 +33,7 @@ function Skeleton({ rows }: { readonly rows: number }) {
 
 /** The project tree's place while the workspace is being read. */
 export function TreeOpening() {
-  return <aside className="oh-story-tree" aria-hidden="true"><Skeleton rows={7} /></aside>;
+  return <aside className="oh-story-tree" aria-hidden="true"><div className="oh-tree-bar"><span>目录</span></div><Skeleton rows={7} /></aside>;
 }
 
 /** The work's place before its workspace is read, or when it cannot be. */

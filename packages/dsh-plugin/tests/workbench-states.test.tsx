@@ -46,6 +46,17 @@ afterEach(async () => {
 });
 
 describe("a workspace that is still being read", () => {
+  it("opens the directory under the head it has once its files are there", async () => {
+    seen("story");
+    const shown = await open({ files: { "正文/第1章.md": "雨夜" }, workspace: "hang" });
+    const head = (): string | null | undefined => shown.surface()?.querySelector(".oh-story-tree > .oh-tree-bar > span")?.textContent;
+    expect(head()).toBe("目录");
+    shown.world.workspace = "ok";
+    await shown.click('button[aria-label^="刷新"]');
+    await vi.waitFor(() => { expect(shown.surface()?.querySelector("button[data-file-path]")).not.toBeNull(); });
+    expect(head()).toBe("目录");
+  });
+
   it.each(Object.entries(workbenches))("keeps the %s layout it had last time, with a placeholder", async (workbench, world) => {
     seen(workbench);
     const shown = await open({ ...world, workspace: "hang" });

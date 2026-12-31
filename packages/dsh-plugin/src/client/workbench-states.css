@@ -10,6 +10,7 @@
 
 /* Rows wait 300ms, so a workspace that answers at once never flashes them. */
 .oh-workbench-skeleton { display: flex; flex-direction: column; gap: 14px; animation: oh-fade-in 150ms 300ms backwards; }
+.oh-story-tree > .oh-workbench-skeleton { padding: 8px 8px 0; }
 .oh-workbench-skeleton > i { display: block; width: 90%; height: 13px; border-radius: var(--dsw-radius-xs); background: var(--dsw-alias-bg-skeleton); animation: oh-skeleton-pulse 2s cubic-bezier(.36, 0, .64, 1) infinite; }
 .oh-workbench-skeleton > i:nth-child(3n + 1) { width: 65%; }
 .oh-workbench-skeleton > i:nth-child(4n) { width: 78%; }
