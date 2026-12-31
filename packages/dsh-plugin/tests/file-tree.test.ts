@@ -49,6 +49,8 @@ describe("file tree", () => {
     const names = (paths: readonly string[], group: string): string[] => buildFileTree(paths.map((path) => ({ path, bytes: 1 })), group).map(({ name }) => name);
     expect(names(["青云志/正文/第1章.md", "青云志/追踪/伏笔.md", "青云志/设定/人物.md", "青云志/对标/a.md", "青云志/大纲/大纲.md", "青云志/发布资料.md"], "青云志"))
       .toEqual(["大纲", "设定", "追踪", "正文", "对标", "发布资料.md"]);
+    expect(names(["交付/甲方版.pdf", "剧集/EP001/剧本.md", "审查/EP001.md", "设定集/人物.md", "输入/原著.md", "项目开发/大纲.md"].map((path) => `替嫁夜/${path}`), "替嫁夜"))
+      .toEqual(["输入", "项目开发", "设定集", "剧集", "审查", "交付"]);
     const episode = ["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md", "剪辑单.md", "备注.md"].map((name) => `剧集/EP001/${name}`);
     const [folder] = buildFileTree([...episode].sort().map((path) => ({ path, bytes: 1 })), "剧集");
     expect(folder?.kind === "directory" ? folder.children.map(({ path }) => path) : []).toEqual(episode);

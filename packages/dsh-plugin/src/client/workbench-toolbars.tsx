@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { countWords, WORD_COUNT_RULE } from "../manuscript.js";
+import { episodeLabels } from "./drama-production.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { BookWords } from "./use-book-words.js";
 import { ArrowLeftIcon, CloseIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
@@ -34,24 +35,31 @@ export interface WorkbenchToolbarActions {
   readonly onCollapse: () => void;
 }
 
+const NARROW_NAMES = { story: "小说", drama: "短剧", game: "游戏", video: "视频" } as const;
+
 /**
- * A pair of pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the
- * plugin neither owns nor relabels, so it cannot be a tabpanel of a plugin tablist. Beside Chat
- * only the way back is offered, because DSH's own tab above already says 对话; it is the element
- * that was pressed to get there, so the keyboard stays on it.
+/**
+ * Pressed-state toggles, not tabs: the conversation pane is DSH's Chat, which the plugin neither
+ * owns nor relabels, so it cannot be a tabpanel of a plugin tablist. With `drama` it also takes the
+ * place of the toolbar's 制作/文稿, which would repeat 制作 one row below. Beside Chat only the way
+ * back to the pane the creator left is offered, because DSH's own tab above already says 对话; it is
+ * the element that was pressed to get there, so the keyboard stays on it.
  */
-export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane }: {
+export function CompactPaneSwitch({ workbench, compactPane, studioId, onPane, drama }: {
   readonly workbench: WorkbenchMode;
   readonly compactPane: "studio" | "chat";
   readonly studioId: string;
   readonly onPane: (pane: "studio" | "chat") => void;
+  readonly drama?: { readonly pane: WorkbenchMemory["dramaPane"]; readonly onPane: (pane: WorkbenchMemory["dramaPane"]) => void } | undefined;
 }) {
-  const studio = workbench === "story" ? "文稿" : "制作";
-  return <div className="oh-game-mobile-switcher" role="group" aria-label={workbench === "game" ? "窄屏游戏工作台" : workbench === "video" ? "窄屏视频工作台" : workbench === "drama" ? "窄屏短剧工作台" : "窄屏小说工作台"}>
-    {compactPane === "studio" && <button type="button" key="studio" aria-controls={studioId} aria-pressed onClick={() => { onPane("studio"); }}>{studio}</button>}
+  const views = drama === undefined ? ["studio"] as const : ["canvas", "documents"] as const;
+  const shown = drama?.pane ?? "studio";
+  const name = (view: typeof shown): string => view === "documents" || workbench === "story" ? "文稿" : "制作";
+  return <div className="oh-game-mobile-switcher" role="group" aria-label={`窄屏${NARROW_NAMES[workbench]}工作台`} data-panes={views.length + 1}>
+    {compactPane === "studio" && views.map((view) => <button type="button" key={view} aria-controls={studioId} aria-pressed={shown === view} onClick={() => { if (view === "studio") onPane(view); else drama?.onPane(view); }}>{name(view)}</button>)}
     {compactPane === "studio"
       ? <button type="button" key="chat" aria-pressed={false} onClick={() => { onPane("chat"); }}>对话</button>
-      : <button type="button" key="chat" aria-controls={studioId} onClick={() => { onPane("studio"); }}><ArrowLeftIcon size={14} />回到{studio}</button>}
+      : <button type="button" key="chat" aria-controls={studioId} onClick={() => { onPane("studio"); }}><ArrowLeftIcon size={14} />回到{name(shown)}</button>}
   </div>;
 }
 
@@ -67,7 +75,7 @@ export function DramaToolbar({ workbenchModes, onWorkbench, onSettings, onRefres
 }) {
   return <header className="oh-workbench-toolbar oh-drama-workspace-toolbar">
     <div className="oh-toolbar-lead oh-drama-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="drama" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
-    {episodes.length > 0 && <div className="oh-toolbar-picker oh-drama-episode-picker"><WorkbenchSelect ariaLabel="选择短剧剧集" value={episode ?? ""} options={episodes.map((directory) => ({ value: directory, label: directory.split("/").at(-1) ?? directory }))} onChange={onEpisode} /></div>}
+    {episodes.length > 0 && <div className="oh-toolbar-picker oh-drama-episode-picker"><WorkbenchSelect ariaLabel="选择短剧剧集" value={episode ?? ""} options={episodeLabels(episodes)} onChange={onEpisode} /></div>}
     {hasFiles && <div className="oh-drama-workspace-views" role="tablist" aria-label="短剧工作区">{(["canvas", "documents"] as const).map((pane) => <button type="button" role="tab" key={pane} id={`${panelId}-${pane}`} aria-controls={panelId} aria-selected={dramaPane === pane} tabIndex={dramaPane === pane ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, ["canvas", "documents"] as const, dramaPane, onPane); }} onClick={() => { onPane(pane); }}>{pane === "canvas" ? "制作" : "文稿"}</button>)}</div>}
     <div className="oh-toolbar-actions oh-drama-workspace-actions">{(hasFiles || treeOpen) && <WorkbenchTooltip label={treeOpen ? "收起目录" : "展开目录"}><button type="button" className="oh-toolbar-fold oh-drama-files-toggle" aria-label="目录" aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>目录</span></button></WorkbenchTooltip>}<WorkbenchTooltip label={dramaChatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className="oh-toolbar-fold oh-drama-chat-toggle" aria-label="对话" aria-expanded={dramaChatOpen} onClick={toggleDramaChat}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip><WorkbenchTooltip label="刷新项目文件"><button type="button" className="oh-workbench-icon-btn" aria-label="刷新项目文件" onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip><WorkbenchTooltip label="收起创作工作台"><button type="button" className="oh-workbench-icon-btn" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip></div>
   </header>;

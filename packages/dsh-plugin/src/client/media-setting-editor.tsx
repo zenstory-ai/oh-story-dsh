@@ -140,11 +140,12 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
         ? <input
           id={`${id}-${name}-input`} type={state.secret ? "password" : "text"}
           autoComplete={state.secret ? "new-password" : "off"} spellCheck={false} maxLength={4096} readOnly={pending}
-          placeholder={configured ? "已填写，输入新内容可替换" : undefined}
+          placeholder={configured ? "已填写，输入新内容可替换" : field.example === undefined ? undefined : `例如 ${field.example}`}
           aria-describedby={field.note === undefined ? undefined : noteId}
         />
         : <small>由 DSH 管理，不能在这里修改。</small>}
       {field.note !== undefined && <small id={noteId}>{field.note}</small>}
+      {field.pages !== undefined && <small className="oh-media-field-pages">{field.pages.map(({ text, url }) => <a key={url} href={url} target="_blank" rel="noreferrer">{text}</a>)}</small>}
     </div>;
   };
 

@@ -32,6 +32,8 @@ export interface PageWorld {
   /** DSH's Conversation and file menu; without them the page has neither. */
   readonly conversation?: unknown;
   readonly useContextMenu?: unknown;
+  /** DSH services the plugin asks for by name, such as `sidebarRight`. */
+  readonly services?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export const pageWorld = (over: Partial<PageWorld> = {}): PageWorld => ({ cwd: "/books/demo", files: {}, games: [], videos: [], shadows: [], workspace: "ok", unreadable: new Set(), stamps: {}, ...over });
@@ -59,6 +61,8 @@ function selectorHook<T>(source: ReturnType<typeof observable<T>>) {
   };
 }
 
+const MEDIA: Readonly<Record<string, string>> = { png: "image/png", mp4: "video/mp4", pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+
 function answer(world: PageWorld, url: URL, init?: RequestInit): Response | undefined {
   const reply = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const route = url.pathname.split("/").at(-1);
@@ -73,7 +77,10 @@ function answer(world: PageWorld, url: URL, init?: RequestInit): Response | unde
     if (world.workspace !== "ok") return world.workspace.body === undefined ? new Response("boom", { status: world.workspace.status }) : reply(world.workspace.status, world.workspace.body);
     return reply(200, {
       cwd: world.cwd, games: world.games, videos: world.videos, metadataErrors: [], looseChapters: world.looseChapters ?? 0,
-      files: Object.entries(world.files).map(([name, content]) => ({ path: name, bytes: content.length, version: version(name), kind: "text" }))
+      files: Object.entries(world.files).map(([name, content]) => {
+        const mimeType = MEDIA[name.split(".").at(-1) ?? ""];
+        return { path: name, bytes: content.length, version: version(name), kind: mimeType === undefined ? "text" : "media", mimeType };
+      })
     });
   }
   if (route === "skill-shadows") return reply(200, { shadows: world.shadows, complete: true });
@@ -131,7 +138,10 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
   apply({
     on: () => () => undefined,
     effect: (callback: () => unknown) => callback(),
-    inject: () => ({ dispose: () => Promise.resolve() }),
+    inject: (names: readonly string[], callback: (child: unknown) => void) => {
+      if (names.every((name) => world.services?.[name] !== undefined)) callback({ effect: (run: () => unknown) => run(), ...world.services });
+      return { dispose: () => Promise.resolve() };
+    },
     remoteAccess: { whenAccess: (_action: string, callback: () => Iterable<unknown>) => { void [...callback()]; return () => undefined; } },
     sessions: { binding: () => {
       if (world.conversation !== undefined) return { ctx: { get: () => world.conversation } };

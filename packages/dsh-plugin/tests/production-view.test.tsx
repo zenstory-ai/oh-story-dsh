@@ -5,7 +5,6 @@ import {
   buildSequenceTimeline,
   cleanAssetDescription,
   compositionSources,
-  dramaPipelineProgress,
   DramaProductionView,
   findAssembledCut,
   formatAudioTrackLabel,
@@ -509,18 +508,6 @@ describe("production sequence view", () => {
       [`${episode}/剪辑单.md`]: "# EP001 剪辑单\n- 成片目标时长：7.00 秒\n\n## CUT-EP001-001 · 开场\n- 来源：SHOT-EP001-001\n- 入点：0.00\n- 出点：4.00\n- 时长：4.00\n- 声音：保留原声\n- 字幕 1：0.50-3.20 有请新娘。"
     };
     const production = parseEpisodeProduction(docs, episode);
-    const steps = dramaPipelineProgress(production, docs, [
-      ...versions,
-      { id: "jc-img", targetId: "IMG-JIANGCHEN-SHEET", kind: "image", url: "/media/jc.png", path: `${episode}/制作成果/IMG-JIANGCHEN-SHEET/jc.png` }
-    ], []);
-    expect(steps.map((step) => ({ id: step.id, label: step.label, done: step.done }))).toEqual([
-      { id: "screenplay", label: "剧本", done: true },
-      { id: "assets", label: "设定 1/2", done: false },
-      { id: "keyframes", label: "关键帧 1/2", done: false },
-      { id: "videos", label: "视频 1/2", done: false },
-      { id: "cut", label: "成片", done: false }
-    ]);
-
     const finalCut = { id: "final-cut", targetId: episode, kind: "video" as const, url: "/media/final.mp4", path: `${episode}/制作成果/成片/成片.mp4` };
     const overviewHtml = renderToStaticMarkup(<DramaProductionView
       updatingPaths={[`${episode}/剧本.md`]}

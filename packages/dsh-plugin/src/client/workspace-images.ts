@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { dramaPath, inDramaProject } from "../creative-paths.js";
 import type { WorkspaceFile } from "./use-workspace.js";
 import { endpoint } from "./workbench-ui.js";
 
@@ -27,7 +28,7 @@ function normalizeRelativeWorkspacePath(baseFilePath: string | undefined, rawSrc
   return resolved.length === 0 ? undefined : resolved.join("/");
 }
 
-/** Resolves an image a document names, relative to that document or to the workspace root, to its media URL. */
+/** Resolves an image a document names, relative to that document, to its short-drama project or to the workspace root, to its media URL. */
 export function useImageSrc({ sessionId, files, selected }: {
   readonly sessionId: string;
   readonly files: readonly WorkspaceFile[] | undefined;
@@ -41,8 +42,9 @@ export function useImageSrc({ sessionId, files, selected }: {
     const effectiveBase = basePath ?? selected;
     const relativeResolved = normalizeRelativeWorkspacePath(effectiveBase, trimmed);
     const rootResolved = normalizeRelativeWorkspacePath(undefined, trimmed);
-    const matched = (relativeResolved === undefined ? undefined : files?.find((file) => file.path === relativeResolved))
-      ?? (rootResolved === undefined ? undefined : files?.find((file) => file.path === rootResolved));
+    const projectResolved = rootResolved === undefined ? undefined : inDramaProject(dramaPath(effectiveBase)?.project ?? "", rootResolved);
+    const matched = [relativeResolved, projectResolved, rootResolved]
+      .flatMap((path) => path === undefined ? [] : files?.find((file) => file.path === path) ?? [])[0];
     if (matched !== undefined) return endpoint("media", sessionId, matched.path, matched.version);
     const targetPath = relativeResolved ?? rootResolved;
     return targetPath === undefined ? undefined : endpoint("media", sessionId, targetPath);

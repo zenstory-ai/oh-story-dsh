@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -100,6 +102,25 @@ describe("media service catalogue", () => {
       expect([...own].sort(), adapter.name).toEqual([...adapter.requiredEnv, ...adapter.optionalEnv].sort());
     }
     expect(VIDEO_MEDIA_SERVICES.length).toBeLessThanOrEqual(5);
+  });
+
+  it("shows where to create the key and what a model name looks like", async () => {
+    // Every bundled service with a key says where it comes from, and every model box has one that exists.
+    for (const { id, fields } of DRAMA_MEDIA_SERVICES) {
+      expect(fields[0]?.pages?.every(({ url }) => url.startsWith("https://")), id).toBe(true);
+      expect(fields.filter(({ label }) => label === "模型").every(({ example }) => example !== undefined), id).toBe(true);
+    }
+    const providers = readFileSync(join(import.meta.dirname, "../../knowledge/drama/skills/short-drama-produce/references/builtin-providers.md"), "utf8");
+    for (const example of ["gpt-image-2.6", "doubao-seedance-2-6-261215"]) {
+      expect(DRAMA_MEDIA_SERVICES.some(({ fields }) => fields.some((field) => field.example === example))).toBe(true);
+      expect(providers).toContain(example);
+    }
+    mediaHost();
+    await show(<ProductionStatus sessionId="s" diagnostics={[]} onNavigate={() => undefined} initialOpen />);
+    await edit("openai-image");
+    const form = service("openai-image").querySelector("form")!;
+    expect(form.querySelector<HTMLAnchorElement>("a")).toMatchObject({ href: "https://platform.openai.com/api-keys", target: "_blank", textContent: "去 OpenAI 创建密钥" });
+    expect(form.querySelector<HTMLInputElement>('[data-media-setting="OPENAI_IMAGE_MODEL"] input')!.placeholder).toBe("例如 gpt-image-2.6");
   });
 
   it("says in plain words what a service still needs", () => {

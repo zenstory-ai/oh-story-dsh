@@ -2,7 +2,7 @@ import type { ContextMenuTargetMap } from "@deepseek-ai/dsh-client-ui-context-me
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { workbenchModeForPath, type WorkbenchMode } from "./file-activity.js";
 import { createPathOrder } from "../manuscript.js";
-import { buildFileTree, groupForPath, STORY_FOLDER_ORDER, type FileTreeNode } from "./file-tree.js";
+import { buildFileTree, DRAMA_FOLDER_ORDER, groupForPath, STORY_FOLDER_ORDER, type FileTreeNode } from "./file-tree.js";
 import { FileSearch, SEARCH_LABEL } from "./file-search-view.js";
 import { handleTreeKey } from "./file-tree-keys.js";
 import { FileTreeNodes, type FileTreeRows, type RowMenu } from "./file-tree-view.js";
@@ -16,7 +16,7 @@ const STORY_AUXILIARY_GROUPS = new Set(["拆文库", "扫榜", "封面", "发布
 
 const GROUP_ORDER: Readonly<Record<WorkbenchMode, readonly string[]>> = {
   story: ["短篇", ...STORY_FOLDER_ORDER, "拆文库", "扫榜", "封面", "发布资料", "对标", "参考资料"],
-  drama: ["项目", "输入", "项目开发", "设定集", "剧集", "审查", "创作者决策", "交付"],
+  drama: ["项目", ...DRAMA_FOLDER_ORDER],
   game: ["game-adaptations"],
   video: ["video-recaps"]
 };

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { isDeliveryDocument } from "../creative-paths.js";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
 import { useAgentActivity, useAgentFollow, useAgentFollowing, useDocumentMode, type AgentWrites } from "./agent-follow.js";
@@ -37,7 +38,7 @@ import { ColumnHandles } from "./workbench-column-resize.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
 import { useFileGroups, WorkbenchFileTree } from "./workbench-file-tree.js";
 import { WorkbenchLauncher } from "./workbench-launcher.js";
-import type { WorkbenchLayout } from "./workbench-layout.js";
+import { showNewestMessage, type WorkbenchLayout } from "./workbench-layout.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import type { WorkbenchMemory, WorkbenchSlotProps } from "./workbench-memory.js";
 import { useFallbackSelection, useOfficialFileLinks, useWorkbenchNavigation, useWorkbenchTabFocus } from "./workbench-navigation.js";
@@ -96,7 +97,7 @@ export function CreativeWorkbench({
   const videoTab = useStore((memory) => memory.videoTab);
   const videoProjectId = useStore((memory) => memory.videoProjectId);
   const videoCanvasByProject = useStore((memory) => memory.videoCanvas);
-  const agent = useAgentActivity(agentWrites, workspace?.cwd);
+  const agent = useAgentActivity(agentWrites, workspace);
   const { normalizedActivities, activityPaths, activityPath } = agent;
   const following = useAgentFollowing(agentWrites, useStore, actions);
   const panes = useWorkbenchPanes({ workbench, compactLayout, treeDrawer, useStore, actions });
@@ -302,6 +303,7 @@ export function CreativeWorkbench({
     }
     actions.setTreeDrawerOpen(false);
     choosePath(path);
+    if (isDeliveryDocument(path) && workspace !== undefined) runtime.fileViewer.open(sessionId, workspace.cwd, path);
   };
   const gameEditor: GameDocumentEditor = {
     selected, buffers: documents.buffers, mode: editorMode, textareaRef: reading.textareaRef, errors: documents.fileReadErrors,
@@ -354,7 +356,7 @@ export function CreativeWorkbench({
   return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-refreshing={refreshStarted || undefined} data-workbench={workbench} data-drama-pane={dramaPane}>
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
     {panes.chatVisible && <ChatDiscussionFallback discussion={discussion} />}
-    <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} />
+    <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} drama={workbench === "drama" && (hasFiles || opening) ? { pane: dramaPane, onPane: selectDramaPane } : undefined} />
     <ColumnHandles columns={layout.columns} />
     {workbench === "game" && workspace === undefined && <StudioPending {...toolbar} workbench="game" id={studioId} chatOpen={panes.gameChatOpen} onChatOpen={panes.setGameChatVisible}>{notices}{pendingWork}</StudioPending>}
     {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label="游戏工作台" onCollapse={collapse}>
@@ -485,7 +487,9 @@ export function CreativeWorkbench({
               onDispatchPrompt={async (prompt) => {
                 panes.openChat("drama");
                 await sendProductionPrompt(prompt);
+                showNewestMessage(surfaceRef.current);
               }}
+              onOpenChat={() => { discuss("drama"); showNewestMessage(surfaceRef.current); }}
               onCancelTurn={cancelProduction}
               onRemoveQueued={removeQueuedProduction}
               onRefresh={refresh}
@@ -494,6 +498,7 @@ export function CreativeWorkbench({
               ? createEmpty
               : <DocumentContent
                 sessionId={sessionId}
+                cwd={cwd}
                 selected={selected}
                 file={selectedFile}
                 buffer={buffer}

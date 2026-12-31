@@ -42,6 +42,8 @@
 .oh-media-editor .oh-media-field-head label { flex: 1; margin: 0; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; }
 .oh-media-field-head output,
 .oh-media-field small { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.oh-media-field-pages { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.oh-media-field-pages a { color: var(--dsw-alias-state-business-primary); }
 .oh-media-editor .oh-media-field-head button { min-height: 22px; padding: 0 6px; border: 0; border-radius: var(--dsw-radius-xs); color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; font: 12px/18px var(--dsw-font-family); }
 .oh-media-editor .oh-media-field-head button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .oh-media-editor .oh-media-field input {

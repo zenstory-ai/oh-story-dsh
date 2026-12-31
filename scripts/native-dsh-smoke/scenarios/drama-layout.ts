@@ -134,8 +134,9 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await selectFile(page, compactPath);
   await documentPreview(page, compactPath).waitFor({ state: "visible", timeout: 10_000 });
   await resizeTo(page, { width: 500, height: 900 });
-  // A narrower window keeps the document; 对话 gives Chat the whole surface.
+  // A narrower window keeps the document; 对话 gives Chat the whole surface. One switch holds all three panes.
   const dramaCompactSwitch = page.getByRole("group", { name: "窄屏短剧工作台" });
+  if (await dramaWorkspaceTabs.isVisible()) throw new Error("500px drama workbench repeated 制作 in its toolbar and in the pane switch.");
   await dramaCompactSwitch.getByRole("button", { name: "对话", exact: true }).click();
   await composerLocator.waitFor({ state: "visible", timeout: 10_000 });
   const compactScroller = await scrollerLocator.evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }));
@@ -167,7 +168,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`500px document mode made the project tree or editor unreadable: ${JSON.stringify({ compactFileTextWidth, compactHeaderWidth })}`);
   }
   await panelToggle(page, "目录", true).click();
-  await dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true }).click();
+  await dramaCompactSwitch.getByRole("button", { name: "制作", exact: true }).click();
   await page.getByRole("tab", { name: "分镜", exact: true }).click();
   await page.locator(".oh-story-shot-card").first().waitFor({ state: "visible", timeout: 10_000 });
   const compactShotHeadingWidth = await page.getByRole("heading", { name: "攥紧的茶杯", exact: true }).first().evaluate((element) => element.getBoundingClientRect().width);
@@ -176,6 +177,8 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   if (compactShotHeadingWidth < 32 || compactProductionOverflow > 1 || compactProduction.scrollWidth > compactProduction.clientWidth + 1) {
     throw new Error(`500px production view overflowed or made its shot list unreadable: ${JSON.stringify({ compactShotHeadingWidth, compactProductionOverflow, compactProduction })}`);
   }
+  // The tabs of the wide toolbar answer to the arrow keys.
+  await resizeTo(page, { width: 1_440, height: 900 });
   const dramaProductionTab = dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true });
   const dramaDocumentsTab = dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true });
   await dramaProductionTab.focus();
@@ -185,6 +188,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await assertTabFocused(dramaProductionTab, "ArrowLeft did not move the drama workspace tabs to 制作.", true);
   await dramaProductionTab.press("ArrowRight");
   await assertTabFocused(dramaDocumentsTab, "ArrowRight did not return the drama workspace tabs to 文稿.", true);
+  await resizeTo(page, { width: 500, height: 900 });
   await panelToggle(page, "目录", false).waitFor({ state: "visible", timeout: 10_000 });
   await page.getByRole("tab", { name: "编辑" }).click();
   const compactSource = documentEditor(page, compactPath);

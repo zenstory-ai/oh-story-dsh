@@ -75,6 +75,23 @@ export function writeCreativeWorkbench(storage: WorkbenchPreferenceStorage | und
   catch { /* without site data the next visit waits for the files, as a first visit does */ }
 }
 
+export function dramaChatKey(cwd: string): string {
+  return `oh-story.drama-chat.${cwd}`;
+}
+
+/** Whether 对话 was open beside the drama workbench when this workspace was last used here. */
+export function readDramaChat(storage: WorkbenchPreferenceStorage | undefined, cwd: string): boolean | undefined {
+  let value: string | null | undefined;
+  try { value = storage?.getItem(dramaChatKey(cwd)); }
+  catch { return undefined; }
+  return value === "open" ? true : value === "closed" ? false : undefined;
+}
+
+export function writeDramaChat(storage: WorkbenchPreferenceStorage | undefined, cwd: string, open: boolean): void {
+  try { storage?.setItem(dramaChatKey(cwd), open ? "open" : "closed"); }
+  catch { /* the Session Store remains the in-session authority */ }
+}
+
 /** Reading the property itself throws when the browser blocks site data. */
 export function workbenchPreferenceStorage(): WorkbenchPreferenceStorage | undefined {
   try { return globalThis.localStorage; }

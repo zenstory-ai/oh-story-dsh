@@ -41,7 +41,7 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3)");
     // The switcher renders aria-pressed (workbench-toolbars.tsx), so no rule may key it on aria-selected again.
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher button\[aria-selected/u);
-    expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed onClick/u);
+    expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{shown === view\}/u);
   });
 
   it("stacks game preview banners above the status bar without widening the shell", () => {
@@ -87,6 +87,8 @@ describe("workbench stylesheet contracts", () => {
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher \{[^}]*position: absolute/u);
     const layout = css("workbench-layout.css");
     expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-game-mobile-switcher')).toContain("display: flex");
+    // Its 制作/文稿 is the one in the switch.
+    expect(declarations(layout, '[data-oh-story-layout="compact"] .oh-drama-workspace-views')).toContain("display: none");
     // Beside Chat it is a row above DSH's scrollport, which DSH scrolls messages to the very top of. Only
     // a scrollport that is not positioned leaves the row to DSH's Conversation body, neither clipped nor scrolled.
     const chat = '[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"]';

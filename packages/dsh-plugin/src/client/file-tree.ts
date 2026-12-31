@@ -1,10 +1,14 @@
+import { EPISODE_DOCUMENTS } from "../creative-paths.js";
 import { createPathOrder, isChapterPath } from "../manuscript.js";
 import { SHORT_STORY_FILES } from "./file-activity.js";
 
 /** The folders a novelist works with, in creator order: what a chapter is written from comes before the chapters. */
 export const STORY_FOLDER_ORDER = ["大纲", "设定", "追踪", "正文"] as const;
+/** The folders of a short-drama project, in the order of work. */
+export const DRAMA_FOLDER_ORDER = ["输入", "项目开发", "设定集", "剧集", "审查", "创作者决策", "交付"] as const;
+const FOLDER_ORDER = [...STORY_FOLDER_ORDER, ...DRAMA_FOLDER_ORDER];
 /** An episode's documents in the order they are made, as its overview lists them. */
-const EPISODE_DOCUMENT_ORDER = ["剧本.md", "视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md", "剪辑单.md"] as const;
+const EPISODE_DOCUMENT_ORDER = [...EPISODE_DOCUMENTS, "剪辑单.md"];
 
 export interface FileTreeInput {
   readonly path: string;
@@ -52,7 +56,7 @@ function sortNodes<T extends { readonly name: string }>(nodes: readonly T[], kno
 
 /** Folders before files, except among chapters: those are read in one order, 序章.md before 第一卷/ and 尾声.md after it. */
 function freezeDirectory(value: MutableDirectory, byName: NameOrder): FileTreeDirectory {
-  const directories = sortNodes([...value.directories.values()].map((child) => freezeDirectory(child, byName)), STORY_FOLDER_ORDER, byName);
+  const directories = sortNodes([...value.directories.values()].map((child) => freezeDirectory(child, byName)), FOLDER_ORDER, byName);
   const files = sortNodes(value.files, EPISODE_DOCUMENT_ORDER, byName);
   return {
     kind: "directory",

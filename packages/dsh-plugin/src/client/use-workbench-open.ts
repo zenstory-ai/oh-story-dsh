@@ -5,10 +5,12 @@ import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
 import {
   hasCreativeProject,
   readCreativeWorkbench,
+  readDramaChat,
   readWorkbenchPreference,
   resolveWorkbenchOpen,
   workbenchPreferenceStorage,
   writeCreativeWorkbench,
+  writeDramaChat,
   writeWorkbenchPreference,
   type WorkbenchPreference
 } from "./workbench-presence.js";
@@ -37,7 +39,7 @@ export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, ses
     return { storedPreference: readWorkbenchPreference(storage, cwd), lastWorkbench: readCreativeWorkbench(storage, cwd) };
   }, [cwd]);
   const creativeProject = workspace === undefined ? lastWorkbench !== undefined : hasCreativeProject(workspace);
-  const { setWorkbench, setWorkbenchPreference } = actions;
+  const { setDramaChatOpen, setWorkbench, setWorkbenchPreference } = actions;
 
   // The columns reserved for a workspace that is still being read are those of the workbench this Session last showed, or else of the one last used there.
   const placed = useRef(!firstVisit);
@@ -46,6 +48,23 @@ export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, ses
     placed.current = true;
     setWorkbench(sessionWorkbench ?? lastWorkbench);
   }, [lastWorkbench, sessionWorkbench, setWorkbench, workspace]);
+
+  // The drama workbench opens with 对话 as the creator left it in this workspace, after a reload too.
+  const dramaChatOpen = useStore((memory) => memory.dramaChatOpen);
+  const dramaChat = useRef({ restored: !firstVisit, known: dramaChatOpen });
+  useLayoutEffect(() => {
+    const chat = dramaChat.current;
+    if (cwd === undefined) return;
+    if (!chat.restored) {
+      chat.restored = true;
+      chat.known = readDramaChat(workbenchPreferenceStorage(), cwd) ?? dramaChatOpen;
+      if (chat.known !== dramaChatOpen) { setDramaChatOpen(chat.known); return; }
+    }
+    // A blank Session opens 对话 in all four workbenches; only what stood beside this one is remembered.
+    if (chat.known === dramaChatOpen || workbench !== "drama") return;
+    chat.known = dramaChatOpen;
+    writeDramaChat(workbenchPreferenceStorage(), cwd, dramaChatOpen);
+  }, [cwd, dramaChatOpen, setDramaChatOpen, workbench]);
 
   useEffect(() => {
     if (workspace === undefined) return;

@@ -9,7 +9,14 @@ import type { UnseenJob } from "./production-media-runs.js";
 import type { ProductionJob, ProductionMediaVersion } from "./production-runtime.js";
 
 const CONFIRM_FIRST = "先给我看参数和费用，我确认后再开始。";
+/** What the creator calls the services an order may need. */
+export const GENERATION_SERVICE_NAME = { image: "图片", video: "视频", music: "配乐" } as const;
 const TITLE_LIMIT = 18;
+
+/** The creator goes on without a service: the Agent cannot see that, and must not ask for a confirmation nothing can follow. */
+function notConnected(kind: ProductionJob["kind"] | "music", missing: boolean): string {
+  return missing && kind !== "composition" ? `\n${GENERATION_SERVICE_NAME[kind]}生成服务还没连接：先说明这一点，连好之前不要请我确认生成。` : "";
+}
 
 /**
  * What the workbench needs to follow a job, said in every message that has a 任务 ID, so that it holds even
@@ -81,14 +88,15 @@ export function nativeProductionPrompt(
   production: DramaEpisodeProduction,
   job: ProductionJob,
   chosenReferences: readonly ProductionMediaVersion[],
-  unseen: readonly UnseenJob[] = []
+  unseen: readonly UnseenJob[] = [],
+  missingService = false
 ): string {
   const sourceEntry = resolveSourceEntry(production, job.targetId, job.kind);
   const name = entryName(production, sourceEntry);
   const output = job.kind === "video" ? "视频" : name.startsWith("镜头") ? "关键帧" : "图片";
   return `/short-drama-produce
 
-${earlierJobs(unseen)}准备生成：${episodeName(production)} · ${name}的${output}。${CONFIRM_FIRST}
+${earlierJobs(unseen)}准备生成：${episodeName(production)} · ${name}的${output}。${CONFIRM_FIRST}${notConnected(job.kind, missingService)}
 对象：${sourceEntry}
 放到：${production.episodeDirectory}/制作成果/${sourceEntry}
 任务 ID：${job.id}
@@ -99,12 +107,13 @@ export function nativeBatchPrompt(
   production: DramaEpisodeProduction,
   job: ProductionJob,
   candidates: readonly { readonly id: string }[],
-  unseen: readonly UnseenJob[] = []
+  unseen: readonly UnseenJob[] = [],
+  missingService = false
 ): string {
   const entries = [...new Set(candidates.map((item) => resolveSourceEntry(production, item.id, job.kind)))];
   return `/short-drama-produce
 
-${earlierJobs(unseen)}准备生成：${episodeName(production)} · ${String(entries.length)} 个${job.kind === "image" ? "镜头的关键帧" : "视频"}。${CONFIRM_FIRST}
+${earlierJobs(unseen)}准备生成：${episodeName(production)} · ${String(entries.length)} 个${job.kind === "image" ? "镜头的关键帧" : "视频"}。${CONFIRM_FIRST}${notConnected(job.kind, missingService)}
 放到：${production.episodeDirectory}/制作成果
 任务 ID：${job.id}
 ${NAME_THE_JOB}
@@ -125,11 +134,12 @@ export function nativeVisualImagePromptRequest(
 
 export function nativeMusicProductionPrompt(
   production: DramaEpisodeProduction,
-  music: { readonly id: string; readonly title: string }
+  music: { readonly id: string; readonly title: string },
+  missingService = false
 ): string {
   return `/short-drama-produce
 
-准备生成：${episodeName(production)} · 配乐${quoted(music.title)}。${CONFIRM_FIRST}
+准备生成：${episodeName(production)} · 配乐${quoted(music.title)}。${CONFIRM_FIRST}${notConnected("music", missingService)}
 对象：${music.id}
 放到：${production.episodeDirectory}/制作成果/${music.id}`;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
+import { fitRects } from "../src/client/canvas-viewport.js";
 import { layoutGrid, productionCanvasEdges, productionCanvasNodes } from "../src/client/production-canvas-model.js";
 import { canvasNodeStatus } from "../src/client/production-canvas.js";
 
@@ -25,6 +26,23 @@ describe("production canvas projection", () => {
       .toBeLessThan(Math.min(...nodes.filter((node) => node.kind === "asset").map((node) => node.initial.x)));
     expect(Math.min(...nodes.filter((node) => node.kind === "asset").map((node) => node.initial.x)))
       .toBeLessThan(Math.min(...nodes.filter((node) => node.kind === "shot").map((node) => node.initial.x)));
+  });
+
+  it("gives a long episode more columns, so that the whole canvas still shows which shot is which", () => {
+    const long = productionCanvasNodes(parseEpisodeProduction({
+      [`${episode}/图片提示词.md`]: Array.from({ length: 18 }, (_, index) => `## IMG-EP001-${String(index)} · 设定${String(index)}\n### 可复制提示词\n> 图`).join("\n\n"),
+      [`${episode}/分镜.md`]: Array.from({ length: 33 }, (_, index) => `## SHOT-EP001-${String(index + 1).padStart(3, "0")} · 镜头${String(index)}\n- 时长：4s`).join("\n\n")
+    }, episode));
+    const rects = long.map((node) => ({ ...node.initial, width: node.width, height: node.height }));
+    expect(Math.max(...rects.map((rect) => rect.x + rect.width))).toBeGreaterThan(Math.max(...rects.map((rect) => rect.y + rect.height)));
+    // It was .13 with three shots in a row.
+    expect(fitRects(rects, { width: 1_400, height: 740 }).zoom).toBeGreaterThan(.25);
+    expect(long.find((node) => node.id === "SHOT-EP001-005")?.mark).toBe("镜 05");
+
+    const short = productionCanvasNodes(parseEpisodeProduction({
+      [`${episode}/分镜.md`]: Array.from({ length: 12 }, (_, index) => `## SHOT-EP001-${String(index + 1).padStart(3, "0")} · 镜头\n- 时长：4s`).join("\n\n")
+    }, episode));
+    expect(new Set(short.map((node) => node.initial.x))).toHaveLength(3);
   });
 
   it("keeps shots in a multi-column grid and derives only document-backed relationships", () => {

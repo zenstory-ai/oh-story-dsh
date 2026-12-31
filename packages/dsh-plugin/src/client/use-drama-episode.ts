@@ -1,9 +1,12 @@
 import { useMemo } from "react";
+import { dramaPath, isDeliveryDocument } from "../creative-paths.js";
+import { createPathOrder } from "../manuscript.js";
 import { CREATIVE_STARTERS } from "./creative-starters.js";
 import type { DocumentBuffers } from "./document-buffers.js";
 import {
   creatorDocumentPaths,
   episodeDirectoryForPath,
+  episodeProject,
   isCreatorDocumentPath,
   parseEpisodeProduction,
   productionDocumentContent,
@@ -12,10 +15,16 @@ import {
   targetDisplayName
 } from "./drama-production.js";
 import type { WorkbenchMode } from "./file-activity.js";
-import { mediaTargetFromPath, type ProductionMediaVersion } from "./production-runtime.js";
+import { mediaBelongsToEpisode, mediaTargetFromPath, type ProductionMediaVersion } from "./production-runtime.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchStore } from "./workbench-memory.js";
 import { endpoint } from "./workbench-ui.js";
+
+/** The workspace's own project first, then the others and their episodes in the tree's order. */
+function sortEpisodes(episodes: readonly string[]): string[] {
+  const inOrder = createPathOrder();
+  return [...episodes].sort((left, right) => Number(episodeProject(left) !== "") - Number(episodeProject(right) !== "") || inOrder(left, right));
+}
 
 /** The short-drama episode on screen, read from its documents and media. */
 export function useDramaEpisode({ sessionId, workspace, workbench, selected, documents: { buffers, fileReadErrors }, useStore }: {
@@ -27,9 +36,9 @@ export function useDramaEpisode({ sessionId, workspace, workbench, selected, doc
   readonly useStore: WorkbenchStore;
 }) {
   const dramaEpisode = useStore((memory) => memory.dramaEpisode);
-  const dramaEpisodes = useMemo(() => [...new Set((workspace?.files ?? [])
+  const dramaEpisodes = useMemo(() => sortEpisodes([...new Set((workspace?.files ?? [])
     .filter((file) => isCreatorDocumentPath(file.path))
-    .flatMap((file) => { const directory = episodeDirectoryForPath(file.path); return directory === undefined ? [] : [directory]; }))].sort(), [workspace?.files]);
+    .flatMap((file) => { const directory = episodeDirectoryForPath(file.path); return directory === undefined ? [] : [directory]; }))]), [workspace?.files]);
   const selectedEpisode = episodeDirectoryForPath(selected);
   const episodeDirectory = workbench === "drama"
     ? dramaEpisode !== undefined && dramaEpisodes.includes(dramaEpisode) ? dramaEpisode : selectedEpisode ?? dramaEpisodes[0]
@@ -56,9 +65,12 @@ export function useDramaEpisode({ sessionId, workspace, workbench, selected, doc
     () => episodeDirectory === undefined ? undefined : parseEpisodeProduction(episodeDocuments, episodeDirectory),
     [episodeDirectory, episodeDocuments]
   );
+  const project = episodeProject(episodeDirectory ?? "");
   const productionLibrary = useMemo(() => (workspace?.files ?? []).flatMap((file): ProductionMediaVersion[] => {
-    if (file.kind !== "media") return [];
-    if (!file.path.startsWith("剧集/") && !file.path.startsWith("交付/")) return [];
+    if (file.kind !== "media" || isDeliveryDocument(file.path)) return [];
+    // Another project's pictures belong to another story: they are neither versions nor references here.
+    const drama = dramaPath(file.path);
+    if (drama?.project !== project || !/^(?:剧集|交付)\//u.test(drama.inProject)) return [];
     const kind: ProductionMediaVersion["kind"] = file.mimeType?.startsWith("image/") === true
       ? "image"
       : file.mimeType?.startsWith("audio/") === true
@@ -74,13 +86,12 @@ export function useDramaEpisode({ sessionId, workspace, workbench, selected, doc
       url: endpoint("media", sessionId, file.path, file.version),
       path: file.path
     }];
-  }), [sessionId, workspace?.files]);
+  }), [project, sessionId, workspace?.files]);
   const productionVersions = useMemo(() => {
     if (episodeProduction === undefined) return [];
-    const episodeName = episodeProduction.episodeDirectory.split("/").at(-1) ?? "";
     const knownTargets = productionKnownTargets(episodeProduction);
     return productionLibrary.flatMap((version) => {
-      if (version.path === undefined || (!version.path.startsWith(`${episodeProduction.episodeDirectory}/`) && !version.path.startsWith(`交付/${episodeName}/`))) return [];
+      if (version.path === undefined || !mediaBelongsToEpisode(version.path, episodeProduction.episodeDirectory)) return [];
       const matched = mediaTargetFromPath(version.path, knownTargets);
       // Drama Skills 0.7+ renders the assembled cut into 制作成果/成片/ (excluding 制作成果/成片/分段/,
       // 制作成果/成片/规格统一/, and 叠层.webm); earlier native compositions wrote 成片-<job>.mp4.
@@ -112,5 +123,5 @@ export function dramaDiscussionPrompt({ episodeDirectory, episodeProduction, epi
   }
   return title === undefined
     ? episodeDirectory === undefined ? CREATIVE_STARTERS.drama : undefined
-    : `我想继续调整 ${episodeDirectory?.split("/").at(-1) ?? "本集"} 的「${title}」。请先和我讨论思路，不生成任何素材。`;
+    : `我想继续调整 ${episodeDirectory === undefined ? "本集" : [episodeProject(episodeDirectory), episodeDirectory.split("/").at(-1)].filter(Boolean).join(" ")} 的「${title}」。请先和我讨论思路，不生成任何素材。`;
 }

@@ -9,6 +9,8 @@ export interface ProductionCanvasNode {
   readonly title: string;
   readonly kind: ProductionCanvasNodeKind;
   readonly eyebrow: string;
+  /** What the card says in large letters when the canvas is zoomed out too far to read it. */
+  readonly mark: string;
   readonly description?: string | undefined;
   readonly prompt?: string | undefined;
   readonly videoPrompt?: string | undefined;
@@ -40,6 +42,8 @@ const ORIGIN = { x: 80, y: 80 } as const;
 const COLUMN_GAP = 36;
 const ROW_GAP = 72;
 const GROUP_GAP = 180;
+/** About four rows of shots. A group that would grow taller gets more columns, so that a long episode still fits on the screen. */
+const TALL_GROUP = 1_900;
 
 const ASSET_LABEL = {
   character: "人物参考",
@@ -112,18 +116,18 @@ export function productionCanvasNodes(production: DramaEpisodeProduction, docume
     target: production.targets.get(shot.id)
   }));
 
-  const storyLayout = layoutGrid(story.length, ORIGIN, STORY_SIZE, 1);
+  const storyLayout = layoutGrid(story.length, ORIGIN, STORY_SIZE, gridColumns(story.length, STORY_SIZE, 1));
   const storyRight = gridRight(storyLayout, STORY_SIZE, ORIGIN.x);
   const assetOrigin = { x: storyRight + GROUP_GAP, y: ORIGIN.y };
-  const assetLayout = layoutGrid(assets.length, assetOrigin, ASSET_SIZE, 2);
+  const assetLayout = layoutGrid(assets.length, assetOrigin, ASSET_SIZE, gridColumns(assets.length, ASSET_SIZE, 2));
   const assetRight = gridRight(assetLayout, ASSET_SIZE, assetOrigin.x);
   const shotOrigin = { x: assetRight + GROUP_GAP, y: ORIGIN.y };
-  const shotLayout = layoutGrid(shots.length, shotOrigin, SHOT_SIZE, 3);
+  const shotLayout = layoutGrid(shots.length, shotOrigin, SHOT_SIZE, gridColumns(shots.length, SHOT_SIZE, 3));
 
   return [
-    ...story.map((node, index) => ({ ...node, initial: storyLayout[index]!, ...STORY_SIZE })),
-    ...assets.map((node, index) => ({ ...node, initial: assetLayout[index]!, ...ASSET_SIZE })),
-    ...shots.map((node, index) => ({ ...node, initial: shotLayout[index]!, ...SHOT_SIZE }))
+    ...story.map((node, index) => ({ ...node, mark: `场 ${String(index + 1).padStart(2, "0")}`, initial: storyLayout[index]!, ...STORY_SIZE })),
+    ...assets.map((node, index) => ({ ...node, mark: node.title, initial: assetLayout[index]!, ...ASSET_SIZE })),
+    ...shots.map((node, index) => ({ ...node, mark: `镜 ${String(index + 1).padStart(2, "0")}`, initial: shotLayout[index]!, ...SHOT_SIZE }))
   ];
 }
 
@@ -149,6 +153,13 @@ export function layoutGrid(count: number, origin: CanvasPoint, size: { readonly 
     x: origin.x + (index % safeColumns) * (size.width + COLUMN_GAP),
     y: origin.y + Math.floor(index / safeColumns) * (size.height + ROW_GAP)
   }));
+}
+
+function gridColumns(count: number, size: { readonly width: number; readonly height: number }, fewest: number): number {
+  let columns = fewest;
+  const height = (): number => Math.ceil(count / columns) * (size.height + ROW_GAP);
+  while (height() > TALL_GROUP && columns * (size.width + COLUMN_GAP) < height()) columns += 1;
+  return columns;
 }
 
 function gridRight(points: readonly CanvasPoint[], size: { readonly width: number }, fallback: number): number {

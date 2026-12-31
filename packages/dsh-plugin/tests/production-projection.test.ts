@@ -90,6 +90,25 @@ describe("production intents folded from the Session log", () => {
     expect(intents(turn, asks(`${label}j1`, "skill-invocation"), end("completed"))).toEqual([]);
   });
 
+  it("files a job under the episode it was ordered for, whatever the Agent calls that episode", () => {
+    const order = asks("准备生成：第 1 集 · 镜头 01「雨夜」的关键帧。\n对象：SHOT-EP001-001\n放到：我的 短剧/剧集/EP001/制作成果/SHOT-EP001-001\n任务 ID：j1\n文件名带上任务 ID；确认后先登记任务再生成。");
+    expect(intents(turn, order, call("a", job("j1")), result("a"))).toMatchObject([{ intent: { jobId: "j1", episode: "我的 短剧/剧集/EP001" } }]);
+    // Registered twice under two names, it is still one job.
+    expect(intents(turn, order, call("a", job("j1")), result("a"), call("b", job("j1", { episode: "我的 短剧/剧集/EP001" })), result("b"))).toHaveLength(1);
+    // A job of the Agent's own, and a path that is no episode, stay as given.
+    expect(intents(turn, order, call("a", job("j2")), result("a"))).toMatchObject([{ intent: { episode } }]);
+    expect(intents(turn, asks("放到：../剧集/EP001/制作成果\n任务 ID：j1"), call("a", job("j1")), result("a"))).toMatchObject([{ intent: { episode } }]);
+  });
+
+  it("tells the workbench which job was called off, and still which run was registered as what", () => {
+    const cancel = { action: "cancel_job", episode, jobId: "j1" };
+    const seen = intents(turn, call("a", job("j1")), result("a"), call("b", cancel), result("b"));
+    expect(seen).toMatchObject([{ intent: { action: "track_job", jobId: "j1" } }, { intent: cancel }]);
+    // Confirmed after all: the newer registration comes last and counts.
+    expect(intents(turn, call("a", cancel), result("a"), call("b", job("j1")), result("b")).map(({ intent }) => intent.action)).toEqual(["cancel_job", "track_job"]);
+    expect(intents(turn, call("a", { ...cancel, jobId: " " }), result("a"))).toEqual([]);
+  });
+
   it("does no work for unrelated events and survives a checkpoint", () => {
     const state = fold(log(call("a", job("j1")), result("a"), call("b", focus)));
     for (const event of log(turn, asks("你好"), call("x", {}, "read"), result("x"), end("completed"), { type: "session/title", data: {} })) {

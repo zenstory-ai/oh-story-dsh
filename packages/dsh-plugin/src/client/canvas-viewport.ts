@@ -24,6 +24,8 @@ export const MIN_CANVAS_ZOOM = .01;
 export const MAX_CANVAS_ZOOM = 3;
 /** Node text is 13px, so this is about the smallest zoom that still draws it at 11px. */
 export const READABLE_ZOOM = .85;
+/** Below this the 13px text of a node is under 7px: a card then names itself in large letters instead. */
+export const FAR_ZOOM = .5;
 export const DEFAULT_CANVAS_VIEWPORT: CanvasViewport = { x: 0, y: 0, zoom: READABLE_ZOOM };
 const FIT_PADDING = 40;
 

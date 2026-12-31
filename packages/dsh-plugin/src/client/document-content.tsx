@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { isDeliveryDocument } from "../creative-paths.js";
+import { useClientRuntime } from "./client-runtime.js";
 import { ConfirmButton } from "./confirm-button.js";
 import { copyText } from "./copy-text.js";
 import { adjacentStoryChapters } from "./file-activity.js";
@@ -60,9 +62,21 @@ export function TrackingGuard({ locked, onToggle }: { readonly locked: boolean; 
   </div>;
 }
 
+/** A PDF or Word delivery: DSH's viewer beside the workbench shows it. */
+function DeliveryDocument({ sessionId, cwd, path }: { readonly sessionId: string; readonly cwd: string | undefined; readonly path: string }) {
+  const { fileViewer } = useClientRuntime();
+  const [failed, setFailed] = useState(false);
+  return <div className="oh-story-create-empty">
+    <h2>{path.split("/").at(-1)}</h2>
+    {failed ? <p role="status">这里打不开这份文件。请在文件夹里打开：<code>{path}</code></p> : <p>这份文件在 DSH 右侧的文件预览里打开。</p>}
+    <button type="button" className="oh-story-create-primary" onClick={() => { setFailed(cwd === undefined || !fileViewer.open(sessionId, cwd, path)); }}>打开文件</button>
+  </div>;
+}
+
 /** The text, media or remaining draft of the story and drama workbenches' selected document. */
-export function DocumentContent({ sessionId, selected, file, buffer, format: { markdown, text, structured, previewable }, editorMode, readError, onRetryRead, state: { missingCopyStatus, setMissingCopyStatus, trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onRecreate, onDiscard }: {
+export function DocumentContent({ sessionId, cwd, selected, file, buffer, format: { markdown, text, structured, previewable }, editorMode, readError, onRetryRead, state: { missingCopyStatus, setMissingCopyStatus, trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onRecreate, onDiscard }: {
   readonly sessionId: string;
+  readonly cwd: string | undefined;
   readonly selected: string;
   readonly file: WorkspaceFile | undefined;
   readonly buffer: GameDocumentBuffer | undefined;
@@ -80,6 +94,7 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
   readonly onDiscard: () => void;
 }) {
   const title = documentTitle(selected);
+  if (isDeliveryDocument(selected)) return <DeliveryDocument key={selected} sessionId={sessionId} cwd={cwd} path={selected} />;
   if (file?.kind === "media") {
     return <div className="oh-story-media-document">{file.mimeType?.startsWith("image/") === true
       ? <img src={endpoint("media", sessionId, file.path, file.version)} alt={title} />

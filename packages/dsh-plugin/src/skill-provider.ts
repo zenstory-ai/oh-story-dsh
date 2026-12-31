@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { bundledKnowledgePath } from "./bundled-paths.js";
 import { dramaAdapterConfigPath, dramaAdapterSummary, DRAMA_ADAPTER_CONFIG_ENV } from "./drama-adapters.js";
-import { DRAMA_AUTHORITY_RULE, DRAMA_EDIT_RULES, DRAMA_PRODUCE_RULES } from "./drama-generation-rules.js";
+import { DRAMA_AUTHORITY_RULE, DRAMA_EDIT_RULES, DRAMA_PRODUCE_RULES, DRAMA_PROJECT_RULE } from "./drama-generation-rules.js";
 import { DRAMA_MEDIA_SERVICES } from "./client/media-service-catalog.js";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME } from "./credential-env.js";
 import {
@@ -91,6 +91,7 @@ const DSH_DRAMA_BRIDGE = [
   DSH_PROGRAM_WRITES,
   "Production credentials remain outside project files. Never treat a prior acceptance, preview, continuation request, or budget discussion as confirmation for a paid production run.",
   DRAMA_AUTHORITY_RULE,
+  DRAMA_PROJECT_RULE,
   "When load_workspace_dependencies is visible, run the bundled Python scripts with the interpreter it returns instead of looking for a system python3.",
   "</short-drama-dsh-integration>"
 ].join("\n");

@@ -6,7 +6,7 @@ import { extname, isAbsolute, relative } from "node:path";
 import { Readable } from "node:stream";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
-import { FsError, type FileSystem, type FsInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
+import { FsError, type FileSystem, type FsDirEntry, type FsInfo, type FsTarget, type FsVersion } from "@deepseek-ai/dsh-fs";
 import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
 import type {} from "@deepseek-ai/dsh-host-webserver";
 import type { SandboxPolicyService } from "@deepseek-ai/dsh-sandbox-policy";
@@ -15,9 +15,14 @@ import type {} from "@deepseek-ai/dsh-typert-registry";
 import {
   CREATIVE_DIRECTORIES,
   creativeRootDirectory,
+  DRAMA_DIRECTORIES,
+  DRAMA_PROJECT_FILE,
+  dramaPath,
   editableCreativePath,
   GAME_DIRECTORY,
   isCreativeRootPath,
+  isDeliveryDocument,
+  isDramaProjectFolder,
   isPublishRootFile,
   MAX_BOOK_PREFIX_DEPTH,
   pathExtension,
@@ -27,6 +32,7 @@ import {
   SKIPPED_SCAN_DIRECTORIES,
   STORY_DIRECTORIES,
   storyBook,
+  unprovenDramaProject,
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
@@ -52,6 +58,10 @@ const MEDIA_TYPES: ReadonlyMap<string, string> = new Map([
   [".png", "image/png"], [".jpg", "image/jpeg"], [".jpeg", "image/jpeg"], [".webp", "image/webp"], [".gif", "image/gif"],
   [".mp4", "video/mp4"], [".webm", "video/webm"], [".mov", "video/quicktime"], [".mkv", "video/x-matroska"],
   [".mp3", "audio/mpeg"], [".wav", "audio/wav"], [".m4a", "audio/mp4"], [".aac", "audio/aac"], [".flac", "audio/flac"]
+]);
+/** Listed only: the workbench opens them in DSH's viewer, so the media route does not serve them. */
+const DELIVERY_DOCUMENT_TYPES: ReadonlyMap<string, string> = new Map([
+  [".pdf", "application/pdf"], [".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]
 ]);
 const MEDIA_MAX_BYTES = 256 * 1_024 * 1_024;
 const MAX_WALK_DEPTH = 20;
@@ -833,6 +843,11 @@ async function creativeTarget(realm: WorkspaceRealm, path: string, kind: "text" 
   if (!realm.fs.contains(realm.root, creativeRoot) || !realm.fs.contains(creativeRoot, target)) {
     throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径离开了创作工作台目录。");
   }
+  // The listing leaves out 我的小说/设定集/, so its files are not open to a request either.
+  const folder = unprovenDramaProject(path);
+  if (folder !== undefined && !isDramaProject(await realm.fs.listDir(await realm.fs.resolve(folder, resolveOpts), signal).catch(() => []))) {
+    throw new WorkspaceHttpError(403, "path-outside-workbench", "文件路径不在创作工作台中。");
+  }
   return target;
 }
 
@@ -871,8 +886,7 @@ async function readVersionedFile(fs: FileSystem, target: FsTarget, maxBytes: num
   throw new WorkspaceHttpError(409, "file-busy", "文件正在被修改，请重试。");
 }
 
-async function isNovelBookDirectory(realm: WorkspaceRealm, bookTarget: FsTarget, signal?: AbortSignal): Promise<boolean> {
-  const entries = await realm.fs.listDir(bookTarget, signal).catch(() => []);
+async function isNovelBook(realm: WorkspaceRealm, entries: readonly FsDirEntry[], signal?: AbortSignal): Promise<boolean> {
   const dirs = new Set(entries.filter((entry) => entry.type === "directory").map((entry) => entry.name));
   const files = new Set(entries.filter((entry) => entry.type === "file").map((entry) => entry.name));
   if (dirs.has("正文") || dirs.has("追踪") || dirs.has("大纲") || files.has("正文.md")) return true;
@@ -885,6 +899,11 @@ async function isNovelBookDirectory(realm: WorkspaceRealm, bookTarget: FsTarget,
     }
   }
   return false;
+}
+
+/** A folder with upstream's settings file, or with episodes when the project was started without one. */
+function isDramaProject(entries: readonly FsDirEntry[]): boolean {
+  return entries.some((entry) => entry.type === "file" ? entry.name === DRAMA_PROJECT_FILE : entry.type === "directory" && entry.name === "剧集");
 }
 
 async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly truncated: boolean; readonly looseChapters: number }> {
@@ -914,10 +933,10 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
       const childPath = `${path}/${entry.name}`;
       if (entry.type === "directory") {
         if (!skipVideoDirectory(childPath)) await walk(childPath, entry.target, depth + 1);
-      } else if (entry.type === "file" && (editableCreativePath(childPath) || MEDIA_TYPES.has(pathExtension(entry.name)))) {
+      } else if (entry.type === "file" && (editableCreativePath(childPath) || isDeliveryDocument(childPath) || MEDIA_TYPES.has(pathExtension(entry.name)))) {
         const info = entry.version === undefined || entry.size === undefined ? await realm.fs.stat(entry.target, signal) : undefined;
         const version = entry.version ?? info?.version;
-        const mimeType = MEDIA_TYPES.get(pathExtension(entry.name));
+        const mimeType = MEDIA_TYPES.get(pathExtension(entry.name)) ?? DELIVERY_DOCUMENT_TYPES.get(pathExtension(childPath));
         if (version !== undefined && (!childPath.startsWith(`${VIDEO_DIRECTORY}/`) || visibleVideoPath(childPath))) {
           if (!pushFile({ path: childPath, bytes: entry.size ?? info?.size ?? 0, version, kind: mimeType === undefined ? "text" : "media", mimeType })) {
             return;
@@ -952,6 +971,7 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
     }
   }
   const rootEntries = await realm.fs.listDir(realm.root, signal).catch(() => []);
+  const dramaRoots: { readonly folder: FsDirEntry; readonly entries: readonly FsDirEntry[] }[] = [];
   for (const entry of rootEntries) {
     if (truncated) break;
     if (entry.name.startsWith(".") || SKIPPED_SCAN_DIRECTORIES.has(entry.name) || !realm.fs.contains(realm.root, entry.target)) continue;
@@ -960,9 +980,10 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
       const version = entry.version ?? info?.version;
       if (version !== undefined) pushFile({ path: entry.name, bytes: entry.size ?? info?.size ?? 0, version, kind: "text" });
     } else if (entry.type === "directory" && !creativeDirSet.has(entry.name)) {
-      if (bookRoots.has(entry.name) || await isNovelBookDirectory(realm, entry.target, signal)) {
-        bookRoots.add(entry.name);
-      }
+      // Read once for both questions: an ordinary folder beside the work can hold thousands of files.
+      const entries = await realm.fs.listDir(entry.target, signal).catch(() => []);
+      if (await isNovelBook(realm, entries, signal)) bookRoots.add(entry.name);
+      if (isDramaProjectFolder(entry.name) && isDramaProject(entries)) dramaRoots.push({ folder: entry, entries });
     }
   }
 
@@ -990,12 +1011,27 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
     }
   }
 
-  for (const path of ROOT_FILES) {
-    if (truncated) break;
+  const pushTextFile = async (path: string): Promise<void> => {
     const target = await creativeTarget(realm, path, "text", signal).catch(() => undefined);
-    if (target === undefined) continue;
+    if (target === undefined) return;
     const info = await realm.fs.stat(target, signal);
     if (info?.type === "file") pushFile({ path, bytes: info.size ?? 0, version: info.version, kind: "text" });
+  };
+  for (const path of ROOT_FILES) {
+    if (truncated) break;
+    await pushTextFile(path);
+  }
+
+  const dramaDirSet = new Set<string>(DRAMA_DIRECTORIES);
+  for (const { folder, entries } of dramaRoots) {
+    if (truncated) break;
+    await pushTextFile(`${folder.name}/${DRAMA_PROJECT_FILE}`);
+    for (const entry of entries) {
+      if (truncated) break;
+      if (entry.type === "directory" && dramaDirSet.has(entry.name) && realm.fs.contains(folder.target, entry.target)) {
+        await walk(`${folder.name}/${entry.name}`, entry.target, 2);
+      }
+    }
   }
   return {
     files: files.sort((left, right) => inOrder(left.path, right.path)),
@@ -1483,15 +1519,16 @@ async function handleApiFetch(
       const trackingPaths = files
         .map((file) => file.path)
         .filter((path) => path === "追踪/_tracking-state.json" || path.endsWith("/追踪/_tracking-state.json"));
+      const dramaPaths = files.map((file) => file.path).filter((path) => dramaPath(path)?.inProject === DRAMA_PROJECT_FILE);
       const requestHost = request.headers.get("host") ?? undefined;
-      const [trackingErrors, dramaError, games, videos, shortStory] = await Promise.all([
+      const [trackingErrors, dramaErrors, games, videos, shortStory] = await Promise.all([
         Promise.all(trackingPaths.map((path) => metadataError(realm, files, path, maxBytes, signal))),
-        metadataError(realm, files, "short-drama.json", maxBytes, signal),
+        Promise.all(dramaPaths.map((path) => metadataError(realm, files, path, maxBytes, signal))),
         workspaceGameProjects(realm, files, maxBytes, previewSecret, requestHost, url.searchParams.get("base") ?? undefined, signal),
         workspaceVideoProjects(realm, files, maxBytes, signal),
         files.some((file) => file.path === "正文.md") ? workspaceText(realm, "正文.md", maxBytes, signal).catch(() => undefined) : undefined
       ]);
-      const metadataErrors = [...trackingErrors, dramaError].filter((value): value is string => value !== undefined);
+      const metadataErrors = [...trackingErrors, ...dramaErrors].filter((value): value is string => value !== undefined);
       const payload: WorkspacePayload = {
         cwd: realm.cwd,
         files,

@@ -427,7 +427,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
       readonly adapterConfig: { readonly generated: boolean };
       readonly adapters: readonly { readonly modality: string; readonly configured: boolean }[];
     };
-    /** Presses a paid button. Without a service, nothing may reach Chat until 仍然继续 is chosen. */
+    /** Presses a paid button. Without a service, nothing may reach Chat until 发给 AI 继续准备 is chosen. */
     const requestGeneration = async (host: Locator, name: string, modality: "image" | "video"): Promise<void> => {
       const messages = async (): Promise<number> => (await sessionEvents(origin, s.dramaSession)).filter((event) => event.type === "user/message").length;
       const before = await messages();
@@ -438,7 +438,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
       if (await messages() !== before) {
         throw new Error("A generation request without a connected service reached Chat before the creator chose to go on.");
       }
-      await note.getByRole("button", { name: "仍然继续", exact: true }).click();
+      await note.getByRole("button", { name: "发给 AI 继续准备", exact: true }).click();
     };
     const beforeShotOne = await latestSeq(origin, s.dramaSession);
     await panelToggle(page, "对话", true).click();
