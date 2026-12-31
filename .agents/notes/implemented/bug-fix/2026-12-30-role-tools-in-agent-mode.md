@@ -18,6 +18,8 @@ Status: implemented
 - 两处都改用 `tools.getRegistration(name, scope)`，它按注册情况回答，与会话模式无关。
 - 打包测试新增 `agent-mode-tools`：用 `ptc` 预设建会话，跑一遍 Role 与生产意图两个工具。模拟模型看到请求只声明 `run_code` 时，把调用写进程序。
 
+- 打包测试在 Linux 上改装到 `~/.cache` 下的临时目录。DSH 的 Linux 沙箱给 `run_code` 换上空的 `/tmp`，装在 `/tmp` 里的 DSH 会找不到自己的程序入口。通过 `npx` 正常安装不在 `/tmp`，不受影响。
+
 ## Alternatives considered
 
 - 保留 `get` 作后备。`getRegistration` 在 `0.3.0-rc.*` 里不存在，后备能兼容旧宿主；但这一版的宿主范围从 `0.4.0-rc.2` 起，后备分支永远走不到。

@@ -224,7 +224,8 @@ print("isolated")
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain("usage:");
     }
-  });
+    // Each script costs an interpreter probe and a cold Python start, which a loaded CI machine can stretch past 5 s.
+  }, 20_000);
 
   it("stops before running a project-selected adapter with saved credentials", async () => {
     const project = { OH_STORY_DRAMA_ADAPTER_CONFIG: "/project/adapters.json" };
