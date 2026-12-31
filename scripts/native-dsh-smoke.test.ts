@@ -66,8 +66,10 @@ test("the temporary DSH install keeps pnpm's release cooldown and exempts only D
   assert.doesNotMatch(workspace, /minimumReleaseAge:/u);
   assert.match(workspace, /minimumReleaseAgeExclude:\n {2}- '@deepseek-ai\/\*'\n/u);
   assert.doesNotMatch(workspace, /overrides:/u);
-  // cordis 4.3.1-alpha.2, which this DSH's own range accepts, breaks its approval plugin.
-  assert.match(dshInstallWorkspace("0.4.1-alpha.1"), /\noverrides:\n {2}'@deepseek-ai\/cordis': 4\.3\.1-alpha\.1\n$/u);
+  // This DSH's own ranges accept the later alpha.2 family, which breaks its approval plugin.
+  const alpha = dshInstallWorkspace("0.4.1-alpha.1");
+  assert.match(alpha, /\noverrides:\n {2}'@deepseek-ai\/cordis': 4\.3\.1-alpha\.1\n/u);
+  assert.match(alpha, /\n {2}'@deepseek-ai\/cordis-plugin-loader': 1\.3\.1-alpha\.1\n/u);
 });
 
 test("the console tripwire is DSH's own and fails a scenario at the first warning", async () => {
