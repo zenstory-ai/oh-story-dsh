@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useLiveRefresh } from "./background-work.js";
 import type { GameProject } from "./game-workspace-types.js";
-import { json } from "./request-error.js";
+import { failureDetail, json, WorkspaceRequestError } from "./request-error.js";
 import type { VideoProject } from "./video-studio.js";
 import { workspaceEndpoint } from "./workbench-ui.js";
 
@@ -20,6 +20,21 @@ export interface WorkspacePayload {
   readonly games: readonly GameProject[];
   readonly videos: readonly VideoProject[];
   readonly metadataErrors: readonly string[];
+}
+
+export interface WorkspaceFailure {
+  /** The technical reason, shown behind 详情. */
+  readonly detail: string;
+  /** Why this Session cannot have a workbench; asking again changes nothing. */
+  readonly unavailable?: string | undefined;
+}
+
+/** Route answers about the Session itself, not about reading its files. */
+const NO_WORKBENCH_CODES = new Set(["oh-story/child-session", "oh-story/session-busy", "oh-story/session-remote-host", "oh-story/no-working-directory"]);
+
+function workspaceFailure(reason: unknown): WorkspaceFailure {
+  const unavailable = reason instanceof WorkspaceRequestError && reason.code !== undefined && NO_WORKBENCH_CODES.has(reason.code);
+  return { detail: failureDetail(reason), unavailable: unavailable ? reason.message : undefined };
 }
 
 /** Apply-scoped pub/sub fan-out triggered on DSH `connection/reset` so mounted workbenches silently re-sync. */
@@ -43,14 +58,14 @@ const LIVE_WORKSPACE_REFRESH_MS = 4_000;
 
 export function useWorkspace(sessionId: string, live: boolean): {
   readonly workspace: WorkspacePayload | undefined;
-  readonly error: string | undefined;
+  readonly error: WorkspaceFailure | undefined;
   readonly loading: boolean;
   readonly reload: () => void;
 } {
   const reconnect = useContext(ReconnectSignalContext);
   const [version, setVersion] = useState(0);
   const [workspace, setWorkspace] = useState<WorkspacePayload>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<WorkspaceFailure>();
   const [loading, setLoading] = useState(true);
   const listed = useRef<string | undefined>(undefined);
   const inFlight = useRef<AbortController | undefined>(undefined);
@@ -73,7 +88,7 @@ export function useWorkspace(sessionId: string, live: boolean): {
         setWorkspace(payload);
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+        if (!controller.signal.aborted) setError(workspaceFailure(reason));
       })
       .finally(() => {
         // An aborted request settles after its successor started; only the owner clears the flag.

@@ -1,40 +1,71 @@
-import { useCallback, useMemo } from "react";
-import type { WorkspacePayload } from "./use-workspace.js";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { initialWorkbenchMode } from "./file-activity.js";
+import type { WorkspaceFailure, WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
 import {
   hasCreativeProject,
+  readCreativeWorkbench,
   readWorkbenchPreference,
   resolveWorkbenchOpen,
   workbenchPreferenceStorage,
+  writeCreativeWorkbench,
   writeWorkbenchPreference,
   type WorkbenchPreference
 } from "./workbench-presence.js";
 
 /** Whether the workbench is open in this Session, and the creator's way to change it. */
-export function useWorkbenchOpen({ workspace, useStore, actions }: {
+export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, useStore, actions }: {
   readonly workspace: WorkspacePayload | undefined;
+  /** The Session's folder as DSH already knows it, before the workspace is read. */
+  readonly sessionCwd: string | undefined;
+  readonly error: WorkspaceFailure | undefined;
+  /** This page has no memory of the Session yet, so its workbench is still the default one. */
+  readonly firstVisit: boolean;
   readonly useStore: WorkbenchStore;
   readonly actions: WorkbenchActions;
-}): { readonly open: boolean; readonly creativeProject: boolean; readonly choose: (preference: WorkbenchPreference) => void } {
+}): { readonly open: boolean; readonly creativeProject: boolean; readonly cwd: string | undefined; readonly choose: (preference: WorkbenchPreference) => void } {
   const chosenPreference = useStore((memory) => memory.workbenchPreference);
-  const creativeProject = hasCreativeProject(workspace);
+  const workbench = useStore((memory) => memory.workbench);
+  const cwd = workspace?.cwd ?? (error?.unavailable === undefined ? sessionCwd : undefined);
   // The Session Store holds this Session's choice; localStorage carries the workspace's
   // last choice across restarts. Reading it here keeps the decision in the same render
   // that learns the workspace, so a collapsed workbench never flashes the layout open.
-  const storedPreference = useMemo(
-    () => readWorkbenchPreference(workbenchPreferenceStorage(), workspace?.cwd),
-    [workspace?.cwd]
-  );
-  const setWorkbenchPreference = actions.setWorkbenchPreference;
+  const { storedPreference, lastWorkbench } = useMemo(() => {
+    const storage = workbenchPreferenceStorage();
+    return { storedPreference: readWorkbenchPreference(storage, cwd), lastWorkbench: readCreativeWorkbench(storage, cwd) };
+  }, [cwd]);
+  const creativeProject = workspace === undefined ? lastWorkbench !== undefined : hasCreativeProject(workspace);
+  const { setWorkbench, setWorkbenchPreference } = actions;
+
+  // The columns reserved for a workspace that is still being read are those of the workbench last used there.
+  const placed = useRef(!firstVisit);
+  useLayoutEffect(() => {
+    if (placed.current || workspace !== undefined || lastWorkbench === undefined) return;
+    placed.current = true;
+    setWorkbench(lastWorkbench);
+  }, [lastWorkbench, setWorkbench, workspace]);
+
+  useEffect(() => {
+    if (workspace === undefined) return;
+    const storage = workbenchPreferenceStorage();
+    if (!creativeProject) {
+      writeCreativeWorkbench(storage, workspace.cwd, undefined);
+      return;
+    }
+    // A look at a workbench without work must not become the one the next visit opens.
+    const working = initialWorkbenchMode(workbench, workspace.files, workspace.games, workspace.videos);
+    if (working === workbench || readCreativeWorkbench(storage, workspace.cwd) === undefined) writeCreativeWorkbench(storage, workspace.cwd, working);
+  }, [creativeProject, workbench, workspace]);
+
   const choose = useCallback((preference: WorkbenchPreference): void => {
     setWorkbenchPreference(preference);
     // Opening the workbench before any creative work exists is a one-off visit: remembering it
     // would decide the layout of the creator's first real project in this workspace. A choice
     // the workspace already remembers stays the creator's to change.
     const storage = workbenchPreferenceStorage();
-    if (creativeProject || readWorkbenchPreference(storage, workspace?.cwd) !== undefined) {
-      writeWorkbenchPreference(storage, workspace?.cwd, preference);
+    if (creativeProject || readWorkbenchPreference(storage, cwd) !== undefined) {
+      writeWorkbenchPreference(storage, cwd, preference);
     }
-  }, [creativeProject, setWorkbenchPreference, workspace?.cwd]);
-  return { open: resolveWorkbenchOpen(chosenPreference ?? storedPreference, creativeProject), creativeProject, choose };
+  }, [creativeProject, cwd, setWorkbenchPreference]);
+  return { open: resolveWorkbenchOpen(chosenPreference ?? storedPreference, creativeProject), creativeProject, cwd, choose };
 }

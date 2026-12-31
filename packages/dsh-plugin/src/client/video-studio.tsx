@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { VideoNarrativeProjection, VideoNarrativeSegment, VideoTimeRange, VideoTimelineClip } from "../video-narrative.js";
 import type { VideoCheckItemStatus, VideoPreviewAsset, VideoQualityReviewHint } from "../video-project.js";
 import type { WorkbenchMode } from "./file-activity.js";
@@ -13,7 +13,7 @@ import { WorkbenchSelect } from "./workbench-select.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
-import { routeErrorBody } from "./request-error.js";
+import { json, WorkspaceRequestError } from "./request-error.js";
 import {
   videoDiscussPrompt,
   videoDraftLookup,
@@ -681,7 +681,7 @@ export interface VideoStudioProps {
   readonly onCreateProject?: (() => void) | undefined;
   readonly fileReadError?: string | null | undefined;
   readonly onRetryRead?: (() => void) | undefined;
-  readonly workspaceError?: string | null | undefined;
+  readonly notices?: ReactNode;
   readonly truncated?: boolean | undefined;
   readonly fileLimit?: number | undefined;
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
@@ -748,12 +748,7 @@ export function VideoStudio(props: VideoStudioProps) {
         <button className="oh-workbench-collapse" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={props.onCollapse}><CloseIcon /></button>
       </div>
     </header>
-    {props.workspaceError !== null && props.workspaceError !== undefined && props.workspaceError !== "" && (
-      <div className="oh-story-error oh-video-workspace-error" role="alert">
-        <span>{props.workspaceError}</span>
-        {props.onRefresh !== undefined && <button type="button" onClick={props.onRefresh}>重试</button>}
-      </div>
-    )}
+    {props.notices}
     {props.truncated === true && <TruncatedBanner limit={props.fileLimit} />}
     {project === undefined
       ? <EmptyVideo onChat={props.onContinueInChat} />
@@ -1041,17 +1036,10 @@ function VideoWorkspace(props: VideoStudioProps & {
     if (subtitleArtifact === undefined) return;
     setExporting(true);
     try {
-      const response = await fetch(endpoint("file", sessionId, subtitleArtifact.path));
-      let payload: { readonly content?: string } | undefined;
-      try {
-        payload = await response.json() as { readonly content?: string };
-      } catch {
-        payload = undefined;
-      }
-      if (!response.ok || payload?.content === undefined) throw new Error(routeErrorBody(payload)?.message ?? "字幕暂时无法导出");
-      const url = URL.createObjectURL(new Blob([payload.content], { type: "application/x-subrip;charset=utf-8" }));
+      const { content } = await json<{ readonly content: string }>(await fetch(endpoint("file", sessionId, subtitleArtifact.path)));
+      const url = URL.createObjectURL(new Blob([content], { type: "application/x-subrip;charset=utf-8" }));
       const link = document.createElement("a"); link.href = url; link.download = `${project.title}.srt`; link.click(); globalThis.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
-    } catch (reason) { setNotice(reason instanceof Error ? reason.message : String(reason)); }
+    } catch (reason) { setNotice(reason instanceof WorkspaceRequestError ? reason.message : "字幕暂时无法导出"); }
     finally { setExporting(false); }
   };
 

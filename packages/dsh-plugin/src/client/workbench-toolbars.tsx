@@ -14,7 +14,7 @@ function countCreativeWords(text: string): number {
 }
 
 /** What every workbench toolbar offers. */
-interface WorkbenchToolbarActions {
+export interface WorkbenchToolbarActions {
   readonly workbenchModes: readonly WorkbenchMode[];
   readonly onWorkbench: (mode: WorkbenchMode) => void;
   readonly onSettings: () => void;

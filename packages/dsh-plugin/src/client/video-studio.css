@@ -107,8 +107,6 @@
 .oh-video-qc-pill[data-status="fail"] { background:color-mix(in srgb,var(--video-danger) 13%,var(--vbg));color:var(--video-danger-text); }
 .oh-video-qc-summary { flex:1;min-width:0;color:var(--vfg2);font-size:12.5px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .oh-video-qc-chevron { flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--vfg2); }
-.oh-video-workspace-error { display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none; }
-.oh-video-workspace-error button { flex:none;min-height:28px;border:1px solid var(--vb);border-radius:var(--vr-s);padding:2px 10px;color:inherit;background:var(--vbg);cursor:pointer;font:500 12px/1.4 var(--dsw-font-family); }
 .oh-video-qc-body { display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--vb);padding:12px 14px;background:var(--vbg1); }
 .oh-video-qc-hints,.oh-video-qc-checks { list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px; }
 .oh-video-qc-hint { display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--vb);border-radius:var(--vr-s);background:var(--vbg);color:var(--vfg); }
@@ -192,8 +190,6 @@
 .oh-video-details pre { max-height:350px;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:15px;border-radius:var(--vr-s);background:var(--vbg1);font:12px/1.8 var(--ds-font-family-code); }
 .oh-video-details-qc { margin:0;padding:12px;border:1px solid var(--vb);border-radius:var(--vr-m);background:var(--vbg1);display:flex;flex-direction:column;gap:10px; }
 .oh-video-details-qc>header { display:flex;align-items:center;gap:8px;font-size:13px; }
-.oh-video-details-error { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--video-danger);border-radius:var(--vr-s);background:var(--vbg1);color:var(--vfg);font-size:12px; }
-.oh-video-details-error p { margin:0; }
 @container (max-width:800px) { .oh-video-preview-layout { grid-template-columns:minmax(0,1fr);padding:12px;gap:0; }.oh-video-script-panel { display:none; }.oh-video-stagebar { flex-wrap:wrap;padding:6px 10px; }.oh-video-player-stage { max-height:max(200px,calc(100dvh - 300px)); }.oh-video-player-caption { font-size:10px; }.oh-video-version-tabs button { padding:0 8px;font-size:11.5px; }.oh-video-preview-actions a,.oh-video-preview-actions button { padding:0 8px;font-size:12px; }.oh-video-preview-actions button.oh-video-fullscreen-toggle { padding:0; }.oh-video-timeline-rail { padding:8px 10px 9px; }.oh-video-documents .oh-game-document-body>header { flex-wrap:wrap; } }
 .oh-video-studio[data-narrow] .oh-video-documents { flex-direction:column; }
 .oh-video-studio[data-narrow] .oh-video-documents>nav { display:none; }

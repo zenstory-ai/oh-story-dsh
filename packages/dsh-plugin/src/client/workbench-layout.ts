@@ -77,11 +77,13 @@ const SCROLLER_LAYOUT_DATASET = [
 ] as const;
 
 /** Publishes the open workbench's layout on DSH's scrollport and reports whether it is compact. */
-export function useWorkbenchLayout({ target, open, workbench, workspace, activities, useStore }: {
+export function useWorkbenchLayout({ target, open, workbench, workspace, opening, activities, useStore }: {
   readonly target: HTMLElement | undefined;
   readonly open: boolean;
   readonly workbench: WorkbenchMode;
   readonly workspace: WorkspacePayload | undefined;
+  /** The workspace is still being read: the columns stand as they will with its files. */
+  readonly opening: boolean;
   readonly activities: readonly FileMutationActivity[];
   readonly useStore: WorkbenchStore;
 }): boolean {
@@ -99,14 +101,14 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
     ([path, entry]) => entry.missing === true && workbenchModeForPath(path) === "story"
   ));
   const storyEmpty = useMemo(() => {
-    if (workbench !== "story") return false;
+    if (workbench !== "story" || opening) return false;
     if (workspace?.files.some((file) => workbenchModeForPath(file.path) === "story") === true) return false;
     if (activities.some((activity) => {
       const path = creativeRelativePath(activity.path, workspace?.cwd);
       return path !== undefined && workbenchModeForPath(path) === "story";
     })) return false;
     return !hasMissingStoryBuffer;
-  }, [activities, hasMissingStoryBuffer, workbench, workspace?.cwd, workspace?.files]);
+  }, [activities, hasMissingStoryBuffer, opening, workbench, workspace?.cwd, workspace?.files]);
   const [compactLayout, setCompactLayout] = useState(false);
   useLayoutEffect(() => {
     const scroller = target?.parentElement;

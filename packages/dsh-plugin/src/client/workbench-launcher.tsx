@@ -1,9 +1,16 @@
 import { ZenStoryMark } from "./zenstory-mark.js";
 
 /** The way back into a closed workbench. */
-export function WorkbenchLauncher({ error, onOpen }: { readonly error: string | undefined; readonly onOpen: () => void }) {
-  return <button className="oh-story-launcher" type="button" title={error ?? "打开创作工作台"} aria-label="打开创作工作台" onClick={onOpen}>
+export function WorkbenchLauncher({ onOpen }: { readonly onOpen: () => void }) {
+  return <button className="oh-story-launcher" type="button" title="打开创作工作台" aria-label="打开创作工作台" onClick={onOpen}>
     <ZenStoryMark size={15} /><b>创作工作台</b>
+  </button>;
+}
+
+/** The same button while nothing could be read: it says so and asks again. */
+export function WorkbenchRetryLauncher({ busy, onRetry }: { readonly busy: boolean; readonly onRetry: () => void }) {
+  return <button className="oh-story-launcher" type="button" data-failed="" aria-disabled={busy} aria-busy={busy} onClick={() => { if (!busy) onRetry(); }}>
+    <ZenStoryMark size={15} /><b>作品没读到，点此重试</b>
   </button>;
 }
 

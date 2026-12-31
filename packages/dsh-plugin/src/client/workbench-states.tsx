@@ -1,40 +1,90 @@
-import { BookSparkIcon, ClapperIcon, GameSparkIcon } from "./workbench-icons.js";
+import type { ReactNode } from "react";
+import type { WorkspaceFailure } from "./use-workspace.js";
+import { BookSparkIcon, ClapperIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
+import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
+import { WorkbenchNotice } from "./workbench-notice.js";
+import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
+import type { WorkbenchToolbarActions } from "./workbench-toolbars.js";
 
-/** A failed workspace request, and project files the plugin could not parse, above whatever still shows. */
-export function WorkspaceProblems({ error, metadataErrors, warningRole, onRefresh }: {
-  readonly error: string | undefined;
-  readonly metadataErrors: readonly string[] | undefined;
-  readonly warningRole?: "status" | undefined;
-  readonly onRefresh: () => void;
-}) {
-  return <>
-    {error !== undefined && <div className="oh-story-error" role="alert"><span>{error}</span><button type="button" onClick={onRefresh}>重试</button></div>}
-    {metadataErrors?.map((message) => <div className="oh-story-warning" key={message} role={warningRole}>{message}</div>)}
-  </>;
+/** Project files the plugin could not parse, above whatever still shows. */
+export function MetadataWarnings({ messages }: { readonly messages: readonly string[] | undefined }) {
+  return messages?.map((message) => <div className="oh-story-warning" key={message} role="status">{message}</div>);
 }
 
-/** The game or video studio before its workspace is read, or when it cannot be. */
-export function StudioPending({ workbench, id, error }: {
+/** A workspace request that failed. `stale`: the last listing is still on screen. */
+export function WorkspaceFailureNotice({ failure, stale, busy, onRetry }: {
+  readonly failure: WorkspaceFailure;
+  readonly stale: boolean;
+  readonly busy: boolean;
+  readonly onRetry: () => void;
+}) {
+  if (failure.unavailable !== undefined) return <WorkbenchNotice message={failure.unavailable} />;
+  return <WorkbenchNotice
+    message={stale ? "作品没能刷新，先显示上次读到的内容" : "暂时读不到作品，文件还在你的文件夹里"}
+    action={{ label: "重试", onAction: onRetry, busy }}
+    details={failure.detail}
+  />;
+}
+
+function Skeleton({ rows }: { readonly rows: number }) {
+  return <div className="oh-workbench-skeleton" aria-hidden="true">{Array.from({ length: rows }, (_, index) => <i key={index} />)}</div>;
+}
+
+/** The project tree's place while the workspace is being read. */
+export function TreeOpening() {
+  return <aside className="oh-story-tree" aria-hidden="true"><Skeleton rows={7} /></aside>;
+}
+
+/** The work's place before its workspace is read, or when it cannot be. */
+export function WorkspacePending({ failure, busy, onRetry }: {
+  readonly failure: WorkspaceFailure | undefined;
+  readonly busy: boolean;
+  readonly onRetry: () => void;
+}) {
+  return failure === undefined
+    ? <div className="oh-workbench-opening"><p role="status">正在打开作品…</p><Skeleton rows={9} /></div>
+    : <div className="oh-workbench-failed"><WorkspaceFailureNotice failure={failure} stale={false} busy={busy} onRetry={onRetry} /></div>;
+}
+
+const STUDIO_CLASSES = {
+  game: { studio: "oh-game-studio", toolbar: "oh-game-toolbar", tabs: "oh-game-mode-tabs", actions: "oh-game-toolbar-actions", chat: "oh-game-chat-toggle" },
+  video: { studio: "oh-video-studio", toolbar: "oh-video-toolbar", tabs: "oh-video-mode-tabs", actions: "oh-video-workspace-actions", chat: "oh-video-chat-toggle" }
+} as const;
+
+/** The game or video studio without its workspace: the toolbar still switches, retries and closes. */
+export function StudioPending({ workbench, id, workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, chatOpen, onChatOpen, children }: WorkbenchToolbarActions & {
   readonly workbench: "game" | "video";
   readonly id: string;
-  readonly error: string | undefined;
+  readonly chatOpen: boolean;
+  readonly onChatOpen: (open: boolean) => void;
+  readonly children: ReactNode;
 }) {
-  return workbench === "game"
-    ? <main id={id} className="oh-game-studio"><div className={`oh-game-design-empty${error === undefined ? " oh-loading-state" : ""}`}>{error ?? "正在连接游戏工作台…"}</div></main>
-    : <main id={id} className="oh-video-studio"><div className={`oh-video-preview-empty${error === undefined ? " oh-loading-state" : ""}`}>{error ?? "正在连接视频工作台…"}</div></main>;
+  const classes = STUDIO_CLASSES[workbench];
+  const refreshLabel = workbench === "game" ? "刷新游戏项目" : "刷新视频项目";
+  return <main id={id} className={classes.studio} data-oh-chat-open={chatOpen}>
+    <header className={classes.toolbar}>
+      <div className="oh-workbench-cluster"><WorkbenchModeTabs className={classes.tabs} current={workbench} modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
+      <div className={classes.actions}>
+        <button type="button" className={classes.chat} aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={chatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button>
+        <button type="button" className="oh-workbench-icon-btn" aria-label={refreshLabel} title={refreshLabel} onClick={onRefresh}><RefreshIcon /></button>
+        <button type="button" className="oh-workbench-collapse oh-workbench-icon-btn" aria-label="收起创作工作台" title="收起创作工作台" onClick={onCollapse}><CloseIcon /></button>
+      </div>
+    </header>
+    {children}
+  </main>;
 }
 
 /** An episode whose documents are still being read, or cannot be. */
 export function EpisodePending({ error, onRefresh }: { readonly error: string | undefined; readonly onRefresh: () => void }) {
   return error !== undefined
-    ? <div className="oh-story-empty" role="alert">暂时无法读取本集文稿：{error}<button type="button" onClick={onRefresh}>重新读取</button></div>
+    ? <div className="oh-workbench-failed"><WorkbenchNotice message="暂时读不到本集文稿" action={{ label: "重新读取", onAction: onRefresh }} details={error} /></div>
     : <div className="oh-story-empty oh-loading-state" role="status">正在整理本集概况…</div>;
 }
 
-/** A selected document that is still being read, or cannot be. */
+/** A selected document that is still being read, or cannot be. `error` is the technical reason. */
 export function DocumentPending({ error, onRetry }: { readonly error: string | undefined; readonly onRetry: () => void }) {
   return error !== undefined
-    ? <div className="oh-story-empty" role="alert" title={error}><p>这个文件暂时打不开</p><button type="button" onClick={onRetry}>重新读取</button></div>
+    ? <div className="oh-workbench-failed"><WorkbenchNotice message="这个文件暂时打不开" action={{ label: "重新读取", onAction: onRetry }} details={error} /></div>
     : <div className="oh-story-empty oh-loading-state" role="status">正在打开…</div>;
 }
 

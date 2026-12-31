@@ -5,7 +5,6 @@ import { FileTreeNodes } from "./file-tree-view.js";
 import { useStableCallback } from "./use-stable-callback.js";
 import type { WorkspaceFile } from "./use-workspace.js";
 import type { WorkbenchActions } from "./workbench-memory.js";
-import { WorkspaceProblems } from "./workbench-states.js";
 
 const STORY_AUXILIARY_GROUPS = new Set(["拆文库", "扫榜", "封面", "发布资料", "对标", "参考资料"]);
 
@@ -85,7 +84,7 @@ export function useRevealSelectedFile(navRef: RefObject<HTMLElement | null>, sel
 }
 
 /** The project tree of the story and drama workbenches. */
-export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, workbench, hidden, collapsed, expanded, onExpanded, selected, activityPath, dirtyPaths, missingPaths, onSelect, error, metadataErrors, onRefresh }: {
+export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, workbench, hidden, collapsed, expanded, onExpanded, selected, activityPath, dirtyPaths, missingPaths, onSelect }: {
   readonly fileGroups: FileGroups;
   readonly navRef: RefObject<HTMLElement | null>;
   readonly workbench: WorkbenchMode;
@@ -99,9 +98,6 @@ export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, 
   readonly dirtyPaths: ReadonlySet<string>;
   readonly missingPaths: ReadonlySet<string>;
   readonly onSelect: (path: string) => void;
-  readonly error: string | undefined;
-  readonly metadataErrors: readonly string[] | undefined;
-  readonly onRefresh: () => void;
 }) {
   const selectedGroup = selected === undefined ? undefined : groupForPath(selected);
   const toggleGroup = useStableCallback((key: string, open: boolean): void => {
@@ -109,7 +105,6 @@ export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, 
   });
   const selectFile = useStableCallback(onSelect);
   return <aside className="oh-story-tree" hidden={hidden} aria-hidden={hidden || collapsed || undefined}>
-    <WorkspaceProblems error={error} metadataErrors={metadataErrors} onRefresh={onRefresh} />
     <nav ref={navRef} aria-label={workbench === "story" ? "小说项目文件" : "短剧项目文件"}>
       {groups.map(([directory, files]) => {
         const groupOpen = selectedGroup === directory || expanded[directory] === true;

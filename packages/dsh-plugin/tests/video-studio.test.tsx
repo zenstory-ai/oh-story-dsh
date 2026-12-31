@@ -494,7 +494,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
     expect(render("source")).not.toContain("导出视频");
   });
 
-  it("renders workspaceError alert with retry button and truncated warning banner", () => {
+  it("shows the notices it is given above its work, and the truncated warning banner", () => {
     const html = renderToStaticMarkup(<VideoStudio
       sessionId="s1"
       projects={[v08Project]}
@@ -515,13 +515,11 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       canvasByProject={{}}
       onCanvasChange={vi.fn()}
       onRefresh={vi.fn()}
-      workspaceError="工作区同步失败（502）"
+      notices={<p>工作区同步失败</p>}
       truncated
       fileLimit={10_000}
     />);
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("工作区同步失败（502）");
-    expect(html).toContain(">重试</button>");
+    expect(html).toContain("</header><p>工作区同步失败</p>");
     expect(html).toContain("oh-story-truncated-banner");
     expect(html).toContain("工作区超过 10000 个文件");
     expect(html).toContain("工作区文件上限");

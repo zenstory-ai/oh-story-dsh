@@ -405,7 +405,7 @@ describe("workbench stylesheet contracts", () => {
   });
 
   it("keeps the writing strip's sentence still and pulses only its dot", () => {
-    const sheet = css("plugin.css");
+    const sheet = css("workbench-states.css");
     expect(declarations(sheet, ".oh-story-stream")).toContain("color: var(--os-fg)");
     expect(declarations(sheet, ".oh-story-stream::first-letter")).toContain("color: var(--oh-stream-dot)");
     expect(sheet).toMatch(/@keyframes oh-stream-dot \{ to \{ --oh-stream-dot: [^;]+; \} \}/u);
@@ -416,7 +416,7 @@ describe("workbench stylesheet contracts", () => {
   });
 
   it("opts every pill and circle out of DSH's superellipse corners", () => {
-    for (const name of ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css"]) {
+    for (const name of ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "workbench-states.css"]) {
       const square = [...css(name).matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
         .filter(([, , body = ""]) => /border-radius: ?(?:999px|50%)/u.test(body) && !/corner-shape: ?round/u.test(body))
         .map(([, selector = ""]) => `${name}: ${selector.trim()}`);
@@ -425,7 +425,7 @@ describe("workbench stylesheet contracts", () => {
   });
 
   it("stops motion for every workbench sheet in one place", () => {
-    const sheets = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css"].map(css).join(" ");
+    const sheets = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "workbench-states.css"].map(css).join(" ");
     expect(sheets.match(/prefers-reduced-motion/gu)).toHaveLength(1);
     const rule = /@media \(prefers-reduced-motion: reduce\) \{([^{}]*)\{([^{}]*)\}/u.exec(sheets);
     for (const root of [".oh-story-split-surface", ".oh-story-welcome", ".oh-story-plugin-config", "*::before", "*::after", "*::backdrop", ".oh-tooltip"]) expect(rule?.[1]).toContain(root);
