@@ -14,6 +14,7 @@ import type {} from "@deepseek-ai/dsh-jobs";
 import { boundContextSummary, createUserMessage, type ContextFormed, type ToolCallId, type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { Session } from "@deepseek-ai/dsh-session";
 import type {} from "@deepseek-ai/dsh-subagent";
+import type {} from "@deepseek-ai/dsh-tool-jobs";
 import type {} from "@deepseek-ai/dsh-tool-registry-ptc/types";
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
 import { MEDIA_JOB_KIND } from "./media-run-jobs.js";
@@ -44,6 +45,9 @@ interface UntoldWork {
   /** How a job ended, once the log says so. */
   ended?: string;
 }
+
+/** What DSH's own job notice says, or nothing: a job ID in any other message, such as the creator's question, tells no end. */
+const jobNotice = ({ source, content }: Pick<UserMessage, "source" | "content">): string => source.kind === "tool-jobs" ? JSON.stringify(content) : "";
 
 interface FinishedCall { readonly name: string; readonly args: string; readonly meta?: JsonValue | undefined }
 
@@ -85,11 +89,11 @@ async function untoldWork(session: Session): Promise<{ readonly jobs: Map<string
         break;
       }
       case "user/message": {
-        const { source, content } = event.data;
+        const { source } = event.data;
         if (source.kind === "subagent-settled") roles.delete(source.senderSessionId);
         else if (source.kind === LOST_WORK_NOTICE) {
           for (const id of [...source.jobIds, ...source.runIds, ...source.inheritedIds]) { jobs.delete(id); roles.delete(id); }
-        } else if (jobs.size > 0) tellEnded(JSON.stringify(content));
+        } else tellEnded(jobNotice(event.data));
         break;
       }
       case "tool/call":
@@ -121,10 +125,12 @@ export async function lostWorkNotice(agent: Agent, claimed: readonly UserMessage
   const live = new Set<string>((agent.ctx.get("jobs")?.list(session.id) ?? []).filter((job) => job.status === "running" || job.status === "stopping").map((job) => job.id));
   // A Role that has just ended keeps its slot until its result is queued, so no slot means no Role is left.
   const rolesRunning = (agent.ctx.get("subagents")?.capacityOf(agent).running ?? 0) > 0;
-  const arriving = JSON.stringify([...agent.inbox.nextTurn, ...agent.inbox.nextStep, ...claimed]);
+  const arriving = [...agent.inbox.nextTurn, ...agent.inbox.nextStep, ...claimed];
+  const jobNotices = arriving.map(jobNotice).join("\n");
+  const roleResults = new Set<string>(arriving.flatMap(({ source }) => source.kind === "subagent-settled" ? [source.senderSessionId] : []));
   const untold = await untoldWork(session);
-  const jobs = [...untold.jobs].filter(([id, job]) => !arriving.includes(id) && (job.inherited || !live.has(id)));
-  const roles = [...untold.roles].filter(([id, role]) => !arriving.includes(id) && (role.inherited || !rolesRunning));
+  const jobs = [...untold.jobs].filter(([id, job]) => !jobNotices.includes(id) && (job.inherited || !live.has(id)));
+  const roles = [...untold.roles].filter(([id, role]) => !roleResults.has(id) && (role.inherited || !rolesRunning));
   if (jobs.length === 0 && roles.length === 0) return undefined;
 
   const ended = jobs.filter(([, job]) => !job.inherited && job.ended !== undefined);
@@ -142,7 +148,7 @@ export async function lostWorkNotice(agent: Agent, claimed: readonly UserMessage
   // Not only a killed DSH: a normal exit can close the log before a script that needs a moment has stopped.
   if (open.length > 0) {
     summary.push(`${open.length} 个媒体任务在 DSH 关闭时没有留下结局，可能仍在运行`);
-    text.push(`DSH stopped before it could record how these media jobs ended: ${jobList(open)}. Their scripts may still be running outside DSH, and the provider may still charge for them. No notice will arrive. Do not run them again yet. First look in the shell for a process that still runs the script; while there is one, wait for its output files. If you cannot tell, ask the creator. ${checkFirst}`);
+    text.push(`DSH stopped before it could record how these media jobs ended: ${jobList(open)}. Their scripts may still be running outside DSH, and the provider may still charge for them. No notice will arrive. Do not run them again yet. First look in the shell for a process that still runs the script; while there is one, wait for its output files. Finding none proves nothing when the command ran in DSH's sandbox, which can hide the processes outside it. Then do not say that the script has stopped: ask the creator to look for it in the system's process list. ${checkFirst}`);
   }
   if (cutOff.length > 0) {
     summary.push(`${cutOff.length} 个 Role 已中断或结果未送达`);

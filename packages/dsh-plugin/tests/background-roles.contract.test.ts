@@ -208,7 +208,9 @@ describe("oh_story_role in the background", () => {
       const second = await start(review, first.host.root);
       const { agent } = await second.host.open(first.agent.session.id);
       second.main.id = agent.session.id;
-      await prompt(agent, "done yet?");
+      // Naming the Role's Session in the prompt is not its result.
+      await prompt(agent, `is ${lost!} done yet?`);
+      expect(await lostNotices(agent)).toHaveLength(1);
       await prompt(agent, "and now?");
       expect(await lostNotices(agent)).toEqual([expect.stringMatching(new RegExp(`closed or archived: ${cutOff!} \\(story-architect\\)\\. None of them is running now and no result will arrive`, "u"))]);
       expect(await roles(agent)).toEqual({ [reported!]: "finished", [lost!]: "interrupted" });

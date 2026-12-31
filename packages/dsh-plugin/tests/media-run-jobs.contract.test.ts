@@ -268,7 +268,7 @@ describe("a media job whose end the model missed", () => {
     expect(others).toEqual([]);
     // This host closes its storage before the script has stopped, so the log looks the same as after a kill.
     expect(notice).toContain(`could record how these media jobs ended: ${running} (fake_provider.py gate). Their scripts may still be running outside DSH`);
-    expect(notice).toMatch(/Do not run them again yet\. First look in the shell for a process that still runs the script.*audit.*collect --job-id/u);
+    expect(notice).toMatch(/Do not run them again yet\. First look in the shell for a process that still runs the script.*Finding none proves nothing when the command ran in DSH's sandbox.*do not say that the script has stopped: ask the creator to look for it in the system's process list.*audit.*collect --job-id/u);
     expect(notice).not.toContain("None of them is running");
     expect(notice).not.toContain(finished);
     expect((await work(reopened)).media).toEqual([
@@ -283,6 +283,27 @@ describe("a media job whose end the model missed", () => {
     const again = (await third.open(id)).agent;
     await prompt(again, "continue");
     expect(await notices(again)).toHaveLength(1);
+  }, 40_000);
+
+  it("is reported in the very turn in which the creator asks about the job by its ID", async () => {
+    const first = await start();
+    const opened = await first.open();
+    const { id } = opened.agent.session;
+    // One end is recorded because the Session closes first; the other is not, because the host does.
+    const interrupted = await background(first, opened.agent, ["never"]);
+    await opened.dispose();
+    const lost = await background(first, (await first.open(id)).agent, ["gate"]);
+    await first.close();
+
+    const second = await start({ root: first.root, setup: registerLostWorkNotice });
+    const { agent } = await second.open(id);
+    await prompt(agent, `任务 ${interrupted} 和 ${lost} 完成了吗？`);
+    expect((await delivered(agent)).map(({ kind }) => kind)).toEqual(["oh-story-lost-work", "user"]);
+    const [notice] = await notices(agent);
+    expect(notice).toContain(`closed or archived: ${interrupted} (fake_provider.py never), interrupted.`);
+    expect(notice).toContain(`could record how these media jobs ended: ${lost} (fake_provider.py gate).`);
+    await prompt(agent, `那 ${lost} 呢？`);
+    expect(await notices(agent)).toHaveLength(1);
   }, 40_000);
 
   it("is reported when only the Session was closed, also by a plugin that is loaded later", async () => {
