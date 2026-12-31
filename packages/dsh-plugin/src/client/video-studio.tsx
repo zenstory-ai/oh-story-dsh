@@ -16,6 +16,7 @@ import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 import { json, WorkspaceRequestError } from "./request-error.js";
+import { useProjectInWork } from "./use-project-in-work.js";
 import {
   videoDiscussPrompt,
   videoDraftLookup,
@@ -712,18 +713,6 @@ export interface VideoStudioProps {
   readonly justSaved?: boolean | undefined;
 }
 
-/**
- * Whether the running Session is making this project. One write lasts a moment and a check or a
- * voice-over writes nothing for minutes, so a change to the project counts until the Session stops.
- */
-function useProjectInWork(project: VideoProject | undefined, writing: boolean, sessionRunning: boolean): boolean {
-  const files = project === undefined ? "" : JSON.stringify([project.id, project.previews.map(previewAssetVersionKey), project.artifacts.map((file) => [file.path, file.version])]);
-  const [work, setWork] = useState({ id: project?.id, files, touched: false });
-  const touched = sessionRunning && (writing || (work.id === project?.id && (work.touched || work.files !== files)));
-  if (work.id !== project?.id || work.files !== files || work.touched !== touched) setWork({ id: project?.id, files, touched });
-  return touched;
-}
-
 export function VideoStudio(props: VideoStudioProps) {
   const creating = props.projectId === "";
   const project = creating
@@ -754,7 +743,8 @@ export function VideoStudio(props: VideoStudioProps) {
   const labels = { preview: "预览", docs: "文稿" };
   const effectiveTab = resolveVideoTab(props.tab);
   const detailsFileReadError = props.editor.selected === undefined ? undefined : props.fileReadError;
-  const inWork = useProjectInWork(project, props.running, props.sessionRunning === true);
+  const files = project === undefined ? "" : JSON.stringify([project.previews.map(previewAssetVersionKey), project.artifacts.map((file) => [file.path, file.version])]);
+  const inWork = useProjectInWork(project?.id, files, props.running, props.sessionRunning === true);
   const watchable = inWork && project?.previews.some((asset) => asset.role === "final") === true;
   return <main ref={studioRef} id={props.paneId} className="oh-video-studio" hidden={props.hidden} data-oh-chat-open={props.chatOpen} data-narrow={narrow || undefined}>
     <header className="oh-workbench-toolbar oh-video-toolbar">

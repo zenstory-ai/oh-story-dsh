@@ -131,9 +131,9 @@ describe("the game studio while the creator reads", () => {
     onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onUndoConflict: vi.fn(), onDiscuss: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
   };
   const onGameTab = vi.fn();
-  const show = (project: GameProject, tab: GameWorkspaceTab, building = false): void => {
+  const show = (project: GameProject, tab: GameWorkspaceTab, building = false, sessionRunning = true): void => {
     const workspace: WorkspacePayload = { cwd: "/w", files: [], games: [project], videos: [], metadataErrors: [] };
-    act(() => { root.render(<GameStudio workspace={workspace} building={building} sessionRunning gameTab={tab} gameProjectId={project.id} hidden={false}
+    act(() => { root.render(<GameStudio workspace={workspace} building={building} sessionRunning={sessionRunning} gameTab={tab} gameProjectId={project.id} hidden={false}
       onGameTab={onGameTab} onGameProject={vi.fn()} paneId="pane" onWorkbench={vi.fn()} workbenchModes={["game"]} onWorkbenchSettings={vi.fn()} onCollapse={vi.fn()}
       onRefresh={vi.fn()} editor={editor} chatOpen onChatOpen={vi.fn()} onContinueInChat={vi.fn()} />); });
   };
@@ -152,6 +152,19 @@ describe("the game studio while the creator reads", () => {
     expect(host.textContent).not.toContain("可以试玩了");
     // The tabs keep their names.
     expect([...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["试玩", "文稿"]);
+  });
+
+  it("keeps the line about the work in place between two writes, until the Session stops", () => {
+    show(game("1"), "design");
+    expect(host.querySelector(".oh-game-making")).toBeNull();
+    show(game("1"), "design", true);
+    const line = host.querySelector(".oh-game-making");
+    expect(line).not.toBeNull();
+    show(game("2"), "design");
+    show(game("2"), "design", true);
+    expect(host.querySelector(".oh-game-making")).toBe(line);
+    show(game("2"), "design", false, false);
+    expect(host.querySelector(".oh-game-making")).toBeNull();
   });
 
   it("says nothing about a game that was playable all along", () => {

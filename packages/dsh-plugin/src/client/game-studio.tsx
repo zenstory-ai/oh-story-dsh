@@ -5,6 +5,7 @@ import { gameCreativeDocuments } from "./game-canvas-model.js";
 import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
 import { GamePreview } from "./game-preview.js";
 import type { GameWorkspaceTab } from "./game-workspace-types.js";
+import { useProjectInWork } from "./use-project-in-work.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import { CloseIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
 import { TruncatedBanner } from "./workbench-limits.js";
@@ -86,6 +87,8 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
   const ready = project?.previewReady === true;
   const news = playability.id === project?.id && !previewOpen && (playability.news || (ready && !playability.ready));
   if (playability.id !== project?.id || playability.ready !== ready || playability.news !== news) setPlayability({ id: project?.id, ready, news });
+  // The line stays while the Session works on the game: with every single write it would move the text being read.
+  const making = useProjectInWork(project?.id, project?.previewVersion ?? "", building, sessionRunning);
   const tabLabels = { preview: "试玩", design: "文稿" } as const;
   const tabs = ["preview", "design"] as const;
   return <main ref={studioRef} id={paneId} className="oh-game-studio" hidden={hidden}>
@@ -98,7 +101,7 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
     {notices}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
     {news && ready && <div className="oh-game-new-version" role="status"><p><strong>可以试玩了</strong><span>{sessionRunning ? "AI 还在继续完善，你可以先玩。" : "第一版已经做好。"}</span></p><button type="button" onClick={() => { selectTab("preview"); }}>去试玩</button></div>}
-    {building && effectiveTab === "design" && !news && <p className="oh-game-making" role="status">● 正在制作画面与玩法</p>}
+    {making && effectiveTab === "design" && !news && <p className="oh-game-making" role="status">● 正在制作画面与玩法</p>}
     {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(CREATIVE_STARTERS.game); }} />
       : <div className="oh-game-panels">
         <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
