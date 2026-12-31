@@ -8,9 +8,10 @@ Status: implemented
 
 ## Decision
 
-- 重配时把改过的行单独写进 `--segments`，再用 `--measure-only --update-timeline --sync-subtitles` 把时长和字幕写回时间线。第二步不联网，不收费。
+- 重配时把改过的行单独写进 `--segments`，再用 `--measure-only --update-timeline` 把时长写回时间线。第二步不联网，不收费。没有 id 的行先补上 `n<位置>`，否则 `tts.py` 会盖掉别的段落的录音。
+- 有 `recap` 的长片随后用 `plan.py build` 重排画面和字幕；`--sync-subtitles` 会把所有段落按小句拆开的字幕合成整句，只给没有 `recap`、每段一条字幕的片子用。
 - `oh_story_media_run` 在运行前检查 `tts.py --timeline`：已有录音的时间线一律拒绝，「完全访问」模式也一样。只有传 `rerecordAll: true` 才放行，Agent 要先告诉创作者一共几段、会重新收费，并得到同意。
-- 确认提示写明这次最多为几段配音；整篇重配时写明没改过的段落也会重新收费。
+- 确认提示写明这次最多为几段配音；整篇重配时写明最多几段会重新收费，文字和设置都没变的段落沿用缓存里的录音；带 `--whole-article` 时，只要有一段变了就可能整篇重录。
 
 ## Alternatives considered
 
@@ -23,4 +24,4 @@ Status: implemented
 
 ## Verification
 
-`media-run-tool.test.ts` 覆盖拒绝、放行、段数提示，并用内置脚本验证写回时间线。`skill-provider.test.ts` 固定 Skill 说明。另用本机假接口跑过内置 `tts.py`：旧流程一次送出 4 段，新流程只送出 1 段。
+`media-run-tool.test.ts` 覆盖拒绝、放行、段数提示，并用内置脚本离线验证写回时间线，以及长片改稿后重排时保留新文字和其他段落的字幕。`skill-provider.test.ts` 固定 Skill 说明。另用本机假接口跑过内置 `tts.py`：旧流程一次送出 4 段，新流程只送出 1 段。

@@ -258,25 +258,30 @@ function isTimelineV3(value: Record<string, unknown> | undefined): value is Reco
 }
 
 /**
- * Narration rows whose words differ from the subtitle cut together with their voice: tts.py writes
- * both from one text, so the row was edited after it was spoken.
+ * Narration rows whose words differ from the subtitle cut together with their voice: tts.py and plan.py
+ * write both from one text, so the row was edited after it was spoken. plan.py cuts one cue per clause.
  */
 export function unvoicedNarration(timeline: unknown): readonly number[] {
   const document = record(timeline);
   const rows = list(record(document?.audio)?.narration) ?? [];
-  const cues = (list(document?.subtitles) ?? []).map(record).filter((cue) => cue !== undefined);
-  const words = (value: unknown): string => typeof value === "string" ? value.replace(/[\s\p{P}]+/gu, "") : "";
+  const cues = (list(document?.subtitles) ?? []).flatMap((candidate) => {
+    const cue = record(candidate);
+    const start = finiteTime(cue?.start);
+    const end = finiteTime(cue?.end);
+    return cue === undefined || cue.style === "dialogue" || start === undefined || end === undefined ? [] : [{ start, end, text: cue.text }];
+  }).sort((left, right) => left.start - right.start);
+  // A subtitle never shows the voice tags that a line may carry.
+  const words = (value: unknown): string => typeof value === "string" ? value.replace(/\[[^\]]*\]/gu, "").replace(/[\s\p{P}]+/gu, "") : "";
   return rows.flatMap((candidate, index) => {
     const row = record(candidate);
     const at = finiteTime(row?.at);
     const duration = finiteTime(row?.duration);
     if (row === undefined || at === undefined || duration === undefined) return [];
-    const cue = cues.find((item) => {
-      const start = finiteTime(item.start);
-      const end = finiteTime(item.end);
-      return start !== undefined && end !== undefined && Math.abs(start - at) <= 0.05 && Math.abs(end - at - duration) <= 0.05;
-    });
-    return cue === undefined || words(cue.text) === words(shortText(row.text) ?? row.spoken_text) ? [] : [index];
+    const near = (left: number, right: number): boolean => Math.abs(left - right) <= 0.05;
+    const own = cues.filter((cue) => cue.start >= at - 0.05 && cue.end <= at + duration + 0.05);
+    // Cues that leave a part of the line out cannot tell what was said there.
+    if (own[0] === undefined || !near(own[0].start, at) || !near(own.at(-1)!.end, at + duration)) return [];
+    return words(own.map((cue) => cue.text).join("")) === words(shortText(row.text) ?? row.spoken_text) ? [] : [index];
   });
 }
 

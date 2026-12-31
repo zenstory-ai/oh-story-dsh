@@ -25,6 +25,20 @@ describe("video narrative projection", () => {
     expect(unvoicedNarration(undefined)).toEqual([]);
   });
 
+  it("does not take a voice tag for an edit, and reads the cues of one line together", () => {
+    const rows = [
+      { at: 0, duration: 2, spoken_text: "[轻声]他走了。" },
+      { at: 2, duration: 2, text: "**她**[停顿]没有回头" },
+      { at: 4.5, duration: 4, text: "他推开门，看见一封信" },
+      { at: 9, duration: 4, text: "他推开门，看见一把钥匙" }
+    ];
+    const cue = (start: number, end: number, text: string, style = "narration") => ({ start, end, text, style });
+    expect(unvoicedNarration({ audio: { narration: rows }, subtitles: [
+      cue(0, 2, "他走了。"), cue(2, 4, "她没有回头"), cue(4.5, 6, "他推开门"), cue(6, 8.5, "看见一封信"),
+      cue(9, 10.5, "他推开门"), cue(10.5, 13, "看见一封信"), cue(4.6, 5, "谁？", "dialogue")
+    ] })).toEqual([3]);
+  });
+
   it("projects full-mode narration onto the identical source clock", () => {
     const projection = projectVideoNarrative({
       editMode: "full",

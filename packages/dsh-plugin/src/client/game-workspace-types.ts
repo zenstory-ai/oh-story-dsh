@@ -29,7 +29,7 @@ export interface GameDocumentBuffer {
   /** The file changed under this draft. Without `theirs` the Agent is still writing the new version. */
   readonly conflict?: { readonly theirs?: string | undefined; readonly theirsVersion?: string | undefined } | undefined;
   /** The last conflict's answer and the draft it was given about, until the next edit or save. */
-  readonly settled?: { readonly keptLocal: boolean; readonly draft: string; readonly saved: string; readonly version: string } | undefined;
+  readonly settled?: { readonly keptLocal: boolean; /** Only the rewritten lines were kept, inside the new version. */ readonly merged?: boolean; readonly draft: string; readonly saved: string; readonly version: string } | undefined;
 }
 
 const toLf = (text: string): string => text.replace(/\r\n?/gu, "\n");

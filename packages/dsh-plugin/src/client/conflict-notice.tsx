@@ -36,7 +36,7 @@ export function ConflictNotice({ title, buffer, onResolve, onUndo }: {
   }
   if (settled === undefined || buffer.source === "agent" || (settled.keptLocal && !isHumanDraft(buffer))) return null;
   return <div className="oh-notice">
-    <span className="oh-notice-message" role="status">{settled.keptLocal ? "按保存后会替换新版本" : "已换成新版本"}</span>
+    <span className="oh-notice-message" role="status">{settled.merged === true ? "你改的字已放进新版本，保存后生效" : settled.keptLocal ? "按保存后会替换新版本" : "已换成新版本"}</span>
     <button ref={firstAction} type="button" className="oh-notice-action" onClick={() => { answer(onUndo); }}>撤销</button>
   </div>;
 }
