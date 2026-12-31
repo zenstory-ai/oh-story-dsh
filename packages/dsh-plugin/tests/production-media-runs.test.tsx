@@ -168,11 +168,25 @@ describe("production jobs and the media runs that generate them", () => {
         expect(idle([cut!], [run(args)])[0]).toMatchObject({ status: "running", progress: 10, error: undefined });
         // The workbench may see the run only after it is over.
         expect(idle([cut!], [run(args, "lost")])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringContaining("可能还在运行") });
+        expect(idle([cut!], [run(args, "finished")])[0]).toMatchObject({ status: "dispatched_unknown", error: "这一轮已结束，还没找到生成结果。先刷新看看，避免重复扣费。" });
+        expect(idle([cut!], [run(args, "finished")], [output("JOB-1")])[0]).toMatchObject({ status: "succeeded", completedOutputs: 1, error: undefined });
       }
     }
     // A cut is assembled without a media run.
     const composition = job("CUT", { kind: "composition", status: "canceled" });
     expect(idle([composition], [run("run . --job-id CUT")])[0]).toBe(composition);
+  });
+
+  it("settles a job at once when a message that repeats its 任务 ID waits in the queue and some results are here", () => {
+    const queue = [{ id: "row", preview: "任务 ID：JOB-1 继续" }];
+    const again = (list: readonly ProductionJob[], runs: readonly MediaRun[]) => reconcileProductionJobs(list, queue, true, [output("JOB-1")], runs);
+    for (const status of ["preparing", "awaiting_confirmation", "pending", "running", "dispatched_unknown", "failed", "canceled"] as const) {
+      for (const runs of [[], [run("run . --job-id JOB-1", "finished")], [run("run . --job-id JOB-1", "stopped")]]) {
+        const once = again([job("JOB-1", { status, expectedOutputs: 2 })], runs);
+        expect(again(once, runs), `${status}, ${String(runs[0]?.status)}`).toEqual(once);
+        if (status === "running") expect(once[0]).toMatchObject({ status: "pending", progress: 50, completedOutputs: 1 });
+      }
+    }
   });
 
   it("calls a stopped job canceled only when no run of it may have been charged", () => {
