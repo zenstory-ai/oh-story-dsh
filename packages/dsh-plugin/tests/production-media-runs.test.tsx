@@ -18,7 +18,7 @@ afterEach(() => {
 const episode = "剧集/EP001";
 const job = (id: string, extra: Partial<ProductionJob> = {}): ProductionJob => (
   { ...createPendingJob({ id, targetId: "SHOT-EP001-001", kind: "image", prompt: "p" }), status: "running", progress: 10, ...extra });
-const run = (args: string, status: MediaRunStatus = "running", jobId = "oh-story-media-1"): MediaRun => ({ jobId, label: `production_tool.py ${args}`, status });
+const run = (args: string, status: MediaRunStatus = "running", jobId = "oh-story-media-1"): MediaRun => ({ jobId, label: `production_tool.py ${args}`, status, ...status === "elsewhere" && { elsewhere: true } });
 const output = (jobId: string, target = "SHOT-EP001-001"): ProductionMediaVersion => ({ id: `${jobId}-${target}`, targetId: target, kind: "image", url: "/v", path: `${episode}/制作成果/${target}-${jobId}.png` });
 /** The jobs after the Session went idle. */
 const idle = (jobs: readonly ProductionJob[], runs: readonly MediaRun[], versions: readonly ProductionMediaVersion[] = []) => reconcileProductionJobs(jobs, [], false, versions, runs);
@@ -83,6 +83,43 @@ describe("production jobs and the media runs that generate them", () => {
     const own = run("run-batch . --batch-id mine", "failed", "oh-story-media-2");
     expect(idle([job("JOB-1")], [inherited, own])[0]?.error).toMatch(/^这次生成没有正常完成。供应商/u);
     expect(idle([job("JOB-1", { inherited: true })], [inherited, own])[0]?.error).toMatch(/^这次生成没有正常完成。原来的对话里可能还在生成它/u);
+  });
+
+  it("gives an unnamed run from before the fork only to jobs from before it, also when it is known to be lost or failed", () => {
+    for (const status of ["lost", "failed"] as const) {
+      const old: MediaRun = { ...run("run . --job-id music-theme", status), elsewhere: true };
+      expect(idle([job("JOB-1")], [old])[0]?.error).toContain("这次生成已经结束，还没有发现成果");
+      expect(idle([job("JOB-1", { inherited: true })], [old])[0]?.error).toContain("供应商可能已经接单并计费，请先在对话里检查");
+    }
+  });
+
+  it("does not call an inherited job over when the copied log knows no run of it", () => {
+    const first = run("run . --job-id B-SHOT-001", "finished");
+    const batch = job("B", { targetId: "BATCH-KEYFRAMES", expectedOutputs: 3, inherited: true });
+    for (const runs of [[], [{ ...first, elsewhere: true as const }]]) {
+      expect(idle([batch], runs, [output("B")])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringMatching(/^原来的对话里可能还在生成它/u) });
+    }
+    // One that names the job tells how it went.
+    expect(idle([job("JOB-1", { inherited: true })], [{ ...run("run . --job-id JOB-1", "finished"), elsewhere: true }])[0]?.error).toContain("这次生成已经结束，还没有发现成果");
+  });
+
+  it("keeps the warning about a run out of sight during a turn, also when some results are here", () => {
+    const lost = run("run-batch . --batch-id mine", "lost");
+    const [warned] = idle([job("B", { targetId: "BATCH-KEYFRAMES", expectedOutputs: 3 })], [lost], [output("B")]);
+    expect(reconcileProductionJobs([warned!], [], true, [output("B")], [lost])[0]).toMatchObject({ status: "dispatched_unknown", completedOutputs: 1, error: expect.stringContaining("可能还在运行") });
+  });
+
+  it("does not call a batch of unknown size complete at its first result while more may come", () => {
+    const [batch] = trackJob([], { action: "track_job", episode, jobId: "B", targetId: "EP001-keyframes", jobKind: "image" }, undefined);
+    for (const args of ["run-batch . --batch-id B", "run-batch . --batch-id mine"]) {
+      expect(idle([batch!], [run(args)], [output("B")])[0]).toMatchObject({ status: "running", completedOutputs: 1, progress: 99 });
+      expect(idle([batch!], [run(args, "lost")], [output("B")])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringContaining("可能还在运行") });
+      expect(idle([batch!], [run(args, "finished")], [output("B")])[0]?.status).toBe("succeeded");
+    }
+    // Named targets are a count, and so is a later registration.
+    const listed = trackJob([], { action: "track_job", episode, jobId: "B", targetId: "SHOT-EP001-001、SHOT-EP001-002", jobKind: "image" }, undefined);
+    expect(listed[0]).toMatchObject({ expectedOutputs: 2, uncounted: undefined });
+    expect(trackJob([batch!], { action: "track_job", episode, jobId: "B", targetId: "EP001-keyframes", jobKind: "image", expectedOutputs: 3 }, undefined)[0]).toMatchObject({ expectedOutputs: 3, uncounted: undefined });
   });
 
   it("tells how the newest run that names no job ended, once the turn is over", () => {
@@ -293,6 +330,21 @@ describe("the task board", () => {
     const click = (inherited?: true) => order("生成关键帧", idle(track([], "J", "SHOT-EP001-001", 1, inherited), runs), runs);
     expect((await click()).prompt).toBeDefined();
     expect((await click(true)).question).toBeDefined();
+  });
+
+  it("still guards the rest of a batch of unknown size once its first result is here", async () => {
+    const first = [output("B")];
+    const jobs = (runs: readonly MediaRun[]) => idle(track([], "B", "EP001-keyframes"), runs, first);
+    const live = [run("run-batch . --batch-id mine")];
+    expect(await order("生成关键帧", jobs(live), live, 2)).toMatchObject({ prompt: undefined, notice: expect.stringContaining("认不出里面有没有「推门」") });
+    const lost = [run("run-batch . --batch-id mine", "lost")];
+    expect((await order("生成关键帧", jobs(lost), lost, 2)).question).toBeDefined();
+  });
+
+  it("sends the Agent after an inherited job without a command when none is known", async () => {
+    const jobs = idle(track([], "J", "SHOT-EP001-001", 1, true), []);
+    const ordered = await (await order("生成关键帧", jobs, [])).answer("仍要重新生成");
+    expect(ordered.prompt).toContain("- J（在原来的对话里开始）\n");
   });
 
   it("asks nothing once the job has delivered everything", async () => {

@@ -48,6 +48,8 @@ export interface MediaRun {
   readonly jobId: string;
   readonly label: string;
   readonly status: MediaRunStatus;
+  /** Started in the Session this one was forked from, whatever became of it. */
+  readonly elsewhere?: true;
 }
 
 /** How long a run may be missing from DSH's list before it counts as lost: the list loads after the page. */
@@ -84,7 +86,7 @@ export function useMediaRuns(link: JobsLink, sessionId: string, work: Background
     const timer = setTimeout(() => { setGone(new Set(missing.split(" "))); }, MISSING_RUN_GRACE_MS);
     return () => { clearTimeout(timer); };
   }, [missing]);
-  return useMemo(() => (work?.media ?? []).map((run) => ({ jobId: run.jobId, label: run.label, status: statusOf(run, rows, gone) })), [work, rows, gone]);
+  return useMemo(() => (work?.media ?? []).map((run) => ({ jobId: run.jobId, label: run.label, status: statusOf(run, rows, gone), ...run.elsewhere === true && { elsewhere: true } })), [work, rows, gone]);
 }
 
 type SessionList = Pick<SessionListState, "ids" | "byId">;

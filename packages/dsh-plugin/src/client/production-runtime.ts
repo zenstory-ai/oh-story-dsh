@@ -1,6 +1,6 @@
 import type { ValidatedProductionIntent } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
-import { endedEarly, generatingRun, mediaVersionMatchesJob, namesJob } from "./production-media-runs.js";
+import { endedEarly, generatingRun, listedTargets, mayBeComplete, mediaVersionMatchesJob, namesJob } from "./production-media-runs.js";
 
 export type ProductionJobKind = "image" | "video" | "composition";
 export type ProductionJobStatus = "awaiting_confirmation" | "pending" | "running" | "dispatched_unknown" | "succeeded" | "failed" | "canceled";
@@ -28,6 +28,8 @@ export interface ProductionJob {
   readonly error?: string | undefined;
   readonly output?: ProductionMediaVersion | undefined;
   readonly expectedOutputs: number;
+  /** The Agent registered the job without saying how many files it makes, so `expectedOutputs` is a guess. */
+  readonly uncounted?: true | undefined;
   readonly completedOutputs: number;
   /**
    * Deliverable whose name the job cannot influence. Drama Skills 0.7 renders the
@@ -119,7 +121,16 @@ export function trackJob(
 ): ProductionJob[] {
   const { jobId, targetId, jobKind: kind, prompt, expectedOutputs } = intent;
   const known = jobs.find((job) => job.id === jobId);
-  if (known === undefined) return [...jobs, { ...createPendingJob({ id: jobId, targetId, kind, prompt: prompt ?? "", expectedOutputs }), inherited, status: "running", progress: 10 }];
+  if (known === undefined) {
+    const count = expectedOutputs ?? listedTargets(targetId)?.length;
+    return [...jobs, {
+      ...createPendingJob({ id: jobId, targetId, kind, prompt: prompt ?? "", expectedOutputs: count }),
+      inherited,
+      uncounted: count === undefined ? true : undefined,
+      status: "running",
+      progress: 10
+    }];
+  }
   return jobs.map((job) => job !== known ? job : {
     ...job,
     ...job.orderedIds === undefined ? { targetId, kind } : {},
@@ -127,6 +138,7 @@ export function trackJob(
     progress: Math.max(10, job.progress),
     prompt: prompt ?? job.prompt,
     expectedOutputs: expectedOutputs ?? job.expectedOutputs,
+    uncounted: expectedOutputs === undefined ? job.uncounted : undefined,
     error: undefined
   });
 }
@@ -281,6 +293,11 @@ export function activeProductionJobId(
   ))?.id;
 }
 
+/** Below 100 while the job is unfinished, also when its count was only a guess. */
+function progressOf(job: ProductionJob, outputs: number): number {
+  return Math.min(99, Math.round(outputs / job.expectedOutputs * 100));
+}
+
 /** Reconcile the lightweight Session projection against DSH Queue/Turn state and real workspace outputs. */
 export function reconcileProductionJobs(
   jobs: readonly ProductionJob[],
@@ -309,7 +326,7 @@ export function reconcileProductionJobs(
     if (job.status === "failed" && job.outputPath !== undefined) return job;
     const outputs = outputsForJob(job, versions);
 
-    if (outputs.length >= job.expectedOutputs) {
+    if (outputs.length >= job.expectedOutputs && mayBeComplete(job, jobs, mediaRuns)) {
       return {
         ...job,
         status: "succeeded",
@@ -321,8 +338,7 @@ export function reconcileProductionJobs(
     }
     // A media run outlives the turn that started it, so while one is live the turn's end settles nothing.
     if (job.status !== "failed" && generatingRun(job, jobs, mediaRuns) !== undefined) {
-      const progress = Math.max(10, Math.round(outputs.length / job.expectedOutputs * 100));
-      return { ...job, status: "running", progress, completedOutputs: outputs.length, error: undefined };
+      return { ...job, status: "running", progress: Math.max(10, progressOf(job, outputs.length)), completedOutputs: outputs.length, error: undefined };
     }
     // During a turn a run that names no job may be an earlier one, and this job's own is still to come.
     const stoppedShort = !sessionRunning || mediaRuns.some((run) => namesJob(run, job.id)) ? endedEarly(job, jobs, mediaRuns) : undefined;
@@ -338,7 +354,7 @@ export function reconcileProductionJobs(
       return {
         ...job,
         status: "dispatched_unknown",
-        progress: Math.round(outputs.length / job.expectedOutputs * 100),
+        progress: progressOf(job, outputs.length),
         completedOutputs: outputs.length,
         // Assembly is local ffmpeg, so nothing was billed: a missing cut usually means edit_tool
         // check blocked the render, and those findings — not a billing warning — are what to show.
@@ -350,12 +366,14 @@ export function reconcileProductionJobs(
       };
     }
     if (outputs.length > 0) {
+      // A turn takes nothing back that is known about an earlier run, such as that it may still be charged.
+      const settled = job.status === "failed" || job.status === "dispatched_unknown" && endedEarly(job, jobs, mediaRuns) !== undefined;
       return {
         ...job,
-        status: job.status === "failed" ? "failed" : "running",
-        progress: Math.max(10, Math.round(outputs.length / job.expectedOutputs * 100)),
+        status: settled ? job.status : "running",
+        progress: Math.max(10, progressOf(job, outputs.length)),
         completedOutputs: outputs.length,
-        error: job.status === "failed" ? job.error : undefined
+        error: settled ? job.error : undefined
       };
     }
     return job;

@@ -44,7 +44,7 @@ function resolveShotContext(production: DramaEpisodeProduction, sourceEntry: str
  */
 function earlierJobs(unseen: readonly UnseenJob[]): string {
   if (unseen.length === 0) return "";
-  const lines = new Map(unseen.map(({ id, run }) => [id, `- ${id}（${run.status === "elsewhere" ? "在原来的对话里开始" : "没有结束记录"}，命令：${run.label}）`]));
+  const lines = new Map(unseen.map(({ id, run }) => [id, `- ${id}（${run.status === "elsewhere" ? "在原来的对话里开始" : "没有结束记录"}${run.label === undefined ? "" : `，命令：${run.label}`}）`]));
   return `先核对以前的任务。下面这些任务可能已经包含这次的投产对象，也可能还在运行或已经计费：
 ${[...lines.values()].join("\n")}
 准备新任务之前，先检查它们的成果文件，并在 shell 里运行 production_tool.py 的 audit；其中报告 orphaned_provider_job 的，用 collect --job-id 取回成果。已经从这些任务取回成果的投产对象不再准备。把核对结果写在预览前面，由我决定是否继续。
