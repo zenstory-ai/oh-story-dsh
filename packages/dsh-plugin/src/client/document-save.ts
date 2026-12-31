@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { conflictMessage, type DocumentBuffers, type FilePayload } from "./document-buffers.js";
 import { insideComposer } from "./dsh-dom-contract.js";
 import { isHumanDraft, keptDraft } from "./game-workspace-types.js";
-import { json, WorkspaceRequestError } from "./request-error.js";
+import { failureDetail, json, WorkspaceRequestError } from "./request-error.js";
 import { endpoint } from "./workbench-ui.js";
 
 const SAVE_FAILED_MESSAGE = "没保存成功，你的改动还在，请再按一次保存。";
@@ -80,7 +80,7 @@ export function useDocumentSave({ buffers, buffersRef, setBuffers, saveLocks, re
             const existing = current[path];
             return existing === undefined ? current : {
               ...current,
-              [path]: { ...existing, saving: false, error: SAVE_FAILED_MESSAGE, errorDetail: refreshError instanceof Error ? refreshError.message : String(refreshError) }
+              [path]: { ...existing, saving: false, error: SAVE_FAILED_MESSAGE, errorDetail: failureDetail(refreshError) }
             };
           });
         }
@@ -89,7 +89,7 @@ export function useDocumentSave({ buffers, buffersRef, setBuffers, saveLocks, re
           const existing = current[path];
           return existing === undefined ? current : {
             ...current,
-            [path]: { ...existing, saving: false, error: SAVE_FAILED_MESSAGE, errorDetail: reason instanceof Error ? reason.message : String(reason) }
+            [path]: { ...existing, saving: false, error: SAVE_FAILED_MESSAGE, errorDetail: failureDetail(reason) }
           };
         });
       }

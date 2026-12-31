@@ -160,7 +160,7 @@ describe("VideoDocuments", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("读取超时（504）");
     expect(html).toContain(">重新读取</button>");
-    expect(html).not.toContain("正在读取文稿…");
+    expect(html).not.toContain("正在打开…");
   });
 
   it("unifies conflict buttons in disk-first order and copy matching GameDocuments", () => {
@@ -231,7 +231,7 @@ describe("VideoDocuments", () => {
       onRetryRead={vi.fn()}
       onChat={vi.fn()}
     />);
-    expect(html).toContain("正在读取文稿…");
+    expect(html).toContain("正在打开…");
     expect(html).toContain("oh-loading-state");
     expect(html).not.toContain("读取其他项目失败");
   });

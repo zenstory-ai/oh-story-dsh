@@ -79,10 +79,13 @@ export class HeroWelcomeRegistry extends SessionRegistry<HeroWelcomeEntry> {
   constructor() { super(NO_HERO_WELCOME); }
 }
 
-/** What the workbench tells its button in DSH's Session header. */
+/** What the workbench tells the button that opens it, in DSH's Session header or floating over the conversation. */
 export interface WorkbenchToggleEntry {
   readonly open: boolean;
-  readonly error: string | undefined;
+  /** The first read failed and asking again may help; `busy` while it is asked again. */
+  readonly unread: boolean;
+  readonly busy: boolean;
+  readonly retry: () => void;
   readonly choose: (preference: WorkbenchPreference) => void;
 }
 

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { dshFetch, rpc } from "../../native-dsh-helpers.js";
 import { latestSeq, prepareSession, promptSession, waitForCompletedTurn } from "../api.js";
-import { approveUntilDone, selectSession, waitForValue } from "../browser.js";
+import { approveUntilDone, openSourceAfterWrite, selectSession, waitForValue } from "../browser.js";
 import { agentMutationContent, agentMutationPath, agentMutationPrompt, storyPrompt } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
 import { fixtureModel, type SmokeWorld } from "../world.js";
@@ -43,6 +43,7 @@ export const agentModeWritingScenario = browserScenario<SmokeWorld>("agent-mode-
   await settings.waitFor({ state: "detached" });
   mock.release("write");
   await approveUntilDone(page, turn);
+  await openSourceAfterWrite(page, agentMutationPath);
   await waitForValue(() => editor.inputValue(), (value) => value === agentMutationContent, "Editor did not settle on the chapter the program wrote");
   await waitForValue(() => editor.isEditable(), Boolean, "The finished chapter stayed read-only");
   const file = await (await dshFetch(`${origin}/api/oh-story/file?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(agentMutationPath)}`)).json() as { readonly content?: string };

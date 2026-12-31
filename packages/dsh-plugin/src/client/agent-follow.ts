@@ -18,6 +18,7 @@ import {
   type WorkbenchMode
 } from "./file-activity.js";
 import { isHumanDraft } from "./game-workspace-types.js";
+import { useStableCallback } from "./use-stable-callback.js";
 import type { WorkbenchActions, WorkbenchSlotProps, WorkbenchStore } from "./workbench-memory.js";
 
 /** What the Session's Chat says about the Agent's file writes. */
@@ -65,32 +66,65 @@ export function useAgentActivity({ activities, settledMutation }: AgentWrites, c
 
 export type AgentActivity = ReturnType<typeof useAgentActivity>;
 
-/** The reading mode a newly selected document opens in, and 源码 while the Agent writes it. */
-export function useDocumentMode({ agent: { activityPath, activityPaths }, workbench, selected, selectedMedia, previewable, modeSelection, setEditorMode }: {
+/** The reading mode a document opens in, 源码 while the Agent writes it, and the mode from before the write once it ends. */
+export function useDocumentMode({ agent: { activityPaths }, workbench, selected, selectedMedia, previewable, modeSelection, useStore, actions: { setEditorMode, setHeldMode } }: {
   readonly agent: AgentActivity;
   readonly workbench: WorkbenchMode;
   readonly selected: string | undefined;
   readonly selectedMedia: boolean;
   readonly previewable: boolean;
   readonly modeSelection: RefObject<string | undefined>;
-  readonly setEditorMode: WorkbenchActions["setEditorMode"];
+  readonly useStore: WorkbenchStore;
+  readonly actions: WorkbenchActions;
 }): void {
+  const editorMode = useStore((memory) => memory.editorMode);
+  const heldMode = useStore((memory) => memory.heldMode);
+  const writing = selected !== undefined && !selectedMedia && activityPaths.has(selected);
+  const defaultMode = workbench === "video" || workbench === "game" || selectedMedia || previewable ? "preview" : "source";
+
   useEffect(() => {
-    if (activityPath !== undefined && activityPath === selected && !selectedMedia) setEditorMode("source");
-  }, [activityPath, selected, selectedMedia]);
+    if (!writing) return;
+    if (heldMode?.path !== selected) setHeldMode({ path: selected, mode: modeSelection.current === selected ? editorMode : defaultMode });
+    setEditorMode("source");
+  }, [writing, selected]);
 
   useEffect(() => {
     if (modeSelection.current === selected) return;
     modeSelection.current = selected;
-    const defaultPreview = workbench === "video" || workbench === "game" || selectedMedia || previewable;
-    setEditorMode(selected !== undefined && activityPaths.has(selected) ? "source" : defaultPreview ? "preview" : "source");
-  }, [activityPaths, previewable, selected, selectedMedia, workbench]);
+    setEditorMode(writing ? "source" : defaultMode);
+  }, [defaultMode, selected, writing]);
+
+  useEffect(() => {
+    if (heldMode === undefined || activityPaths.has(heldMode.path)) return;
+    setHeldMode(undefined);
+    if (heldMode.path === selected) setEditorMode(heldMode.mode);
+  }, [activityPaths, heldMode, selected]);
+}
+
+export interface AgentFollowing {
+  /** The creator went to read elsewhere while this Agent Turn writes. */
+  readonly paused: boolean;
+  readonly pause: () => void;
+  readonly resume: () => void;
+}
+
+/** Whether this Turn's writes may still move the workbench. A new Turn follows again by itself. */
+export function useAgentFollowing({ liveTurn, settledMutationTurn }: AgentWrites, useStore: WorkbenchStore, { setPausedTurn }: WorkbenchActions): AgentFollowing {
+  const pausedTurn = useStore((memory) => memory.pausedTurn);
+  // DSH names no Turn while the running one is outside the loaded Chat window.
+  const turn = liveTurn ?? settledMutationTurn ?? -1;
+  return {
+    paused: pausedTurn === turn,
+    pause: useCallback(() => { setPausedTurn(turn); }, [setPausedTurn, turn]),
+    resume: useCallback(() => { setPausedTurn(undefined); }, [setPausedTurn])
+  };
 }
 
 /** Moves the workbench to what the Agent writes and streams the text into its buffer. */
-export function useAgentFollow({ writes, agent, documents, cwd, workbench, selected, expandPath, revealPath, reload, useStore, actions }: {
+export function useAgentFollow({ writes, agent, paused, documents, cwd, workbench, selected, expandPath, revealPath, reload, useStore, actions }: {
   readonly writes: AgentWrites;
   readonly agent: AgentActivity;
+  readonly paused: boolean;
   readonly documents: Pick<DocumentBuffers, "buffersRef" | "setBuffers">;
   readonly cwd: string | undefined;
   readonly workbench: WorkbenchMode;
@@ -102,7 +136,7 @@ export function useAgentFollow({ writes, agent, documents, cwd, workbench, selec
   readonly actions: WorkbenchActions;
 }): void {
   const { runningCalls, settledMutation, settledMutationTurn, liveTurn } = writes;
-  const { normalizedActivities, activityPath } = agent;
+  const { normalizedActivities, activity, activityPath } = agent;
   const { buffersRef, setBuffers } = documents;
   const gameTab = useStore((memory) => memory.gameTab);
   const videoTab = useStore((memory) => memory.videoTab);
@@ -115,20 +149,33 @@ export function useAgentFollow({ writes, agent, documents, cwd, workbench, selec
   const liveTurns = useRef(new Set<number>());
   if (liveTurn !== undefined) liveTurns.current.add(liveTurn);
 
-  const followAgentPath = useCallback((path: string): void => {
+  /** Calls that already had their one chance to move the selection, and the last write that did. */
+  const seenCalls = useRef(new Set<string>());
+  const lastFollowed = useRef<string>(undefined);
+  const followAgentPath = useStableCallback((path: string, turn: number | undefined): void => {
     expandPath(path);
+    if (paused) return;
+    lastFollowed.current = `${String(turn)}\0${path}`;
     const current = selected === undefined ? undefined : buffersRef.current[selected];
     const preserveUnsavedDraft = path !== selected && isHumanDraft(current);
     if (preserveUnsavedDraft) return;
     // Never preempt a running game or video preview: agent writes may expand the tree, not navigate.
     if ((workbench === "game" && gameTab !== "design") || (workbench === "video" && videoTab !== "docs")) return;
     revealPath(path);
-  }, [expandPath, gameTab, revealPath, selected, videoTab, workbench]);
+  });
+
+  // Before the text below: only a new call or a new file moves the selection, never more text for the same one.
+  useEffect(() => {
+    if (activity === undefined || activityPath === undefined) return;
+    const call = `${activity.callId}\0${activityPath}`;
+    if (seenCalls.current.has(call)) return;
+    seenCalls.current.add(call);
+    for (const { path } of normalizedActivities) expandPath(path);
+    followAgentPath(activityPath, liveTurn);
+  }, [activity, activityPath, expandPath, followAgentPath, liveTurn, normalizedActivities]);
 
   useEffect(() => {
     if (normalizedActivities.length === 0) return;
-    for (const { path } of normalizedActivities) expandPath(path);
-    if (activityPath !== undefined) followAgentPath(activityPath);
     setBuffers((current) => {
       let next = current;
       for (const { activity: currentActivity, path } of normalizedActivities) {
@@ -162,7 +209,7 @@ export function useAgentFollow({ writes, agent, documents, cwd, workbench, selec
       }
       return next;
     });
-  }, [activityPath, expandPath, followAgentPath, normalizedActivities]);
+  }, [normalizedActivities, setBuffers]);
 
   useEffect(() => {
     const signals = new Set(mutatingCallIds(runningCalls));
@@ -190,7 +237,7 @@ export function useAgentFollow({ writes, agent, documents, cwd, workbench, selec
     if (cwd === undefined) return;
     actions.setSettledMutation(settledMutation);
     const path = creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd);
-    if (path !== undefined) followAgentPath(path);
+    if (path !== undefined && lastFollowed.current !== `${String(settledMutationTurn)}\0${path}`) followAgentPath(path, settledMutationTurn);
     reload();
   }, [actions, consumedSettledMutation, cwd, followAgentPath, reload, settledMutation, settledMutationTurn]);
 }

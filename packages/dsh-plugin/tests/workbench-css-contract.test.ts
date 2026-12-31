@@ -9,7 +9,7 @@ const source = (name: string): string => readFileSync(new URL(`../src/client/${n
 /** The stylesheet without comments and with whitespace collapsed, so selectors compare as written. */
 const css = (name: string): string => source(name).replace(/\/\*[\s\S]*?\*\//gu, "").replace(/\s+/gu, " ");
 
-const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "workbench-layout.css", "welcome-guide.css", "media-services.css", "tool-card.css", "drama-generate.css"];
+const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "workbench-layout.css", "workbench-states.css", "welcome-guide.css", "media-services.css", "tool-card.css", "drama-generate.css"];
 
 /** Every declaration block whose selector list contains `selector` exactly, joined. */
 function declarations(sheet: string, selector: string): string {
@@ -437,7 +437,7 @@ describe("workbench stylesheet contracts", () => {
   });
 
   it("keeps the writing strip's sentence still and pulses only its dot", () => {
-    const sheet = css("plugin.css");
+    const sheet = css("workbench-states.css");
     expect(declarations(sheet, ".oh-story-stream")).toContain("color: var(--os-fg)");
     expect(declarations(sheet, ".oh-story-stream::first-letter")).toContain("color: var(--oh-stream-dot)");
     expect(sheet).toMatch(/@keyframes oh-stream-dot \{ to \{ --oh-stream-dot: [^;]+; \} \}/u);

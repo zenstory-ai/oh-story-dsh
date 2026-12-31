@@ -10,6 +10,7 @@ import {
   assertTabFocused,
   captureDemoFrame,
   expandTurnProcesses,
+  openSourceAfterWrite,
   openFolder,
   openGroup,
   prepareDemoSurface,
@@ -97,6 +98,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     if (!agentFileResponse.ok || agentFile.content !== agentMutationContent) {
       throw new Error(`Real DSH Agent write was not authoritative on disk: ${JSON.stringify(agentFile)}`);
     }
+    await openSourceAfterWrite(page, agentMutationPath);
     await waitForValue(() => streamedEditor.inputValue(), (value) => value === agentMutationContent,
       `Editor did not settle on the finished Agent write after showing ${String(streamedValue.length)} streamed characters`);
     const agentTreeFile = page.locator(`button[data-file-path=${JSON.stringify(agentMutationPath)}]`);

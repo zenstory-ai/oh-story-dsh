@@ -48,6 +48,7 @@ const workbenchCssFiles = [
   resolve(packageRoot, "src/client/video-studio.css"),
   resolve(packageRoot, "src/client/workbench-controls.css"),
   resolve(packageRoot, "src/client/workbench-layout.css"),
+  resolve(packageRoot, "src/client/workbench-states.css"),
   resolve(packageRoot, "src/client/welcome-guide.css"),
   resolve(packageRoot, "src/client/media-services.css"),
   resolve(packageRoot, "src/client/tool-card.css"),

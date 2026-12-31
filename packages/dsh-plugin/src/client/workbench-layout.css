@@ -80,10 +80,10 @@
 .oh-workbench-header-toggle[aria-expanded="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
 .oh-workbench-header-toggle[aria-expanded="true"]:hover { background: var(--dsw-alias-interactive-bg-active); }
 .oh-workbench-header-toggle:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
-/* DSH's title row is the container. */
+/* DSH's title row is the container. A failure keeps its words: the icon alone would look like the usual button. */
 @container (max-width: 560px) {
-  .oh-workbench-header-toggle { width: 28px; padding: 0; }
-  .oh-workbench-header-toggle > span { display: none; }
+  .oh-workbench-header-toggle:not([data-failed]) { width: 28px; padding: 0; }
+  .oh-workbench-header-toggle:not([data-failed]) > span { display: none; }
 }
 
 /* A blank Session has no header, so the way in floats over the corner of the conversation's body. */

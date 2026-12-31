@@ -175,7 +175,7 @@ function workbench(mode: WorkbenchMode, initial: Partial<WorkbenchMemory> = {}, 
   const activities: [] = [];
   const revealPath = vi.fn();
   function Probe({ open }: { readonly open: boolean }) {
-    const layout = useWorkbenchLayout({ target, open, workbench: mode, workspace, activities, columns, useStore, actions });
+    const layout = useWorkbenchLayout({ target, open, workbench: mode, workspace, opening: false, activities, columns, useStore, actions });
     seen.layout = layout;
     seen.panes = useWorkbenchPanes({ workbench: mode, compactLayout: layout.compact, treeDrawer: layout.drawer, useStore, actions });
     const surfaceRef = useRef(target.querySelector<HTMLElement>(".oh-story-split-surface"));

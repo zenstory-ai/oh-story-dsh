@@ -39,13 +39,15 @@ export const shadowedSkillScenario = browserScenario<SmokeWorld>("shadowed-skill
     }
     const page = await scope.open();
     await selectSession(page, s.storyWorkspace.title, storySessionTitle);
-    const banner = page.getByRole("status", { name: "Skill 被本地副本覆盖", exact: true });
+    const banner = page.locator("main .oh-workbench-notices .oh-notice").filter({ hasText: "Skill「story」用的是本地副本" });
     await banner.waitFor({ state: "visible", timeout: 20_000 });
+    if ((await banner.innerText()).includes(shadow.path)) throw new Error("The Skill notice shows a path before 详情 is opened.");
+    await banner.getByRole("button", { name: "详情", exact: true }).click();
     const text = await banner.innerText();
     if (!text.includes("story") || !text.includes(shadow.path) || !text.includes(shadow.target) || !text.includes("oh-story-dsh 为 DSH 改造的版本")) {
       throw new Error(`The workbench banner does not tell the creator which copy loads and what to rename: ${JSON.stringify(text)}`);
     }
-    await banner.getByRole("button", { name: "关闭 Skill 覆盖提示", exact: true }).click();
+    await banner.getByRole("button", { name: "知道了", exact: true }).click();
     await banner.waitFor({ state: "detached", timeout: 10_000 });
   } finally {
     await rm(copy, { recursive: true, force: true });

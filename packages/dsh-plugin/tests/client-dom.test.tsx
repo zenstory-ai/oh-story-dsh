@@ -20,7 +20,7 @@ import { DramaProductionView, SequenceBoard } from "../src/client/drama-producti
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
-import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
+import { parseSkillShadowReport, SkillShadowNotice } from "../src/client/skill-shadow-banner.js";
 import { timelineNarrationRange, VideoDocuments, type VideoEditTarget } from "../src/client/video-documents.js";
 import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
 import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, MinusIcon, PanelRightIcon, PlayIcon, PlusIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
@@ -145,7 +145,7 @@ describe("DSH DOM ledger helpers", () => {
     expect(indexSource).not.toContain("oh-story-create-starters");
     expect(indexSource).toContain('className="oh-game-create-icon"');
     expect(indexSource).not.toContain(">◫<");
-    expect(indexSource).toContain('hidden={dramaCanvasActive || selected === undefined}');
+    expect(indexSource).toContain('hidden={dramaCanvasActive || selected === undefined || pending}');
   });
 
   it("renders WorkbenchSelect as an accessible popover combobox with groups, trailing action, keyboard nav, and Escape dismissal", () => {
@@ -220,7 +220,7 @@ describe("workbench stylesheet delivery", () => {
   });
 });
 
-describe("shadowed-Skill banner", () => {
+describe("shadowed-Skill notice", () => {
   const report = {
     shadows: [
       { name: "story", provider: "filesystem", source: "project-agents", path: "/book/.agents/skills/story/SKILL.md", target: "/book/.agents/skills/story" },
@@ -236,13 +236,12 @@ describe("shadowed-Skill banner", () => {
   });
 
   it("names the winning copy and what to rename, and flags partial discovery", () => {
-    const html = renderToStaticMarkup(<SkillShadowBanner report={report} />);
+    const html = renderToStaticMarkup(<SkillShadowNotice advice={{ ...report, dismiss: vi.fn() }} />);
     expect(html).toContain("<code>story</code> 将加载 <code>/book/.agents/skills/story/SKILL.md</code> 处的副本");
     expect(html).toContain("请重命名或删除 <code>/book/.agents/skills/story</code>");
     expect(html).toContain("<code>user-agents</code>");
     expect(html).toContain("结果可能不全");
-    expect(renderToStaticMarkup(<SkillShadowBanner report={{ shadows: [], complete: true }} />)).toBe("");
-    expect(renderToStaticMarkup(<SkillShadowBanner report={undefined} />)).toBe("");
+    expect(html).toContain("Skill「story」等 2 个用的是本地副本，不是为 DSH 改造的版本");
   });
 });
 

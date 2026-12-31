@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import { useAgentWrites } from "./agent-follow.js";
@@ -29,6 +29,7 @@ export function CreativeSplitBridge(props: WorkbenchSlotProps) {
 function SessionWorkbenchMemory(props: WorkbenchSlotProps) {
   const { sessionId, useStore, actions } = props;
   const memory = useWorkbenchMemoryCache();
+  const [firstVisit] = useState(() => memory.get(sessionId) === undefined);
   const hydrated = useStore((state) => state.hydrated);
   // Nothing renders from a fresh instance: its initial state would be mirrored over the saved
   // copy, and the workbench's own effects would act on an empty selection.
@@ -37,7 +38,7 @@ function SessionWorkbenchMemory(props: WorkbenchSlotProps) {
   }, [actions, hydrated, memory, sessionId]);
   return hydrated ? <>
     <WorkbenchMemoryMirror sessionId={sessionId} useStore={useStore} />
-    <SessionWorkbenchBridge {...props} />
+    <SessionWorkbenchBridge {...props} firstVisit={firstVisit} />
   </> : null;
 }
 
@@ -52,7 +53,7 @@ function WorkbenchMemoryMirror({ sessionId, useStore }: Pick<WorkbenchSlotProps,
 }
 
 /** Mount beside the official conversation without replacing Chat or Composer. */
-function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProjection, useChat, useStore, actions, sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction }: WorkbenchSlotProps) {
+function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProjection, useChat, useStore, actions, sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction, firstVisit }: WorkbenchSlotProps & { readonly firstVisit: boolean }) {
   const runtime = useClientRuntime();
   const productionIntents = useProjection("ohStoryProduction") ?? NO_PRODUCTION_INTENTS;
   const selectedWorkbench = useStore((memory) => memory.workbench);
@@ -69,9 +70,13 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   const roleWorking = useSessions((sessions) => childWorking(sessions, sessionId));
   const stopMediaRun = useCallback((jobId: string) => runtime.jobs.stop(sessionId, jobId), [runtime.jobs, sessionId]);
   const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning || roleWorking || mediaRuns.some(isLiveRun));
+  // A subagent's Session has no workbench, whatever its folder holds.
+  const subagent = useSessions((sessions) => sessions.byId[sessionId]?.origin === "subagent");
+  const headerCwd = useSession((snapshot) => snapshot.cwd);
+  const { open, creativeProject, cwd, choose } = useWorkbenchOpen({ workspace, sessionCwd: subagent ? undefined : headerCwd, error, firstVisit, useStore, actions });
   const modesStore = runtime.workbenchModes;
-  const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(workspace?.cwd, notify), [modesStore, workspace?.cwd]);
-  const getModes = useCallback(() => modesStore.get(workspace?.cwd), [modesStore, workspace?.cwd]);
+  const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(cwd, notify), [modesStore, cwd]);
+  const getModes = useCallback(() => modesStore.get(cwd), [modesStore, cwd]);
   const workbenchModes = useSyncExternalStore(subscribeModes, getModes);
   const workbench = resolveVisibleWorkbench(selectedWorkbench, workbenchModes);
   useLayoutEffect(() => {
@@ -80,7 +85,6 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   // DSH 0.1.7 opens a fresh home straight into a blank Session in its default workspace, so
   // "no Session yet" no longer marks a first launch. A blank Session without creative work does.
   const sessionBlank = useSessions((state) => state.byId[sessionId]?.blank === true);
-  const { open, creativeProject, choose } = useWorkbenchOpen({ workspace, useStore, actions });
   const startWelcomePrompt = useCallback((prompt: string): boolean => focusProductionChat(prompt), [focusProductionChat]);
   const heroWelcome = runtime.heroWelcome;
   useLayoutEffect(() => {
@@ -93,13 +97,16 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   useLayoutEffect(() => () => { heroWelcome.delete(sessionId); }, [heroWelcome, sessionId]);
   const { workbenchToggle } = runtime;
   useLayoutEffect(() => {
-    // Without creative work there is nothing to open, unless the workspace could not be read:
-    // that failure is explained inside the workbench.
-    workbenchToggle.set(sessionId, open || creativeProject || error !== undefined ? { open, error, choose } : undefined);
-  }, [choose, creativeProject, error, open, sessionId, workbenchToggle]);
+    // Without creative work there is nothing to open, unless the workspace could not be read. A
+    // Session that cannot have a workbench explains itself inside it; any other failure is retried
+    // from the button.
+    workbenchToggle.set(sessionId, open || creativeProject || error !== undefined
+      ? { open, unread: workspace === undefined && error !== undefined && error.unavailable === undefined, busy: workspaceLoading, retry: reload, choose }
+      : undefined);
+  }, [choose, creativeProject, error, open, reload, sessionId, workbenchToggle, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { workbenchToggle.delete(sessionId); }, [sessionId, workbenchToggle]);
   const { marker, target } = useWorkbenchSeat(sessionId);
-  const layout = useWorkbenchLayout({ target, open, workbench, workspace, activities: agentWrites.activities, columns: runtime.columns, useStore, actions });
+  const layout = useWorkbenchLayout({ target, open, workbench, workspace, opening: workspace === undefined && error === undefined, activities: agentWrites.activities, columns: runtime.columns, useStore, actions });
   return <>
     <span ref={marker} className="oh-story-bridge-marker" aria-hidden />
     {target === undefined ? null : createPortal(<CreativeWorkbench
@@ -111,6 +118,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       productionQueue={productionQueue}
       productionIntents={productionIntents}
       workspace={workspace}
+      cwd={cwd}
       workbench={workbench}
       workbenchModes={workbenchModes}
       error={error}

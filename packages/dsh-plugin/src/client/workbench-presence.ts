@@ -1,3 +1,5 @@
+import type { WorkbenchMode } from "./file-activity.js";
+
 /**
  * DSH is a general Harness: one installed plugin must not turn every Session
  * into a writing surface. The workbench claims the conversation layout only for
@@ -48,6 +50,29 @@ export function writeWorkbenchPreference(storage: WorkbenchPreferenceStorage | u
   // Private windows and blocked site data refuse to persist; the Session still keeps the choice.
   try { storage.setItem(workbenchPreferenceKey(cwd), preference); }
   catch { /* the Session Store remains the in-session authority */ }
+}
+
+export function creativeWorkbenchKey(cwd: string): string {
+  return `oh-story.creative.${cwd}`;
+}
+
+/**
+ * The workbench last used on this workspace's creative work, or undefined when none was ever seen.
+ * It lets the next visit reserve the layout before the files are read, and leaves every other
+ * workspace alone.
+ */
+export function readCreativeWorkbench(storage: WorkbenchPreferenceStorage | undefined, cwd: string | undefined): WorkbenchMode | undefined {
+  if (storage === undefined || cwd === undefined) return undefined;
+  let value: string | null;
+  try { value = storage.getItem(creativeWorkbenchKey(cwd)); }
+  catch { return undefined; }
+  return value === "story" || value === "drama" || value === "game" || value === "video" ? value : undefined;
+}
+
+export function writeCreativeWorkbench(storage: WorkbenchPreferenceStorage | undefined, cwd: string, workbench: WorkbenchMode | undefined): void {
+  if (storage === undefined || readCreativeWorkbench(storage, cwd) === workbench) return;
+  try { storage.setItem(creativeWorkbenchKey(cwd), workbench ?? ""); }
+  catch { /* without site data the next visit waits for the files, as a first visit does */ }
 }
 
 /** Reading the property itself throws when the browser blocks site data. */

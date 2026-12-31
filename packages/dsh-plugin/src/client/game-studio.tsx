@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { CREATIVE_STARTERS } from "./creative-starters.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
@@ -15,9 +15,9 @@ import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { GameCreateEmpty } from "./workbench-states.js";
 import { handleTabKey } from "./workbench-ui.js";
 
-export function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectId, hidden, onGameTab, onGameProject, paneId, onWorkbench, workbenchModes, onWorkbenchSettings, onCollapse, onRefresh, fileReadError, onRetryRead, resolveImageSrc, justSaved, editor, chatOpen, onChatOpen, onContinueInChat }: {
+export function GameStudio({ workspace, notices, building, gameTab, gameProjectId, hidden, onGameTab, onGameProject, paneId, onWorkbench, workbenchModes, onWorkbenchSettings, onCollapse, onRefresh, fileReadError, onRetryRead, resolveImageSrc, justSaved, editor, chatOpen, onChatOpen, onContinueInChat }: {
   readonly workspace: WorkspacePayload;
-  readonly workspaceError?: string | undefined;
+  readonly notices?: ReactNode;
   readonly building: boolean;
   readonly gameTab: GameWorkspaceTab;
   readonly gameProjectId: string | undefined;
@@ -88,7 +88,7 @@ export function GameStudio({ workspace, workspaceError, building, gameTab, gameP
       {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label="游戏工作台">{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={effectiveTab === tab ? 0 : -1} aria-selected={effectiveTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, selectTab); }} onClick={() => { selectTab(tab); }}>{tabLabels[tab]}</button>)}</div>}
       <div className="oh-toolbar-actions oh-game-toolbar-actions"><WorkbenchTooltip label={chatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className="oh-toolbar-fold oh-game-chat-toggle" aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip><button type="button" className="oh-workbench-icon-btn" aria-label="刷新游戏项目" title="刷新游戏项目" onClick={onRefresh}><RefreshIcon /></button><button className="oh-workbench-collapse oh-workbench-icon-btn" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></div>
     </header>
-    {workspaceError !== undefined && workspaceError !== "" && <div className="oh-story-error oh-game-workspace-error" role="alert"><span>{workspaceError}</span><button type="button" onClick={onRefresh}>重试</button></div>}
+    {notices}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
     {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(CREATIVE_STARTERS.game); }} />
       : <div className="oh-game-panels">

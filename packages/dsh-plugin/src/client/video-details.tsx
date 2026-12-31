@@ -4,7 +4,8 @@ import { endpoint } from "./workbench-ui.js";
 import { createDialogBackdropGuard } from "./workbench-settings-panel.js";
 import { VideoEnvironment } from "./video-environment.js";
 import { CloseIcon } from "./workbench-icons.js";
-import { routeErrorBody } from "./request-error.js";
+import { failureDetail, json } from "./request-error.js";
+import { WorkbenchNotice } from "./workbench-notice.js";
 import { videoDocumentTitle, videoPreviewLabel, videoRange, videoTime, type VideoProject } from "./video-workspace-model.js";
 
 const CHECK_STATUS_LABEL: Readonly<Record<VideoCheckItemStatus, string>> = {
@@ -104,16 +105,10 @@ export function VideoDetails({
     setContent(undefined);
     setError(undefined);
     void fetch(endpoint("file", sessionId, artifact.path), { signal: controller.signal }).then(async (response) => {
-      let payload: { readonly content?: string } | undefined;
-      try {
-        payload = await response.json() as { readonly content?: string };
-      } catch {
-        payload = undefined;
-      }
-      if (!response.ok) throw new Error(routeErrorBody(payload)?.message ?? `暂时无法读取制作记录（HTTP ${String(response.status)}）`);
-      if (!controller.signal.aborted) setContent(payload?.content ?? "");
+      const payload = await json<{ readonly content?: string }>(response);
+      if (!controller.signal.aborted) setContent(payload.content ?? "");
     }).catch((reason: unknown) => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+      if (!controller.signal.aborted) setError(failureDetail(reason));
     });
     return () => { controller.abort(); };
   }, [artifact?.path, artifact?.version, attempt, sessionId]);
@@ -237,7 +232,7 @@ export function VideoDetails({
           {artifact !== undefined && <>
             <small className="oh-video-details-record-path">{artifact.path}</small>
             {displayError !== undefined
-              ? <div className="oh-video-details-error" role="alert"><p>{displayError}</p><button type="button" onClick={retryFetch}>重新读取</button></div>
+              ? <WorkbenchNotice message="这份制作记录暂时读不到" action={{ label: "重新读取", onAction: retryFetch }} details={displayError} />
               : <pre className={content === undefined ? "oh-loading-state" : undefined}>{content ?? "正在读取制作记录…"}</pre>}
           </>}
         </div>

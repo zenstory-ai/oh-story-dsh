@@ -60,7 +60,7 @@ describe("GameDocuments", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("文件超出读取大小限制（413）");
     expect(html).toContain(">重新读取</button>");
-    expect(html).not.toContain("正在读取创作文稿…");
+    expect(html).not.toContain("正在打开…");
   });
 
   it("falls back to non-core project files when core creative documents do not exist yet", () => {

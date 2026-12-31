@@ -319,6 +319,14 @@ export async function assertTabFocused(
  * Poll `probe` until `accept` holds and return the accepted value; on timeout fail with the last
  * value read, so a layout or projection that never converged says where it stopped.
  */
+/** Once an Agent's write ends, the document is back in its reading mode, as rendered text; then open 源码 for the caller. */
+export async function openSourceAfterWrite(page: Page, path: string): Promise<void> {
+  await page.locator('.oh-story-editor-tabs button[aria-selected="true"]').filter({ hasText: "预览" }).waitFor({ state: "visible", timeout: 20_000 });
+  const rendered = await page.locator(".oh-story-editor .oh-story-markdown").innerText();
+  if (/^\s*#/mu.test(rendered)) throw new Error(`The finished chapter ${path} shows its Markdown source: ${JSON.stringify(rendered.slice(0, 200))}`);
+  await page.getByRole("tab", { name: "源码", exact: true }).click();
+}
+
 export async function waitForValue<T>(probe: () => Promise<T>, accept: (value: T) => boolean, describe: string, timeout = 10_000): Promise<T> {
   let last: T | undefined;
   let read = false;

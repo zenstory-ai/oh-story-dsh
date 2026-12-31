@@ -91,11 +91,13 @@ export interface WorkbenchLayout extends Pick<ColumnLayout, "compact" | "drawer"
 }
 
 /** Publishes the open workbench's layout on DSH's scrollport and reports what does not fit side by side. */
-export function useWorkbenchLayout({ target, open, workbench, workspace, activities, columns, useStore, actions }: {
+export function useWorkbenchLayout({ target, open, workbench, workspace, opening, activities, columns, useStore, actions }: {
   readonly target: HTMLElement | undefined;
   readonly open: boolean;
   readonly workbench: WorkbenchMode;
   readonly workspace: WorkspacePayload | undefined;
+  /** The workspace is still being read: the columns stand as they will with its files. */
+  readonly opening: boolean;
   readonly activities: readonly FileMutationActivity[];
   readonly columns: WorkbenchColumns;
   readonly useStore: WorkbenchStore;
@@ -113,14 +115,14 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, activit
     ([path, entry]) => entry.missing === true && workbenchModeForPath(path) === "story"
   ));
   const storyEmpty = useMemo(() => {
-    if (workbench !== "story") return false;
+    if (workbench !== "story" || opening) return false;
     if (workspace?.files.some((file) => workbenchModeForPath(file.path) === "story") === true) return false;
     if (activities.some((activity) => {
       const path = creativeRelativePath(activity.path, workspace?.cwd);
       return path !== undefined && workbenchModeForPath(path) === "story";
     })) return false;
     return !hasMissingStoryBuffer;
-  }, [activities, hasMissingStoryBuffer, workbench, workspace?.cwd, workspace?.files]);
+  }, [activities, hasMissingStoryBuffer, opening, workbench, workspace?.cwd, workspace?.files]);
   const [fit, setFit] = useState<Pick<ColumnLayout, "compact" | "drawer">>({ compact: false, drawer: false });
   /** The last fit published on this scrollport; opening the workbench in a narrow place is not a change. */
   const published = useRef<{ readonly scroller: Element; readonly compact: boolean }>(undefined);

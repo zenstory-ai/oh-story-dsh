@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SkillShadow, SkillShadowReport } from "../skill-shadowing.js";
-import { CloseIcon } from "./workbench-icons.js";
+import { WorkbenchNotice } from "./workbench-notice.js";
 import { endpoint } from "./workbench-ui.js";
 
 function isShadow(value: unknown): value is SkillShadow {
@@ -19,13 +19,18 @@ export function parseSkillShadowReport(value: unknown): SkillShadowReport | unde
   return { shadows: body.shadows.filter(isShadow), complete: body.complete };
 }
 
+export interface SkillShadowAdvice extends SkillShadowReport {
+  readonly dismiss: () => void;
+}
+
 /**
- * The Session's shadowed plugin Skills, read again whenever the Session stops running (an Agent
- * turn is what usually installs a local copy). A failed read shows nothing: the banner is advice,
- * and the pre-execute check still asks before a shadowed Skill loads.
+ * The Session's shadowed plugin Skills that the creator has not dismissed, read again whenever the
+ * Session stops running (an Agent turn is what usually installs a local copy). A failed read shows
+ * nothing: this is advice, and the pre-execute check still asks before a shadowed Skill loads.
  */
-export function useSkillShadows(sessionId: string, sessionRunning: boolean): SkillShadowReport | undefined {
+export function useSkillShadows(sessionId: string, sessionRunning: boolean): SkillShadowAdvice | undefined {
   const [report, setReport] = useState<SkillShadowReport>();
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     if (sessionRunning) return;
     const controller = new AbortController();
@@ -35,31 +40,30 @@ export function useSkillShadows(sessionId: string, sessionRunning: boolean): Ski
       .catch(() => { if (!controller.signal.aborted) setReport(undefined); });
     return () => { controller.abort(); };
   }, [sessionId, sessionRunning]);
-  return report;
+  const shadows = report?.shadows.filter((shadow) => !dismissed.has(shadowKey(shadow))) ?? [];
+  if (report === undefined || shadows.length === 0) return undefined;
+  return { shadows, complete: report.complete, dismiss: () => { setDismissed((current) => new Set([...current, ...shadows.map(shadowKey)])); } };
 }
 
 function shadowKey(shadow: SkillShadow): string {
   return `${shadow.name}\0${shadow.path ?? ""}`;
 }
 
-/** One line per shadowed Skill, worded as the pre-execute check's `displayReason`. */
-export function SkillShadowBanner({ report }: { readonly report: SkillShadowReport | undefined }) {
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
-  const visible = report?.shadows.filter((shadow) => !dismissed.has(shadowKey(shadow))) ?? [];
-  if (report === undefined || visible.length === 0) return null;
-  return <aside className="oh-story-skill-shadows" role="status" aria-label="Skill 被本地副本覆盖">
-    <header>
-      <strong>Skill 被本地副本覆盖</strong>
-      <button type="button" className="oh-workbench-icon-btn" aria-label="关闭 Skill 覆盖提示" onClick={() => {
-        setDismissed((current) => new Set([...current, ...visible.map(shadowKey)]));
-      }}><CloseIcon size={14} /></button>
-    </header>
-    <ul>
-      {visible.map((shadow) => <li key={shadowKey(shadow)}>
+/** Says in one line that local copies win over the DSH versions; where they are and what to rename is under 详情. */
+export function SkillShadowNotice({ advice: { shadows, complete, dismiss } }: { readonly advice: SkillShadowAdvice }) {
+  const names = [...new Set(shadows.map((shadow) => shadow.name))];
+  return <WorkbenchNotice
+    role="status"
+    message={names.length === 1
+      ? `Skill「${String(names[0])}」用的是本地副本，不是为 DSH 改造的版本`
+      : `Skill「${String(names[0])}」等 ${String(names.length)} 个用的是本地副本，不是为 DSH 改造的版本`}
+    action={{ label: "知道了", onAction: dismiss }}
+    details={<>
+      <ul>{shadows.map((shadow) => <li key={shadowKey(shadow)}>
         <code>{shadow.name}</code> 将加载 <code>{shadow.path ?? shadow.source}</code> 处的副本，而不是 oh-story-dsh 为 DSH 改造的版本。
         {shadow.target !== undefined && <>要用改造版，请重命名或删除 <code>{shadow.target}</code>。</>}
-      </li>)}
-    </ul>
-    {!report.complete && <p>DSH 本次的 Skill 发现不完整，结果可能不全。</p>}
-  </aside>;
+      </li>)}</ul>
+      {!complete && <p>DSH 本次的 Skill 发现不完整，结果可能不全。</p>}
+    </>}
+  />;
 }

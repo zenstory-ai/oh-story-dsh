@@ -55,6 +55,10 @@ export interface WorkbenchMemory {
   productionIntentSeq: number;
   /** Latest settled Agent write the workbench has already followed or taken as history. */
   settledMutation: string | undefined;
+  /** The Agent Turn whose writes no longer move the selection: the creator went to read elsewhere. */
+  pausedTurn: number | undefined;
+  /** The document the Agent is writing on screen, and the reading mode to put back afterwards. */
+  heldMode: { readonly path: string; readonly mode: WorkbenchMemory["editorMode"] } | undefined;
   /** False only in a Store instance the plugin has not restored this Session's memory into yet. */
   hydrated: boolean;
 }
@@ -112,6 +116,8 @@ export function createWorkbenchStore() {
       productionViewport: {},
       productionIntentSeq: -1,
       settledMutation: undefined,
+      pausedTurn: undefined,
+      heldMode: undefined,
       hydrated: false
     }),
     actions: {
@@ -126,6 +132,8 @@ export function createWorkbenchStore() {
       setSettledMutation: (draft, value: string | undefined) => {
         draft.settledMutation = value;
       },
+      setPausedTurn: (draft, turn: number | undefined) => { draft.pausedTurn = turn; },
+      setHeldMode: (draft, held: WorkbenchMemory["heldMode"]) => { draft.heldMode = held; },
       setBuffers: (draft, update: Update<Record<string, FileBuffer>>) => {
         draft.buffers = applyUpdate(draft.buffers, update);
       },

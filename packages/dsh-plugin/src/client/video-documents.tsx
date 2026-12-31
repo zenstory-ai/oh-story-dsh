@@ -15,6 +15,7 @@ import {
   videoRange,
   type VideoProject
 } from "./video-workspace-model.js";
+import { DocumentPending } from "./workbench-states.js";
 
 interface NarrationRow { readonly index: number; readonly narration: string; readonly start: number; readonly end: number }
 function narrationRows(content: string): NarrationRow[] {
@@ -244,12 +245,13 @@ export function VideoDocuments({
   const title = selected === undefined ? "创作文稿" : videoDocumentTitle(selected);
   const structured = buffer === undefined || narration ? [] : readableJson(buffer.content);
   const isCodeArtifact = path !== undefined && (path.endsWith(".srt") || path.endsWith(".ass") || path.endsWith(".json"));
+  const pick = editor.onPick ?? editor.onSelect;
   const navButton = (file: VideoArtifactSummary) => <button
     type="button"
     key={file.path}
     title={file.path}
     aria-current={file.path === path ? "page" : undefined}
-    onClick={() => { editor.onSelect(file.path); }}
+    onClick={() => { pick(file.path); }}
   >
     <span>{artifactLabel(file)}</span>
     {isHumanDraft(editor.buffers[file.path]) && <i title="尚未保存" />}
@@ -262,7 +264,7 @@ export function VideoDocuments({
         {records.map(navButton)}
       </details>}
     </nav>
-    <label className="oh-game-doc-picker">创作文稿<select aria-label="选择视频创作文稿" value={path ?? ""} onChange={(event) => { editor.onSelect(event.target.value); }}>
+    <label className="oh-game-doc-picker">创作文稿<select aria-label="选择视频创作文稿" value={path ?? ""} onChange={(event) => { pick(event.target.value); }}>
       {creative.map((file) => <option key={file.path} value={file.path}>{artifactLabel(file)}</option>)}
       {records.length > 0 && <optgroup label="高级制作记录（JSON）">{records.map((file) => <option key={file.path} value={file.path}>{artifactLabel(file)}</option>)}</optgroup>}
     </select></label>
@@ -283,7 +285,7 @@ export function VideoDocuments({
         </div>
       </header>
       {path === undefined ? <div className="oh-game-design-empty"><strong>先想清楚，怎么讲</strong><p>一起讨论观众最想知道什么、哪些画面和原声值得留下。已有文稿会出现在这里。</p><button type="button" onClick={() => { onChat(`我想讨论《${project.title}》的解说方向，先明确故事主线和想保留的原声。`); }}>聊聊解说方向</button></div>
-        : buffer === undefined ? <div className={`oh-game-design-empty${readError === undefined ? " oh-loading-state" : ""}`} role={readError === undefined ? "status" : "alert"}><p>{readError ?? "正在读取文稿…"}</p>{readError !== undefined && <button type="button" onClick={retryRead}>重新读取</button>}</div>
+        : buffer === undefined ? <DocumentPending error={readError} onRetry={retryRead} />
           : <>
             {unmatchedPath === path && <div className="oh-video-notice" role="status">文稿版本或段落已变化，请核对原文后再改稿。</div>}
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}

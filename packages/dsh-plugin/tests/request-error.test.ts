@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeErrorBody, WorkspaceRequestError } from "../src/client/request-error.js";
+import { failureDetail, json, routeErrorBody, WorkspaceRequestError } from "../src/client/request-error.js";
 
 describe("workbench route error bodies", () => {
   it("reads the { code: 'oh-story/<reason>', message } body every route answers with", () => {
@@ -19,5 +19,15 @@ describe("workbench route error bodies", () => {
     const error = new WorkspaceRequestError(412, "文件已在磁盘上更新。", "oh-story/stale-version");
     expect(error.code).toBe("oh-story/stale-version");
     expect(error.status).toBe(412);
+  });
+
+  it("puts a plain sentence before every technical reason", async () => {
+    const failure = async (response: Response): Promise<string> => failureDetail(await json(response).catch((reason: unknown) => reason));
+    const type = { headers: { "content-type": "application/json" } };
+    expect(await failure(new Response("<h1>Bad gateway</h1>", { status: 502 }))).toBe("DSH 没能完成这次请求，请稍后重试。（HTTP 502）");
+    expect(await failure(Response.json({ code: "oh-story/too-large", message: "文件太大。" }, { status: 413 }))).toBe("文件太大。（oh-story/too-large，HTTP 413）");
+    expect(await failure(new Response("<html>", { headers: { "content-type": "text/html" } }))).toBe("DSH 返回的内容读不出来，请刷新页面再试。（不是 JSON：text/html）");
+    expect(await failure(new Response("{", type))).toBe("DSH 返回的内容读不出来，请刷新页面再试。（JSON 不完整）");
+    expect(failureDetail(new TypeError("Failed to fetch"))).toBe("连不上 DSH，请确认它还在运行。（Failed to fetch）");
   });
 });
