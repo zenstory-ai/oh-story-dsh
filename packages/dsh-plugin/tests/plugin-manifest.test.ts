@@ -17,7 +17,7 @@ interface Manifest {
 }
 
 interface LocaleMeta {
-  readonly meta?: { readonly title?: unknown; readonly description?: unknown };
+  readonly meta?: { readonly title?: unknown; readonly description?: unknown; readonly detail?: unknown };
 }
 
 describe("Host entry", () => {
@@ -64,6 +64,18 @@ describe("plugin display metadata", () => {
     // DSH display text rule: English titles use sentence case and descriptions end with punctuation.
     expect(english.meta.title.split(" ").slice(2).every((word) => word === word.toLowerCase())).toBe(true);
     expect(english.meta.description).toMatch(/[.!?]$/u);
+  });
+
+  it("packages the Plugins-page document of each language, with its image and nothing remote", async () => {
+    expect((await readJson<Manifest>("package.json")).files).toContain("docs");
+    for (const [language, detail] of [["en", "docs/DETAIL.md"], ["zh", "docs/DETAIL.zh.md"]] as const) {
+      expect((await readJson<LocaleMeta>(`locale/${language}.json`)).meta?.detail).toBe(detail);
+      const document = await readFile(resolve(packageRoot, detail), "utf8");
+      const images = [...document.matchAll(/!\[[^\]]+\]\(([^)]+)\)/gu)].map((match) => match[1]!);
+      expect(images).toHaveLength(1);
+      expect((await stat(resolve(packageRoot, "docs", images[0]!))).size).toBeLessThan(256 * 1024);
+      expect(document).not.toMatch(/https?:/u);
+    }
   });
 
   it("declares a self-contained SVG icon within DSH's size limit", async () => {

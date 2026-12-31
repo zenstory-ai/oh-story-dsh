@@ -69,6 +69,7 @@
   },
   "files": [
     "cordis.patch.yml",
+    "docs",
     "icon.svg",
     "lib/**/*",
     "locale/*.json",
