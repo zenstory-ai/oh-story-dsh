@@ -104,7 +104,7 @@ import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { ClientRuntimeContext, createClientRuntime, FileReadOrder, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
 import { MediaRunToolView, ProductionToolView, RoleToolView } from "./tool-cards.js";
-import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
+import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf, widthHandlesOf } from "./dsh-dom-contract.js";
 
 
 function countCreativeWords(text: string): number {
@@ -2592,6 +2592,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       tag(flow, OWNED.chatFlow);
       const seat = composerSeatOf(scroller);
       tag(seat, OWNED.composer);
+      for (const handle of widthHandlesOf(scroller)) tag(handle, OWNED.widthHandle);
       const dramaToolbar = scroller.querySelector(".oh-drama-workspace-toolbar");
       const storyToolbar = scroller.querySelector(".oh-story-workspace-toolbar");
       for (const pane of [seat, flow, dramaToolbar, storyToolbar]) {
@@ -2628,6 +2629,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       for (const element of tagged) {
         element.removeAttribute(OWNED.composer);
         element.removeAttribute(OWNED.chatFlow);
+        element.removeAttribute(OWNED.widthHandle);
       }
       scroller.style.removeProperty("--oh-story-scroll-height");
       scroller.style.removeProperty("--oh-drama-toolbar-height");

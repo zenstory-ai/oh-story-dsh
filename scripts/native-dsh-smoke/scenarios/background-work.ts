@@ -4,6 +4,7 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
+import { OWNED, owned, WIDTH_HANDLE } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { dshFetch, rpc, type HistoryEvent } from "../../native-dsh-helpers.js";
 import { latestSeq, noticesFrom, prepareSession, promptSession, waitForCompletedTurn, waitForEvents } from "../api.js";
 import { approveUntilDone, expandTurnProcesses, selectSession } from "../browser.js";
@@ -48,6 +49,9 @@ export const backgroundRolesScenario = browserScenario<SmokeWorld>("background-r
   const sessionId = await createSession(world, title);
   const page = await scope.open();
   await selectSession(page, storyWorkspace.title, title);
+  // DSH's column width strips would lie across the Chat text here and take its clicks.
+  await expect(page.locator(`${WIDTH_HANDLE}${owned(OWNED.widthHandle)}`)).toHaveCount(2);
+  await expect(page.locator(WIDTH_HANDLE).filter({ visible: true })).toHaveCount(0);
   const before = await latestSeq(origin, sessionId);
   const earlierRequests = mock.requests.filter((kind) => kind === "background-role-child").length;
   mock.hold("role");

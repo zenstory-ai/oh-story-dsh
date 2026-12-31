@@ -49,6 +49,8 @@ export const CHAT_FLOW = "[data-chat-flow]";
 export const STEP_PROCESS_CONTENT = "[data-step-process-content]";
 /** Chat's top-level transcript column only. */
 export const TOP_CHAT_FLOW = `${CHAT_FLOW}:not(${STEP_PROCESS_CONTENT})`;
+/** The two strips beside the transcript that resize its column. */
+export const WIDTH_HANDLE = "[data-width-handle]";
 /** The Composer seat height DSH publishes on the scrollport. */
 export const COMPOSER_HEIGHT_VARIABLE = "--dsh-composer-height";
 /**
@@ -85,6 +87,7 @@ export const DSH_DOM_CONTRACT: readonly DshDomHook[] = [
   { literal: SESSION_SLOT, kind: "selector", source: sameFile("dsh-client-ui-renderer/src/client/scoped-slots.tsx"), documented: true },
   { literal: COMPOSER_SEAT, kind: "selector", source: sameFile(CONTENT_TSX), documented: false },
   { literal: CHAT_FLOW, kind: "selector", source: sameFile("dsh-client-ui-chat/src/client/chat/ChatView.tsx"), documented: false },
+  { literal: WIDTH_HANDLE, kind: "selector", source: sameFile("dsh-client-ui-conversation/src/client/skeleton/ConversationWidthControls.tsx"), documented: false },
   { literal: STEP_PROCESS_CONTENT, kind: "selector", source: sameFile("dsh-client-ui-chat/src/client/chat/ChatGroupSeat.tsx"), documented: false },
   { literal: COMPOSER_HEIGHT_VARIABLE, kind: "css-variable", source: sameFile("dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css"), documented: true },
   { literal: CHAT_END_INSET_VARIABLE, kind: "css-variable", source: sameFile("dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css"), documented: true },
@@ -112,7 +115,9 @@ export const OWNED = {
   /** On the Composer seat while the workbench is open. */
   composer: "data-oh-story-composer",
   /** On Chat's top-level transcript column while the workbench is open. */
-  chatFlow: "data-oh-story-chat-flow"
+  chatFlow: "data-oh-story-chat-flow",
+  /** On DSH's column width strips while the workbench is open. */
+  widthHandle: "data-oh-story-width-handle"
 } as const;
 
 /** `[attr]` for a plugin-owned attribute. */
@@ -155,6 +160,11 @@ export function composerSeatOf(scroller: Element): HTMLElement | null {
 /** Chat's top-level transcript column inside this scrollport. */
 export function topChatFlowOf(scroller: Element): HTMLElement | null {
   return scroller.querySelector<HTMLElement>(TOP_CHAT_FLOW);
+}
+
+/** The column width strips of the Conversation body this scrollport belongs to. */
+export function widthHandlesOf(scroller: Element): readonly Element[] {
+  return [...scroller.closest(CONVERSATION_CONTENT)?.querySelectorAll(WIDTH_HANDLE) ?? []];
 }
 
 /** Whether an event target sits inside a Composer seat (its shortcuts belong to DSH). */
