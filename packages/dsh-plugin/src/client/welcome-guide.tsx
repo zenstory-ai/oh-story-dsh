@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CloseIcon } from "./workbench-icons.js";
+import { WorkbenchLimits } from "./workbench-limits.js";
 import { ohStoryEndpointUrl } from "./workbench-ui.js";
 import { ZenStoryMark } from "./zenstory-mark.js";
 import {
@@ -14,14 +15,18 @@ import {
 
 interface WelcomeConfigFormSnapshot {
   readonly status: "loading" | "ready" | "unavailable";
-  readonly value?: { readonly welcomeGuide?: boolean | undefined } | undefined;
+  readonly value?: {
+    readonly welcomeGuide?: boolean | undefined;
+    readonly workspaceFileLimit?: number | undefined;
+    readonly editorMaxBytes?: number | undefined;
+  } | undefined;
   readonly writable: boolean;
 }
 
 export interface WelcomeConfigForm {
   getSnapshot(): WelcomeConfigFormSnapshot;
   subscribe(listener: () => void): () => void;
-  set(field: "welcomeGuide", value: boolean): Promise<boolean>;
+  set(field: "welcomeGuide" | "workspaceFileLimit" | "editorMaxBytes", value: boolean | number): Promise<boolean>;
 }
 
 export interface WelcomeGuideSnapshot {
@@ -74,6 +79,9 @@ export class WelcomeGuideController {
     this.snapshot = { ...this.snapshot, ...patch };
     for (const listener of [...this.listeners]) listener();
   }
+
+  /** DSH's form for the plugin's settings, while connected. */
+  get configForm(): WelcomeConfigForm | undefined { return this.form; }
 
   connectForm(form: WelcomeConfigForm): () => void {
     this.form = form;
@@ -330,5 +338,6 @@ export function OhStoryPluginConfig({
       ><i aria-hidden /></button>
     </div>
     {snapshot.error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{snapshot.error}</p>}
+    {controller.configForm !== undefined && <WorkbenchLimits form={controller.configForm} />}
   </div>;
 }

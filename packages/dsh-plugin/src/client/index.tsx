@@ -90,7 +90,8 @@ import { WorkbenchSelect } from "./workbench-select.js";
 import { positionAfterPreviewScroll, scrollRatio, scrollTopForRatio, textWidth, type ReadingPosition } from "./reading-position.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
-import { endpoint, handleTabKey } from "./workbench-ui.js";
+import { TruncatedBanner } from "./workbench-limits.js";
+import { endpoint, handleTabKey, workspaceEndpoint } from "./workbench-ui.js";
 import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
 import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
@@ -180,6 +181,7 @@ interface WorkspacePayload {
   readonly cwd: string;
   readonly files: readonly WorkspaceFile[];
   readonly truncated?: boolean | undefined;
+  readonly fileLimit?: number | undefined;
   readonly games: readonly GameProject[];
   readonly videos: readonly VideoProject[];
   readonly metadataErrors: readonly string[];
@@ -532,7 +534,7 @@ function useWorkspace(sessionId: string, live: boolean): {
   useEffect(() => {
     const controller = new AbortController();
     inFlight.current = controller;
-    void fetch(endpoint("workspace", sessionId), { signal: controller.signal })
+    void fetch(workspaceEndpoint(sessionId), { signal: controller.signal })
       .then((response) => json<WorkspacePayload>(response))
       .then((payload) => {
         // Cleared only on success: a quiet refresh that fails again must not blink the error away.
@@ -891,7 +893,7 @@ function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectI
       <div className="oh-game-toolbar-actions"><button type="button" className="oh-game-chat-toggle" aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={chatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新游戏项目" title="刷新游戏项目" onClick={onRefresh}><RefreshIcon /></button><button className="oh-workbench-collapse oh-workbench-icon-btn" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></div>
     </header>
     {workspaceError !== undefined && workspaceError !== "" && <div className="oh-story-error oh-game-workspace-error" role="alert"><span>{workspaceError}</span><button type="button" onClick={onRefresh}>重试</button></div>}
-    {workspace.truncated === true && <div className="oh-story-warning oh-story-truncated-banner" role="status">工作区文件数已达上限，部分文件未列出；请清理临时目录或刷新。</div>}
+    {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
     {project === undefined ? <div className="oh-game-create-empty"><span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span><h2>把故事做成可玩的世界</h2><p>聊聊题材或想法，直接开始做试玩。</p><button type="button" className="oh-game-primary" onClick={() => { onContinueInChat("我有一个游戏想法，想先聊聊故事和玩家的体验。"); }}>和 AI 讨论游戏想法</button></div>
       : <div className="oh-game-panels">
         <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
@@ -2208,6 +2210,7 @@ function CreativeWorkbench({
           onRetryRead={() => { if (selected !== undefined) retryReadFile(selected); }}
           workspaceError={error}
           truncated={workspace.truncated}
+          fileLimit={workspace.fileLimit}
           resolveImageSrc={resolveImageSrc}
           justSaved={justSavedSelected}
         /></WorkbenchErrorBoundary>}
@@ -2281,7 +2284,7 @@ function CreativeWorkbench({
       </header>
       {((workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (storyEmpty || (compactLayout ? !storyFilesOpen : storySidebarCollapsed)))) && error !== undefined && <div className="oh-story-error" role="alert"><span>{error}</span><button type="button" onClick={refreshCreative}>重试</button></div>}
       {((workbench === "drama" && !dramaFilesOpen) || (workbench === "story" && (storyEmpty || (compactLayout ? !storyFilesOpen : storySidebarCollapsed)))) && workspace?.metadataErrors.map((message) => <div className="oh-story-warning" key={message} role="status">{message}</div>)}
-      {workspace?.truncated === true && <div className="oh-story-warning oh-story-truncated-banner" role="status">工作区文件数已达上限，部分文件未列出；请清理临时目录或刷新。</div>}
+      {workspace?.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
       {activity !== undefined && activityPath !== undefined && activityPath === selected && <div className="oh-story-stream" data-stage={activity.stage} role="status" aria-live="polite">● {activity.stage === "running" ? `Agent 正在更新${fileActivityLabel(activityPath) ?? "文件"}` : `Agent 正在生成${fileActivityLabel(activityPath) ?? "文件"}`}</div>}
       {conflict !== undefined && <div className="oh-story-conflict" role="alert">
         <span>{conflict.message}</span>
@@ -2901,5 +2904,3 @@ export function apply(context: ClientContext): void {
     key: OH_STORY_PRODUCTION_TOOL_NAME
   }, ProductionToolView));
 }
-
-export default { name, inject, apply };

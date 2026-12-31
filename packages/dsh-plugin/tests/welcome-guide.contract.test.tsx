@@ -9,7 +9,7 @@ import {
   WelcomeGuideController,
   type WelcomeConfigForm
 } from "../src/client/welcome-guide.js";
-import { endpoint, ohStoryEndpointUrl } from "../src/client/workbench-ui.js";
+import { endpoint, ohStoryEndpointUrl, workspaceEndpoint } from "../src/client/workbench-ui.js";
 import type { WorkbenchPreferenceStorage } from "../src/client/workbench-presence.js";
 import { registerWorkspaceRoute } from "../src/workspace-route.js";
 
@@ -234,6 +234,7 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
       vi.stubGlobal("location", { origin: "https://proxy.example" });
       expect(ohStoryEndpointUrl("config")).toBe("https://proxy.example/dsh/mount/api/oh-story/config");
       expect(endpoint("workspace", "s1")).toBe("https://proxy.example/dsh/mount/api/oh-story/workspace?sessionId=s1");
+      expect(workspaceEndpoint("s1")).toBe("https://proxy.example/dsh/mount/api/oh-story/workspace?sessionId=s1&base=%2Fdsh%2Fmount%2F");
       expect(endpoint("media", "s1", "封面/a.png", "v2")).toBe(
         "https://proxy.example/dsh/mount/api/oh-story/media?sessionId=s1&path=%E5%B0%81%E9%9D%A2%2Fa.png&version=v2"
       );
@@ -242,6 +243,7 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
       vi.stubGlobal("location", { origin: "null" });
       expect(ohStoryEndpointUrl("config")).toBe("/api/oh-story/config");
       expect(endpoint("workspace", "s1")).toBe("/api/oh-story/workspace?sessionId=s1");
+      expect(workspaceEndpoint("s1")).toBe("/api/oh-story/workspace?sessionId=s1");
     } finally {
       vi.unstubAllGlobals();
     }
