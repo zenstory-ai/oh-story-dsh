@@ -62,10 +62,10 @@ export function useWorkbenchOpen({ workspace, sessionCwd, error, firstVisit, bla
       chat.known = readDramaChat(workbenchPreferenceStorage(), cwd) ?? dramaChatOpen;
       if (chat.known !== dramaChatOpen) { setDramaChatOpen(chat.known); return; }
     }
+    // A blank Session opens 对话 by itself, whatever workbench it shows. That is not how the creator wants the other Sessions here.
+    if (blank && dramaChatOpen) { chat.known = true; return; }
     if (chat.known === dramaChatOpen || workbench !== "drama") return;
     chat.known = dramaChatOpen;
-    // A blank Session opens 对话 by itself, which is not how the creator wants the other Sessions here.
-    if (blank && dramaChatOpen) return;
     writeDramaChat(workbenchPreferenceStorage(), cwd, dramaChatOpen);
   }, [blank, cwd, dramaChatOpen, setDramaChatOpen, workbench]);
 

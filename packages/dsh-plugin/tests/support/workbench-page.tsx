@@ -20,6 +20,8 @@ export interface PageWorld {
   readonly looseChapters?: number;
   /** The Host's count of the open book; without it the request fails. */
   readonly bookWords?: unknown;
+  /** The Host's summary of the drama services; without it the request fails. */
+  readonly dramaPreflight?: unknown;
   /** How the workspace request answers: a delay never ends while `hang`. */
   workspace: "ok" | "hang" | { readonly status: number; readonly body?: unknown };
   readonly unreadable: Set<string>;
@@ -85,6 +87,7 @@ function answer(world: PageWorld, url: URL, init?: RequestInit): Response | unde
   }
   if (route === "skill-shadows") return reply(200, { shadows: world.shadows, complete: true });
   if (route === "book-words" && world.bookWords !== undefined) return reply(200, world.bookWords);
+  if (route === "drama-preflight" && world.dramaPreflight !== undefined) return reply(200, world.dramaPreflight);
   const content = world.files[path];
   if (route === "file" && content === undefined && init?.method === "POST") {
     const save = JSON.parse(init.body as string) as { readonly content: string; readonly create?: boolean };
@@ -227,6 +230,10 @@ export async function openPage(world: PageWorld, sleep: (ms: number) => Promise<
     },
     /** DSH's Session projections change. */
     project: async (values: Record<string, unknown>) => { await act(async () => { projections.set({ ...projections.get(), ...values }); await sleep(100); }); },
+    /** DSH's record of the Session changes. */
+    session: async (values: Record<string, unknown>) => {
+      await act(async () => { sessions.set({ ids: [], byId: { s1: { blank: false, ...session, ...values } } }); sessionState.set({ ...sessionState.get(), ...values }); await sleep(0); });
+    },
     /** Leave the Session and come back, as DSH does when the creator switches Sessions. */
     remount: async () => {
       await act(async () => { mounted.root.unmount(); await sleep(0); });

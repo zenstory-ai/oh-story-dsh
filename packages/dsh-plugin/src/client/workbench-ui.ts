@@ -22,6 +22,11 @@ export function handleTabKey<T extends string>(
   event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']")[index]?.focus();
 }
 
+/** A question that is still open moves when another section is shown. The arrow keys that walk the tabs must not lose their place to it. */
+export function isWalkingTabs(): boolean {
+  return document.activeElement?.closest("[role='tab']") != null;
+}
+
 /**
  * Close transient workbench UI on Escape. DSH stops the running Turn on two Escapes that reach its
  * bubbling `window` listener without `preventDefault`, so this listens on `document`, which runs first.

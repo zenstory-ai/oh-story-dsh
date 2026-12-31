@@ -368,7 +368,11 @@ function indentWidth(prefix: string): number {
   return width;
 }
 
+/** A scene break, also written `* * *`, which would otherwise read as a list. */
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}\s*$/u;
+
 function matchListLine(line: string): ParsedListLine | undefined {
+  if (RULE.test(line)) return undefined;
   const unordered = /^([ \t]*)[-*+]\s+(.+)$/u.exec(line);
   if (unordered !== null) {
     return { indent: indentWidth(unordered[1] ?? ""), kind: "ul", text: unordered[2] ?? "" };
@@ -442,7 +446,7 @@ function beginsBlock(lines: readonly string[], index: number): boolean {
   const line = lines[index] ?? "";
   return FENCE.test(line)
     || markdownHeading(line) !== undefined
-    || /^(?:-{3,}|\*{3,}|_{3,})\s*$/u.test(line)
+    || RULE.test(line)
     || /^>\s?/u.test(line)
     || matchListLine(line) !== undefined
     || parseTableHeader(line, lines[index + 1]) !== undefined;
@@ -544,7 +548,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       index += 1;
       continue;
     }
-    if (/^(?:-{3,}|\*{3,}|_{3,})\s*$/u.test(line)) { result.push({ kind: "rule" }); index += 1; continue; }
+    if (RULE.test(line)) { result.push({ kind: "rule" }); index += 1; continue; }
 
     const tableHeader = parseTableHeader(line, lines[index + 1]);
     if (tableHeader !== undefined) {

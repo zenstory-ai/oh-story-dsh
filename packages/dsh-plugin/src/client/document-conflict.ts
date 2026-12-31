@@ -1,7 +1,11 @@
 import { keptDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 
-/** A draft beside the text now on disk. It is only a question when that is not the text the draft started from: a file can come back, or be written again, unchanged. */
+/**
+ * A draft beside the text now on disk. It is only a question when that is neither the draft itself, saved although
+ * the answer got lost, nor the text the draft started from: a file can come back, or be written again, unchanged.
+ */
 export function draftOverDisk(draft: GameDocumentBuffer, disk: { readonly content: string; readonly version: string }): GameDocumentBuffer {
+  if (draft.content === disk.content) return { content: disk.content, saved: disk.content, source: "disk", version: disk.version };
   const kept = { ...draft, missing: false, error: undefined, conflict: undefined };
   if (draft.version === disk.version) return kept;
   return draft.saved === disk.content ? { ...kept, version: disk.version } : { ...kept, conflict: { theirs: disk.content, theirsVersion: disk.version } };

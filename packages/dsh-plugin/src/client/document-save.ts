@@ -55,8 +55,8 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
           if (create) reload();
           return undefined;
         }
-        // The same text under a new version, so there is nothing to ask.
-        file = await post({ baseVersion: theirs.version });
+        // The same text under a new version, so there is nothing to ask, or the draft itself, so there is nothing to write.
+        file = beside.source === "disk" ? theirs : await post({ baseVersion: theirs.version });
       }
       rememberEditorPosition();
       change((latest) => {
