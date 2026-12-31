@@ -13,7 +13,10 @@ import { createPendingJob, type ProductionJob, type ProductionQueueEntry } from 
 vi.mock("@deepseek-ai/dsh-client-store", () => ({ defineStore: (definition: unknown) => definition }));
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({ DisclosureRow: () => null }));
 
-beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Element.prototype.scrollIntoView = () => undefined;
+});
 const roots: Root[] = [];
 /** What the host answers to the status request; `undefined` never answers. */
 let preflight: (() => Promise<Response>) | undefined;
@@ -41,7 +44,7 @@ const services = (connected: readonly string[], generated = true) => () => Promi
   adapters: ["image", "video", "music"].map((modality) => ({ name: modality, label: modality, modality, configured: connected.includes(modality), requiredEnv: [], missing: [], hostOnly: [] }))
 }));
 
-function view(initial: { readonly section: DramaProductionSection; readonly jobs?: readonly ProductionJob[]; readonly queue?: readonly ProductionQueueEntry[]; readonly props?: Partial<ComponentProps<typeof DramaProductionView>> }) {
+function view(initial: { readonly section: DramaProductionSection; readonly jobs?: readonly ProductionJob[]; readonly queue?: readonly ProductionQueueEntry[]; readonly unsaved?: Readonly<Record<string, string>>; readonly props?: Partial<ComponentProps<typeof DramaProductionView>> }) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -51,18 +54,23 @@ function view(initial: { readonly section: DramaProductionSection; readonly jobs
   const resolved = (): Promise<void> => Promise.resolve();
   let jobs: readonly ProductionJob[] = initial.jobs ?? [];
   let setRuns: (runs: readonly MediaRun[]) => void = nothing;
+  let setDrafts: (unsaved: Readonly<Record<string, string>>) => void = nothing;
+  let setJobs: (change: (jobs: readonly ProductionJob[]) => readonly ProductionJob[]) => void = nothing;
   function Host() {
     const [section, setSection] = useState(initial.section);
     const [current, setCurrent] = useState(jobs);
     const [mediaRuns, setMediaRuns] = useState<readonly MediaRun[]>([]);
+    const [unsaved, setUnsaved] = useState(initial.unsaved);
     jobs = current;
     setRuns = setMediaRuns;
+    setDrafts = setUnsaved;
+    setJobs = setCurrent;
     return <DramaProductionView
       sessionId="s1" production={production} sessionRunning={false} queue={initial.queue ?? []} section={section} selectedId={undefined}
       jobs={current} mediaRuns={mediaRuns} versions={[]} libraryVersions={[]} selections={{}} manualReferences={{}} sequence={[]} canvas={{}} viewport={undefined}
       onSectionChange={setSection} onSelect={nothing} onNavigate={nothing} onJobsChange={setCurrent} onSelectionsChange={nothing}
       onManualReferencesChange={nothing} onOpenMedia={nothing} onSequenceChange={nothing} onCanvasChange={nothing} onViewportChange={nothing}
-      onDispatchPrompt={send} onCancelTurn={resolved} onRemoveQueued={resolved} onRefresh={nothing}
+      unsaved={unsaved} onDispatchPrompt={send} onCancelTurn={resolved} onRemoveQueued={resolved} onRefresh={nothing}
       {...initial.props}
     />;
   }
@@ -71,7 +79,9 @@ function view(initial: { readonly section: DramaProductionSection; readonly jobs
   const click = async (label: string): Promise<void> => {
     await act(async () => { button(label)!.click(); await new Promise((accept) => setTimeout(accept, 0)); });
   };
-  return { host, send, click, button, jobs: () => jobs, runsAre: (runs: readonly MediaRun[]) => { act(() => { setRuns(runs); }); }, unmount: () => { act(() => { roots.splice(roots.indexOf(root), 1)[0]?.unmount(); }); } };
+  return { host, send, click, button, jobs: () => jobs, runsAre: (runs: readonly MediaRun[]) => { act(() => { setRuns(runs); }); },
+    draftsAre: (unsaved: Readonly<Record<string, string>>) => { act(() => { setDrafts(unsaved); }); },
+    jobsAre: (change: (jobs: readonly ProductionJob[]) => readonly ProductionJob[]) => { act(() => { setJobs(change); }); }, unmount: () => { act(() => { roots.splice(roots.indexOf(root), 1)[0]?.unmount(); }); } };
 }
 
 describe("checking the generation service before sending", () => {
@@ -146,6 +156,28 @@ describe("checking the generation service before sending", () => {
     await click("生成关键帧");
     expect(send).toHaveBeenCalledOnce();
     expect(host.querySelector(".oh-drama-service-note")).toBeNull();
+  });
+
+  it.each([["shots", undefined], ["canvas", undefined], ["shots", "概况"]] as const)("in %s, Escape puts the note away and gives the focus back, also from another tab", async (section, elsewhere) => {
+    preflight = services([]);
+    const reached = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
+    window.addEventListener("keydown", reached);
+    const { host, send, button, click } = view({ section, props: { selectedId: "SHOT-EP001-001" } });
+    const pressed = button("生成关键帧")!;
+    pressed.focus();
+    await click("生成关键帧");
+    if (elsewhere !== undefined) {
+      button(elsewhere)!.focus();
+      await click(elsewhere);
+    }
+    expect(document.activeElement).toBe(host.querySelector(".oh-drama-service-note"));
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    window.removeEventListener("keydown", reached);
+    // DSH stops the running reply on two Escapes that nobody took.
+    expect(reached).toHaveReturnedWith(true);
+    expect(host.querySelector(".oh-drama-service-note")).toBeNull();
+    expect(document.activeElement).toBe(elsewhere === undefined ? pressed : button(elsewhere));
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("withdraws the request when the creator leaves the episode during the check", async () => {
@@ -243,6 +275,132 @@ describe("the two questions before an order", () => {
   });
 });
 
+describe("an order read from a document with unsaved changes", () => {
+  const board = parseEpisodeProduction({
+    [`${episode}/分镜.md`]: ["门外停步", "推门"].map((title, index) => `## SHOT-EP001-00${String(index + 1)} · ${title}\n- 时长：4s\n\n### 冻结关键帧提示词\n> 雨夜`).join("\n\n"),
+    [`${episode}/视觉设定.md`]: "## 人物 · 江辰\n- ID：VISUAL-CHAR-JIANGCHEN\n- 外观特征：旧疤",
+    [`${episode}/图片提示词.md`]: "## IMG-EP001-DOOR · 旧门\n### 可复制提示词\n> door",
+    [`${episode}/视频提示词.md`]: "## MOTION-EP001-001 · 停步\n- 分镜：SHOT-EP001-001\n### 可复制提示词\n> 收手\n\n## MUSIC-EP001-01 · 铺底\n### 可复制提示词\n> low"
+  }, episode);
+  const versions = board.shots.map(({ id }) => ({ id: `v-${id}`, targetId: id, kind: "video" as const, url: "/v", path: `${episode}/制作成果/${id}/${id}.mp4` }));
+  const sequence = versions.map((version) => ({ shotId: version.targetId, versionId: version.id }));
+  const path = (name: string): string => `${episode}/${name}.md`;
+  const question = (host: HTMLElement) => host.querySelector('[role="alertdialog"] > span')?.textContent;
+  /** A save that works; the drafts are still there afterwards, as the buffers follow a moment later. */
+  const saves = () => vi.fn((saved: string) => Promise.resolve<string | undefined>(`draft of ${saved}`));
+  const drafts = (...names: readonly string[]) => Object.fromEntries(names.map((name) => [path(name), `draft of ${path(name)}`]));
+
+  it.each([
+    ["shots", "生成关键帧", ["分镜"], "对象：SHOT-EP001-001"],
+    ["shots", "生成关键帧", ["图片提示词"], "对象：SHOT-EP001-001"],
+    ["shots", "生成视频", ["视频提示词"], "对象：MOTION-EP001-001"],
+    ["shots", "生成视频", ["视觉设定", "分镜"], "对象：MOTION-EP001-001"],
+    ["shots", "批量生成关键帧", ["分镜"], "2 个镜头的关键帧"],
+    ["shots", "批量生成视频", ["视频提示词"], "1 个视频"],
+    ["canvas", "生成关键帧", ["分镜"], "对象：SHOT-EP001-001"],
+    ["canvas", "生成视频", ["视频提示词"], "对象：MOTION-EP001-001"],
+    ["canvas", "生成素材", ["图片提示词"], "对象：IMG-EP001-DOOR"],
+    ["canvas", "去写图片提示词", ["视觉设定"], "对象：VISUAL-CHAR-JIANGCHEN"],
+    ["assets", "生成素材", ["视觉设定"], "对象：IMG-EP001-DOOR"],
+    ["assets", "去写图片提示词", ["图片提示词"], "对象：VISUAL-CHAR-JIANGCHEN"],
+    ["assets", "配乐", ["视频提示词"], "对象：MUSIC-EP001-01"],
+    ["sequence", "合成成片", ["剧本", "剪辑单"], "/short-drama-edit"]
+  ] as const)("in %s, 「%s」 sends nothing until %s is saved", async (section, label, names, sent) => {
+    preflight = services(["image", "video", "music"]);
+    const onSaveDocument = saves();
+    const { host, send, button, click, jobs } = view({ section, unsaved: drafts(...names), props: { production: board, onSaveDocument, ...section === "sequence" && { versions, sequence } } });
+    const press = async () => {
+      if (label !== "配乐") { await click(label); return; }
+      const music = [...host.querySelectorAll<HTMLElement>('[aria-label="配乐 铺底"] button')].find((item) => item.textContent === "生成素材")!;
+      await act(async () => { music.click(); await new Promise((accept) => setTimeout(accept, 0)); });
+    };
+    await press();
+    expect(question(host)).toBe(`${names.map((name) => `「${name}」`).join("、")}还有没保存的改动，AI 只会用保存过的内容。要先保存再继续吗？`);
+    expect(document.activeElement).toBe(button("取消"));
+    expect(button("保存并继续")!.className).not.toContain("danger");
+    await click("取消");
+    expect(question(host)).toBeUndefined();
+    expect(onSaveDocument).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(jobs()).toEqual([]);
+
+    await press();
+    await click("保存并继续");
+    expect(onSaveDocument.mock.calls).toEqual(names.map((name) => [path(name)]));
+    expect(question(host)).toBeUndefined();
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]?.[0]).toContain(sent);
+  });
+
+  it("asks nothing about a document the order is not read from", async () => {
+    preflight = services(["image", "video", "music"]);
+    const { host, send } = view({ section: "assets", unsaved: drafts("分镜", "剧本", "视觉设定", "图片提示词", "剪辑单"), props: { production: board } });
+    const music = [...host.querySelectorAll<HTMLElement>('[aria-label="配乐 铺底"] button')].find((item) => item.textContent === "生成素材")!;
+    await act(async () => { music.click(); await new Promise((accept) => setTimeout(accept, 0)); });
+    expect(question(host)).toBeUndefined();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("sends nothing when one of the documents cannot be saved, and says so", async () => {
+    preflight = services(["video"]);
+    const onSaveDocument = vi.fn((saved: string) => Promise.resolve(saved === path("分镜") ? undefined : `draft of ${saved}`));
+    const { host, send, button, click, jobs } = view({ section: "shots", unsaved: drafts("视觉设定", "分镜", "视频提示词"), props: { production: board, onSaveDocument } });
+    await click("生成视频");
+    await click("保存并继续");
+    expect(onSaveDocument).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalled();
+    expect(jobs()).toEqual([]);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("「分镜」没保存成功，所以这次没有提交。你的改动还在，请到「文稿」里处理后再试。");
+    expect(button("生成视频")?.disabled).toBe(false);
+  });
+
+  it("asks this, the repeated charge and the missing service each on its own", async () => {
+    preflight = services([]);
+    const earlier: ProductionJob = { ...createPendingJob({ id: "JOB-1", targetId: "SHOT-EP001-001", kind: "image", prompt: "雨夜" }), status: "dispatched_unknown" };
+    const { host, send, click, runsAre } = view({ section: "shots", jobs: [earlier], unsaved: drafts("分镜"), props: { onSaveDocument: saves() } });
+    runsAre([{ jobId: "oh-story-media-1", label: "production_tool.py run . --job-id JOB-1", status: "lost" }]);
+    await click("生成关键帧");
+    expect(question(host)).toContain("可能会重复扣费");
+    await click("仍要重新生成");
+    expect(question(host)).toContain("还有没保存的改动");
+    await click("保存并继续");
+    expect(question(host)).toBeUndefined();
+    expect(host.querySelector(".oh-drama-service-note > span")?.textContent).toBe("还没连接图片生成服务");
+    expect(send).not.toHaveBeenCalled();
+    await click("仍然继续");
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]?.[0]).toContain("- JOB-1（没有结束记录");
+  });
+
+  it("asks again about text changed after it was saved, also while the services are read", async () => {
+    const answer = heldServices(["image"]);
+    const { host, send, click, draftsAre } = view({ section: "shots", unsaved: drafts("分镜"), props: { onSaveDocument: saves() } });
+    await click("生成关键帧");
+    await click("保存并继续");
+    draftsAre({ [path("分镜")]: "changed once more" });
+    await answer();
+    expect(send).not.toHaveBeenCalled();
+    expect(question(host)).toContain("「分镜」还有没保存的改动");
+    draftsAre({});
+    await click("生成关键帧");
+    await answer();
+    expect(question(host)).toBeUndefined();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it.each([["shots", "生成关键帧"], ["sequence", "合成成片"]] as const)("in %s, 「%s」 sends nothing when the creator leaves the episode during the save", async (section, label) => {
+    preflight = services(["image"]);
+    let done: (text: string) => void = () => undefined;
+    const { send, click, unmount } = view({ section, unsaved: drafts("分镜"), props: { production: board, versions, sequence, onSaveDocument: () => new Promise((accept) => { done = accept; }) } });
+    await click(label);
+    await click("保存并继续");
+    unmount();
+    done(`draft of ${path("分镜")}`);
+    await new Promise((accept) => setTimeout(accept, 10));
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 /** Holds every status request until `answer`. */
 function heldServices(connected: readonly string[]) {
   const waiting: Array<(response: Response) => void> = [];
@@ -278,6 +436,22 @@ describe("an order whose button is on another tab by now", () => {
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]?.[0]).toMatch(/- JOB-1（没有结束记录/u);
     expect(note(host)).toBeUndefined();
+  });
+
+  it.each([
+    ["the missing service", [], "还没连接图片生成服务"],
+    ["a repeated charge", [lost], "可能会重复扣费"]
+  ] as const)("scrolls the question about %s into view after the selected card", async (_case, runs, text) => {
+    preflight = services([]);
+    const scrolled: Element[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { scrolled.push(this); });
+    const { click, runsAre } = view({ section: "canvas", jobs: [earlier], props: { selectedId: "SHOT-EP001-001" } });
+    runsAre(runs);
+    await click("生成关键帧");
+    scrolled.length = 0;
+    await click("分镜");
+    expect(scrolled.map((element) => element.className).at(0)).toContain("oh-story-shot-card");
+    expect(scrolled.at(-1)?.textContent).toContain(text);
   });
 
   it("says that nothing was sent when the tab changed while the services were read, and stands beside the button again there", async () => {
@@ -363,23 +537,32 @@ describe("pressing twice", () => {
     }
   });
 
-  it("leaves a shot out of a batch also when it was sent while the creator was being asked about the batch", async () => {
+  it.each([
+    ["preparing", [["SHOT-EP001-001"], ["SHOT-EP001-002"]]],
+    ["succeeded", [["SHOT-EP001-001"], ["SHOT-EP001-002"]]],
+    ["dispatched_unknown", [["SHOT-EP001-001"], ["SHOT-EP001-002"]]],
+    ["canceled", [["SHOT-EP001-001"], ["SHOT-EP001-001", "SHOT-EP001-002"]]],
+    ["failed", [["SHOT-EP001-001"], ["SHOT-EP001-001", "SHOT-EP001-002"]]]
+  ] as const)("leaves a shot out of a batch also when it was sent while the creator was being asked about the batch, unless that order was called off (%s)", async (status, sent) => {
     const answer = heldServices(["image"]);
     const earlier: ProductionJob = { ...createPendingJob({ id: "JOB-2", targetId: "SHOT-EP001-002", kind: "image", prompt: "雨夜" }), status: "dispatched_unknown" };
-    const { send, click, runsAre } = view({ section: "shots", jobs: [earlier], props: { production: two } });
+    const { send, click, runsAre, jobsAre } = view({ section: "shots", jobs: [earlier], props: { production: two } });
     runsAre([lost("JOB-2")]);
     await click("生成关键帧");
     await click("批量生成关键帧");
     await answer();
     await act(() => new Promise<void>((accept) => { setTimeout(accept, 1_100); }));
+    jobsAre((jobs) => jobs.map((job) => job.targetId === "SHOT-EP001-001" ? { ...job, status } : job));
     await click("仍要重新生成");
     await answer();
-    expect(shots(send)).toEqual([["SHOT-EP001-001"], ["SHOT-EP001-002"]]);
+    expect(shots(send)).toEqual(sent);
   });
 
   it("takes a shot back into the batch when its own order did not go out", async () => {
     const answer = heldServices([]);
-    const { host, send, click } = view({ section: "shots", props: { production: two } });
+    // An order that was over before says nothing about this one.
+    const before: ProductionJob = { ...createPendingJob({ id: "JOB-0", targetId: "SHOT-EP001-001", orderedIds: ["SHOT-EP001-001"], kind: "image", prompt: "雨夜" }), status: "succeeded" };
+    const { host, send, click } = view({ section: "shots", jobs: [before], props: { production: two } });
     await click("生成关键帧");
     await click("批量生成关键帧");
     await answer();

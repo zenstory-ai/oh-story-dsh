@@ -25,6 +25,21 @@ export function resolveSourceEntry(production: DramaEpisodeProduction, targetId:
   return shot?.group?.id ?? shot?.motion?.id ?? targetId;
 }
 
+/**
+ * The episode's documents the Agent reads to carry an order out. A message only names its target, and the
+ * Agent reads the text from disk: the entry itself, the entries of its references and voices, and what the
+ * bundled scripts check it against.
+ */
+export function documentsRead(kind: ProductionJob["kind"] | "music" | "prompt", targetId?: string): readonly string[] {
+  switch (kind) {
+    case "image": return targetId === undefined || targetId.startsWith("SHOT-") ? ["分镜.md", "图片提示词.md"] : ["视觉设定.md", "图片提示词.md"];
+    case "video": return ["视觉设定.md", "分镜.md", "图片提示词.md", "视频提示词.md"];
+    case "music": return ["视频提示词.md"];
+    case "prompt": return ["视觉设定.md", "图片提示词.md"];
+    case "composition": return ["剧本.md", "分镜.md", "图片提示词.md", "视频提示词.md", "剪辑单.md"];
+  }
+}
+
 function episodeName(production: DramaEpisodeProduction): string {
   const directory = production.episodeDirectory.split("/").at(-1) ?? production.episodeDirectory;
   const number = /^EP0*(\d+)$/iu.exec(directory)?.[1];

@@ -18,11 +18,7 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
   const [savedPathNotice, setSavedPathNotice] = useState<string>();
   const savedNoticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => { if (savedNoticeTimer.current !== undefined) globalThis.clearTimeout(savedNoticeTimer.current); }, []);
-  const savePath = useCallback(async (path: string) => {
-    if (saveLocks.current.has(path)) return;
-    const submitted = buffersRef.current[path];
-    if (submitted === undefined || submitted.missing === true || !isHumanDraft(submitted)) return;
-    saveLocks.current.add(path);
+  const write = useCallback(async (path: string, submitted: GameDocumentBuffer): Promise<string | undefined> => {
     setBuffers((current) => {
       const existing = current[path];
       return existing === undefined ? current : { ...current, [path]: { ...existing, saving: true, error: undefined } };
@@ -55,6 +51,7 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
         setSavedPathNotice((current) => current === path ? undefined : current);
       }, 1800);
       reload();
+      return submitted.content;
     } catch (reason) {
       if (reason instanceof WorkspaceRequestError && reason.code === "oh-story/stale-version") {
         try {
@@ -92,11 +89,24 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
           };
         });
       }
+      return undefined;
     } finally {
       readOrder.invalidate(path);
       saveLocks.current.delete(path);
     }
   }, [readOrder, reload, rememberEditorPosition, sessionId]);
+  /** Saves a document unless it is saved; the text that is on disk then, or undefined when the draft did not get there. */
+  const saveDocument = useCallback(async (path: string): Promise<string | undefined> => {
+    const underWay = saveLocks.current.get(path);
+    if (underWay !== undefined) return underWay;
+    const buffer = buffersRef.current[path];
+    if (buffer === undefined || buffer.missing === true) return undefined;
+    if (!isHumanDraft(buffer)) return buffer.saved;
+    const save = write(path, buffer);
+    saveLocks.current.set(path, save);
+    return save;
+  }, [write]);
+  const savePath = useCallback(async (path: string): Promise<void> => { await saveDocument(path); }, [saveDocument]);
   const changeSelected = (change: (buffer: GameDocumentBuffer) => GameDocumentBuffer): void => {
     if (selected === undefined) return;
     setBuffers((current) => {
@@ -106,5 +116,5 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
   };
   const resolveConflict = (keepLocal: boolean): void => { changeSelected((buffer) => settleConflict(buffer, keepLocal)); };
   const undoConflict = (): void => { changeSelected(reopenConflict); };
-  return { savePath, savedPathNotice, resolveConflict, undoConflict };
+  return { savePath, saveDocument, savedPathNotice, resolveConflict, undoConflict };
 }

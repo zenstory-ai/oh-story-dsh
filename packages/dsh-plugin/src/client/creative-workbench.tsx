@@ -149,7 +149,7 @@ export function CreativeWorkbench({
     revealPath(path);
   });
   useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, compactLayout, revealPath: choosePath, actions });
-  const { savePath, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
+  const { savePath, saveDocument, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
   const studio = workbench === "game" || workbench === "video";
   const editing = workbench === "video" ? videoTab === "docs"
     : workbench === "game" ? gameTab === "design" && activeGame !== undefined
@@ -453,6 +453,7 @@ export function CreativeWorkbench({
               onNavigate={navigateProductionTarget}
               onOpenMedia={openDramaDocument}
               onContinueInChat={discussDrama}
+              onSaveDocument={saveDocument}
               onDispatchPrompt={async (prompt) => {
                 panes.openChat("drama");
                 await sendProductionPrompt(prompt);

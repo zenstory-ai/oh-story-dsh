@@ -35,7 +35,8 @@ export function useDocumentBuffers(useStore: WorkbenchStore, actions: WorkbenchA
   }, []);
   /** Read again every preloaded document that failed or went stale. */
   const retryPreload = useCallback((): void => { setCreativeLoadAttempt((current) => current + 1); }, []);
-  const saveLocks = useRef(new Set<string>());
+  /** The saves under way, by path. */
+  const saveLocks = useRef(new Map<string, Promise<string | undefined>>());
   const [readOrder] = useState(() => new FileReadOrder());
   useEffect(() => { buffersRef.current = buffers; }, [buffers]);
   return {
