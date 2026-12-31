@@ -34,7 +34,8 @@ async function expectCards(page: Page, cards: readonly string[], timeout: number
   await expect(async () => {
     // DSH folds the calls of a finished turn.
     await expandTurnProcesses(page);
-    const shown = await page.locator(".oh-story-tool-summary").allTextContents();
+    // DSH's shimmer paints a hidden copy of a running row.
+    const shown = await page.locator('.oh-story-tool-summary:not([aria-hidden="true"] *)').allTextContents();
     expect(shown.sort()).toEqual([...cards].sort());
   }).toPass({ timeout });
 }
