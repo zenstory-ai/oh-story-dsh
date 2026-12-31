@@ -123,14 +123,21 @@ export function videoSubtitleArtifact(project: VideoProject): VideoArtifactSumma
     ?? project.artifacts.find((artifact) => artifact.path.toLocaleLowerCase().endsWith(".srt"));
 }
 
-/** Changes one authored sentence and keeps timing, unknown metadata and array order intact. */
-export function editVideoNarration(content: string, index: number, text: string): string | undefined {
+/** Changes one authored sentence and keeps timing, unknown metadata and array order intact. An undo returns `saved` as it is on disk. */
+export function editVideoNarration(content: string, index: number, text: string, saved: string): string | undefined {
   try {
     const rows: unknown = JSON.parse(content);
     if (!Array.isArray(rows) || index < 0 || !Number.isInteger(index)) return undefined;
     const row: unknown = rows[index];
     if (typeof row !== "object" || row === null || Array.isArray(row) || !("narration" in row) || typeof row.narration !== "string") return undefined;
-    return `${JSON.stringify(rows.map((item: unknown, i: number) => i === index ? { ...row, narration: text } : item), null, 2)}\n`;
+    const edited = `${JSON.stringify(rows.map((item: unknown, i: number) => i === index ? { ...row, narration: text } : item), null, 2)}\n`;
+    return edited === reformatted(saved) ? saved : edited;
+  } catch { return undefined; }
+}
+
+function reformatted(json: string): string | undefined {
+  try {
+    return `${JSON.stringify(JSON.parse(json), null, 2)}\n`;
   } catch { return undefined; }
 }
 

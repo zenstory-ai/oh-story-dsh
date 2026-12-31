@@ -79,18 +79,19 @@ export class RoleAgents {
    * silently shrink a Role.
    */
   restrictable(
-    tools: { get?(name: string, scope?: ScopeKey): unknown } | undefined,
+    tools: { getRegistration?(name: string, scope?: ScopeKey): unknown } | undefined,
     agent: Agent | undefined,
     role: OhStoryRoleName,
     requested: readonly string[]
   ): readonly string[] {
-    if (typeof tools?.get !== "function") return requested;
+    if (typeof tools?.getRegistration !== "function") return requested;
     // DSH 0.2.3+ exposes apply_patch alongside edit; grant it to roles that allow edit when present on the host.
     const expanded = requested.includes("edit") && !requested.includes("apply_patch")
       ? [...requested, "apply_patch"]
       : requested;
     const enclosing = agent === undefined ? undefined : scopeParentOf(agent);
-    const allowed = expanded.filter((name) => tools.get!(name, agent) !== undefined && tools.get!(name, enclosing) !== undefined);
+    // Not `get`: in Agent Mode it answers for the program root, where only `run_code` is callable.
+    const allowed = expanded.filter((name) => tools.getRegistration!(name, agent) !== undefined && tools.getRegistration!(name, enclosing) !== undefined);
     // apply_patch is offered only where the host has it, and bash/pwsh are alternatives by platform.
     const missing = requested.filter((name) => !allowed.includes(name) && !OPTIONAL_ROLE_TOOLS.has(name));
     for (const name of missing) {

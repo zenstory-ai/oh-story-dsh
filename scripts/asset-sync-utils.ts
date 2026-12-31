@@ -41,6 +41,14 @@ export async function git(root: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
+/** The checkout's GitHub origin in one spelling: manifests are published and read back by the update check. */
+export async function upstreamRepository(root: string): Promise<string> {
+  const origin = await git(root, "remote", "get-url", "origin");
+  const match = /^(?:https:\/\/github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u.exec(origin);
+  if (match?.[1] === undefined) throw new Error(`${root} must have a GitHub origin to be recorded as an upstream, got ${origin}`);
+  return `https://github.com/${match[1]}.git`;
+}
+
 export async function regularFiles(root: string): Promise<string[]> {
   const output: string[] = [];
   const visit = async (directory: string): Promise<void> => {

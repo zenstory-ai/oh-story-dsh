@@ -30,6 +30,7 @@ const twoLines: HostsFile = parseHosts({
     { id: "next", version: "0.4.0-rc.1", range: ">=0.4.0-rc.1 <0.4.1-0", node: "^24.22.3 || >=26.13.1", script: "test:dsh:next", ciLabel: "0.4.0-rc.1" }
   ],
   legacyPlugin: "0.1.33",
+  legacySince: "0.2.2",
   dev: { cordis: "4.2.0", schemastery: "3.20.0" },
   peers: { dsh: ["@deepseek-ai/dsh-fs"], pinned: { "@deepseek-ai/schemastery": "^3.20.0" } }
 });
@@ -39,10 +40,11 @@ test("the repository's generated sites match dsh-hosts.json", async () => {
   assert.deepEqual(await syncHosts(root, false), []);
 });
 
-test("declared host lines cover the smoke-tested 0.3.0-rc.4, 0.3.0-rc.5, and 0.4.0-alpha.1 lines", async () => {
+test("the declared host line covers the smoke-tested 0.4.0-rc.2", async () => {
   const hosts = await loadHosts(root);
-  assert.equal(engineRange(hosts), ">=0.3.0-rc.4 <0.3.1-0 || >=0.3.0-rc.5 <0.3.1-0 || >=0.4.0-alpha.1 <0.4.1-0");
-  assert.equal(hosts.legacyPlugin, "0.1.34");
+  assert.equal(engineRange(hosts), ">=0.4.0-rc.2 <0.4.1-0");
+  assert.equal(hosts.legacyPlugin, "0.2.1");
+  assert.equal(hosts.legacySince, "0.3.0-rc.4");
   const manifest = JSON.parse(await readFile(join(root, "packages/dsh-plugin/package.json"), "utf8")) as { engines: { dsh: string } };
   assert.equal(manifest.engines.dsh, engineRange(hosts));
 });
@@ -54,6 +56,7 @@ test("a line's range must start at its tested version", () => {
   }), /range must be ">=0\.4\.0-rc\.1/u);
   assert.throws(() => parseHosts({ ...twoLines, lines: [twoLines.lines[1]] }), /first line must be `default`/u);
   assert.throws(() => parseHosts({ ...twoLines, legacyPlugin: "0.1.34-rc.1" }), /legacyPlugin/u);
+  assert.throws(() => parseHosts({ ...twoLines, legacySince: ">=0.2.2" }), /legacySince/u);
 });
 
 test("the plugin manifest gets one engines range, value-import peers only, and default-line dev pins", () => {
@@ -106,18 +109,18 @@ test("README compatibility sentences render every range and the Node requirement
   assert.deepEqual(nodeMinimums(">=24.9.0"), ["24.9+"]);
   assert.deepEqual(nodeMinimums("^24.22.3 || >=26.13.1"), ["24.22.3+", "26.13.1+"]);
   assert.equal(compatSentence("readme-en", twoLines),
-    "Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0 <0.3.1-0` and `>=0.4.0-rc.1 <0.4.1-0` are supported; update both commands together if you run `0.4.0-rc.1`; `0.4.0-rc.1` needs Node.js 24.22.3+ or 26.13.1+. For older DSH `<0.3.0`, pin `@oh-story/dsh@0.1.33` or upgrade DSH).");
+    "Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0 <0.3.1-0` and `>=0.4.0-rc.1 <0.4.1-0` are supported; update both commands together if you run `0.4.0-rc.1`; `0.4.0-rc.1` needs Node.js 24.22.3+ or 26.13.1+. On DSH `>=0.2.2 <0.3.0`, pin `@oh-story/dsh@0.1.33` or upgrade DSH; anything older must upgrade).");
   assert.match(compatSentence("readme-zh", twoLines), /支持 `>=0\.3\.0 <0\.3\.1-0` 与 `>=0\.4\.0-rc\.1 <0\.4\.1-0`/u);
   assert.match(compatSentence("plugin-zh", twoLines), /兼容范围 `>=0\.3\.0 <0\.3\.1-0 \|\| >=0\.4\.0-rc\.1 <0\.4\.1-0`/u);
 });
 
 test("a single declared line renders without a trial clause and names the legacy plugin", () => {
   assert.equal(compatSentence("readme-en", oneLine),
-    "Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0 <0.3.1-0` is supported. For older DSH `<0.3.0`, pin `@oh-story/dsh@0.1.34` or upgrade DSH).");
+    "Use the **same DSH version** for both `plugin add` and `web` (`>=0.3.0 <0.3.1-0` is supported. On DSH `>=0.2.2 <0.3.0`, pin `@oh-story/dsh@0.1.34` or upgrade DSH; anything older must upgrade).");
   assert.equal(compatSentence("readme-zh", oneLine),
-    "安装和启动请保持同一个 DSH 版本（支持 `>=0.3.0 <0.3.1-0`；旧版 DSH `<0.3.0` 请使用插件 `0.1.34` 或升级 DSH）。");
+    "安装和启动请保持同一个 DSH 版本（支持 `>=0.3.0 <0.3.1-0`；DSH `>=0.2.2 <0.3.0` 请使用插件 `0.1.34` 或升级 DSH，更早的 DSH 需要升级）。");
   assert.equal(compatSentence("plugin-zh", oneLine),
-    "安装和启动请保持同一个 DSH 版本。默认配套 `0.3.0`（兼容范围 `>=0.3.0 <0.3.1-0`；旧版 DSH `<0.3.0` 请固定插件 `0.1.34`）。");
+    "安装和启动请保持同一个 DSH 版本。默认配套 `0.3.0`（兼容范围 `>=0.3.0 <0.3.1-0`；DSH `>=0.2.2 <0.3.0` 请固定插件 `0.1.34`，更早的 DSH 需要升级）。");
 });
 
 test("hand-written prose may only name declared lines, and READMEs install the default line", () => {

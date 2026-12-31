@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { isHumanDraft } from "./game-workspace-types.js";
+import { editorText, isHumanDraft } from "./game-workspace-types.js";
 import { ConfirmButton } from "./confirm-button.js";
 import { KNOWN_CREATIVE_DOCUMENTS } from "./game-canvas-model.js";
 import { MarkdownPreview } from "./markdown-preview.js";
@@ -100,7 +100,7 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
             {buffer.conflict !== undefined && <div className="oh-story-conflict" role="alert"><p>{buffer.conflict.message}</p>{buffer.conflict.theirs !== undefined && <><ConfirmButton label="载入磁盘版本" confirmLabel="确认覆盖本地草稿" onConfirm={() => { editor.onConflict(false); }} /><button type="button" onClick={() => { editor.onConflict(true); }}>保留本地草稿</button></>}</div>}
             {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已从项目移除，你的草稿仍保留在当前会话中。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${selected} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(selected); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
-              : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={selected} value={buffer.content} spellCheck={selected.endsWith(".md")} onChange={(event) => { editor.onEdit(selected, event.target.value); }} onBlur={editor.onRememberPosition} onScroll={editor.onRememberPosition} onSelect={editor.onRememberPosition} />
+              : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={selected} value={editorText(buffer.content)} spellCheck={selected.endsWith(".md")} onChange={(event) => { editor.onEdit(selected, event.target.value); }} onBlur={editor.onRememberPosition} onScroll={editor.onRememberPosition} onSelect={editor.onRememberPosition} />
                 : selected.toLocaleLowerCase().endsWith(".md") ? <MarkdownPreview content={buffer.content} label={selected} resolveImageSrc={resolveImageSrc} /> : <pre className="oh-game-source" aria-label={`${selected} 源码`}>{buffer.content}</pre>}
           </>}
     </section>

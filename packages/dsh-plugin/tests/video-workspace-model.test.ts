@@ -32,10 +32,15 @@ const project: VideoProject = {
 describe("video workspace facts and edits", () => {
   it("edits exactly the original narration item, preserving timing, unknown fields and original order", () => {
     const source = JSON.stringify([{ start: 1, end: 2, narration: "旧句", emotion: { tone: "quiet" }, pause_after_ms: 100 }, { start: 5, end: 8, narration: "第二句" }]);
-    expect(JSON.parse(editVideoNarration(source, 0, "新的句子") ?? "null")).toEqual([{ start: 1, end: 2, narration: "新的句子", emotion: { tone: "quiet" }, pause_after_ms: 100 }, { start: 5, end: 8, narration: "第二句" }]);
-    expect(editVideoNarration(source, 2, "越界")).toBeUndefined();
-    expect(editVideoNarration('{"segments":[]}', 0, "不能转换未知协议")).toBeUndefined();
-    expect(editVideoNarration('[{"text":"未知旧字段"}]', 0, "不能覆盖")).toBeUndefined();
+    expect(JSON.parse(editVideoNarration(source, 0, "新的句子", source) ?? "null")).toEqual([{ start: 1, end: 2, narration: "新的句子", emotion: { tone: "quiet" }, pause_after_ms: 100 }, { start: 5, end: 8, narration: "第二句" }]);
+    expect(editVideoNarration(source, 2, "越界", source)).toBeUndefined();
+    expect(editVideoNarration('{"segments":[]}', 0, "不能转换未知协议", source)).toBeUndefined();
+    expect(editVideoNarration('[{"text":"未知旧字段"}]', 0, "不能覆盖", source)).toBeUndefined();
+    // Whatever the file's own formatting, undoing the edit gives back the bytes on disk.
+    const compact = '[{"start":1,\r\n"narration":"原句"}]';
+    const changed = editVideoNarration(compact, 0, "改句", compact);
+    expect(JSON.parse(changed ?? "null")).toEqual([{ start: 1, narration: "改句" }]);
+    expect(editVideoNarration(changed ?? "", 0, "原句", compact)).toBe(compact);
   });
 
   it("shows revised wording without attaching an unrelated timing edit to the loaded video", () => {

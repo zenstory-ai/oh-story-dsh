@@ -33,34 +33,34 @@
 
 | 工作台 | 内置技能包（随插件固定版本打包） | 常用入口 |
 | --- | --- | --- |
-| **小说** | [Oh Story 0.14.0](https://github.com/zenstory-ai/oh-story/releases/tag/v0.14.0) · 14 Skills · 7 Roles | `/story`、`/story-long-write`、`/story-review`、`/story-publish` |
-| **短剧** | [Drama Skills 0.14.3](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.3) · 12 Skills | `/short-drama`、`/short-drama-write`、`/short-drama-storyboard`、`/short-drama-edit` |
-| **互动游戏** | [NovelToGame 0.10.0](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.0) · 5 Skills | `/novel-to-game quick`、`/game-build`、`/game-qa` |
-| **视频解说** | [video-recap-skills 1.1.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.1.0) · 2 Skills | `/video-recap`、`/video-reference` |
+| **小说** | [Oh Story 0.14.1](https://github.com/zenstory-ai/oh-story/releases/tag/v0.14.1) · 14 Skills · 7 Roles | `/story`、`/story-long-write`、`/story-review`、`/story-publish` |
+| **短剧** | [Drama Skills 0.14.4](https://github.com/zenstory-ai/drama-skills/releases/tag/v0.14.4) · 12 Skills | `/short-drama`、`/short-drama-write`、`/short-drama-storyboard`、`/short-drama-edit` |
+| **互动游戏** | [NovelToGame 0.10.1](https://github.com/zenstory-ai/novel-to-game/releases/tag/v0.10.1) · 5 Skills | `/novel-to-game quick`、`/game-build`、`/game-qa` |
+| **视频解说** | [video-recap-skills 1.2.0](https://github.com/zenstory-ai/video-recap-skills/releases/tag/v1.2.0) · 2 Skills | `/video-recap`、`/video-reference` |
 
-> 当前版本 **v0.2.1**，默认配套 DeepSeek Harness `0.3.0-rc.4`（npm `latest`），并支持 `0.3.0-rc.5`（`next`）与 `0.4.0-alpha.1`（`alpha`），需 Node.js 24.22.3+ 或 26.13.1+。版本记录与迁移说明见 [CHANGELOG.md](CHANGELOG.md)、[Releases](https://github.com/zenstory-ai/oh-story-dsh/releases) 与[升级问答](#升级到新版本后要做什么)。
+> 当前版本 **v0.2.1**，默认配套 DeepSeek Harness `0.4.0-rc.2`（npm `latest`），需 Node.js 24.22.3+ 或 26.13.1+。版本记录与迁移说明见 [CHANGELOG.md](CHANGELOG.md)、[Releases](https://github.com/zenstory-ai/oh-story-dsh/releases) 与[升级问答](#升级到新版本后要做什么)。
 
 ## 安装
 
-默认配套 DSH `0.3.0-rc.4`，需要 **Node.js 24.22.3+ 或 26.13.1+**（命令已自带临时 `pnpm`，无需提前安装）：
+默认配套 DSH `0.4.0-rc.2`，需要 **Node.js 24.22.3+ 或 26.13.1+**（命令已自带临时 `pnpm`，无需提前安装）：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add @oh-story/dsh@0.2.1 &&
-npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add @oh-story/dsh@0.2.1 &&
+npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
 保持终端开启；浏览器若未自动弹出，复制终端打印的完整 `http://127.0.0.1:3080/?token=...` 链接打开（首次登录靠链接里的 `token` 认证）。进入后在「设置 → 模型」填入 Provider 与 API Key，或在启动前设置环境变量 `DEEPSEEK_API_KEY`；只看本地已有工程可在首次引导点「稍后配置 / Configure later」。
 
 <!-- dsh-hosts:begin readme-zh -->
-安装和启动请保持同一个 DSH 版本（支持 `>=0.3.0-rc.4 <0.3.1-0`、`>=0.3.0-rc.5 <0.3.1-0` 与 `>=0.4.0-alpha.1 <0.4.1-0`；试用 `0.3.0-rc.5` 或 `0.4.0-alpha.1` 时把两条命令里的版本号一起替换；旧版 DSH `<0.3.0-rc.4` 请使用插件 `0.1.34` 或升级 DSH）。
+安装和启动请保持同一个 DSH 版本（支持 `>=0.4.0-rc.2 <0.4.1-0`；DSH `>=0.3.0-rc.4 <0.4.0-rc.2` 请使用插件 `0.2.1` 或升级 DSH，更早的 DSH 需要升级）。
 <!-- dsh-hosts:end -->
 
 <details>
 <summary>从 GitHub Release 安装预构建包</summary>
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.1/oh-story-dsh-0.2.1.tgz &&
-npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile web add https://github.com/zenstory-ai/oh-story-dsh/releases/download/v0.2.1/oh-story-dsh-0.2.1.tgz &&
+npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
 </details>
@@ -85,7 +85,7 @@ DeepSeek 负责写剧本、分镜和提示词；生成图片、视频、配音�
 ```bash
 export OPENAI_API_KEY=...
 export ARK_API_KEY=... SEEDANCE_MODEL=...
-npx -y @deepseek-ai/dsh@0.3.0-rc.4 web
+npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 ```
 
 DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 Agent 的 shell 里清掉，所以 Agent 在终端里看不到这些 Key。生成媒体时，Agent 改用插件的 `oh_story_media_run` 工具：它只运行内置的生成脚本，把对应 Key 直接传给这一个子进程，Key 不进对话或项目文件，输出里出现的 Key 也会被遮去；每次运行都要你确认（「完全访问」模式除外）；它只在运行 DSH 的本机运行，会话选了远程执行主机时 DSH 会拒绝它。短剧「制作详情」会列出本机各供应商是否就绪和缺少的配置。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义适配器、超时或外部 `reference_roles`，把 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向自定义配置文件即可。参数范围见内置的 `short-drama-produce/references/builtin-providers.md`。
@@ -95,7 +95,7 @@ DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 A
 <details>
 <summary>配置视频解说本地依赖（Python / ffmpeg）</summary>
 
-视频解说 1.1.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情 → 运行环境」中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
+视频解说 1.2.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情 → 运行环境」中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
 
 </details>
 
@@ -105,7 +105,7 @@ DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 A
 在装有本插件的 profile 下，只要会话模式启用了技能工具（如 `Standard`、`PTC`；`Minimal` 不加载技能），就能调用内置创作技能。想让默认 `web` 环境保持原样，可装进独立的 `story` profile：
 
 ```bash
-npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --profile story add @oh-story/dsh@0.2.1
+npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile story add @oh-story/dsh@0.2.1
 ```
 
 再编辑 `~/.dsh/profiles/story/package.json`，把 Web 界面包排在插件前面：
@@ -121,8 +121,8 @@ npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.3.0-rc.4 dsh plugin --
 之后两个环境可用不同端口同时运行，模型配置、工作区与会话记录由 DSH 共享：
 
 ```bash
-npx -y @deepseek-ai/dsh@0.3.0-rc.4 web                          # 原版 DSH
-npx -y @deepseek-ai/dsh@0.3.0-rc.4 --profile story --port 3081  # 创作工作台
+npx -y @deepseek-ai/dsh@0.4.0-rc.2 web                          # 原版 DSH
+npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作台
 ```
 
 </details>

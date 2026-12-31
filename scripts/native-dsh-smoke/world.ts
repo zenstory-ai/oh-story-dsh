@@ -4,7 +4,7 @@
  */
 import { spawnSync, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser } from "@playwright/test";
 
@@ -98,7 +98,10 @@ async function packedArchive(packDirectory: string): Promise<string> {
 export async function createWorld(dshVersion: string, mockOptions: MockDeepSeekOptions = {}): Promise<SmokeWorld> {
   const useRealDeepSeek = process.env.OH_STORY_DEMO_USE_REAL_DEEPSEEK === "1";
   const browserChannel = process.env.DSH_SMOKE_BROWSER_CHANNEL ?? (process.platform === "win32" ? "msedge" : "chrome");
-  const temporaryRoot = await mkdtemp(join(tmpdir(), "oh-story-native-dsh-smoke-"));
+  // DSH's Linux sandbox mounts an empty /tmp, which would hide a DSH installed there from its own `run_code` child.
+  const temporaryBase = process.platform === "linux" ? join(homedir(), ".cache") : tmpdir();
+  await mkdir(temporaryBase, { recursive: true });
+  const temporaryRoot = await mkdtemp(join(temporaryBase, "oh-story-native-dsh-smoke-"));
   const dshHome = join(temporaryRoot, "home");
   const agentsHome = join(temporaryRoot, "agents");
   const projectsRoot = join(temporaryRoot, "projects");

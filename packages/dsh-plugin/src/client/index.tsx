@@ -80,7 +80,7 @@ import {
 } from "./welcome-guide.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
 import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
-import { isHumanDraft, type GameDocumentBuffer as FileBuffer, type GameCanvasState, type GameProject, type GameWorkspaceTab } from "./game-workspace-types.js";
+import { editedContent, editorText, isHumanDraft, keptDraft, type GameDocumentBuffer as FileBuffer, type GameCanvasState, type GameProject, type GameWorkspaceTab } from "./game-workspace-types.js";
 import { videoCreativeDocuments } from "./video-workspace-model.js";
 import { appendRuntimeError, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, previewUrls } from "./game-preview-state.js";
 import { focusChatContext } from "./chat-context.js";
@@ -2010,7 +2010,7 @@ function CreativeWorkbench({
       return {
         ...current,
         [selected]: keepLocal
-          ? { ...existing, saved: theirs, version: theirsVersion, source: "human", conflict: undefined }
+          ? { ...existing, content: keptDraft(theirs, existing.content), saved: theirs, version: theirsVersion, source: "human", conflict: undefined }
           : { content: theirs, saved: theirs, source: "disk", version: theirsVersion }
       };
     });
@@ -2029,7 +2029,7 @@ function CreativeWorkbench({
     onSelect: revealPath, onMode: setEditorMode, onSave: savePath, onConflict: resolveConflict,
     onEdit: (path, content) => { setBuffers((current) => {
       const existing = current[path];
-      return existing === undefined || existing.source === "agent" ? current : { ...current, [path]: { ...existing, content, source: "human" } };
+      return existing === undefined || existing.source === "agent" ? current : { ...current, [path]: { ...existing, content: editedContent(existing.saved, content), source: "human" } };
     }); },
     onDiscard: (path) => { setBuffers((current) => { const next = { ...current }; delete next[path]; return next; }); setSelected(undefined); },
     onRememberPosition: rememberEditorPosition, onRetry: refreshCreative
@@ -2351,7 +2351,7 @@ function CreativeWorkbench({
             : <JsonlPreview content={buffer.content} label={selected} />
           : <textarea
             ref={textareaRef}
-            value={buffer.content}
+            value={editorText(buffer.content)}
             readOnly={trackingLocked || buffer.source === "agent"}
             data-format={structured ? "structured" : "prose"}
             onBlur={rememberEditorPosition}
@@ -2363,7 +2363,7 @@ function CreativeWorkbench({
               setBuffers((current) => ({
                 ...current,
                 [selected]: {
-                  content,
+                  content: editedContent(current[selected]?.saved ?? "", content),
                   saved: current[selected]?.saved ?? "",
                   source: "human",
                   version: current[selected]?.version ?? "",

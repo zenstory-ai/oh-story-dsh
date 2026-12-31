@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FileReadOrder, SessionMemoryCache } from "../src/client/client-runtime.js";
-import { isHumanDraft } from "../src/client/game-workspace-types.js";
+import { editedContent, editorText, isHumanDraft, keptDraft } from "../src/client/game-workspace-types.js";
 
 describe("Session draft retention", () => {
   it("protects a human undo while the previous edit is still being saved", () => {
@@ -8,6 +8,19 @@ describe("Session draft retention", () => {
     expect(isHumanDraft(undo)).toBe(false);
     expect(isHumanDraft({ ...undo, saving: true })).toBe(true);
     expect(isHumanDraft({ ...undo, source: "agent", saving: true })).toBe(false);
+  });
+
+  it("keeps a file's own line endings through an edit and clears the draft on undo", () => {
+    const saved = "一\r\n二\r\n";
+    expect(editorText(saved)).toBe("一\n二\n");
+    expect(editedContent(saved, "一\n二改\n")).toBe("一\r\n二改\r\n");
+    expect(isHumanDraft({ source: "human", version: "v1", saved, content: editedContent(saved, "一\n二\n") })).toBe(false);
+    expect(editedContent("一\n二\n", "一\n二改\n")).toBe("一\n二改\n");
+    expect(editedContent("一\r\n二\n三\n", "一\n二\n三\n")).toBe("一\r\n二\n三\n");
+    // Keeping a local draft over a conflicting disk version takes that version's endings, either way.
+    expect(keptDraft("一\r\n二\r\n", "一\n改\n")).toBe("一\r\n改\r\n");
+    expect(keptDraft("一\n二\n", "一\r\n改\r\n")).toBe("一\n改\n");
+    expect(keptDraft("", "一\r\n改\r\n")).toBe("一\r\n改\r\n");
   });
 
   it("rejects older preloads after a newer read or save without invalidating other documents", () => {

@@ -214,7 +214,11 @@ const REVIEW_HINT_LABELS: Readonly<Record<string, string>> = {
   subtitle_exceeds_two_lines: "字幕超过两行",
   narration_overlap: "旁白重叠",
   subtitle_past_video_end: "字幕超出片尾",
-  audio_qa_ready: "听审音频已就绪"
+  audio_qa_ready: "听审音频已就绪",
+  opening_immediate_repeat: "片头紧接着重播",
+  cold_open_body_hollow: "正文缺少冷开场片段",
+  subtitle_long_gap: "长时间没有字幕",
+  subtitle_tail_truncated: "末句字幕疑似截断"
 };
 
 export function videoProjectRoot(path: string): string | undefined {

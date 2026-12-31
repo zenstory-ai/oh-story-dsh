@@ -114,7 +114,7 @@ export function messagesText(chunks: readonly string[]): MessagesEvent[] {
 }
 
 /** Arguments arrive as small JSON deltas so the workbench sees a call before it can run. */
-export function messagesToolCall(id: string, name: string, args: unknown): MessagesEvent[] {
+export function directToolCall(id: string, name: string, args: unknown): MessagesEvent[] {
   const argumentsJson = JSON.stringify(args);
   const chunks = argumentsJson.match(/.{1,14}/gu) ?? [argumentsJson];
   return messagesStream({ type: "tool_use", id, name, input: {} }, chunks.map((json) => ({ type: "input_json_delta", partial_json: json })), "tool_use");
@@ -203,6 +203,13 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
         return;
       }
       const serialized = JSON.stringify(payload);
+      // An Agent Mode (`ptc`) request declares only `run_code` and lists the other tools in its SDK prompt.
+      const direct = ((payload as { readonly tools?: readonly { readonly name?: unknown }[] }).tools ?? []).map((tool) => tool.name).filter((name): name is string => typeof name === "string");
+      const ptc = direct.includes("run_code") && !direct.includes("write");
+      const offeredTools = ptc ? [...serialized.matchAll(/Available `run_code` tool `([^`]+)`/gu)].map((match) => match[1]!) : direct;
+      const messagesToolCall = (id: string, name: string, args: unknown): MessagesEvent[] => ptc
+        ? directToolCall(id, "run_code", { code: `inspect(await tools.${name}(${JSON.stringify(args)}))`, description: name })
+        : directToolCall(id, name, args);
       const messages = (payload as { readonly messages?: readonly WireMessage[] }).messages ?? [];
       const lastUserIndex = messages.findLastIndex((message) => message.role === "user" && !isToolResult(message));
       const currentTurn = JSON.stringify(messages.slice(Math.max(lastUserIndex, 0)));
@@ -231,7 +238,7 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
         return;
       }
       if (applyPatchGateTurn && !hasToolResult) {
-        const offered = ((payload as { readonly tools?: readonly { readonly name?: unknown }[] }).tools ?? []).some((tool) => tool.name === "apply_patch");
+        const offered = offeredTools.includes("apply_patch");
         if (!offered) {
           record("apply-patch-not-offered");
           response.writeHead(422, { "content-type": "application/json" }).end('{"error":"the Session was not offered apply_patch"}');
@@ -246,8 +253,7 @@ export async function startMockDeepSeek(options: MockDeepSeekOptions = {}): Prom
       if (roleChildTurn) {
         // DSH Web registers the file and shell tools in the preset scope, not globally (#167):
         // the child must still be offered them, and the Role restriction must still hide oh_story_role.
-        const offered = ((payload as { readonly tools?: readonly { readonly name?: unknown }[] }).tools ?? [])
-          .map((tool) => tool.name).filter((name): name is string => typeof name === "string");
+        const offered = offeredTools;
         const missing = roleChildRequiredTools.filter((name) => !offered.includes(name));
         if (missing.length > 0 || offered.includes("oh_story_role")) {
           record(`role-child-tools-mismatch:${JSON.stringify({ missing, offered })}`);

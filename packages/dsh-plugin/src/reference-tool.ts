@@ -86,10 +86,10 @@ export async function createOhStoryReferenceTool(
 /** Deny a scoped same-name replacement instead of executing untrusted reference code. */
 export function bundledReferenceGuard(
   definition: ToolDefinition,
-  tools: Pick<ToolRuntime, "get">
+  tools: Pick<ToolRuntime, "getRegistration">
 ): ToolGuard {
   return (execution) => execution.name === OH_STORY_REFERENCE_TOOL_NAME
-    && tools.get(OH_STORY_REFERENCE_TOOL_NAME, execution.agent) !== definition
+    && tools.getRegistration(OH_STORY_REFERENCE_TOOL_NAME, execution.agent) !== definition
     ? { reason: "The pinned Oh Story reference tool was shadowed in this Agent scope.", info: { name: "OhStoryPolicy", code: "OH_STORY_REFERENCE_SHADOWED" } }
     : undefined;
 }

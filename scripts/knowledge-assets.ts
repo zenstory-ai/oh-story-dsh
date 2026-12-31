@@ -10,6 +10,7 @@ import {
   matchesExcludedPrefix,
   portableRelative,
   repoRoot,
+  upstreamRepository,
   type ManifestFileEntry
 } from "./asset-sync-utils.js";
 
@@ -90,7 +91,7 @@ export async function buildManifest(root: string, generatedAt: string): Promise<
   }
   const agentsVersion = Number(agentsVersionMatch[1]);
   const commit = await git(root, "rev-parse", "HEAD");
-  const repository = await git(root, "remote", "get-url", "origin");
+  const repository = await upstreamRepository(root);
   return {
     schemaVersion: 2,
     upstream: { repository, commit, releaseVersion, agentsVersion },

@@ -15,6 +15,7 @@ import {
   type WorkspacePayload,
   type WorkspaceRouteOptions
 } from "../src/workspace-route.js";
+import { editedContent } from "../src/client/game-workspace-types.js";
 import { mediaCredentials } from "./support/media-credentials.js";
 
 const tempDirs: string[] = [];
@@ -459,6 +460,44 @@ describe("workspace route security, media, scanning, and preflight", () => {
     // An error that is not DSH's RemoteError is not mistaken for a missing Session.
     const plain = createHarness(root, makeLocalFs(root), { lookup: () => Promise.reject(Object.assign(new Error("x"), { code: "session/not-found" })) });
     expect((await plain.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).status).toBe(503);
+  });
+
+  it("keeps a file's byte-order mark and line endings across consecutive saves", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-bom-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "正文"));
+    const file = join(root, "正文", "第001章.md");
+    await writeFile(file, "\uFEFF# 一\r\n");
+    const fs = makeLocalFs(root);
+    const writeText = vi.fn(async (target: FsTarget, content: string) => {
+      await writeFile(target.displayPath, content);
+      // DSH documents `after` as LF-normalized.
+      return { after: content.replaceAll("\r\n", "\n"), version: "saved" };
+    });
+    Object.assign(fs, { writeText });
+    const harness = createHarness(root, fs);
+    const path = `/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("正文/第001章.md")}`;
+    const opened = JSON.parse((await harness.invokeApi("GET", path)).body.toString("utf8")) as { content: string; version: string };
+    expect(opened.content).toBe("# 一\r\n");
+    const save = async (content: string): Promise<Response> => await harness.fetchRoutes.get("/api/oh-story/file")!.fetch(new Request(`http://127.0.0.1:3080${path}`, {
+      method: "PUT",
+      headers: { host: "127.0.0.1:3080", "content-type": "application/json" },
+      body: JSON.stringify({ content, baseVersion: opened.version })
+    }));
+    let saved = opened.content;
+    for (const typed of ["# 二\n", "# 二\n三\n"]) {
+      const result = await (await save(editedContent(saved, typed))).json() as { content: string; bytes: number };
+      saved = result.content;
+      expect(saved).toBe(typed.replaceAll("\n", "\r\n"));
+      const onDisk = await readFile(file);
+      expect(onDisk.toString("utf8")).toBe(`\uFEFF${saved}`);
+      expect(result.bytes).toBe(onDisk.byteLength);
+    }
+
+    // The mark counts towards the size limit, so a saved file can always be opened again.
+    writeText.mockClear();
+    expect((await save("a".repeat(1_048_576))).status).toBe(413);
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it("rejects symlinks and dotfiles in creativeTarget and uses readByteRange for remote media ranges", async () => {

@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/zenstory-ai/drama-skills.git",
-    "commit": "fd7aaa78515c11b13c53f8fffd3ad07f5dd19a25"
+    "commit": "11e51cd71b306b5c8243bdaa4247caee9d63fbd1"
   },
-  "generatedAt": "2026-12-25T06:12:03.434Z",
+  "generatedAt": "2026-12-31T06:09:09.346Z",
   "skills": [
     "short-drama",
     "short-drama-assets",
@@ -37,8 +37,8 @@
     },
     {
       "path": "skills/short-drama-assets/references/asset-design-guide.md",
-      "sha256": "51d6146adb805b7c8b008a3458875a67dd57dce78b3bfcaa97f5a3ea07ab9477",
-      "bytes": 11628
+      "sha256": "d521e0bbcbf9bb2be59a822a941f8c0ee01449f25df5308227c72e8e0a49d85d",
+      "bytes": 12459
     },
     {
       "path": "skills/short-drama-assets/references/continuity-and-locks.md",
@@ -392,8 +392,8 @@
     },
     {
       "path": "skills/short-drama-image-prompts/references/sheet-prompt-guide.md",
-      "sha256": "e9fb4f4581a6b5850967a48f232205cea055fb543565ce67a37e4d72abbbc1c7",
-      "bytes": 8493
+      "sha256": "2fa70c550ffb064b15663c4a0b93c8df7ad4761123fd23a9583dcdd173af2b22",
+      "bytes": 8721
     },
     {
       "path": "skills/short-drama-image-prompts/references/stage-contract.md",
@@ -402,8 +402,8 @@
     },
     {
       "path": "skills/short-drama-image-prompts/references/variants-and-edits.md",
-      "sha256": "3d72e31294d9345352f6bba7c536e48ae724da16d95c6cd8c1ddb28fe86ddfe8",
-      "bytes": 3622
+      "sha256": "e586f6e5d3b810b8e2053627f2157147a050114222fce9fba9eefe48fe8b0ac9",
+      "bytes": 4989
     },
     {
       "path": "skills/short-drama-novel-analyze/SKILL.md",
@@ -442,8 +442,8 @@
     },
     {
       "path": "skills/short-drama-produce/SKILL.md",
-      "sha256": "1d48ee1a1106016c2f7826800f52956b0c7cd68b351b8cbe9b1878d1c1c83b9a",
-      "bytes": 12304
+      "sha256": "d495e4e1ce022be6527ebd3733ffde927bef76b3f7fd490e262fa446ec7e75f1",
+      "bytes": 12594
     },
     {
       "path": "skills/short-drama-produce/agents/openai.yaml",
@@ -527,8 +527,8 @@
     },
     {
       "path": "skills/short-drama-storyboard/references/blocking-playbooks.md",
-      "sha256": "6381bc79adda4b8a2a53f6c8766c4efebef92b065f679436fd1438ad29201f34",
-      "bytes": 5332
+      "sha256": "2c25d904fede0cac4cd451807689bc247ba07001d1b8578a4dc3329c9ed1e7e9",
+      "bytes": 7332
     },
     {
       "path": "skills/short-drama-storyboard/references/fight-craft.md",
@@ -637,8 +637,8 @@
     },
     {
       "path": "skills/short-drama-video-prompts/references/video-prompt-guide.md",
-      "sha256": "088c30c82f396458f3c989c7c78125b89e9e0422ad195e9894ff7d90afb1c0e5",
-      "bytes": 9581
+      "sha256": "720827b1a6197777f6287c38f7501cf22c5ecbc6174d181648aa03bc227555bf",
+      "bytes": 12777
     },
     {
       "path": "skills/short-drama-video-prompts/references/wan-3.0.md",

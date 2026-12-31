@@ -813,6 +813,16 @@ function requireRegularFile(info: FsInfo | undefined): FsInfo {
   return info;
 }
 
+const BYTE_ORDER_MARK = "\uFEFF";
+
+/** The mark reads leave out, so a save keeps it. The version guard on the write covers a file that changed since. */
+async function byteOrderMark(fs: FileSystem, target: FsTarget, maxBytes: number, signal?: AbortSignal): Promise<string> {
+  const info = await fs.stat(target, signal);
+  if (info?.type !== "file" || (info.size !== undefined && info.size > maxBytes)) return "";
+  const bytes = await fs.readBytes(target, signal, maxBytes);
+  return bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF ? BYTE_ORDER_MARK : "";
+}
+
 /** Read bytes and a matching opaque version, retrying if a writer wins the read window. */
 async function readVersionedFile(fs: FileSystem, target: FsTarget, maxBytes: number, signal?: AbortSignal): Promise<ReadFileResult> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1465,15 +1475,20 @@ async function handleApiFetch(
       const input = await fetchJsonBody(request, options.maxBytes * 6 + 1_024);
       if (typeof input.content !== "string") throw new WorkspaceHttpError(400, "bad-request", "content 必须是字符串。");
       if (typeof input.baseVersion !== "string" || input.baseVersion === "") throw new WorkspaceHttpError(400, "bad-request", "baseVersion 必须是有效版本。");
-      if (Buffer.byteLength(input.content) > options.maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
+      const target = await creativeTarget(realm, path, "text", signal);
+      const content = input.content.startsWith(BYTE_ORDER_MARK) ? input.content.slice(1) : input.content;
+      const text = await byteOrderMark(realm.fs, target, options.maxBytes, signal) + content;
+      const bytes = Buffer.byteLength(text);
+      if (bytes > options.maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
       const outcome = await realm.fs.writeText(
-        await creativeTarget(realm, path, "text", signal),
-        input.content,
+        target,
+        text,
         { kind: "replaceIfVersion", version: input.baseVersion as FsVersion },
         signal,
         realm.sandboxPolicy.resolve({ session: realm.agent.session })
       );
-      return jsonResponse(200, { path, content: outcome.after, bytes: Buffer.byteLength(outcome.after), version: outcome.version });
+      // Not `outcome.after`: DSH normalizes its line endings, and the editor restores them from this text.
+      return jsonResponse(200, { path, content, bytes, version: outcome.version });
     }
     return jsonResponse(404, errorBody(new WorkspaceHttpError(404, "route-not-found", "Oh Story 路由不存在。")));
   } catch (error) {
