@@ -1,58 +1,59 @@
 import { useEffect, type RefObject } from "react";
 import type { WorkbenchMode } from "./file-activity.js";
-import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
+import type { WorkbenchActions, WorkbenchMemory, WorkbenchStore } from "./workbench-memory.js";
 import { onEscape } from "./workbench-ui.js";
 
+/** The pane a compact workbench shows. */
+export function compactPaneOf(memory: WorkbenchMemory, workbench: WorkbenchMode): "studio" | "chat" {
+  return memory[({ story: "storyPane", drama: "dramaCompactPane", game: "gamePane", video: "videoPane" } as const)[workbench]];
+}
+
+export function showCompactPane(actions: WorkbenchActions, workbench: WorkbenchMode, pane: "studio" | "chat"): void {
+  ({ story: actions.setStoryPane, drama: actions.setDramaCompactPane, game: actions.setGamePane, video: actions.setVideoPane })[workbench](pane);
+}
+
 /** Which of the directory, the studio and the conversation each workbench shows, and how that changes. */
-export function useWorkbenchPanes({ workbench, compactLayout, useStore, actions }: {
+export function useWorkbenchPanes({ workbench, compactLayout, treeDrawer, useStore, actions }: {
   readonly workbench: WorkbenchMode;
   readonly compactLayout: boolean;
+  readonly treeDrawer: boolean;
   readonly useStore: WorkbenchStore;
   readonly actions: WorkbenchActions;
 }) {
-  const gamePane = useStore((memory) => memory.gamePane);
   const gameChatOpen = useStore((memory) => memory.gameChatOpen);
-  const videoPane = useStore((memory) => memory.videoPane);
   const videoChatOpen = useStore((memory) => memory.videoChatOpen);
   const dramaPane = useStore((memory) => memory.dramaPane);
   const dramaFilesOpen = useStore((memory) => memory.dramaFilesOpen);
   const dramaChatOpen = useStore((memory) => memory.dramaChatOpen);
-  const storyPane = useStore((memory) => memory.storyPane);
   const storyChatOpen = useStore((memory) => memory.storyChatOpen);
-  const storyFilesOpen = useStore((memory) => memory.storyFilesOpen);
+  const treeDrawerOpen = useStore((memory) => memory.treeDrawerOpen);
   const storySidebarCollapsed = useStore((memory) => memory.storySidebarCollapsed);
-  /** At phone width the open conversation covers the whole drama studio, its tabs' panels and drawer included. */
-  const dramaChatCovers = compactLayout && dramaChatOpen;
+  const compactPane = useStore((memory) => compactPaneOf(memory, workbench));
   const chatOpen = { story: storyChatOpen, drama: dramaChatOpen, game: gameChatOpen, video: videoChatOpen }[workbench];
-  const compactPane = workbench === "game" ? gamePane : workbench === "video" ? videoPane : storyPane;
+  const treeOpen = treeDrawer ? treeDrawerOpen : workbench === "drama" ? dramaFilesOpen : !storySidebarCollapsed;
+  /** Bring the conversation on screen, for a topic the creator wants to discuss. */
+  const openChat = (mode: WorkbenchMode): void => {
+    ({ story: actions.setStoryChatOpen, drama: actions.setDramaChatOpen, game: actions.setGameChatOpen, video: actions.setVideoChatOpen })[mode](true);
+    showCompactPane(actions, mode, "chat");
+  };
   return {
-    dramaPane, dramaFilesOpen, dramaChatOpen, dramaChatCovers,
+    dramaPane, dramaChatOpen,
     dramaCanvasActive: workbench === "drama" && dramaPane === "canvas",
-    dramaDirectoryOpen: dramaFilesOpen && !dramaChatCovers,
-    storyChatOpen, storyFilesOpen, storySidebarCollapsed,
-    storyDirectoryOpen: compactLayout ? storyFilesOpen : !storySidebarCollapsed,
+    storyChatOpen,
+    treeOpen,
     gameChatOpen, videoChatOpen,
-    chatVisible: chatOpen && (!compactLayout || workbench === "drama" || compactPane === "chat"),
+    chatVisible: chatOpen && (!compactLayout || compactPane === "chat"),
     compactPane,
+    openChat,
     selectCompactPane: (pane: "studio" | "chat"): void => {
-      if (workbench === "game") { actions.setGamePane(pane); if (pane === "chat") actions.setGameChatOpen(true); }
-      else if (workbench === "video") { actions.setVideoPane(pane); if (pane === "chat") actions.setVideoChatOpen(true); }
-      else { actions.setStoryPane(pane); if (pane === "chat") { actions.setStoryChatOpen(true); actions.setStoryFilesOpen(false); } }
+      if (pane === "studio") { showCompactPane(actions, workbench, pane); return; }
+      openChat(workbench);
+      actions.setTreeDrawerOpen(false);
     },
-    /** Bring the conversation on screen, for a topic the creator wants to discuss. */
-    openChat: (mode: WorkbenchMode): void => {
-      if (mode === "drama") actions.setDramaChatOpen(true);
-      else if (mode === "story") { actions.setStoryChatOpen(true); actions.setStoryPane("chat"); }
-      else if (mode === "game") { actions.setGameChatOpen(true); actions.setGamePane("chat"); }
-      else { actions.setVideoChatOpen(true); actions.setVideoPane("chat"); }
-    },
-    toggleDramaFiles: (): void => {
-      actions.setDramaFilesOpen(dramaChatCovers || !dramaFilesOpen);
-      if (compactLayout) actions.setDramaChatOpen(false);
-    },
-    toggleDramaChat: (): void => { actions.setDramaChatOpen(!dramaChatOpen); },
-    toggleStoryDirectory: (): void => {
-      if (compactLayout) actions.setStoryFilesOpen(!storyFilesOpen);
+    toggleDramaChat: (): void => { actions.setDramaChatOpen(!dramaChatOpen); if (dramaChatOpen) actions.setDramaCompactPane("studio"); },
+    toggleTree: (): void => {
+      if (treeDrawer) actions.setTreeDrawerOpen(!treeDrawerOpen);
+      else if (workbench === "drama") actions.setDramaFilesOpen(!dramaFilesOpen);
       else actions.setStorySidebarCollapsed(!storySidebarCollapsed);
     },
     toggleStoryChat: (): void => { const next = !storyChatOpen; actions.setStoryChatOpen(next); if (!next) actions.setStoryPane("studio"); },
@@ -70,19 +71,18 @@ export function useWorkbenchPanes({ workbench, compactLayout, useStore, actions 
 
 export type WorkbenchPanes = ReturnType<typeof useWorkbenchPanes>;
 
-/** Escape or a press outside closes the compact layout's directory drawer. */
-export function useDirectoryDrawerDismissal({ surfaceRef, workbench, compactLayout, panes: { dramaChatOpen, dramaFilesOpen, storyFilesOpen }, actions }: {
+/** Escape or a press outside closes the directory drawer. */
+export function useDirectoryDrawerDismissal({ surfaceRef, workbench, treeDrawer, panes: { treeOpen }, actions }: {
   readonly surfaceRef: RefObject<HTMLElement | null>;
   readonly workbench: WorkbenchMode;
-  readonly compactLayout: boolean;
+  readonly treeDrawer: boolean;
   readonly panes: WorkbenchPanes;
   readonly actions: WorkbenchActions;
 }): void {
   useEffect(() => {
-    const drama = workbench === "drama";
-    if (!compactLayout || !(drama ? dramaFilesOpen && !dramaChatOpen : workbench === "story" && storyFilesOpen)) return;
-    const close = drama ? actions.setDramaFilesOpen : actions.setStoryFilesOpen;
-    const toggle = drama ? ".oh-drama-files-toggle" : ".oh-story-files-toggle";
+    if (!treeDrawer || !treeOpen || (workbench !== "story" && workbench !== "drama")) return;
+    const close = actions.setTreeDrawerOpen;
+    const toggle = `.oh-${workbench}-files-toggle`;
     const stopEscape = onEscape(() => surfaceRef.current, () => {
       close(false);
       globalThis.requestAnimationFrame(() => {
@@ -100,5 +100,5 @@ export function useDirectoryDrawerDismissal({ surfaceRef, workbench, compactLayo
       stopEscape();
       globalThis.removeEventListener("pointerdown", onPointerDown, true);
     };
-  }, [actions, compactLayout, dramaChatOpen, dramaFilesOpen, storyFilesOpen, workbench]);
+  }, [actions, surfaceRef, treeDrawer, treeOpen, workbench]);
 }

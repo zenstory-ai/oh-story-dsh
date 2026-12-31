@@ -7,9 +7,10 @@ import type { GameDocumentEditor } from "./game-documents.js";
 import type { GameWorkspaceFile } from "./game-workspace-types.js";
 import { VideoDetails } from "./video-details.js";
 import { VideoDocuments, type VideoEditTarget } from "./video-documents.js";
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, InfoIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSelect } from "./workbench-select.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
@@ -719,12 +720,12 @@ export function VideoStudio(props: VideoStudioProps) {
   const effectiveTab = resolveVideoTab(props.tab);
   const detailsFileReadError = props.editor.selected === undefined ? undefined : props.fileReadError;
   return <main ref={studioRef} id={props.paneId} className="oh-video-studio" hidden={props.hidden} data-oh-chat-open={props.chatOpen} data-narrow={narrow || undefined}>
-    <header className="oh-video-toolbar">
-      <div className="oh-workbench-cluster">
+    <header className="oh-workbench-toolbar oh-video-toolbar">
+      <div className="oh-workbench-cluster oh-toolbar-lead">
         <WorkbenchModeTabs className="oh-video-mode-tabs" current="video" modes={props.workbenchModes} onSelect={props.onWorkbench} />
         {props.onWorkbenchSettings !== undefined && <WorkbenchSettingsButton onClick={props.onWorkbenchSettings} />}
       </div>
-      <div className="oh-video-project-wrap">
+      <div className="oh-toolbar-picker oh-video-project-wrap">
         {props.projects.length > 0 && <WorkbenchSelect
           className="oh-video-project"
           ariaLabel="视频项目"
@@ -741,9 +742,13 @@ export function VideoStudio(props: VideoStudioProps) {
         {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state} title={`当前制作阶段：${project.stageLabel}`}>{project.stageLabel}</span>}
       </div>
       {project !== undefined && <div className="oh-video-tabs" role="tablist" aria-label="视频工作台">{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={effectiveTab === item} tabIndex={effectiveTab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, props.onTab); }} onClick={() => { props.onTab(item); }}>{labels[item]}</button>)}</div>}
-      <div className="oh-video-workspace-actions">
-        <button className="oh-video-details-trigger" type="button" onClick={() => { setDetails(true); }}>制作详情{project?.qualityCheck !== undefined && project.qualityCheck.status !== "pass" && <i className="oh-video-details-dot" data-status={project.qualityCheck.status} aria-hidden />}</button>
-        <button className="oh-video-chat-toggle" type="button" aria-label={props.chatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={props.chatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}><PanelRightIcon /><span>对话</span></button>
+      <div className="oh-toolbar-actions oh-video-workspace-actions">
+        <WorkbenchTooltip label="制作详情">
+          <button className="oh-toolbar-fold oh-video-details-trigger" type="button" aria-label="制作详情" onClick={() => { setDetails(true); }}><InfoIcon /><span>制作详情</span>{project?.qualityCheck !== undefined && project.qualityCheck.status !== "pass" && <i className="oh-video-details-dot" data-status={project.qualityCheck.status} aria-hidden />}</button>
+        </WorkbenchTooltip>
+        <WorkbenchTooltip label={props.chatOpen ? "收起对话栏" : "展开对话栏"}>
+          <button className="oh-toolbar-fold oh-video-chat-toggle" type="button" aria-label={props.chatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}><PanelRightIcon /><span>对话</span></button>
+        </WorkbenchTooltip>
         {props.onRefresh !== undefined && <button className="oh-video-refresh" type="button" aria-label="刷新视频项目" title="刷新视频项目" onClick={props.onRefresh}><RefreshIcon /></button>}
         <button className="oh-workbench-collapse" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={props.onCollapse}><CloseIcon /></button>
       </div>

@@ -99,7 +99,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   }, [choose, creativeProject, error, open, sessionId, workbenchToggle]);
   useLayoutEffect(() => () => { workbenchToggle.delete(sessionId); }, [sessionId, workbenchToggle]);
   const { marker, target } = useWorkbenchSeat(sessionId);
-  const compactLayout = useWorkbenchLayout({ target, open, workbench, workspace, activities: agentWrites.activities, useStore });
+  const layout = useWorkbenchLayout({ target, open, workbench, workspace, activities: agentWrites.activities, columns: runtime.columns, useStore, actions });
   return <>
     <span ref={marker} className="oh-story-bridge-marker" aria-hidden />
     {target === undefined ? null : createPortal(<CreativeWorkbench
@@ -118,7 +118,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       reload={reload}
       open={open}
       onOpenChange={choose}
-      compactLayout={compactLayout}
+      layout={layout}
       creativeProject={creativeProject}
       sendProductionPrompt={sendProductionPrompt}
       focusProductionChat={focusProductionChat}

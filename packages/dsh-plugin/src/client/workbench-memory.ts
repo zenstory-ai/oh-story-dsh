@@ -23,10 +23,12 @@ export interface WorkbenchMemory {
   dramaPane: "canvas" | "documents";
   dramaFilesOpen: boolean;
   dramaChatOpen: boolean;
+  dramaCompactPane: "studio" | "chat";
   dramaEpisode: string | undefined;
   storyPane: "studio" | "chat";
   storyChatOpen: boolean;
-  storyFilesOpen: boolean;
+  /** The tree of the story and drama workbenches while it slides over the document. */
+  treeDrawerOpen: boolean;
   storySidebarCollapsed: boolean;
   expanded: Record<string, boolean>;
   selected: string | undefined;
@@ -81,10 +83,11 @@ export function createWorkbenchStore() {
       dramaPane: "canvas",
       dramaFilesOpen: false,
       dramaChatOpen: false,
+      dramaCompactPane: "studio",
       dramaEpisode: undefined,
       storyPane: "studio",
       storyChatOpen: true,
-      storyFilesOpen: false,
+      treeDrawerOpen: false,
       storySidebarCollapsed: false,
       expanded: {},
       selected: undefined,
@@ -135,10 +138,11 @@ export function createWorkbenchStore() {
       setDramaPane: (draft, pane: WorkbenchMemory["dramaPane"]) => { draft.dramaPane = pane; },
       setDramaFilesOpen: (draft, open: boolean) => { draft.dramaFilesOpen = open; },
       setDramaChatOpen: (draft, open: boolean) => { draft.dramaChatOpen = open; },
+      setDramaCompactPane: (draft, pane: WorkbenchMemory["dramaCompactPane"]) => { draft.dramaCompactPane = pane; },
       setDramaEpisode: (draft, episode: string | undefined) => { draft.dramaEpisode = episode; },
       setStoryPane: (draft, pane: WorkbenchMemory["storyPane"]) => { draft.storyPane = pane; },
       setStoryChatOpen: (draft, open: boolean) => { draft.storyChatOpen = open; },
-      setStoryFilesOpen: (draft, open: boolean) => { draft.storyFilesOpen = open; },
+      setTreeDrawerOpen: (draft, open: boolean) => { draft.treeDrawerOpen = open; },
       setStorySidebarCollapsed: (draft, collapsed: boolean) => { draft.storySidebarCollapsed = collapsed; },
       setExpanded: (draft, update: Update<Record<string, boolean>>) => {
         draft.expanded = applyUpdate(draft.expanded, update);

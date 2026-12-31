@@ -145,7 +145,6 @@ describe("DSH DOM ledger helpers", () => {
     expect(indexSource).toContain('className="oh-game-create-icon"');
     expect(indexSource).not.toContain(">◫<");
     expect(indexSource).toContain('hidden={dramaCanvasActive || selected === undefined}');
-    expect(indexSource).toContain('data-empty-story={storyEmpty ? "true" : undefined}');
   });
 
   it("renders WorkbenchSelect as an accessible popover combobox with groups, trailing action, keyboard nav, and Escape dismissal", () => {

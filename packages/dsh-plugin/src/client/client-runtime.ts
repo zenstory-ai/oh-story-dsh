@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { JobsLink } from "./background-work.js";
 import { WelcomeGuideController } from "./welcome-guide.js";
+import { WorkbenchColumns } from "./workbench-columns.js";
 import { workbenchPreferenceStorage, type WorkbenchPreference } from "./workbench-presence.js";
 import { createWorkbenchModesStore } from "./workbench-settings.js";
 
@@ -128,6 +129,7 @@ export interface ClientRuntime {
   readonly workbenchToggle: SessionRegistry<WorkbenchToggleEntry | undefined>;
   /** Whether DSH shows this Session's header, and with it the workbench button. */
   readonly workbenchInHeader: SessionRegistry<boolean>;
+  readonly columns: WorkbenchColumns;
   readonly jobs: JobsLink;
 }
 
@@ -138,6 +140,7 @@ export function createClientRuntime(): ClientRuntime {
     heroWelcome: new HeroWelcomeRegistry(),
     workbenchToggle: new SessionRegistry<WorkbenchToggleEntry | undefined>(undefined),
     workbenchInHeader: new SessionRegistry<boolean>(false),
+    columns: new WorkbenchColumns(workbenchPreferenceStorage()),
     jobs: new JobsLink()
   };
 }

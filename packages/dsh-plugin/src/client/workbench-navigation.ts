@@ -4,6 +4,7 @@ import { episodeDirectoryForPath, episodeDocumentToReveal } from "./drama-produc
 import { creativeRelativePath, initialWorkbenchMode, preferredWorkbenchFile, workbenchModeForPath, workbenchWithWork, type WorkbenchMode } from "./file-activity.js";
 import { groupForPath } from "./file-tree.js";
 import type { WorkspacePayload } from "./use-workspace.js";
+import { showCompactPane } from "./workbench-panes.js";
 import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
 
 /** Returns what to call before a switch, so a switch made from the workbench tabs leaves the keyboard on them. */
@@ -172,7 +173,10 @@ export function useOfficialFileLinks({ surfaceRef, enabled, workspace, compactLa
         event.preventDefault();
         event.stopPropagation();
         revealPath(path);
-        if (workbenchModeForPath(path) === "drama") { actions.setDramaPane("documents"); if (compactLayout) actions.setDramaChatOpen(false); else actions.setDramaFilesOpen(true); actions.setDramaEpisode(episodeDirectoryForPath(path)); }
+        const mode = workbenchModeForPath(path);
+        // Chat has the whole surface, so the document would open out of sight.
+        if (compactLayout && mode !== undefined) showCompactPane(actions, mode, "studio");
+        if (mode === "drama") { actions.setDramaPane("documents"); actions.setDramaFilesOpen(true); actions.setDramaEpisode(episodeDirectoryForPath(path)); }
         break;
       }
     };

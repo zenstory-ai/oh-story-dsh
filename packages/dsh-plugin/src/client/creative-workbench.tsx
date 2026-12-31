@@ -25,9 +25,11 @@ import { useReadingPosition } from "./use-reading-position.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import { VideoStudio } from "./video-studio.js";
 import { videoCreativeDocuments } from "./video-workspace-model.js";
+import { ColumnHandles } from "./workbench-column-resize.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
 import { useFileGroups, useRevealSelectedFile, WorkbenchFileTree } from "./workbench-file-tree.js";
 import { WorkbenchLauncher } from "./workbench-launcher.js";
+import type { WorkbenchLayout } from "./workbench-layout.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import type { WorkbenchMemory, WorkbenchSlotProps } from "./workbench-memory.js";
 import { useFallbackSelection, useOfficialFileLinks, useWorkbenchNavigation, useWorkbenchTabFocus } from "./workbench-navigation.js";
@@ -45,7 +47,7 @@ import { useImageSrc } from "./workspace-images.js";
  */
 export function CreativeWorkbench({
   sessionId, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, workbench, workbenchModes, error,
-  workspaceLoading, reload, open, onOpenChange, compactLayout, creativeProject,
+  workspaceLoading, reload, open, onOpenChange, layout, creativeProject,
   sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction, useStore, actions
 }: {
   readonly sessionId: string;
@@ -63,10 +65,11 @@ export function CreativeWorkbench({
   readonly reload: () => void;
   readonly open: boolean;
   readonly onOpenChange: (preference: WorkbenchPreference) => void;
-  readonly compactLayout: boolean;
+  readonly layout: WorkbenchLayout;
   readonly creativeProject: boolean;
 } & Pick<WorkbenchSlotProps, "useStore" | "actions" | "sendProductionPrompt" | "focusProductionChat" | "cancelProduction" | "removeQueuedProduction">) {
   const runtime = useClientRuntime();
+  const { compact: compactLayout, drawer: treeDrawer } = layout;
   const skillShadows = useSkillShadows(sessionId, sessionRunning);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -80,8 +83,8 @@ export function CreativeWorkbench({
   const videoCanvasByProject = useStore((memory) => memory.videoCanvas);
   const agent = useAgentActivity(agentWrites, workspace?.cwd);
   const { normalizedActivities, activityPaths, activityPath } = agent;
-  const panes = useWorkbenchPanes({ workbench, compactLayout, useStore, actions });
-  const { dramaPane, dramaCanvasActive, dramaChatCovers, dramaFilesOpen, storyDirectoryOpen } = panes;
+  const panes = useWorkbenchPanes({ workbench, compactLayout, treeDrawer, useStore, actions });
+  const { dramaPane, dramaCanvasActive, treeOpen } = panes;
   const documents = useDocumentBuffers(useStore, actions);
   const { buffers, retryReadFile } = documents;
   const documentState = useDocumentPaneState(selected);
@@ -139,7 +142,7 @@ export function CreativeWorkbench({
       : !dramaCanvasActive && editorMode !== "production"
   });
   const fileGroups = useFileGroups({ files: workspace?.files, workbench, activityPath, missingPaths });
-  useDirectoryDrawerDismissal({ surfaceRef, workbench, compactLayout, panes, actions });
+  useDirectoryDrawerDismissal({ surfaceRef, workbench, treeDrawer, panes, actions });
 
   // Latch first entry into the game workbench: before that the Studio must not mount, or every
   // session downloads and runs a game in a display:none iframe. Once mounted it
@@ -207,16 +210,17 @@ export function CreativeWorkbench({
     if (dramaPane === "documents") revealEpisodeDocument(directory);
   };
   const selectDramaPane = (pane: WorkbenchMemory["dramaPane"]): void => {
-    if (compactLayout) actions.setDramaChatOpen(false);
     if (pane === "canvas") {
       rememberEditorPosition();
-      if (dramaPane === "canvas" && !dramaChatCovers) actions.setProductionSection("overview");
+      if (dramaPane === "canvas") actions.setProductionSection("overview");
       actions.setDramaPane("canvas");
       actions.setDramaFilesOpen(false);
+      actions.setTreeDrawerOpen(false);
     } else {
       if (dramaPane !== "documents") revealEpisodeDocument(episode.episodeDirectory);
       actions.setDramaPane("documents");
-      actions.setDramaFilesOpen(!compactLayout);
+      actions.setDramaFilesOpen(true);
+      actions.setTreeDrawerOpen(false);
       if (editorMode === "production") actions.setEditorMode("preview");
     }
   };
@@ -224,7 +228,8 @@ export function CreativeWorkbench({
     // Offsets refer to the last complete document, never the partial write.
     if (documents.buffersRef.current[target.path]?.source === "agent") return;
     actions.setDramaPane("documents");
-    actions.setDramaFilesOpen(!compactLayout);
+    actions.setDramaFilesOpen(true);
+    actions.setTreeDrawerOpen(false);
     const content = documents.buffersRef.current[target.path]?.content ?? "";
     const before = content.slice(0, target.offset).replaceAll("\r\n", "\n");
     const approximateScrollTop = Math.max(0, before.split(/\r?\n/u).length * 28 - 96);
@@ -236,12 +241,10 @@ export function CreativeWorkbench({
   const openDramaDocument = (path: string): void => {
     if (workbenchModeForPath(path) === "drama") {
       actions.setDramaPane("documents");
-      if (compactLayout) actions.setDramaFilesOpen(false);
       actions.setDramaEpisode(episodeDirectoryForPath(path) ?? episode.episodeDirectory);
       if (editorMode === "production") actions.setEditorMode("preview");
-    } else if (workbench === "story") {
-      actions.setStoryFilesOpen(false);
     }
+    actions.setTreeDrawerOpen(false);
     revealPath(path);
   };
   const gameEditor: GameDocumentEditor = {
@@ -261,7 +264,7 @@ export function CreativeWorkbench({
   const hasFiles = fileGroups.groups.length > 0;
   const storyEmpty = workbench === "story" && !hasFiles;
   const justSaved = buffer?.source === "disk" && buffer.saving !== true && savedPathNotice !== undefined && savedPathNotice === selected;
-  const treeHidden = workbench === "drama" ? !dramaFilesOpen : storyEmpty || !storyDirectoryOpen;
+  const treeHidden = storyEmpty || !treeOpen;
   const showsProduction = dramaCanvasActive
     || (editorReady && !selectedMedia && editorMode === "production" && productionAvailable && episodeProduction !== undefined);
   const toolbar = { workbenchModes, onWorkbench: navigation.selectWorkbench, onSettings: openSettings, onRefresh: refresh, onCollapse: collapse };
@@ -269,11 +272,12 @@ export function CreativeWorkbench({
     ? <CreateEmpty workbench="story" onStart={() => { discuss("story", "我想开始写一个新故事，先聊聊题材、主角和想写的感觉。"); }} />
     : <CreateEmpty workbench="drama" onStart={() => { discussDrama(); }} />;
 
-  return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-refreshing={refreshStarted || undefined} data-workbench={workbench} data-empty-story={storyEmpty ? "true" : undefined} data-drama-pane={dramaPane} data-drama-files={dramaFilesOpen ? "open" : "closed"} data-drama-chat={panes.dramaChatOpen ? "open" : "closed"} data-story-chat={panes.storyChatOpen ? "open" : "closed"} data-story-files={panes.storyFilesOpen ? "open" : "closed"} data-story-sidebar={panes.storySidebarCollapsed ? "collapsed" : "open"}>
+  return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-refreshing={refreshStarted || undefined} data-workbench={workbench} data-drama-pane={dramaPane}>
     <SkillShadowBanner key={sessionId} report={skillShadows} />
     {settingsOpen && <WorkbenchSettingsPanel modes={workbenchModes} onChange={changeWorkbenchModes} onClose={closeWorkbenchSettings} />}
     {panes.chatVisible && <ChatDiscussionFallback discussion={discussion} />}
-    {workbench !== "drama" && <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} />}
+    <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} />
+    <ColumnHandles columns={layout.columns} />
     {workbench === "game" && workspace === undefined && <StudioPending workbench="game" id={studioId} error={error} />}
     {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label="游戏工作台" onCollapse={collapse}>
       <GameStudio
@@ -343,7 +347,7 @@ export function CreativeWorkbench({
         navRef={navRef}
         workbench={workbench}
         hidden={storyEmpty}
-        collapsed={workbench === "drama" ? !panes.dramaDirectoryOpen : !storyDirectoryOpen}
+        collapsed={!treeOpen}
         expanded={expanded}
         onExpanded={actions.setExpanded}
         selected={selected}
@@ -356,7 +360,7 @@ export function CreativeWorkbench({
         onRefresh={refresh}
       />
       <main
-        id={workbench === "story" ? storyId : undefined}
+        id={storyId}
         className="oh-story-editor"
         data-drama-canvas={dramaCanvasActive || undefined}
       >
@@ -395,7 +399,7 @@ export function CreativeWorkbench({
             onOpenMedia={openDramaDocument}
             onContinueInChat={discussDrama}
             onDispatchPrompt={async (prompt) => {
-              actions.setDramaChatOpen(true);
+              panes.openChat("drama");
               await sendProductionPrompt(prompt);
             }}
             onCancelTurn={cancelProduction}

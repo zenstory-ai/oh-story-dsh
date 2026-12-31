@@ -1,4 +1,78 @@
-/* The workbench's button in DSH's Session header. */
+/* The open workbench's columns, toolbars, narrow layout and column handles, and its button in DSH's Session header.
+   The bridge publishes the column widths; `data-oh-panes` says whether the studio, Chat or both are on screen. */
+
+[data-oh-story-scroller][data-oh-story-open] { grid-template-columns: var(--oh-story-files-width, 0px) minmax(0, 1fr) var(--oh-story-chat-width, 0px); }
+[data-oh-story-scroller][data-oh-story-open]:is([data-oh-story-workbench="story"], [data-oh-story-workbench="drama"]) { grid-template-rows: var(--oh-workbench-toolbar-height, 46px) minmax(0, 1fr); }
+[data-oh-story-scroller][data-oh-story-open][data-oh-panes="chat"] { grid-template-columns: 0 0 minmax(0, 1fr); }
+[data-oh-story-scroller][data-oh-story-open] > [data-oh-story-session-slot] > :not(.oh-story-split-surface),
+[data-oh-story-scroller][data-oh-story-open] > [data-oh-story-composer] { grid-column: 3; grid-row: 1 / -1; }
+[data-oh-story-scroller][data-oh-panes="studio"] > [data-oh-story-session-slot] > :not(.oh-story-split-surface),
+[data-oh-story-scroller][data-oh-panes="studio"] > [data-oh-story-composer],
+[data-oh-panes="chat"] :is(.oh-game-studio, .oh-video-studio, .oh-story-workspace-toolbar, .oh-drama-workspace-toolbar, .oh-story-editor, .oh-story-tree) { display: none; }
+[data-oh-story-scroller]:is([data-oh-story-workbench="story"], [data-oh-story-workbench="drama"])[data-oh-panes="studio"] { overflow: hidden; }
+:is(.oh-game-studio, .oh-video-studio) { grid-column: 1 / 3; }
+:is([data-workbench="story"], [data-workbench="drama"]) > :is(.oh-story-tree, .oh-story-editor) { grid-row: 2; top: var(--oh-workbench-toolbar-height, 46px); height: calc(var(--oh-story-scroll-height, 100%) - var(--oh-workbench-toolbar-height, 46px)); }
+
+/* The tree stands beside the document while it fits, and slides over it when it does not. */
+[data-oh-story-tree="closed"] .oh-story-tree { display: none; }
+[data-oh-story-tree="drawer"] .oh-story-tree { z-index: 11; grid-column: 1 / 3; justify-self: start; width: min(240px, 78%); box-shadow: var(--dsw-shadow-lv2, 0 8px 32px rgb(0 0 0 / 14%)); }
+
+/* The sticky 文稿/对话 (制作/对话) pill sits over the top of the transcript; start the first line below it. */
+[data-oh-story-scroller][data-oh-panes="chat"][data-oh-story-layout="compact"] [data-oh-story-chat-flow] { padding-top: 52px; }
+
+.oh-workbench-resize { position: sticky; z-index: 13; top: 0; grid-column: 3; grid-row: 1 / -1; align-self: start; justify-self: start; width: 8px; height: var(--oh-story-scroll-height, 100%); margin-left: -4px; cursor: col-resize; touch-action: none; }
+.oh-workbench-resize[data-column="tree"] { top: var(--oh-workbench-toolbar-height, 46px); grid-column: 2; grid-row: 2; height: calc(var(--oh-story-scroll-height, 100%) - var(--oh-workbench-toolbar-height, 46px)); }
+.oh-workbench-resize::after { position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: var(--dsw-alias-scrollbar-bg-l1); opacity: 0; pointer-events: none; content: ""; }
+.oh-workbench-resize:hover::after,
+.oh-workbench-resize[data-dragging]::after { opacity: 1; }
+.oh-workbench-resize:focus-visible { outline: none; }
+.oh-workbench-resize:focus-visible::after { background: var(--os-accent); opacity: 1; }
+
+/* One row: as it narrows the project picker shortens, the stage steps aside, and 目录, 对话 and 制作详情 keep their icon. */
+.oh-workbench-toolbar { position: relative; z-index: 12; display: flex; box-sizing: border-box; min-height: 46px; flex: none; align-items: center; gap: 5px; padding: 7px 8px; border-bottom: 1px solid var(--os-border); container: oh-toolbar / inline-size; }
+:is([data-workbench="story"], [data-workbench="drama"]) > .oh-workbench-toolbar { position: sticky; }
+.oh-toolbar-lead { display: flex; flex: none; align-items: center; gap: 4px; }
+.oh-toolbar-picker { display: flex; min-width: 48px; max-width: 300px; flex: 0 1 auto; align-items: center; gap: 7px; }
+.oh-toolbar-picker .oh-select { min-width: 0; max-width: 100%; flex: 0 1 auto; }
+.oh-workbench-toolbar > [role="tablist"] { flex: none; }
+.oh-toolbar-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+.oh-toolbar-fold { position: relative; }
+.oh-toolbar-fold svg { display: block; flex: none; }
+@container oh-toolbar (max-width: 720px) { .oh-video-stage-pill { display: none; } }
+@container oh-toolbar (max-width: 640px) {
+  .oh-toolbar-fold > span { display: none; }
+  .oh-toolbar-actions > .oh-toolbar-fold { width: 28px; min-width: 28px; padding: 0; }
+  .oh-toolbar-fold > .oh-video-details-dot { position: absolute; top: 3px; right: 3px; }
+}
+@container oh-toolbar (max-width: 460px) {
+  .oh-workbench-toolbar > [role="tablist"] button { min-width: 0; padding-inline: 4px; }
+  .oh-workbench-toolbar > .oh-toolbar-lead { gap: 0; }
+  .oh-workbench-toolbar > .oh-toolbar-actions { gap: 2px; }
+  .oh-toolbar-lead .oh-workbench-switcher-trigger { gap: 2px; padding-inline: 6px; }
+  .oh-toolbar-picker .oh-select-trigger { gap: 2px; padding-inline: 6px 4px; }
+}
+/* Drama's section tabs keep to one row as well; their container is the production view. */
+@container (max-width: 540px) {
+  .oh-story-production-status[data-inline] .oh-story-status-pill em { display: none; }
+}
+@container (max-width: 460px) {
+  .oh-story-production-bar { gap: 6px; padding-inline: 8px; }
+  .oh-story-production-tabs { gap: 8px; }
+  .oh-story-production-tabs button { font-size: 12px; }
+  .oh-story-production-tabs button[data-secondary] { margin-left: 0; padding-left: 8px; }
+  .oh-story-production :is(.oh-story-tasks-trigger, .oh-story-status-pill) { padding-inline: 6px; font-size: 12px; }
+}
+
+/* One pane at a time: the switch floats at the first row's end, so that row keeps clear of it. */
+[data-oh-story-layout="compact"] .oh-game-mobile-switcher { display: flex; grid-column: 1 / -1; }
+[data-oh-story-layout="compact"] :is(.oh-story-chat-toggle, .oh-drama-chat-toggle, .oh-game-chat-toggle, .oh-video-chat-toggle, .oh-story-workspace-meta) { display: none; }
+[data-oh-story-layout="compact"] .oh-toolbar-actions { margin-right: 112px; }
+@container oh-toolbar (max-width: 540px) {
+  [data-oh-story-layout="compact"] .oh-toolbar-lead:not(.oh-story-workspace-brand) { min-height: 32px; flex: 0 0 100%; }
+  [data-oh-story-layout="compact"] .oh-toolbar-lead:not(.oh-story-workspace-brand) ~ .oh-toolbar-actions { margin-right: 0; }
+  [data-oh-story-layout="compact"] .oh-toolbar-picker { flex: 1 1 48px; }
+}
+[data-oh-story-layout="compact"] .oh-workbench-toolbar:not(.oh-story-workspace-toolbar) { flex-wrap: wrap; }
 
 /* DSH's small ghost button, with the session panel toggle's pressed fill. */
 .oh-workbench-header-toggle { display: inline-flex; box-sizing: border-box; height: 28px; flex: none; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; border: 0; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; font: 12px/18px var(--dsw-font-family); white-space: nowrap; }

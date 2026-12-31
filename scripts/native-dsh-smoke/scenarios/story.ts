@@ -3,7 +3,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { dshFetch, sessionEvents } from "../../native-dsh-helpers.js";
-import { SESSION_SLOT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
+import { COMPOSER_SEAT, SESSION_SLOT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { latestSeq, promptSession, waitForCompletedTurn } from "../api.js";
 import {
   assertElementFocused,
@@ -373,6 +373,15 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await captureDemoFrame(page, "story", 4);
 
   // Unified Novel toolbar: directory toggle and collapsible native Chat toggle.
+  // The tree's edge moves by keyboard, and its width is this browser's until it is reset.
+  const treeHandle = page.getByRole("separator", { name: "调整目录宽度", exact: true });
+  const treeWidth = async (): Promise<number> => (await storyTree.boundingBox())?.width ?? 0;
+  const treeWidthBefore = await treeWidth();
+  await treeHandle.press("ArrowRight");
+  await waitForValue(treeWidth, (width) => Math.abs(width - treeWidthBefore - 16) <= 1, "The arrow key did not widen the project tree by 16px");
+  await treeHandle.dblclick();
+  await waitForValue(treeWidth, (width) => Math.abs(width - treeWidthBefore) <= 1, "A double click did not reset the project tree's width");
+
   const hideDir = page.getByRole("button", { name: "收起项目目录", exact: true });
   await hideDir.waitFor({ state: "visible", timeout: 10_000 });
   await hideDir.click();
@@ -387,8 +396,22 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     throw new Error("Unified Novel toolbar did not render symmetrical 目录 / 对话 labels.");
   }
   await hideChat.click();
-  await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-chat") === "closed");
+  await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-panes") === "studio");
   const showChat = page.getByRole("button", { name: "展开原生 Chat", exact: true });
   await showChat.click();
-  await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-story-chat") === "open");
+  await page.waitForFunction(() => document.querySelector("[data-oh-story-scroller]")?.getAttribute("data-oh-panes") === "both");
+
+  // DSH's right sidebar takes the room: Chat never becomes a sliver or disappears, and the work comes back with the room.
+  const scrollerState = () => page.locator("[data-oh-story-scroller]").evaluate((element, seat) => ({
+    layout: element.getAttribute("data-oh-story-layout"),
+    panes: element.getAttribute("data-oh-panes"),
+    composer: element.querySelector(seat)?.getBoundingClientRect().width ?? 0
+  }), COMPOSER_SEAT);
+  await page.getByRole("button", { name: /^(?:Open right sidebar|打开右侧边栏)$/u }).click();
+  const closeRightSidebar = page.getByRole("button", { name: /^(?:Collapse right sidebar|收起右侧边栏)$/u });
+  await closeRightSidebar.waitFor({ state: "visible", timeout: 10_000 });
+  await waitForValue(scrollerState, ({ layout, panes, composer }) => composer >= 340 && panes === (layout === "compact" ? "chat" : "both"),
+    "DSH's right sidebar left no usable Chat beside it");
+  await closeRightSidebar.click();
+  await waitForValue(scrollerState, ({ layout, panes }) => layout !== "compact" && panes === "both", "Closing DSH's right sidebar did not bring the document back");
 });

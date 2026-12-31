@@ -755,18 +755,20 @@ describe("VideoDetails dialog guard, self-healing selection & qualityCheck break
       onCanvasChange={vi.fn()}
       onRefresh={vi.fn()}
     />);
-    const actionsStart = html.indexOf('class="oh-video-workspace-actions"');
+    const actionsStart = html.indexOf('class="oh-toolbar-actions oh-video-workspace-actions"');
     expect(actionsStart).toBeGreaterThan(-1);
     const actionsSlice = html.slice(actionsStart);
     const detailsPos = actionsSlice.indexOf("制作详情");
-    const chatPos = actionsSlice.indexOf('class="oh-video-chat-toggle"');
+    const chatPos = actionsSlice.indexOf('class="oh-toolbar-fold oh-video-chat-toggle"');
     const refreshPos = actionsSlice.indexOf('aria-label="刷新视频项目"');
     const collapsePos = actionsSlice.indexOf('aria-label="收起创作工作台"');
     expect(detailsPos).toBeGreaterThan(-1);
     expect(chatPos).toBeGreaterThan(detailsPos);
     expect(refreshPos).toBeGreaterThan(chatPos);
     expect(collapsePos).toBeGreaterThan(refreshPos);
-    expect(actionsSlice).toMatch(/class="oh-video-chat-toggle"[^>]*aria-label="展开原生 Chat"[^>]*title="展开对话栏"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1(?:\.3)?"[^>]*>.*<\/svg><span>对话<\/span>/u);
+    expect(actionsSlice).toMatch(/class="oh-toolbar-fold oh-video-chat-toggle"[^>]*aria-label="展开原生 Chat"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1(?:\.3)?"[^>]*>.*<\/svg><span>对话<\/span>/u);
+    // The name stays when a narrow toolbar hides the text.
+    expect(actionsSlice).toMatch(/class="oh-toolbar-fold oh-video-details-trigger"[^>]*aria-label="制作详情"[^>]*><svg[^>]*>.*?<\/svg><span>制作详情<\/span>/u);
   });
 });
 
