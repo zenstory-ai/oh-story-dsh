@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { VideoNarrativeProjection, VideoNarrativeSegment, VideoTimeRange, VideoTimelineClip } from "../video-narrative.js";
 import type { VideoCheckItemStatus, VideoPreviewAsset, VideoQualityReviewHint } from "../video-project.js";
+import { CREATIVE_STARTERS } from "./creative-starters.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { CreativeCanvasState } from "./creative-canvas.js";
 import type { GameDocumentEditor } from "./game-documents.js";
@@ -653,7 +654,7 @@ function sameAsset(a: VideoPreviewAsset | undefined, b: VideoPreviewAsset | unde
 }
 
 function EmptyVideo({ project, onChat }: { readonly project?: VideoProject | undefined; readonly onChat: (prompt: string) => void }) {
-  return <div className="oh-video-preview-empty"><span aria-hidden="true"><PlayStageIcon /></span><strong>{project === undefined ? "把这段故事，讲给更多人听" : "先看看原片，想想怎么讲"}</strong><p>提供原片，一起梳理主线、解说与保留原声。</p><button type="button" onClick={() => { onChat(project === undefined ? "我想制作一段视频解说，请先和我讨论素材、观众和想讲的故事。" : `我想讨论《${project.title}》怎么讲，先看看已有素材和解说想法。`); }}>聊聊解说想法</button></div>;
+  return <div className="oh-video-preview-empty"><span aria-hidden="true"><PlayStageIcon /></span><strong>{project === undefined ? "把这段故事，讲给更多人听" : "先看看原片，想想怎么讲"}</strong><p>提供原片，一起梳理主线、解说与保留原声。</p><button type="button" onClick={() => { onChat(project === undefined ? CREATIVE_STARTERS.video : `我想讨论《${project.title}》怎么讲，先看看已有素材和解说想法。`); }}>聊聊解说想法</button></div>;
 }
 
 export interface VideoStudioProps {

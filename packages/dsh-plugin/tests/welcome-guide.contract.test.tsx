@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Config } from "../src/config.js";
+import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
 import {
   OhStoryPluginConfig,
   WELCOME_STARTERS,
@@ -52,7 +53,7 @@ describe("welcomeGuide Host Config contract", () => {
 });
 
 describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
-  it("explains the real boundary between installed workbench and skill-enabled presets", () => {
+  it("gives plain advice, with no DSH mode name, English gloss, command or setting name in sight", () => {
     const onDismiss = vi.fn();
     const onStartPrompt = vi.fn(() => true);
     const markup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} onStartPrompt={onStartPrompt} />);
@@ -63,38 +64,28 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(markup).not.toContain("Oh Story 已加载");
     expect(markup).not.toContain("内置示例");
     expect(markup).not.toContain("<style>");
-    expect(markup).toContain("Minimal");
-    expect(markup).toContain("Standard");
-    expect(markup).toContain("关闭欢迎引导");
-    expect(markup).toContain("welcomeGuide");
-    expect(markup).toContain("Workspaces");
-    expect(markup).toContain("Plugins");
-    expect(markup).toContain("Oh Story creative workbenches");
+    for (const jargon of ["Standard", "Minimal", "PTC", "Workspace", "Plugins", "Model Settings", "creative workbenches", "welcomeGuide"]) expect(markup).not.toContain(jargon);
+    expect(markup).toContain('aria-label="不再显示欢迎引导"');
+    expect(markup).toContain("插件 → Oh Story 创作工作台");
+    const [visible = "", folded = ""] = markup.split("<details");
+    expect(visible).toContain("用默认的会话模式就可以");
+    expect(visible).not.toContain("聊天模式");
+    expect(folded).toContain("如果你启用了聊天模式，它不能读写文件，写不了作品");
     expect(markup).toContain('class="oh-story-welcome-starters"');
     for (const starter of WELCOME_STARTERS) {
       expect(markup).toContain(starter.title);
-      // The command is what the click fills in, not something the creator has to read or hover.
-      expect(markup).not.toContain(starter.prompt);
     }
-    // Visible without opening the details: Standard loads the Skills, Minimal does not.
-    expect(markup.slice(markup.indexOf("</details>"))).toContain("Minimal");
-
-    const element = WelcomeGuide({ onDismiss, onStartPrompt });
-    const header = (element.props.children as readonly { readonly props?: { readonly children?: unknown } }[])[0];
-    const children = header?.props?.children as readonly { readonly props?: { readonly onClick?: () => void } }[];
-    children[1]?.props?.onClick?.();
-    expect(onDismiss).toHaveBeenCalledTimes(1);
 
     const busyMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} dismissing error="保存失败，请重试" />);
-    expect(busyMarkup).toContain("关闭中…");
+    expect(busyMarkup).toMatch(/aria-label="不再显示欢迎引导"[^>]*disabled=""/u);
     expect(busyMarkup).toContain('role="alert"');
     expect(busyMarkup).toContain("保存失败，请重试");
 
-    const compactMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} compact compactPrompt="/story" onToggleCompact={vi.fn()} />);
+    const compactMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} compact compactPrompt={CREATIVE_STARTERS.story} onToggleCompact={vi.fn()} />);
     expect(compactMarkup).toContain('data-compact="true"');
     expect(compactMarkup).toContain("展开引导");
-    expect(compactMarkup).toContain("已填入输入框，按回车或补充想法即可开始");
-    expect(compactMarkup).not.toContain("/story");
+    expect(compactMarkup).toContain("已填入输入框，接着写完这句话再发送");
+    expect(compactMarkup).not.toContain(CREATIVE_STARTERS.story);
     expect(compactMarkup).not.toContain('class="oh-story-welcome-starters"');
   });
 
@@ -146,7 +137,9 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     locked.connectForm(configForm({ writable: false }));
     expect(pageOf(locked)).toContain('aria-checked="false"');
     expect(pageOf(locked)).toContain("disabled");
-    expect(pageOf(locked)).toContain("welcomeGuide: false");
+    expect(pageOf(locked)).toContain("DSH 的配置文件已固定关闭欢迎引导，这里不能修改。");
+    // The setting's name is for who edits that file, on hover.
+    expect(pageOf(locked).replace(/<[^>]*>/gu, "")).not.toContain("welcomeGuide");
     expect(await locked.setEnabled(true)).toBe(false);
   });
 

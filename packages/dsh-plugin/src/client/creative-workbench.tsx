@@ -5,6 +5,7 @@ import { useAgentActivity, useAgentFollow, useDocumentMode, type AgentWrites } f
 import { AgentWritingStrip } from "./agent-writing-strip.js";
 import { ChatDiscussionFallback, useChatDiscussion } from "./chat-discussion.js";
 import { useClientRuntime } from "./client-runtime.js";
+import { CREATIVE_STARTERS } from "./creative-starters.js";
 import { useDocumentBuffers, useDocumentLoading } from "./document-buffers.js";
 import { ChapterNav, DocumentContent, documentFormat, TrackingGuard, useDocumentPaneState } from "./document-content.js";
 import { DocumentHeader, DocumentNotices } from "./document-header.js";
@@ -266,7 +267,7 @@ export function CreativeWorkbench({
     || (editorReady && !selectedMedia && editorMode === "production" && productionAvailable && episodeProduction !== undefined);
   const toolbar = { workbenchModes, onWorkbench: navigation.selectWorkbench, onSettings: openSettings, onRefresh: refresh, onCollapse: collapse };
   const createEmpty = workbench === "story"
-    ? <CreateEmpty workbench="story" onStart={() => { discuss("story", "我想开始写一个新故事，先聊聊题材、主角和想写的感觉。"); }} />
+    ? <CreateEmpty workbench="story" onStart={() => { discuss("story", CREATIVE_STARTERS.story); }} />
     : <CreateEmpty workbench="drama" onStart={() => { discussDrama(); }} />;
 
   return <div ref={surfaceRef} className="oh-story-split-surface" data-open="true" data-refreshing={refreshStarted || undefined} data-workbench={workbench} data-empty-story={storyEmpty ? "true" : undefined} data-drama-pane={dramaPane} data-drama-files={dramaFilesOpen ? "open" : "closed"} data-drama-chat={panes.dramaChatOpen ? "open" : "closed"} data-story-chat={panes.storyChatOpen ? "open" : "closed"} data-story-files={panes.storyFilesOpen ? "open" : "closed"} data-story-sidebar={panes.storySidebarCollapsed ? "collapsed" : "open"}>
@@ -325,7 +326,7 @@ export function CreativeWorkbench({
         onWorkbenchSettings={openSettings}
         onCollapse={collapse}
         onRefresh={refresh}
-        onCreateProject={() => { actions.setVideoProjectId(""); discuss("video", "我想新建一个视频解说项目，请先帮我确认目标画幅比例（3:4 / 9:16 / 16:9）、构图方式（cover / contain）与原片路径。"); }}
+        onCreateProject={() => { actions.setVideoProjectId(""); discuss("video", CREATIVE_STARTERS.video); }}
         fileReadError={selectedReadError}
         onRetryRead={() => { if (selected !== undefined) retryReadFile(selected); }}
         workspaceError={error}

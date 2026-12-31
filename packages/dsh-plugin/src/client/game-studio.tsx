@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { CREATIVE_STARTERS } from "./creative-starters.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
 import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
@@ -88,7 +89,7 @@ export function GameStudio({ workspace, workspaceError, building, gameTab, gameP
     </header>
     {workspaceError !== undefined && workspaceError !== "" && <div className="oh-story-error oh-game-workspace-error" role="alert"><span>{workspaceError}</span><button type="button" onClick={onRefresh}>重试</button></div>}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
-    {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat("我有一个游戏想法，想先聊聊故事和玩家的体验。"); }} />
+    {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(CREATIVE_STARTERS.game); }} />
       : <div className="oh-game-panels">
         <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
           <GamePreview key={project.id} project={project} building={building} onDiscuss={onContinueInChat} />

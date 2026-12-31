@@ -2,7 +2,10 @@ import { useCallback, useLayoutEffect, useEffect, useRef, useState, useSyncExter
 import { useClientRuntime } from "./client-runtime.js";
 import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE, conversationSessionOf, insideComposer } from "./dsh-dom-contract.js";
 import { WelcomeGuide } from "./welcome-guide.js";
+import { WorkbenchNotice } from "./workbench-notice.js";
 import { resolveWelcomeGuideEnabled } from "./workbench-presence.js";
+
+const CLOSED = "已关闭欢迎引导，可在「插件 → Oh Story 创作工作台」重新打开。";
 
 /**
  * Official DSH `conversation.hero.frame` HOC layer: renders WelcomeGuide directly inside
@@ -38,6 +41,20 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
     setCompact(false);
     setCompactPrompt(undefined);
   }, [sessionId, showWelcome]);
+  const [closed, setClosed] = useState(false);
+  useEffect(() => { setClosed(false); }, [sessionId]);
+  useEffect(() => {
+    if (showWelcome && !welcomeSnapshot.saving) setClosed(false);
+  }, [showWelcome, welcomeSnapshot.saving]);
+  const dismiss = async (): Promise<void> => {
+    if (!await welcomeController.setEnabled(false)) return;
+    const shown = runtime.notifications.show(CLOSED, {
+      label: "撤销",
+      failureLabel: "没有撤销成功，请在「插件 → Oh Story 创作工作台」里打开欢迎引导",
+      run: async () => { if (!await welcomeController.setEnabled(true)) throw new Error("welcomeGuide was not restored."); }
+    });
+    setClosed(!shown);
+  };
   const handleStartPrompt = useCallback((prompt: string): boolean => {
     const focusChat = sessionHero.focusChat;
     if (focusChat === undefined) return false;
@@ -76,9 +93,16 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
       compactPrompt={compactPrompt}
       onToggleCompact={setCompact}
       // Until the settings form has loaded, where the choice would be stored is unknown.
-      onDismiss={welcomeSnapshot.formLoading ? undefined : () => { void welcomeController.setEnabled(false); }}
+      onDismiss={welcomeSnapshot.formLoading ? undefined : () => { void dismiss(); }}
       onStartPrompt={sessionHero.focusChat === undefined ? undefined : handleStartPrompt}
     />}
+    {closed && hero && !sessionHero.suppress && !showWelcome && <div className="oh-story-welcome-closed">
+      <WorkbenchNotice
+        role="status"
+        message={welcomeSnapshot.error ?? CLOSED}
+        action={{ label: "撤销", busy: welcomeSnapshot.saving, onAction: () => { void welcomeController.setEnabled(true); } }}
+      />
+    </div>}
     <span ref={marker} className="oh-story-bridge-marker" hidden aria-hidden />
     {children}
   </>;

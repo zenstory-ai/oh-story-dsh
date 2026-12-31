@@ -16,7 +16,7 @@ import { useEffect, type ReactNode } from "react";
 import type { ClientConfig } from "../config.js";
 import { OH_STORY_PRODUCTION_TOOL_NAME } from "../production-intent.js";
 import { focusChatContext } from "./chat-context.js";
-import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache } from "./client-runtime.js";
+import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache, type DshNotifications } from "./client-runtime.js";
 import { isHumanDraft } from "./game-workspace-types.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { CreativeSplitBridge } from "./session-workbench.js";
@@ -57,6 +57,9 @@ export function apply(context: ClientContext, config: ClientConfig): void {
   context.inject(["jobs"], (child) => {
     // One Context type serves both sides here, and there `jobs` is the Host's registry.
     child.effect(() => runtime.jobs.connect(child.jobs as unknown as IJobs));
+  });
+  context.inject(["contextMenus"], (child) => {
+    child.effect(() => runtime.notifications.connect((child as unknown as { readonly contextMenus: DshNotifications }).contextMenus));
   });
   const withRuntime = (node: ReactNode): ReactNode => <ClientRuntimeContext.Provider value={runtime}>
     <ReconnectSignalContext.Provider value={reconnect}>

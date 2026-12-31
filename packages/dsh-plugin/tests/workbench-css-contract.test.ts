@@ -8,6 +8,8 @@ const source = (name: string): string => readFileSync(new URL(`../src/client/${n
 /** The stylesheet without comments and with whitespace collapsed, so selectors compare as written. */
 const css = (name: string): string => source(name).replace(/\/\*[\s\S]*?\*\//gu, "").replace(/\s+/gu, " ");
 
+const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "welcome-guide.css"];
+
 /** Every declaration block whose selector list contains `selector` exactly, joined. */
 function declarations(sheet: string, selector: string): string {
   const blocks: string[] = [];
@@ -416,7 +418,7 @@ describe("workbench stylesheet contracts", () => {
   });
 
   it("opts every pill and circle out of DSH's superellipse corners", () => {
-    for (const name of ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css"]) {
+    for (const name of WORKBENCH_SHEETS) {
       const square = [...css(name).matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
         .filter(([, , body = ""]) => /border-radius: ?(?:999px|50%)/u.test(body) && !/corner-shape: ?round/u.test(body))
         .map(([, selector = ""]) => `${name}: ${selector.trim()}`);
@@ -425,7 +427,7 @@ describe("workbench stylesheet contracts", () => {
   });
 
   it("stops motion for every workbench sheet in one place", () => {
-    const sheets = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css"].map(css).join(" ");
+    const sheets = WORKBENCH_SHEETS.map(css).join(" ");
     expect(sheets.match(/prefers-reduced-motion/gu)).toHaveLength(1);
     const rule = /@media \(prefers-reduced-motion: reduce\) \{([^{}]*)\{([^{}]*)\}/u.exec(sheets);
     for (const root of [".oh-story-split-surface", ".oh-story-welcome", ".oh-story-plugin-config", "*::before", "*::after", "*::backdrop", ".oh-tooltip"]) expect(rule?.[1]).toContain(root);
