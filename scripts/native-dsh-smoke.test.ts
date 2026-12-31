@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { compareVersions, dshAtLeast, dshInstallWorkspace, parseDshWebEntry } from "./native-dsh-helpers.js";
+import { compareVersions, dshAtLeast, dshInstallWorkspace, inactiveDshEntries, parseDshWebEntry } from "./native-dsh-helpers.js";
 import {
   DSH_CONSOLE_TRIPWIRE,
   apiScenario,
@@ -34,6 +34,19 @@ test("parseDshWebEntry reads the port DSH bound for --port 0 from its signed ent
   assert.equal(parseDshWebEntry("booting…\n"), undefined);
   const entry = parseDshWebEntry("[i] ready\ndsh web: http://127.0.0.1:53817/?token=abc_DEF-1.2\nmore\n");
   assert.deepEqual(entry, { origin: "http://127.0.0.1:53817", tokenUrl: "http://127.0.0.1:53817/?token=abc_DEF-1.2" });
+});
+
+test("inactiveDshEntries reads which DSH plugins did not start, without the stack", () => {
+  assert.deepEqual(inactiveDshEntries("dsh web: http://127.0.0.1:53817/?token=abc\n"), []);
+  assert.deepEqual(inactiveDshEntries(`dsh: warning: 2 entries did not activate
+approval (@deepseek-ai/dsh-user-approval): FiberError: fiber is pending: missing systemPrompt
+    at file:///home/runner/dsh/node_modules/@deepseek-ai/cordis/lib/index.js:910:80
+permission (@deepseek-ai/dsh-permission-presets): pending (waiting for service: approval)
+dsh web: http://127.0.0.1:38925/?token=abc
+`), [
+    "approval (@deepseek-ai/dsh-user-approval): FiberError: fiber is pending: missing systemPrompt",
+    "permission (@deepseek-ai/dsh-permission-presets): pending (waiting for service: approval)"
+  ]);
 });
 
 test("version boundaries order prereleases numerically and put a release after its prereleases", () => {
