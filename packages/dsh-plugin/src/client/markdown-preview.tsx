@@ -608,6 +608,14 @@ function renderList(block: MarkdownListBlock, key: string, resolveImageSrc?: Ima
 
 /** A cell worth wrapping; anything shorter stays on one line so its column is only as wide as it needs. */
 const LONG_CELL = 12;
+/** Wraps too, but only in a narrow pane: up to this many characters fit any column. */
+const SHORT_CELL = 5;
+
+/** Marks for plugin.css, which decides how far a column may shrink. */
+function cellLength(text: string): { readonly "data-long"?: true; readonly "data-medium"?: true } {
+  if (text.length > LONG_CELL) return { "data-long": true };
+  return text.length > SHORT_CELL ? { "data-medium": true } : {};
+}
 
 export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, onScroll }: {
   readonly content: string;
@@ -627,8 +635,8 @@ export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, on
       if (block.kind === "ul" || block.kind === "ol") return renderList(block, key, resolveImageSrc, label);
       if (block.kind === "table") return <div className="oh-story-markdown-table" key={key}>
         <table>
-          <thead><tr>{block.headers.map((cell, cellIndex) => <th key={`${key}-h-${String(cellIndex)}`} data-long={cell.length > LONG_CELL || undefined} style={{ textAlign: block.alignments[cellIndex] }}>{inline(cell, `${key}-h-${String(cellIndex)}`, 0, resolveImageSrc, label)}</th>)}</tr></thead>
-          <tbody>{block.rows.map((row, rowIndex) => <tr key={`${key}-r-${String(rowIndex)}`}>{block.headers.map((_, cellIndex) => <td key={`${key}-r-${String(rowIndex)}-${String(cellIndex)}`} data-long={(row[cellIndex] ?? "").length > LONG_CELL || undefined} style={{ textAlign: block.alignments[cellIndex] }}>{inline(row[cellIndex] ?? "", `${key}-r-${String(rowIndex)}-${String(cellIndex)}`, 0, resolveImageSrc, label)}</td>)}</tr>)}</tbody>
+          <thead><tr>{block.headers.map((cell, cellIndex) => <th key={`${key}-h-${String(cellIndex)}`} {...cellLength(cell)} style={{ textAlign: block.alignments[cellIndex] }}>{inline(cell, `${key}-h-${String(cellIndex)}`, 0, resolveImageSrc, label)}</th>)}</tr></thead>
+          <tbody>{block.rows.map((row, rowIndex) => <tr key={`${key}-r-${String(rowIndex)}`}>{block.headers.map((_, cellIndex) => <td key={`${key}-r-${String(rowIndex)}-${String(cellIndex)}`} {...cellLength(row[cellIndex] ?? "")} style={{ textAlign: block.alignments[cellIndex] }}>{inline(row[cellIndex] ?? "", `${key}-r-${String(rowIndex)}-${String(cellIndex)}`, 0, resolveImageSrc, label)}</td>)}</tr>)}</tbody>
         </table>
       </div>;
       if (block.kind === "heading") return <Heading key={key} block={block} blockKey={key} resolveImageSrc={resolveImageSrc} basePath={label} />;

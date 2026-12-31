@@ -138,6 +138,15 @@ describe("MarkdownPreview", () => {
     expect(html).toContain('<td data-long="true"><code>auto|ffmpeg|off</code></td><td>模式选项</td>');
   });
 
+  it("marks table cells by length, so a narrow pane wraps them before columns go out of sight", () => {
+    const html = renderToStaticMarkup(<MarkdownPreview label="小节大纲.md" content={[
+      "| 段 | 情绪 | 节尾停在哪 |",
+      "| --- | --- | --- |",
+      "| 免费升级 | 烦躁、羞辱、心虚 | 我点开第二条语音，听见菜市场的叫卖声 |"
+    ].join("\n")} />);
+    expect(html).toContain('<td>免费升级</td><td data-medium="true">烦躁、羞辱、心虚</td><td data-long="true">');
+  });
+
   it("keeps raw HTML inert and only activates safe web links", () => {
     const content = '<script>alert(1)</script> [官网](https://example.com) [脚本](javascript:alert(1))';
     const html = renderToStaticMarkup(<MarkdownPreview content={content} label="安全.md" />);

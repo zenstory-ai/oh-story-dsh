@@ -134,6 +134,17 @@ describe("workbench stylesheet contracts", () => {
     for (const selector of [".oh-story-editor textarea", ".oh-story-markdown"]) expect(declarations(sheet, selector)).toContain("font: calc(16px + var(--dsh-content-font-delta))/1.85");
   });
 
+  it("narrows table columns with the pane and shades the edge that hides the rest", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, ".oh-story-markdown")).toContain("container: oh-markdown / inline-size");
+    expect(sheet).toContain("@container oh-markdown (max-width: 42rem) { .oh-story-markdown [data-long] { min-width: 8em; } .oh-story-markdown [data-medium] { min-width: 5em; white-space: normal; } }");
+    const table = declarations(sheet, ".oh-story-markdown-table");
+    for (const side of ["left", "right"]) {
+      expect(table).toMatch(new RegExp(`var\\(--os-bg\\) 50%, transparent\\) ${side} / 48px 100% no-repeat local`, "u"));
+      expect(table).toMatch(new RegExp(`var\\(--os-border\\), transparent\\) ${side} / 16px 100% no-repeat scroll`, "u"));
+    }
+  });
+
   it("grows the text of a document with DSH's 字号大小", () => {
     for (const selector of [".oh-story-editor textarea", ".oh-story-markdown", ".oh-story-markdown table"]) {
       expect(declarations(css("plugin.css"), selector)).toMatch(/font: calc\(\d+px \+ var\(--dsh-content-font-delta\)\)\//u);
