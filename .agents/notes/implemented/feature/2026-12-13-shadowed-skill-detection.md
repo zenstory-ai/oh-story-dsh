@@ -2,6 +2,8 @@
 
 Status: implemented
 
+选了执行主机的会话现在到那台主机上检查，见 [跟随 DSH 的实时状态](../architecture/2026-12-31-agent-tools-follow-dsh-state.md)。
+
 ## Problem
 
 架构评审 H3：插件把四套 Skill provider 注册在 DSH 的全局层，而 DSH Web 的 Agent preset 在自己的作用域层挂载 `dsh-skill-filesystem`，读取项目的 `.dsh/skills`、`.agents/skills` 与用户的 `~/.dsh/skills`、`~/.agents/skills`。上游 `story-setup` 给其他宿主部署时恰好会往 `.agents/skills` 放一份 `story` 等 Skill。评审推断这份副本会替代插件为 DSH 改写的版本，且用户与模型都看不出来。

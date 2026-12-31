@@ -3,6 +3,7 @@ import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { SkillCatalogSnapshot, SkillProvider, SkillViewOptions } from "@deepseek-ai/dsh-skill";
 import type { PreToolDecision, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { baseToolName, SKILL_TOOL_ARGUMENTS } from "./tool-arguments.js";
+import { sessionExecutionHost, sessionWorkingDirectory } from "./working-directory.js";
 
 /**
  * A Skill name the plugin publishes that a nearer DSH skill layer answers instead.
@@ -72,8 +73,8 @@ export class PublishedSkills {
 }
 
 /**
- * The plugin-published names that another provider answers for `agent` in `cwd`. Host checks only:
- * a Session bound to a non-local execution host reads its project Skills on that host.
+ * The plugin-published names that another provider answers for `agent` in `cwd`. When the Session
+ * works on another execution host, DSH's `skill` tool reads project Skills there, so this does too.
  */
 export async function skillShadows(
   skills: SkillCatalogReader,
@@ -82,9 +83,10 @@ export async function skillShadows(
   cwd: string,
   signal?: AbortSignal
 ): Promise<SkillShadowReport> {
+  const host = sessionExecutionHost(agent.ctx, agent);
   const [names, snapshot] = await Promise.all([
     published.skillNames(),
-    skills.snapshot({ cwd, scope: agent, ...(signal === undefined ? {} : { signal }) })
+    skills.snapshot({ ...host === undefined ? { cwd } : { cwd: host.cwd, host: host.id }, scope: agent, ...(signal === undefined ? {} : { signal }) })
   ]);
   const shadows = snapshot.skills
     .filter((skill) => names.has(skill.name) && !published.ownsProvider(skill.provider))
@@ -123,10 +125,9 @@ export function createSkillShadowCheck(skills: SkillCatalogReader, published: Pu
     const requested = typeof args === "object" && args !== null && !Array.isArray(args)
       ? (args as Record<string, unknown>)[SKILL_TOOL_ARGUMENTS.skill.name]
       : undefined;
-    const cwd = agent?.session.header.cwd;
-    if (baseToolName(exec) !== "skill" || agent === undefined || cwd === undefined || typeof requested !== "string" || exec.host !== undefined) {
-      return next();
-    }
+    if (baseToolName(exec) !== "skill" || agent === undefined || typeof requested !== "string") return next();
+    const cwd = sessionWorkingDirectory(agent.ctx, agent);
+    if (cwd === undefined) return next();
     const decision = await next();
     if (decision.kind !== "allow") return decision;
     let report: SkillShadowReport;
