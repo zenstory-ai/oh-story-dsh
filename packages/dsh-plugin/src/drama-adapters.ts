@@ -3,6 +3,7 @@ import { access, lstat, mkdir, rename, unlink, writeFile } from "node:fs/promise
 import { dirname, join, resolve } from "node:path";
 import { dshPath } from "@deepseek-ai/dsh-home-paths";
 import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
+import type { HostText } from "./host-text.js";
 import type { MediaSettingState } from "./media-credentials.js";
 
 /**
@@ -22,7 +23,7 @@ export type DramaAdapterModality = "image" | "video" | "tts" | "music";
 export interface DramaAdapterSpec {
   /** Adapter id used both in the config file and in a job's `adapter` field. */
   readonly name: string;
-  readonly label: string;
+  readonly label: string | HostText;
   readonly modality: DramaAdapterModality;
   /** Host environment variables the bundled adapter refuses to run without. */
   readonly requiredEnv: readonly string[];
@@ -36,14 +37,14 @@ export interface DramaAdapterSpec {
 
 export interface DramaAdapterOptionalEnvStatus {
   readonly name: string;
-  readonly label: string;
+  readonly label: string | HostText;
   readonly configured: boolean;
-  readonly note: string;
+  readonly note: string | HostText;
 }
 
 export interface DramaAdapterStatus {
   readonly name: string;
-  readonly label: string;
+  readonly label: string | HostText;
   readonly modality: DramaAdapterModality;
   /** The variables the adapter refuses to run without, in display order. */
   readonly requiredEnv: readonly string[];
@@ -60,55 +61,58 @@ export interface DramaAdapterStatus {
 
 interface OptionalEnvDescriptor {
   readonly name: string;
-  readonly label: string;
-  readonly note: string;
+  readonly label: string | HostText;
+  readonly note: string | HostText;
 }
+
+const NO_DEFAULT_MODEL: HostText = {
+  en: "Drama has no built-in model version. If this is not set, name the model ID in the job's parameters.model.",
+  zh: "Drama 不硬编码模型版本；未设置时须在任务 parameters.model 中显式指定模型 ID。"
+};
+
+const MINIMAX_BASE_URL: OptionalEnvDescriptor = {
+  name: "MINIMAX_BASE_URL",
+  label: { en: "Mainland China or international address", zh: "国内/海外站地址" },
+  note: { en: "Default: the international site, https://api.minimax.io/v1. For an account on the mainland China site, set https://api.minimaxi.com/v1.", zh: "默认海外站 https://api.minimax.io/v1；国内站账号请设为 https://api.minimaxi.com/v1。" }
+};
 
 const ADAPTER_OPTIONAL_ENV_NOTES: Readonly<Record<string, readonly OptionalEnvDescriptor[]>> = {
   "openai-image": [
     {
       name: "OPENAI_IMAGE_MODEL",
-      label: "默认图片模型",
-      note: "Drama 不硬编码模型版本；未设置时须在任务 parameters.model 中显式指定模型 ID。"
+      label: { en: "Default image model", zh: "默认图片模型" },
+      note: NO_DEFAULT_MODEL
     },
     {
       name: "OPENAI_BASE_URL",
-      label: "接口地址覆盖",
-      note: "可选 HTTPS 地址覆盖，默认 https://api.openai.com/v1。"
+      label: { en: "API address override", zh: "接口地址覆盖" },
+      note: { en: "Optional HTTPS address override. Default: https://api.openai.com/v1.", zh: "可选 HTTPS 地址覆盖，默认 https://api.openai.com/v1。" }
     }
   ],
   seedance: [
     {
       name: "SEEDANCE_BASE_URL",
-      label: "接口地址覆盖",
-      note: "可选，默认 https://ark.cn-beijing.volces.com/api/v3。"
+      label: { en: "API address override", zh: "接口地址覆盖" },
+      note: { en: "Optional. Default: https://ark.cn-beijing.volces.com/api/v3.", zh: "可选，默认 https://ark.cn-beijing.volces.com/api/v3。" }
     }
   ],
   "minimax-h3": [
     {
       name: "MINIMAX_VIDEO_BASE_URL",
-      label: "国内/海外站地址",
-      note: "默认海外站 https://api.minimax.io/v2；国内站账号请设为 https://api.minimaxi.com/v2。"
+      label: { en: "Mainland China or international address", zh: "国内/海外站地址" },
+      note: { en: "Default: the international site, https://api.minimax.io/v2. For an account on the mainland China site, set https://api.minimaxi.com/v2.", zh: "默认海外站 https://api.minimax.io/v2；国内站账号请设为 https://api.minimaxi.com/v2。" }
     }
   ],
   "minimax-music": [
     {
       name: "MINIMAX_MUSIC_MODEL",
-      label: "默认音乐模型",
-      note: "Drama 不硬编码模型版本；未设置时须在任务 parameters.model 中显式指定模型 ID。"
+      label: { en: "Default music model", zh: "默认音乐模型" },
+      note: NO_DEFAULT_MODEL
     },
-    {
-      name: "MINIMAX_BASE_URL",
-      label: "国内/海外站地址",
-      note: "默认海外站 https://api.minimax.io/v1；国内站账号请设为 https://api.minimaxi.com/v1。"
-    }
+    MINIMAX_BASE_URL
   ],
   "minimax-speech": [
-    {
-      name: "MINIMAX_BASE_URL",
-      label: "国内/海外站地址",
-      note: "默认海外站 https://api.minimax.io/v1；国内站账号请设为 https://api.minimaxi.com/v1。"
-    }
+    MINIMAX_BASE_URL
   ]
 };
 
@@ -133,7 +137,7 @@ export const DRAMA_ADAPTERS: readonly DramaAdapterSpec[] = [
     optionalEnv: ["OPENAI_IMAGE_MODEL", "OPENAI_BASE_URL"],
     timeoutSeconds: 600,
     reference: BUILTIN_PROVIDERS_REFERENCE,
-    referenceHeading: "OpenAI 图片（GPT Image）"
+    referenceHeading: /* not-ui: heading in builtin-providers.md */ "OpenAI 图片（GPT Image）"
   },
   {
     name: "seedance",
@@ -170,7 +174,7 @@ export const DRAMA_ADAPTERS: readonly DramaAdapterSpec[] = [
     ],
     timeoutSeconds: 3_600,
     reference: BUILTIN_PROVIDERS_REFERENCE,
-    referenceHeading: "MiniMax H3 视频"
+    referenceHeading: /* not-ui: heading in builtin-providers.md */ "MiniMax H3 视频"
   },
   {
     name: "minimax-music",
@@ -180,7 +184,7 @@ export const DRAMA_ADAPTERS: readonly DramaAdapterSpec[] = [
     optionalEnv: ["MINIMAX_MUSIC_MODEL", "MINIMAX_BASE_URL"],
     timeoutSeconds: 600,
     reference: BUILTIN_PROVIDERS_REFERENCE,
-    referenceHeading: "MiniMax 音乐"
+    referenceHeading: /* not-ui: heading in builtin-providers.md */ "MiniMax 音乐"
   },
   {
     name: "minimax-speech",
@@ -190,7 +194,7 @@ export const DRAMA_ADAPTERS: readonly DramaAdapterSpec[] = [
     optionalEnv: ["MINIMAX_BASE_URL"],
     timeoutSeconds: 600,
     reference: BUILTIN_PROVIDERS_REFERENCE,
-    referenceHeading: "MiniMax 语音"
+    referenceHeading: /* not-ui: heading in builtin-providers.md */ "MiniMax 语音"
   }
 ];
 

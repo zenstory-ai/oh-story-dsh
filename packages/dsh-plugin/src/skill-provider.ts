@@ -5,6 +5,7 @@ import { parse as parseYaml } from "yaml";
 import { bundledKnowledgePath } from "./bundled-paths.js";
 import { dramaAdapterConfigPath, dramaAdapterSummary, DRAMA_ADAPTER_CONFIG_ENV } from "./drama-adapters.js";
 import { DRAMA_AUTHORITY_RULE, DRAMA_EDIT_RULES, DRAMA_PRODUCE_RULES, DRAMA_PROJECT_RULE } from "./drama-generation-rules.js";
+import { en, zh } from "./client/locales/media.js";
 import { DRAMA_MEDIA_SERVICES } from "./client/media-service-catalog.js";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME } from "./credential-env.js";
 import {
@@ -34,6 +35,8 @@ export const FINISHED_PROSE_ONLY = "Settings and the author's constraints shape 
 const AUTHOR_CHAPTER_NAMES = "Keep the author's chapter titles and headings; ask before renaming existing chapter files.";
 /** Names from `STORY_DIRECTORIES` and `SHORT_STORY_FILES` (creative-paths.ts). */
 const STORY_VIEW_FILES = "The 小说 view lists only 大纲/, 设定/, 追踪/, 正文/, 拆文库/, 扫榜/, 封面/, 对标/ and 参考资料/ in the workspace root or a book folder, and a short story's 正文.md, 设定.md and 小节大纲.md, plus 发布资料-*.md. New chapters belong at 正文/第NNN章_标题.md. Tell the author when text kept elsewhere does not show there; never read plugin code to find this out.";
+/** What a rule calls a control, with the name an English interface shows. The Agent does not know which one the user has. */
+const interfaceNames = (names: string): string => `The user's DSH shows the workbench in Chinese or in English: ${names}. Name controls in the user's language, and give both names when unsure; files and folders are Chinese in both.`;
 const CREDENTIAL_FILES = "Never open or search DSH's credential files (.credentials.yaml, .env), not even for variable names or to see whether a service is connected.";
 const CONNECTED_SERVICES = "The user sees that in 制作详情.";
 const ASK_FIRST = "Run test browsers headless. Ask before you start a program that opens a window, and before you download a model or another large file, giving its size.";
@@ -44,10 +47,11 @@ const DSH_BACKGROUND_ROLES = [
   "When one Role reports while others you need are still running, use its result and end your turn again. Do not finish the task or sum up findings before every Role you need has reported.",
   "A message that a Role was stopped, failed, declined the task or ran out of room is not a result. Never start the same Role work twice while it may still be running; after a DSH restart, call list_agents first and continue an unfinished Role with send_message."
 ].join(" ");
-/** Which field of 制作详情 stands for which variable. */
+/** Which field of 制作详情 stands for which variable, by the names both languages of the interface show. */
 function mediaServiceFields(): string {
+  const shown = (key: keyof typeof zh): string => `「${zh[key]} / ${en[key]}」`;
   return DRAMA_MEDIA_SERVICES.map(({ name, fields }) => (
-    `「${name}」 with ${fields.filter(({ advanced }) => advanced !== true).map(({ label, names }) => `「${label}」 (${names[0]})`).join(", ")}`
+    `${shown(name)} with ${fields.filter(({ advanced }) => advanced !== true).map(({ label, names }) => `${shown(label)} (${names[0]})`).join(", ")}`
   )).join("; ");
 }
 const DSH_SKILL_BRIDGE = [
@@ -61,6 +65,7 @@ const DSH_SKILL_BRIDGE = [
   DSH_BACKGROUND_ROLES,
   "Use only DSH-visible tools. DSH sandbox and permission policy remain authoritative.",
   DSH_PROGRAM_WRITES,
+  interfaceNames("小说 = Novel"),
   STORY_VIEW_FILES,
   "Give lengths as the workbench counts them, and say 含标点: every character except whitespace, front matter and the title line (in a .txt, a first line such as 第一章 雨夜).",
   // Upstream deploys these 「与作者协作」 rules only in its CLAUDE.md/AGENTS.md
@@ -99,6 +104,7 @@ const DSH_DRAMA_BRIDGE = [
   "<short-drama-dsh-integration>",
   "This Skill is a native contribution to the current DeepSeek Harness session.",
   "DSH owns the workspace, model, preset, permissions, Session Log, tools, approvals, cancellation, resume, and Agent UI.",
+  interfaceNames("短剧 = Short drama, 制作 = Production, 画布 = Canvas, 制作详情 = Production details"),
   "The 短剧 tab is the creator workspace. Never start dashboard_server.py, another web server, Dashboard, Agent runtime, session transport, or model configuration.",
   "Drama Skills uses a creator-first contract: each episode keeps only the requested documents, up to five creator-facing sources at 剧集/<EP>/剧本.md, 视觉设定.md, 分镜.md, 图片提示词.md, and 视频提示词.md. Never precreate empty documents, backfill nominal stages, or start work the creator did not request. Persisted reviews use creator-readable Markdown under 审查/; an oral review writes nothing.",
   "剧集/<EP>/剪辑单.md is the v0.7 assembly record, not a sixth creative truth: the five creator documents stay the creative truth. It is written after readable media exists and records what reaches the cut — which footage or accepted static keyframes are kept or left unused and why, each cut's in/out timing, its subtitles, 画面文字 overlays, 音效 cues, 配音 and 环境声, post-processing such as shot-match correction or an external mix, and the delivery spec including optional 颗粒 grain and 接镜匹配. It never changes a line, a shot's job, or a declared duration; changing any of those means returning to the document that owns it.",
@@ -136,12 +142,13 @@ const DSH_DRAMA_OVERRIDES: Readonly<Partial<Record<string, string | ((skillRoot:
     "Register the permitted use and external model upload permission before measurement. Without recorded upload permission, use local measurement only. For reconstruction, use a tool visible in the current DSH preset that can read both video and audio. If no such tool is available, deliver only the local measurements you can verify.",
     "Keep reconstruction under 输入/对标/<REF-ID>/还原/. It can be copied out as a separate project only when registered as owned or licensed with a recorded basis. To use the 短剧 canvas or production view for an owned or licensed reconstruction, open its project root as a separate DSH workspace. Keep it separate from the active project's episodes."
   ].join(" "),
-  "short-drama-assets": "Keep one stable `- ID：VISUAL-*` line on every 人物/造型/地点/道具/状态 entry in 视觉设定.md, and never change an existing ID when editing its heading or text. The 生产 view identifies canvas nodes by that ID; entries without one still render, but the workbench reports their node identity as unstable."
+  "short-drama-assets": "Keep one stable `- ID：VISUAL-*` line on every 人物/造型/地点/道具/状态 entry in 视觉设定.md, and never change an existing ID when editing its heading or text. The 生产 (Production) view identifies canvas nodes by that ID; entries without one still render, but the workbench reports their node identity as unstable."
 };
 const DSH_GAME_BRIDGE = [
   "<novel-to-game-dsh-integration>",
   "This Skill is a native contribution to the current DeepSeek Harness session.",
   "DSH owns the workspace, model, preset, permissions, Session Log, tools, approvals, cancellation, resume, Todo, and Chat UI.",
+  interfaceNames("游戏 = Game, 文稿 = Documents"),
   "The 游戏 tab is the playable Game Studio. Never start a second Agent runtime, dashboard, session transport, or model configuration.",
   DSH_PROGRAM_WRITES,
   "Keep the complete upstream five-Skill pipeline (novel-to-game, novel-game-analyze, game-design, game-build, game-qa) and write adaptation artifacts under game-adaptations/<project>/ exactly as the upstream contracts specify.",
@@ -163,6 +170,7 @@ const DSH_VIDEO_BRIDGE = [
   "<video-recap-dsh-integration>",
   "This Skill is a native contribution to the current DeepSeek Harness session.",
   "DSH owns the workspace, model, preset, permissions, Session Log, tools, approvals, cancellation, resume, Todo, Chat, and the 视频 preview Studio.",
+  interfaceNames("视频 = Video, 制作详情 = Production details"),
   "Never start a second Agent runtime, dashboard, session transport, web server, polling loop, or model configuration.",
   "A dashboard or review-page request means the native 视频 tab in this DSH Session; video-recap 1.x ships no dashboard or resource library (dashboard.py and library.py were removed upstream in 0.10.0), so never look for them. check.py --inspect-dir writes out/qa/report.html as a static self-contained file: tell the user where it is, and never start a web server to serve it.",
   "Keep upstream's single self-contained video-recap Skill and the on-demand video-reference Skill (analyze_reference.py); video-reference extracts reusable production references only when requested and never enters the default production path. video-recap routes each request to exactly one of four playbooks under references/playbooks/ (montage-short, dialogue-fastcut, commentary-short, long-form-recap), reads the shared references/craft/ notes as needed, and drives six atomic CLIs (probe.py, transcribe.py, frames.py, tts.py, render.py, check.py) plus on-demand plan.py, tighten.py, separate.py, beats.py, reframe.py, packaging.py, and export_jianying.py. Put each project under video-recaps/<project>/, keep source media under sources/, and use work/ as the upstream work_dir (holding BRIEF.md, MEDIA_NOTES.md, EDIT_PLAN.md, PROMO.md, timeline.json, check.json, media/, and out/) so the Studio can discover authoritative creative docs, manifests, and outputs.",

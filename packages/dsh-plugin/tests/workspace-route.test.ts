@@ -13,6 +13,7 @@ import {
   mintPreviewToken,
   probeVideoPreflight,
   registerWorkspaceRoute,
+  WorkspaceHttpError,
   type WorkspacePayload,
   type WorkspaceRouteOptions
 } from "../src/workspace-route.js";
@@ -294,7 +295,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     // The first film rendered again under its own name is the last one made, and not checked yet.
     await put(`${project}/work/out/片子_预览.mp4`, "first film, again", 40);
     const later = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
-    expect(later.videos[0]).toMatchObject({ stageLabel: "成片待体检", qualityCheck: { stale: true } });
+    expect(later.videos[0]).toMatchObject({ stageLabel: { zh: "成片待体检" }, qualityCheck: { stale: true } });
     expect(later.videos[0]?.previews.find((item) => item.role === "final")?.path).toBe(`${project}/work/out/片子_预览.mp4`);
   });
 
@@ -493,7 +494,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     harness.live.clear();
     const cold = await harness.invoke("GET", previewUrl!, { host: "localhost:3080" });
     expect(cold.status).toBe(409);
-    expect(JSON.parse(cold.body.toString("utf8"))).toEqual({ code: "oh-story/session-not-live", message: expect.stringContaining("未打开") });
+    expect(JSON.parse(cold.body.toString("utf8"))).toEqual({ code: "oh-story/session-not-live", message: { en: expect.stringContaining("not open"), zh: expect.stringContaining("未打开") } });
     expect(harness.lookupResolve).not.toHaveBeenCalled();
 
     // A token without a bound Host (as minted before 0.1.33) is refused.
@@ -517,15 +518,32 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(game?.previewUrl).toBeUndefined();
   });
 
+  it("answers a failure it did not foresee in both languages, and logs what it was", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-internal-"));
+    tempDirs.push(root);
+    const failure = new Error("disk gone");
+    const harness = createHarness(root, { ...makeLocalFs(root), resolve: () => Promise.reject(failure) } as unknown as FileSystem);
+    const response = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1");
+    expect(response.status).toBe(500);
+    expect(JSON.parse(response.body.toString("utf8"))).toEqual({
+      code: "oh-story/internal",
+      message: { en: "The Oh Story workspace operation failed.", zh: "Oh Story 工作区操作失败。" }
+    });
+    expect(harness.logError).toHaveBeenCalledWith("workspace route failed", failure);
+    const refusal = new WorkspaceHttpError(400, "bad-request", { en: "The file path is missing.", zh: "缺少文件路径。" });
+    expect(refusal.message).toBe("缺少文件路径。");
+    await harness.dispose();
+  });
+
   it("answers every error as { code: 'oh-story/<reason>', message } and maps DSH lookup failures to their HTTP meaning", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-route-errors-"));
     tempDirs.push(root);
     const harness = createHarness(root, makeLocalFs(root));
     const missingPath = await harness.invokeApi("GET", "/api/oh-story/file?sessionId=sess-1");
     expect(missingPath.status).toBe(400);
-    expect(JSON.parse(missingPath.body.toString("utf8"))).toEqual({ code: "oh-story/bad-request", message: "缺少文件路径。" });
+    expect(JSON.parse(missingPath.body.toString("utf8"))).toEqual({ code: "oh-story/bad-request", message: { en: "The file path is missing.", zh: "缺少文件路径。" } });
     const unknown = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=nobody");
-    expect(JSON.parse(unknown.body.toString("utf8"))).toEqual({ code: "oh-story/session-not-found", message: "DSH 会话不存在。" });
+    expect(JSON.parse(unknown.body.toString("utf8"))).toEqual({ code: "oh-story/session-not-found", message: { en: "The DSH session does not exist.", zh: "DSH 会话不存在。" } });
     const notPreview = await harness.invoke("GET", "/oh-story/elsewhere");
     expect(JSON.parse(notPreview.body.toString("utf8")).code).toBe("oh-story/route-not-found");
 
@@ -574,8 +592,8 @@ describe("workspace route security, media, scanning, and preflight", () => {
       return JSON.parse(response.body.toString("utf8"));
     };
     // Reading an unreadable file is no matter of what DSH lets the Session change.
-    expect(await answer("FS_PERMISSION_DENIED")).toEqual({ code: "oh-story/permission-denied", message: expect.not.stringMatching(/DSH|权限模式/u) });
-    expect(await answer("FS_SANDBOX_DENIED")).toEqual({ code: "oh-story/sandbox-denied", message: expect.stringContaining("权限模式") });
+    expect(await answer("FS_PERMISSION_DENIED")).toEqual({ code: "oh-story/permission-denied", message: { en: expect.not.stringMatching(/DSH|permission mode/u), zh: expect.not.stringMatching(/DSH|权限模式/u) } });
+    expect(await answer("FS_SANDBOX_DENIED")).toEqual({ code: "oh-story/sandbox-denied", message: { en: expect.stringContaining("permission mode"), zh: expect.stringContaining("权限模式") } });
   });
 
   it("writes a removed document back only while nothing is there, on DSH's own file system", async () => {
@@ -605,7 +623,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       method: "POST", headers: { host: "127.0.0.1:3080", "content-type": "application/json" }, body: JSON.stringify({ content: "沈栀", create: true })
     }));
     expect(lost.status).toBe(409);
-    expect(await lost.json()).toEqual({ code: "oh-story/drama-project-gone", message: expect.stringMatching(/「替嫁夜」已经不在了.*「复制草稿」/u) });
+    expect(await lost.json()).toEqual({ code: "oh-story/drama-project-gone", message: { en: expect.stringMatching(/"替嫁夜".*is gone.*"Copy draft"/u), zh: expect.stringMatching(/「替嫁夜」已经不在了.*「复制草稿」/u) } });
     await expect(access(join(root, "替嫁夜"))).rejects.toThrow();
   });
 
@@ -803,7 +821,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "第二部/剧集/EP001/剧本.md", "第二部/项目开发/大纲.md", "我的小说/正文/第001章.md"
     ].sort());
     expect(payload.files.find((file) => file.path.endsWith(".pdf"))).toMatchObject({ kind: "media", mimeType: "application/pdf" });
-    expect(payload.metadataErrors).toEqual(["替嫁夜/short-drama.json 不是有效的 JSON。"]);
+    expect(payload.metadataErrors).toEqual([{ en: "替嫁夜/short-drama.json is not valid JSON.", zh: "替嫁夜/short-drama.json 不是有效的 JSON。" }]);
 
     const read = async (route: "file" | "media", path: string) => (await harness.invokeApi("GET", `/api/oh-story/${route}?sessionId=sess-1&path=${encodeURIComponent(path)}`)).status;
     expect(await read("file", "替嫁夜/剧集/EP001/剧本.md")).toBe(200);
@@ -1014,7 +1032,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "发布资料.md",
       "系列/第一部/追踪/_tracking-state.json"
     ]));
-    expect(wsPayload.metadataErrors).toContain("系列/第一部/追踪/_tracking-state.json 不是有效的 JSON。");
+    expect(wsPayload.metadataErrors).toContainEqual({ en: "系列/第一部/追踪/_tracking-state.json is not valid JSON.", zh: "系列/第一部/追踪/_tracking-state.json 不是有效的 JSON。" });
 
     // Game preview token minted for `studio.example.com` works on that host without oh-story.trustedHosts,
     // and rejects DNS rebinding to `evil.example` and third-party Origins!
@@ -1123,7 +1141,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     const harness = createHarness(root, makeLocalFs(root), { workingDirectory: { get: () => root, host: () => ({ id: "box", cwd: "/srv/book" }) } });
     const response = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1");
     expect(response.status).toBe(409);
-    expect(JSON.parse(response.body.toString("utf8"))).toEqual({ code: "oh-story/session-remote-host", message: expect.stringContaining("远程主机") });
+    expect(JSON.parse(response.body.toString("utf8"))).toEqual({ code: "oh-story/session-remote-host", message: { en: expect.stringContaining("remote host"), zh: expect.stringContaining("远程主机") } });
   });
 
   it("reads media through DSH when a remote project is mirrored at the same local path", async () => {

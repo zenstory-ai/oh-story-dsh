@@ -2,6 +2,7 @@
 import { act, createRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StudioNotices } from "../src/client/conflict-notice.js";
 import { draftOverDisk } from "../src/client/document-conflict.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import type { GameDocumentBuffer } from "../src/client/game-workspace-types.js";
@@ -9,6 +10,7 @@ import { editTimelineLine } from "../src/client/timeline-lines.js";
 import { VideoStudio, type VideoProject, type VideoStudioProps } from "../src/client/video-studio.js";
 import { videoRevoicePrompt } from "../src/client/video-workspace-model.js";
 import { summarizeVideoProject } from "../src/video-project.js";
+import { zhI18n } from "./support/i18n.js";
 
 const ROOT = "video-recaps/老收音机";
 const TIMELINE = `${ROOT}/work/timeline_v2.json`;
@@ -140,6 +142,77 @@ describe("改稿 in a timeline.json project", () => {
     expect((JSON.parse(draft) as typeof disk).audio.narration.map((line) => line.text)).toEqual(["新开头", "里面，留着一个人的声音。", "一修，就是半辈子"]);
   });
 
+  /** jsdom lays nothing out: a box is 100px high from `top`, and the notice covers the 48px above 692. */
+  const layOut = (box: HTMLTextAreaElement, top: number): void => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [from, to] = this === box ? [top, top + 100] : this.classList.contains("oh-game-document-notices") ? [644, 692] : [0, 700];
+      return { top: from, bottom: to, height: to - from, left: 0, right: 700 } as DOMRect;
+    });
+  };
+  const asksAgain = (): void => { act(() => { change((buffer) => draftOverDisk(buffer, { content: JSON.stringify(document3("AI 改的这句"), null, 1), version: "2" })); }); };
+  const failsToSave = (): void => { act(() => { change((buffer) => ({ ...buffer, error: "没保存成功" })); }); };
+
+  it.each([["the question", asksAgain], ["a failed save", failsToSave]])("keeps the line being written clear of %s", (_name, happens) => {
+    show(projectWith(SAVED));
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
+    const box = document.activeElement as HTMLTextAreaElement;
+    type(box, "一修，就是半辈子");
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100);
+    vi.spyOn(box, "clientHeight", "get").mockReturnValue(100);
+    layOut(box, 590);
+    happens();
+    expect(host.querySelector(".oh-game-document-body")!.scrollTop).toBeGreaterThanOrEqual(690 - 644);
+    expect(document.activeElement).toBe(box);
+  });
+
+  // The text box ends where the notice begins, 48px higher than before.
+  it.each([
+    ["shows the last line again in a text box that gives the notice room", 740, 140],
+    ["shows a new last line that already stood a little below the edge", 755, 155],
+    ["leaves a text box alone whose line is still in view", 600, 100],
+    ["leaves a text box alone whose line had been scrolled away", 900, 100]
+  ])("%s", (_name, lineEnd, scrolled) => {
+    const buffer: GameDocumentBuffer = { content: "我写的", saved: "原来的", version: "1", source: "human" };
+    const draw = (now: GameDocumentBuffer): void => { act(() => { root.render(<section>
+      <textarea defaultValue="我写的" style={{ lineHeight: "20px" }} />
+      <StudioNotices title="策划案" buffer={now} onResolve={vi.fn()} onUndo={vi.fn()} />
+    </section>); }); };
+    draw(buffer);
+    const box = host.querySelector("textarea")!;
+    box.focus();
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(lineEnd);
+    vi.spyOn(box, "clientHeight", "get").mockReturnValue(600);
+    box.scrollTop = 100;
+    layOut(box, 44);
+    draw({ ...buffer, conflict: { theirs: "AI 写的", theirsVersion: "2" } });
+    expect(box.scrollTop).toBe(scrolled);
+  });
+
+  it("asks which version to keep beside the line, and compares the lines' words", () => {
+    show(projectWith(SAVED));
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
+    const box = document.activeElement as HTMLTextAreaElement;
+    type(box, "一修，就是半辈子");
+    asksAgain();
+    const question = [...host.querySelectorAll('[role="alert"]')].find((item) => item.textContent?.endsWith("用哪一版？"))!;
+    expect(question.closest(".oh-game-document-notices")?.parentElement).toBe(host.querySelector(".oh-game-document-body"));
+    expect(document.activeElement).toBe(box);
+
+    press("对比两版");
+    const compared = (): (string | null)[] => [...host.querySelectorAll('[role="region"][aria-label="两版对比"] p')].map((row) => row.textContent);
+    expect(compared()).toEqual(["1 段相同", "我的一修，就是半辈子", "新版AI 改的这句"]);
+    // Beside the JSON itself, the JSON is what is compared.
+    press("高级：JSON");
+    expect(compared().join()).toContain('"text": "AI 改的这句"');
+  });
+
+  it("says in view of the line why it was not saved", () => {
+    show(projectWith(SAVED));
+    press("文稿");
+    act(() => { change((buffer) => ({ ...buffer, content: SAVED.replace("30年", "半辈子"), source: "human", error: "没保存成功" })); });
+    expect(host.querySelector('.oh-game-document-notices > [role="alert"]')?.textContent).toBe("没保存成功");
+  });
+
   it("changes the same line in the plan of a long film, and nothing else there", () => {
     const film = (text: string, spoken: string, first = "开头") => JSON.stringify({
       recap: { items: [{ id: "n1", type: "narr", text: "开头" }, { id: "n2", type: "orig", text: "原声" }, { id: "n2", type: "narr", text, spoken_text: spoken, shots: [[1.50, 2]] }] },
@@ -173,7 +246,7 @@ describe("改稿 in a timeline.json project", () => {
   });
 
   it("never asks for a new voice without saying for which lines", () => {
-    expect(videoRevoicePrompt(projectWith(SAVED), [])).toContain("告诉我哪几段的文字和配音不一样，再只重做那几段配音");
+    expect(videoRevoicePrompt(zhI18n, projectWith(SAVED), [])).toContain("告诉我哪几段的文字和配音不一样，再只重做那几段配音");
   });
 
   it("stays on the revised script when it is saved before its film was checked", () => {

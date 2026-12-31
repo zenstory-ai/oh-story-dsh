@@ -1,21 +1,22 @@
 import { dramaPath, inDramaProject } from "../creative-paths.js";
 import type { PreparationEnded, ValidatedProductionIntent } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
+import { message, type PlainKey, type UiText } from "./i18n.js";
 import { endedEarly, generatingRun, listedTargets, mayBeComplete, mediaVersionMatchesJob, namesJob } from "./production-media-runs.js";
 
 export type ProductionJobKind = "image" | "video" | "composition";
 export type ProductionJobStatus = "preparing" | "awaiting_confirmation" | "pending" | "running" | "dispatched_unknown" | "succeeded" | "failed" | "canceled";
 
 /** One name per state, wherever a job is shown. */
-export const PRODUCTION_STATUS_LABELS: Readonly<Record<ProductionJobStatus, string>> = {
-  preparing: "正在准备参数",
-  awaiting_confirmation: "等你回复",
-  pending: "排队中",
-  running: "生成中",
-  dispatched_unknown: "结果待核对",
-  succeeded: "已完成",
-  failed: "失败",
-  canceled: "已取消"
+export const PRODUCTION_STATUS_LABELS: Readonly<Record<ProductionJobStatus, PlainKey>> = {
+  preparing: "drama.status.preparing",
+  awaiting_confirmation: "drama.status.waiting",
+  pending: "drama.status.queued",
+  running: "drama.status.generating",
+  dispatched_unknown: "drama.status.unknown",
+  succeeded: "shared.completed",
+  failed: "shared.failed",
+  canceled: "drama.status.canceled"
 };
 
 const UNFINISHED: ReadonlySet<ProductionJobStatus> = new Set(["preparing", "awaiting_confirmation", "pending", "running"]);
@@ -45,7 +46,7 @@ export interface ProductionJob {
   readonly status: ProductionJobStatus;
   readonly progress: number;
   readonly prompt: string;
-  readonly error?: string | undefined;
+  readonly error?: UiText | undefined;
   readonly output?: ProductionMediaVersion | undefined;
   readonly expectedOutputs: number;
   /** The Agent registered the job without saying how many files it makes, so `expectedOutputs` is a guess. */
@@ -137,7 +138,7 @@ export function endPreparation(jobs: readonly ProductionJob[], { jobId, outcome 
     if (outcome === "shown") return { ...job, status: "awaiting_confirmation" };
     return outcome === "stopped"
       ? { ...job, status: "canceled" }
-      : { ...job, status: "failed", error: "参数还没准备好，这一轮就中断了。可以在对话里让它继续，或重新点一次生成。" };
+      : { ...job, status: "failed", error: message("drama.job.interrupted") };
   });
 }
 
@@ -423,10 +424,10 @@ export function reconcileProductionJobs(
         // Assembly is local ffmpeg, so nothing was billed: a missing cut usually means edit_tool
         // check blocked the render, and those findings — not a billing warning — are what to show.
         error: outputs.length > 0
-          ? `这一轮已结束，找到 ${String(outputs.length)}/${String(job.expectedOutputs)} 个生成结果。先刷新看看，避免重复扣费。`
+          ? message("drama.job.foundSome", { found: outputs.length, expected: job.expectedOutputs })
           : job.kind === "composition"
-            ? "成片还没有生成：请在对话里查看原因（未写采用镜头的理由、画幅或帧率不一致等），修正后再合成。"
-            : "这一轮已结束，还没找到生成结果。先刷新看看，避免重复扣费。"
+            ? message("drama.job.noFinalCut")
+            : message("drama.job.foundNone")
       };
     }
     if (outputs.length > 0) {
@@ -484,21 +485,25 @@ export function reconcileSequence(
   });
 }
 
-export function sequenceIssues(sequence: readonly ProductionSequenceItem[], versions: readonly ProductionMediaVersion[], episodeDirectory?: string): string[] {
+/** Why a shot cannot go into the final cut: it has no picture, the chosen one is gone, or its file cannot be read. */
+export interface SequenceIssue {
+  /** Its place in the sequence. */
+  readonly index: number;
+  readonly shotId: string;
+  readonly reason: "noImage" | "gone" | "unreadable";
+}
+
+export function sequenceIssues(sequence: readonly ProductionSequenceItem[], versions: readonly ProductionMediaVersion[], episodeDirectory?: string): SequenceIssue[] {
   const versionById = new Map(versions
     .filter((version) => episodeDirectory === undefined || mediaBelongsToEpisode(version.path, episodeDirectory))
     .map((version) => [version.id, version]));
-  const issues: string[] = [];
-  for (const item of sequence) {
-    const version = item.versionId === undefined ? undefined : versionById.get(item.versionId);
+  return sequence.flatMap(({ shotId, versionId, sourceVersionId }, index): SequenceIssue[] => {
+    const version = versionId === undefined ? undefined : versionById.get(versionId);
     if (version === undefined || (version.kind !== "video" && version.kind !== "image")) {
-      issues.push(item.sourceVersionId === undefined
-        ? `${item.shotId} 缺少已选视频或关键帧素材`
-        : `${item.shotId} 显式选择的成片素材已不可用`);
+      return [{ index, shotId, reason: sourceVersionId === undefined ? "noImage" : "gone" }];
     }
-    else if (version.path === undefined) issues.push(`${item.shotId} 的${version.kind === "video" ? "视频" : "关键帧"}没有可供 DSH 读取的工作区路径`);
-  }
-  return issues;
+    return version.path === undefined ? [{ index, shotId, reason: "unreadable" }] : [];
+  });
 }
 
 export function reorderSequence(sequence: readonly ProductionSequenceItem[], source: number, target: number): ProductionSequenceItem[] {

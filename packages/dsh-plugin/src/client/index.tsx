@@ -4,6 +4,7 @@ import type {} from "@deepseek-ai/dsh-api-remote-access/client";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
 import type {} from "@deepseek-ai/dsh-client-connection/client";
+import type {} from "@deepseek-ai/dsh-client-locale/client";
 import type {} from "@deepseek-ai/dsh-client-shortcuts/client";
 import type { IConversation } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
@@ -21,6 +22,8 @@ import { appendToChat, focusChatContext, onChatSent, onDraftCleared, onNextRefer
 import { ClientRuntimeContext, createClientRuntime, SessionMemoryCache, type DshNotifications, type DshSidebar } from "./client-runtime.js";
 import { isHumanDraft } from "./game-workspace-types.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
+import { I18nContext, LOCALE_NAMESPACE, message, UiError } from "./i18n.js";
+import { en, zh } from "./locales/index.js";
 import { CreativeSplitBridge } from "./session-workbench.js";
 import type { Passage } from "./passage.js";
 import { MediaRunToolView, ProductionToolView, RoleToolView } from "./tool-cards.js";
@@ -58,6 +61,12 @@ export function apply(context: ClientContext, config: ClientConfig): void {
   context.on("connection/reset", () => { reconnect.emit(); });
   const controller = runtime.welcome;
   context.effect(() => controller.connectHost(config.welcomeGuide));
+  // Optional, and never awaited by the slots below: without it everything is Chinese, and one that comes
+  // later or switches language re-renders the surfaces in place, with their drafts and iframes.
+  context.inject(["locale"], (child) => {
+    child.effect(() => child.locale.register(LOCALE_NAMESPACE, { zh, en }));
+    child.effect(() => runtime.i18n.connect(child.locale));
+  });
   context.inject(["jobs"], (child) => {
     // One Context type serves both sides here, and there `jobs` is the Host's registry.
     child.effect(() => runtime.jobs.connect(child.jobs as unknown as IJobs));
@@ -69,9 +78,11 @@ export function apply(context: ClientContext, config: ClientConfig): void {
     child.effect(() => runtime.fileViewer.connect((child as unknown as { readonly sidebarRight: DshSidebar }).sidebarRight));
   });
   const withRuntime = (node: ReactNode): ReactNode => <ClientRuntimeContext.Provider value={runtime}>
-    <ReconnectSignalContext.Provider value={reconnect}>
-      <WorkbenchMemoryContext.Provider value={memory}>{node}</WorkbenchMemoryContext.Provider>
-    </ReconnectSignalContext.Provider>
+    <I18nContext.Provider value={runtime.i18n}>
+      <ReconnectSignalContext.Provider value={reconnect}>
+        <WorkbenchMemoryContext.Provider value={memory}>{node}</WorkbenchMemoryContext.Provider>
+      </ReconnectSignalContext.Provider>
+    </I18nContext.Provider>
   </ClientRuntimeContext.Provider>;
   // Viewers of a shared Session run this plugin too, but the Host answers its `/api/oh-story` routes
   // to the owner only. They hold no Workspace file access either, so that answer tells them apart.
@@ -88,7 +99,7 @@ export function apply(context: ClientContext, config: ClientConfig): void {
     yield context.slots.inject("plugins.bundle.config", () => context.slots.register({
       name: "plugins.bundle.config",
       key: "@oh-story/dsh"
-    }, ({ view }) => <OhStoryPluginConfig view={view} controller={controller} />));
+    }, ({ view }) => withRuntime(<OhStoryPluginConfig view={view} controller={controller} />)));
     yield context.slots.inject("conversation.hero.frame", () => context.slots.register({
       name: "conversation.hero.frame",
       id: "oh-story-welcome"
@@ -114,19 +125,19 @@ export function apply(context: ClientContext, config: ClientConfig): void {
           const conversation = binding?.ctx.get("conversation");
           if (binding === undefined || conversation === undefined) {
             return {
-              sendProductionPrompt: () => Promise.reject(new Error("DSH 会话当前不可用。")),
+              sendProductionPrompt: () => Promise.reject(new UiError(message("shell.session.unavailable"))),
               focusProductionChat: () => false,
               appendToChat: () => false,
               onChatSent: () => () => undefined,
               onDraftCleared: () => () => undefined,
               onNextReference: () => () => undefined,
-              cancelProduction: () => Promise.reject(new Error("DSH 会话当前不可用。")),
-              removeQueuedProduction: () => Promise.reject(new Error("DSH 会话当前不可用。"))
+              cancelProduction: () => Promise.reject(new UiError(message("shell.session.unavailable"))),
+              removeQueuedProduction: () => Promise.reject(new UiError(message("shell.session.unavailable")))
             };
           }
           return {
             sendProductionPrompt: (prompt: string) => conversation.send(prompt),
-            focusProductionChat: (prompt?: string, mention?: string, passage?: Passage) => focusChatContext(conversation.input, binding, prompt, mention, passage),
+            focusProductionChat: (prompt?: string, mention?: string, passage?: Passage) => focusChatContext(runtime.i18n.getSnapshot(), conversation.input, binding, prompt, mention, passage),
             appendToChat: (prompt: string) => appendToChat(conversation.input, binding, prompt),
             onChatSent: (sent: () => void) => onChatSent(conversation.input, binding, sent),
             onDraftCleared: (cleared: (draft: string) => void, filled?: string) => onDraftCleared(conversation.input, binding, cleared, filled),
@@ -142,7 +153,7 @@ export function apply(context: ClientContext, config: ClientConfig): void {
   context.slots.inject("tool.call.toolview", () => context.slots.register({
     name: "tool.call.toolview",
     key: "oh_story_role"
-  }, RoleToolView));
+  }, (props: ToolCallViewProps) => withRuntime(<RoleToolView {...props} />)));
   context.slots.inject("tool.call.toolview", () => context.slots.register({
     name: "tool.call.toolview",
     key: "oh_story_media_run"
@@ -150,5 +161,5 @@ export function apply(context: ClientContext, config: ClientConfig): void {
   context.slots.inject("tool.call.toolview", () => context.slots.register({
     name: "tool.call.toolview",
     key: OH_STORY_PRODUCTION_TOOL_NAME
-  }, ProductionToolView));
+  }, (props: ToolCallViewProps) => withRuntime(<ProductionToolView {...props} />)));
 }

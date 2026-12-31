@@ -1,3 +1,4 @@
+import type { I18n } from "./i18n.js";
 import { markdownHeading } from "./markdown-preview.js";
 import { plainLine } from "./plain-text.js";
 
@@ -51,6 +52,6 @@ export function selectedPassage(surface: HTMLElement | null, path: string): Pass
 }
 
 /** The passage as the Agent reads it. */
-export function passageText({ text, section }: Passage): string {
-  return section === undefined || section === "" ? text : `选自「${section}」：\n${text}`;
+export function passageText({ t }: I18n, { text, section }: Passage): string {
+  return section === undefined || section === "" ? text : `${t("shell.passage.from", { section })}\n${text}`;
 }

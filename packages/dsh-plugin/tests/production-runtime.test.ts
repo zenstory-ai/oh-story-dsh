@@ -19,6 +19,8 @@ import {
   type ProductionJob,
   type ProductionMediaVersion
 } from "../src/client/production-runtime.js";
+import { zhI18n } from "./support/i18n.js";
+import { saying } from "./support/saying.js";
 
 describe("production runtime", () => {
   it("creates a DSH-session production job without owning a second runtime", () => {
@@ -61,7 +63,7 @@ describe("production runtime", () => {
     const ended = (outcome: "shown" | "stopped" | "failed", job = preparing) => endPreparation([job], { action: "preparation_ended", jobId: "a", outcome })[0];
     expect(ended("shown")?.status).toBe("awaiting_confirmation");
     expect(ended("stopped")?.status).toBe("canceled");
-    expect(ended("failed")).toMatchObject({ status: "failed", error: expect.stringContaining("参数还没准备好") });
+    expect(ended("failed")).toMatchObject({ status: "failed", error: saying("参数还没准备好") });
     // A job the creator confirmed or stopped in the meantime keeps its own state.
     for (const status of ["running", "canceled"] as const) expect(ended("failed", { ...preparing, status })?.status).toBe(status);
     expect(endPreparation([preparing], { action: "preparation_ended", jobId: "b", outcome: "shown" })[0]).toBe(preparing);
@@ -172,7 +174,7 @@ describe("production runtime", () => {
     const sequence = reconcileSequence(["SHOT-EP001-001", "SHOT-EP001-002"], [], versions, { "SHOT-EP001-001": "image-v1" });
     expect(sequence[0]?.versionId).toBe("video-v1");
     expect(sequence.map((item) => item.shotId)).toEqual(["SHOT-EP001-001", "SHOT-EP001-002"]);
-    expect(sequenceIssues(sequence, versions)).toEqual(["SHOT-EP001-002 缺少已选视频或关键帧素材"]);
+    expect(sequenceIssues(sequence, versions)).toEqual([{ index: 1, shotId: "SHOT-EP001-002", reason: "noImage" }]);
     expect(reorderSequence(sequence, 1, 0).map((item) => item.shotId)).toEqual(["SHOT-EP001-002", "SHOT-EP001-001"]);
     expect(reorderSequence(sequence, 0, 9).map((item) => item.shotId)).toEqual(["SHOT-EP001-001", "SHOT-EP001-002"]);
   });
@@ -228,8 +230,8 @@ describe("production runtime", () => {
       ["SHOT-EP001-002", "video"], ["SHOT-EP001-001", "still"], ["SHOT-EP001-003", "unreadable"], ["SHOT-EP001-004", undefined]
     ]);
     expect(sequenceIssues(sequence, versions)).toEqual([
-      "SHOT-EP001-003 的关键帧没有可供 DSH 读取的工作区路径",
-      "SHOT-EP001-004 缺少已选视频或关键帧素材"
+      { index: 2, shotId: "SHOT-EP001-003", reason: "unreadable" },
+      { index: 3, shotId: "SHOT-EP001-004", reason: "noImage" }
     ]);
   });
 
@@ -240,7 +242,7 @@ describe("production runtime", () => {
     const sequence = reconcileSequence(["SHOT-EP001-001"], [], [otherEpisode], {}, "剧集/EP001");
     expect(sequence).toEqual([{ shotId: "SHOT-EP001-001", versionId: undefined }]);
     expect(sequenceIssues([{ shotId: "SHOT-EP001-001", versionId: otherEpisode.id }], [otherEpisode], "剧集/EP001"))
-      .toEqual(["SHOT-EP001-001 缺少已选视频或关键帧素材"]);
+      .toEqual([{ index: 0, shotId: "SHOT-EP001-001", reason: "noImage" }]);
   });
 
   it("accepts this episode's delivery media, rejects another delivery, and migrates old sequence state", () => {
@@ -270,7 +272,7 @@ describe("production runtime", () => {
       "剧集/EP001"
     );
     expect(sequence).toEqual([{ shotId: "SHOT-EP001-001", sourceVersionId: "deleted-still", versionId: undefined }]);
-    expect(sequenceIssues(sequence, [available], "剧集/EP001")).toEqual(["SHOT-EP001-001 显式选择的成片素材已不可用"]);
+    expect(sequenceIssues(sequence, [available], "剧集/EP001")).toEqual([{ index: 0, shotId: "SHOT-EP001-001", reason: "gone" }]);
   });
 
   it("does not turn an ended paid dispatch into an automatically retryable failure", () => {
@@ -278,13 +280,13 @@ describe("production runtime", () => {
     const unknown = reconcileProductionJobs([running], [], false, [])[0]!;
     expect(unknown).toMatchObject({
       status: "dispatched_unknown",
-      error: expect.stringContaining("避免重复扣费")
+      error: saying("避免重复扣费")
     });
     const partial = { id: "workspace:paid-1.mp4", targetId: "SHOT-001", kind: "video" as const, url: "/media", path: "paid-1.mp4" };
     expect(reconcileProductionJobs([unknown], [], false, [partial])[0]).toMatchObject({
       status: "dispatched_unknown",
       completedOutputs: 1,
-      error: expect.stringContaining("找到 1/2")
+      error: saying("找到 1/2")
     });
   });
 
@@ -298,8 +300,7 @@ describe("production runtime", () => {
     // Composition is local ffmpeg: nothing was billed, so the paid-dispatch warning would mislead.
     const ended = reconcileProductionJobs([running], [], false, [stale])[0]!;
     expect(ended).toMatchObject({ status: "dispatched_unknown", completedOutputs: 0 });
-    expect(ended.error).toBe("成片还没有生成：请在对话里查看原因（未写采用镜头的理由、画幅或帧率不一致等），修正后再合成。");
-    expect(ended.error).not.toContain("计费");
+    expect(zhI18n.text(ended.error!)).toBe("成片还没有生成：请在对话里查看原因（未写采用镜头的理由、画幅或帧率不一致等），修正后再合成。");
     // Re-composing after the fix stays available, and a cut that lands later still completes the job.
     expect(compositionInFlight([ended])).toBe(false);
     const rendered: ProductionMediaVersion = { ...stale, id: `workspace:${cutPath}:2`, url: "/media/new" };

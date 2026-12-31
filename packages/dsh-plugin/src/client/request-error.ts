@@ -1,41 +1,52 @@
+import type { HostText } from "../host-text.js";
+import { errorText, message, UiError, type UiText } from "./i18n.js";
+
 /**
  * The plugin's routes answer every failure as `{ code: "oh-story/<reason>", message }`
  * (`WorkspaceErrorBody` in `workspace-route.ts`). `code` is stable for decisions; `message` is
- * Chinese text the workbench shows as is.
+ * text for the person at the workbench.
  */
 export interface RouteErrorBody {
   readonly code: string;
-  readonly message: string;
+  readonly message: string | HostText;
+}
+
+const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+function hostText(value: unknown): value is HostText {
+  if (typeof value !== "object" || value === null) return false;
+  const { en, zh } = value as { readonly en?: unknown; readonly zh?: unknown };
+  return filled(en) && filled(zh);
 }
 
 /** The route error carried by a parsed JSON body, or undefined when the body is not one. */
 export function routeErrorBody(value: unknown): RouteErrorBody | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { code, message } = value as { readonly code?: unknown; readonly message?: unknown };
-  return typeof code === "string" && code.startsWith("oh-story/") && typeof message === "string" && message.trim() !== ""
+  return typeof code === "string" && code.startsWith("oh-story/") && (filled(message) || hostText(message))
     ? { code, message }
     : undefined;
 }
 
 /**
- * A failed workbench request. `message` is plain text the workbench may show and `fault` the HTTP or
- * JSON reason behind it. `code` is the route's `oh-story/<reason>` when the body carried one.
+ * A failed workbench request. `text` is what the workbench may show and `fault` the HTTP or JSON
+ * reason behind it. `code` is the route's `oh-story/<reason>` when the body carried one.
  */
-export class WorkspaceRequestError extends Error {
-  constructor(readonly status: number, message: string, readonly code?: string, readonly fault = `HTTP ${String(status)}`) { super(message); }
+export class WorkspaceRequestError extends UiError {
+  constructor(readonly status: number, text: UiText, readonly code?: string, readonly fault: UiText = `HTTP ${String(status)}`) { super(text); }
 }
 
 /** Why a request failed, for a notice's 详情: a plain sentence, then the technical reason. */
-export function failureDetail(reason: unknown): string {
-  if (reason instanceof WorkspaceRequestError) return `${reason.message}（${reason.fault}）`;
+export function failureDetail(reason: unknown): UiText {
+  if (reason instanceof WorkspaceRequestError) return message("shared.detail.reason", { message: reason.text, reason: reason.fault });
   // fetch() rejects with the browser's own English text when no answer arrives at all.
-  return `连不上 DSH，请确认它还在运行。（${reason instanceof Error ? reason.message : String(reason)}）`;
+  return message("shared.detail.reason", { message: message("shared.request.unreachable"), reason: errorText(reason) });
 }
 
-function statusMessage(status: number): string {
-  if (status === 401 || status === 403) return "DSH 没有允许这次请求，请刷新页面再试。";
-  if (status === 404) return "要找的内容不在了。";
-  return "DSH 没能完成这次请求，请稍后重试。";
+function statusMessage(status: number): UiText {
+  if (status === 401 || status === 403) return message("shared.request.denied");
+  if (status === 404) return message("shared.request.notFound");
+  return message("shared.request.failed");
 }
 
 /** The JSON body of a workbench request; any other answer throws a {@link WorkspaceRequestError}. */
@@ -46,13 +57,13 @@ export async function json<T>(response: Response): Promise<T> {
     const body = isJson ? routeErrorBody(await response.json().catch(() => undefined)) : undefined;
     throw body === undefined
       ? new WorkspaceRequestError(response.status, statusMessage(response.status))
-      : new WorkspaceRequestError(response.status, body.message, body.code, `${body.code}，HTTP ${String(response.status)}`);
+      : new WorkspaceRequestError(response.status, body.message, body.code, message("shared.request.fault.code", { code: body.code, status: response.status }));
   }
-  const unreadable = (fault: string): WorkspaceRequestError => new WorkspaceRequestError(response.status, "DSH 返回的内容读不出来，请刷新页面再试。", undefined, fault);
-  if (!isJson) throw unreadable(`不是 JSON：${contentType || "没有类型"}`);
+  const unreadable = (fault: UiText): WorkspaceRequestError => new WorkspaceRequestError(response.status, message("shared.request.unreadable"), undefined, fault);
+  if (!isJson) throw unreadable(message("shared.request.fault.notJson", { type: contentType || message("shared.request.fault.noType") }));
   try {
     return await response.json() as T;
   } catch {
-    throw unreadable("JSON 不完整");
+    throw unreadable(message("shared.request.fault.brokenJson"));
   }
 }

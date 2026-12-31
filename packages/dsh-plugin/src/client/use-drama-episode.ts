@@ -15,6 +15,7 @@ import {
   targetDisplayName
 } from "./drama-production.js";
 import type { WorkbenchMode } from "./file-activity.js";
+import type { I18n, UiText } from "./i18n.js";
 import { mediaBelongsToEpisode, mediaTargetFromPath, type ProductionMediaVersion } from "./production-runtime.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchStore } from "./workbench-memory.js";
@@ -115,13 +116,13 @@ export function useDramaEpisode({ sessionId, workspace, workbench, selected, doc
 export type DramaEpisode = ReturnType<typeof useDramaEpisode>;
 
 /** What 对话 opens with when the creator discusses the episode or one of its targets. */
-export function dramaDiscussionPrompt({ episodeDirectory, episodeProduction, episodeDocuments }: DramaEpisode, targetId: string | undefined): string | undefined {
-  let title: string | undefined;
+export function dramaDiscussionPrompt({ t }: I18n, { episodeDirectory, episodeProduction, episodeDocuments }: DramaEpisode, targetId: string | undefined): string | undefined {
+  let title: UiText | undefined;
   if (targetId !== undefined && episodeProduction !== undefined) {
     const resolved = targetDisplayName(episodeProduction, targetId, episodeDocuments);
     title = resolved !== targetId || episodeProduction.targets.has(targetId) ? resolved : undefined;
   }
   return title === undefined
-    ? episodeDirectory === undefined ? CREATIVE_STARTERS.drama : undefined
-    : `我想继续调整 ${episodeDirectory === undefined ? "本集" : [episodeProject(episodeDirectory), episodeDirectory.split("/").at(-1)].filter(Boolean).join(" ")} 的「${title}」。请先和我讨论思路，不生成任何素材。`;
+    ? episodeDirectory === undefined ? t(CREATIVE_STARTERS.drama) : undefined
+    : t("drama.draft.discuss", { episode: episodeDirectory === undefined ? t("drama.draft.thisEpisode") : [episodeProject(episodeDirectory), episodeDirectory.split("/").at(-1)].filter(Boolean).join(" "), title });
 }

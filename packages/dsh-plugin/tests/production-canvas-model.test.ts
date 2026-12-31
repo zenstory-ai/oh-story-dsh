@@ -3,6 +3,7 @@ import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { fitRects } from "../src/client/canvas-viewport.js";
 import { layoutGrid, productionCanvasEdges, productionCanvasNodes } from "../src/client/production-canvas-model.js";
 import { canvasNodeStatus } from "../src/client/production-canvas.js";
+import { zhI18n } from "./support/i18n.js";
 
 const episode = "剧集/EP001";
 const documents = {
@@ -16,7 +17,7 @@ const documents = {
 describe("production canvas projection", () => {
   it("projects real screenplay excerpts, assets and shots into readable groups", () => {
     const production = parseEpisodeProduction(documents, episode);
-    const nodes = productionCanvasNodes(production, documents);
+    const nodes = productionCanvasNodes(zhI18n, production, documents);
     const story = nodes.find((node) => node.id === "EP001-SC001");
     expect(story).toMatchObject({ kind: "story", title: "内 · 候车室 · 夜" });
     expect(story?.description).toContain("雨水敲窗");
@@ -29,7 +30,7 @@ describe("production canvas projection", () => {
   });
 
   it("gives a long episode more columns, so that the whole canvas still shows which shot is which", () => {
-    const long = productionCanvasNodes(parseEpisodeProduction({
+    const long = productionCanvasNodes(zhI18n, parseEpisodeProduction({
       [`${episode}/图片提示词.md`]: Array.from({ length: 18 }, (_, index) => `## IMG-EP001-${String(index)} · 设定${String(index)}\n### 可复制提示词\n> 图`).join("\n\n"),
       [`${episode}/分镜.md`]: Array.from({ length: 33 }, (_, index) => `## SHOT-EP001-${String(index + 1).padStart(3, "0")} · 镜头${String(index)}\n- 时长：4s`).join("\n\n")
     }, episode));
@@ -39,13 +40,13 @@ describe("production canvas projection", () => {
     expect(fitRects(rects, { width: 1_400, height: 740 }).zoom).toBeGreaterThan(.25);
     expect(long.find((node) => node.id === "SHOT-EP001-005")?.mark).toBe("镜 05");
 
-    const short = productionCanvasNodes(parseEpisodeProduction({
+    const short = productionCanvasNodes(zhI18n, parseEpisodeProduction({
       [`${episode}/分镜.md`]: Array.from({ length: 12 }, (_, index) => `## SHOT-EP001-${String(index + 1).padStart(3, "0")} · 镜头\n- 时长：4s`).join("\n\n")
     }, episode));
     expect(new Set(short.map((node) => node.initial.x))).toHaveLength(3);
 
     // The settings of a usual episode leave the first shots in view where the canvas opens at a readable zoom.
-    const usual = productionCanvasNodes(parseEpisodeProduction({
+    const usual = productionCanvasNodes(zhI18n, parseEpisodeProduction({
       [`${episode}/图片提示词.md`]: Array.from({ length: 10 }, (_, index) => `## IMG-EP001-${String(index)} · 设定${String(index)}\n### 可复制提示词\n> 图`).join("\n\n"),
       [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 镜头\n- 时长：4s"
     }, episode));
@@ -58,20 +59,19 @@ describe("production canvas projection", () => {
     expect(new Set(points.map((point) => point.y))).toHaveLength(3);
 
     const production = parseEpisodeProduction(documents, episode);
-    const edges = productionCanvasEdges(production);
-    expect(edges).toContainEqual({ from: "EP001-SC001", to: "SHOT-EP001-001", kind: "story", label: "故事里的镜头" });
-    expect(edges).toContainEqual({ from: "IMG-LINWAN", to: "SHOT-EP001-001", kind: "reference", label: "画面参考" });
-    expect(edges).toContainEqual({ from: "SHOT-EP001-001", to: "SHOT-EP001-002", kind: "sequence", label: "接着发生" });
+    const edges = productionCanvasEdges(production, new Set(productionCanvasNodes(zhI18n, production).map((node) => node.id)));
+    expect(edges).toContainEqual({ from: "EP001-SC001", to: "SHOT-EP001-001", kind: "story" });
+    expect(edges).toContainEqual({ from: "IMG-LINWAN", to: "SHOT-EP001-001", kind: "reference" });
+    expect(edges).toContainEqual({ from: "SHOT-EP001-001", to: "SHOT-EP001-002", kind: "sequence" });
   });
 
   it("projects screenplay scenes before storyboard exists and exposes natural status copy", () => {
     const screenplayOnly = { [`${episode}/剧本.md`]: documents[`${episode}/剧本.md`] };
     const production = parseEpisodeProduction(screenplayOnly, episode);
-    const nodes = productionCanvasNodes(production, screenplayOnly);
+    const nodes = productionCanvasNodes(zhI18n, production, screenplayOnly);
     expect(nodes.map((node) => node.id)).toEqual(["EP001-SC001", "EP001-SC002"]);
     expect(nodes[1]?.target).toMatchObject({ path: `${episode}/剧本.md`, id: "EP001-SC002" });
-    expect(canvasNodeStatus(nodes[0]!, undefined)).toBe("来自剧本");
-    expect(canvasNodeStatus(nodes[0]!, undefined)).not.toContain("EP001");
+    expect(zhI18n.t(canvasNodeStatus(nodes[0]!, undefined)!)).toBe("来自剧本");
   });
 
   it("marks unresolved VISUAL-* nodes as needing image prompts instead of attaching raw descriptions as produce prompts", () => {
@@ -79,10 +79,10 @@ describe("production canvas projection", () => {
       [`${episode}/视觉设定.md`]: "## 人物 · 江辰\n- ID：VISUAL-CHAR-JIANGCHEN\n- 外观特征：左眉尾旧疤。"
     };
     const production = parseEpisodeProduction(visualOnly, episode);
-    const nodes = productionCanvasNodes(production, visualOnly);
+    const nodes = productionCanvasNodes(zhI18n, production, visualOnly);
     const visualNode = nodes.find((node) => node.id === "VISUAL-CHAR-JIANGCHEN");
     expect(visualNode).toMatchObject({ kind: "asset", needsImagePrompt: true, prompt: undefined });
-    expect(canvasNodeStatus(visualNode!, undefined)).toBe("待写图片提示词");
+    expect(zhI18n.t(canvasNodeStatus(visualNode!, undefined)!)).toBe("待写图片提示词");
   });
 
   it("prefers GROUP-* over MOTION-* for shot video prompts, wires 输入参考图 edges, and leaves safe row spacing", () => {
@@ -120,7 +120,7 @@ describe("production canvas projection", () => {
       ].join("\n")
     };
     const production = parseEpisodeProduction(v13Docs, episode);
-    const nodes = productionCanvasNodes(production, v13Docs);
+    const nodes = productionCanvasNodes(zhI18n, production, v13Docs);
     const shot1 = nodes.find((node) => node.id === "SHOT-EP001-001")!;
     const shot4 = nodes.find((node) => node.id === "SHOT-EP001-004")!;
     expect(shot1).toMatchObject({
@@ -133,7 +133,7 @@ describe("production canvas projection", () => {
     expect(shot4.initial.y - shot1.initial.y).toBeGreaterThanOrEqual(shot1.height + 64);
 
     const edges = productionCanvasEdges(production, new Set(nodes.map((node) => node.id)));
-    expect(edges).toContainEqual({ from: "IMG-XUTANG", to: "SHOT-EP001-001", kind: "reference", label: "画面参考" });
+    expect(edges).toContainEqual({ from: "IMG-XUTANG", to: "SHOT-EP001-001", kind: "reference" });
   });
 
   it("deduplicates matching IMG-* role sheets and VISUAL-* characters on the canvas", () => {
@@ -142,7 +142,7 @@ describe("production canvas projection", () => {
       [`${episode}/图片提示词.md`]: "## IMG-JIANGCHEN-SHEET · 江辰角色板\n- 用途：锁定人物。\n### 可复制提示词\n> 江晨三视图。"
     };
     const production = parseEpisodeProduction(docsWithOverlap, episode);
-    const assetNodes = productionCanvasNodes(production, docsWithOverlap).filter((node) => node.kind === "asset");
+    const assetNodes = productionCanvasNodes(zhI18n, production, docsWithOverlap).filter((node) => node.kind === "asset");
     expect(assetNodes.map((node) => node.title)).toEqual(["江辰角色板", "玻璃杯"]);
   });
 });

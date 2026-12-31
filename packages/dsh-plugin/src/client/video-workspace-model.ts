@@ -3,6 +3,7 @@ import { isVideoNote, videoRecordName } from "../video-files.js";
 import type { VideoPreviewAsset, VideoProjectSummary, VideoArtifactSummary } from "../video-project.js";
 import type { CreativeCanvasNode, CreativeCanvasEdge } from "./creative-canvas.js";
 import type { GameWorkspaceFile } from "./game-workspace-types.js";
+import type { I18n, PlainKey } from "./i18n.js";
 
 export type VideoWorkspaceTab = "preview" | "canvas" | "docs";
 export type VideoProject = VideoProjectSummary;
@@ -45,26 +46,26 @@ const CANVAS_DOCUMENT_ORDER = [
   "visual_audio_board.json"
 ] as const;
 
-const DOCUMENT_TITLES: Readonly<Record<string, string>> = {
-  "BRIEF.md": "需求与画幅",
-  "MEDIA_NOTES.md": "素材笔记",
-  "EDIT_PLAN.md": "剪辑与旁白方案",
-  "PROMO.md": "宣发文案",
-  "STORYBOARD.md": "分镜脚本",
-  "SCRIPT.md": "解说脚本",
-  "REFERENCE_NOTES.md": "参考笔记",
-  "reference_metrics.json": "参考指标",
-  "timeline.json": "成片时间线",
-  "check.json": "成片体检",
-  "probe.json": "媒体探测",
-  "transcript.json": "原声转写",
-  "measure.json": "配音实测",
-  "narration.json": "解说稿",
-  "recap_story_plan.json": "故事与表达",
-  "agent_narration_brief.md": "解说方向",
-  "visual_audio_board.json": "画面与声音",
-  "subtitles.srt": "字幕稿",
-  "subtitles.ass": "字幕样式"
+const DOCUMENT_TITLES: Readonly<Record<string, PlainKey>> = {
+  "BRIEF.md": "shared.file.brief",
+  "MEDIA_NOTES.md": "shared.file.mediaNotes",
+  "EDIT_PLAN.md": "shared.file.editPlan",
+  "PROMO.md": "shared.file.promo",
+  "STORYBOARD.md": "shared.file.storyboard",
+  "SCRIPT.md": "shared.file.script",
+  "REFERENCE_NOTES.md": "shared.file.referenceNotes",
+  "reference_metrics.json": "shared.file.referenceMetrics",
+  "timeline.json": "shared.file.timeline",
+  "check.json": "shared.file.check",
+  "probe.json": "shared.file.probe",
+  "transcript.json": "shared.file.transcript",
+  "measure.json": "shared.file.measure",
+  "narration.json": "shared.file.narration",
+  "recap_story_plan.json": "video.document.storyPlan",
+  "agent_narration_brief.md": "video.document.narrationBrief",
+  "visual_audio_board.json": "video.document.audioVisual",
+  "subtitles.srt": "video.document.subtitles",
+  "subtitles.ass": "video.document.subtitleStyle"
 };
 
 function artifactFileName(path: string): string {
@@ -81,13 +82,11 @@ export function videoRange(range: { readonly start: number; readonly end: number
 }
 
 /** Human-facing role label distinguishing v0.8.0 `preview.mp4` from legacy `edited_source.mp4`. */
-export function videoPreviewLabel(asset: Pick<VideoPreviewAsset, "role" | "label" | "path" | "editedKind">): string {
-  if (asset.role === "source") return "原片";
-  if (asset.role === "final") return "成片";
-  if (asset.editedKind === "preview" || asset.path.endsWith("/preview.mp4") || asset.label === "粗剪预览") {
-    return "粗剪预览";
-  }
-  return asset.label === "剪后片" ? "剪后片" : "剪后画面";
+export function videoPreviewLabel({ t }: I18n, asset: Pick<VideoPreviewAsset, "role" | "path" | "editedKind">): string {
+  if (asset.role === "source") return t("video.preview.source");
+  if (asset.role === "final") return t("video.preview.final");
+  if (asset.editedKind === "preview" || asset.path.endsWith("/preview.mp4")) return t("shared.file.roughCut");
+  return t(asset.editedKind === "edited" ? "video.preview.edited" : "shared.file.editedSource");
 }
 
 /** Whether the timeline is this project's script: its narration can be edited line by line. */
@@ -97,9 +96,10 @@ export function isTimelineScript(project: VideoProject, path: string | undefined
     && (project.narrationPath === undefined || project.narrative?.clips !== undefined);
 }
 
-export function videoDocumentTitle(artifact: VideoArtifactSummary, project?: VideoProject): string {
-  if (project !== undefined && isTimelineScript(project, artifact.path)) return "成片解说稿";
-  return DOCUMENT_TITLES[artifactFileName(artifact.path)] ?? artifact.label;
+export function videoDocumentTitle({ t, text }: I18n, artifact: VideoArtifactSummary, project?: VideoProject): string {
+  if (project !== undefined && isTimelineScript(project, artifact.path)) return t("video.document.filmScript");
+  const title = DOCUMENT_TITLES[artifactFileName(artifact.path)];
+  return title === undefined ? text(artifact.label) : t(title);
 }
 
 export function videoCreativeDocuments(project: VideoProject): readonly VideoArtifactSummary[] {
@@ -158,18 +158,26 @@ export function timelineSubtitles(content: string): string | undefined {
 }
 
 /** 请 AI 重配: the lines whose words changed, for the creator to send. Never an order for more than those. */
-export function videoRevoicePrompt(project: VideoProject, lines: readonly { readonly index: number; readonly text: string; readonly reading?: string | undefined }[]): string {
-  const changed = lines.map((line) => `第 ${String(line.index + 1)} 段：${line.text}${line.reading === undefined ? "" : `（原来的读法：${line.reading}）`}`).join("\n");
-  const scope = changed === "" ? `请先对照 ${project.timelinePath ?? "解说稿"} 告诉我哪几段的文字和配音不一样，再只重做那几段配音`
-    : `\n${changed}\n请按 ${project.timelinePath ?? "解说稿"} 里的新文字只重做这几段配音`;
-  const reading = lines.some((line) => line.reading !== undefined) ? "原来的读法请按新文字改好，没改的部分照旧读。" : "";
-  return `我改了《${project.title}》解说稿的文字，配音还是旧的。${scope}，同步字幕，再重新出片和体检。${reading}画面和其他段落不要动，其他段落也不要重新配音；如果只能整篇重配，先告诉我一共几段、会重新收费，等我同意。新配音放不下时也先告诉我。`;
+export function videoRevoicePrompt({ t }: I18n, project: VideoProject, lines: readonly { readonly index: number; readonly text: string; readonly reading?: string | undefined }[]): string {
+  const { title } = project;
+  const script = project.timelinePath ?? t("shared.file.narration");
+  const limits = t("video.draft.revoice.limits");
+  if (lines.length === 0) return t("video.draft.revoice.find", { title, script, limits });
+  const changed = lines.map(({ index, text, reading }) => reading === undefined
+    ? t("video.draft.line", { number: index + 1, text })
+    : t("video.draft.lineReading", { number: index + 1, text, reading })).join("\n");
+  return t("video.draft.revoice.lines", {
+    title, script, lines: changed,
+    limits: lines.some((line) => line.reading !== undefined) ? t("video.draft.revoice.reading", { limits }) : limits
+  });
 }
 
 /** 请 AI 重新体检, for a film its report does not describe. */
-export function videoRecheckPrompt(project: VideoProject): string {
+export function videoRecheckPrompt({ t }: I18n, project: VideoProject): string {
+  const { title } = project;
   const film = project.previews.find((asset) => asset.role === "final") ?? project.previews.find((asset) => asset.role === "edited");
-  return `请给《${project.title}》现在的成片重新体检${film === undefined ? "" : `：${film.path}`}。有问题先告诉我在第几秒、听起来或看起来怎样，再商量要不要改。`;
+  const after = t("video.draft.recheckAfter");
+  return film === undefined ? t("video.draft.recheck", { title, after }) : t("video.draft.recheckFile", { title, path: film.path, after });
 }
 
 /** Changes one authored sentence and keeps timing, unknown metadata and array order intact. An undo returns `saved` as it is on disk. */
@@ -281,7 +289,7 @@ function matchingRow(segment: VideoNarrativeSegment, parsed: unknown): string | 
 }
 
 /** The message a creator sends from 讨论: the work, the moment and the wording, never file paths or versions. */
-export function videoDiscussPrompt(input: {
+export function videoDiscussPrompt({ t, list }: I18n, input: {
   readonly title: string;
   readonly preview: string | undefined;
   readonly time: number;
@@ -290,12 +298,22 @@ export function videoDiscussPrompt(input: {
   readonly picked?: boolean | undefined;
   readonly text?: string | undefined;
 }): string {
-  const { segment } = input;
-  const target = segment === undefined || input.picked !== true
-    ? input.preview === undefined ? "的画面" : `${input.preview} ${videoTime(input.time)} 的画面`
-    : `的${segment.kind === "original" ? "原声" : "解说"}段落（成片 ${videoRange(segment.output)}${segment.sourceRanges.length === 0 ? "" : `，原片 ${segment.sourceRanges.map(videoRange).join("、")}`}）`;
-  const wording = segment === undefined ? "" : `${segment.kind === "original" ? "这一段原声" : "这一段解说"}：${input.text ?? "保留原片声音"}\n`;
-  return `我想调整《${input.title}》${target}。\n${wording}请先讨论画面、解说与声音的修改思路。`;
+  const { segment, title } = input;
+  const original = segment?.kind === "original";
+  const subject = (): string => {
+    if (segment === undefined || input.picked !== true) {
+      return input.preview === undefined ? t("video.draft.frame", { title })
+        : t("video.draft.frameAt", { title, preview: input.preview, time: videoTime(input.time) });
+    }
+    const range = videoRange(segment.output);
+    if (segment.sourceRanges.length === 0) return t(original ? "video.draft.original" : "video.draft.narration", { title, range });
+    return t(original ? "video.draft.originalFrom" : "video.draft.narrationFrom", { title, range, sources: list(segment.sourceRanges.map(videoRange)) });
+  };
+  return [
+    subject(),
+    ...segment === undefined ? [] : [t(original ? "video.draft.wordsOriginal" : "video.draft.words", { text: input.text ?? t("video.draft.keepOriginal") })],
+    t("video.draft.askFirst")
+  ].join("\n");
 }
 
 /** `timeupdate` fires up to 250 ms late, so a segment that was just played or checked keeps its highlight this long. */
@@ -332,7 +350,8 @@ export function videoSourceRange(
 
 export interface VideoCanvasNode extends CreativeCanvasNode { readonly segment?: VideoNarrativeSegment | undefined }
 
-export function videoCanvasModel(project: VideoProject, narrative: VideoNarrativeProjection | undefined, files: readonly GameWorkspaceFile[] = []): { readonly nodes: VideoCanvasNode[]; readonly edges: CreativeCanvasEdge[] } {
+export function videoCanvasModel(i18n: I18n, project: VideoProject, narrative: VideoNarrativeProjection | undefined, files: readonly GameWorkspaceFile[] = []): { readonly nodes: VideoCanvasNode[]; readonly edges: CreativeCanvasEdge[] } {
+  const { t } = i18n;
   const nodes: VideoCanvasNode[] = [];
   const canvasOrder: readonly string[] = CANVAS_DOCUMENT_ORDER;
   const documents = project.artifacts
@@ -345,8 +364,8 @@ export function videoCanvasModel(project: VideoProject, narrative: VideoNarrativ
     nodes.push({
       id: `document:${file.path}`,
       kind: "brief",
-      title: videoDocumentTitle(file),
-      eyebrow: name === "EDIT_PLAN.md" || name === "SCRIPT.md" ? "剪辑方案" : name === "REFERENCE_NOTES.md" ? "参考拆解" : "创作想法",
+      title: videoDocumentTitle(i18n, file),
+      eyebrow: name === "EDIT_PLAN.md" || name === "SCRIPT.md" ? t("video.canvas.plan") : name === "REFERENCE_NOTES.md" ? t("video.canvas.reference") : t("video.canvas.idea"),
       path: file.path,
       excerpt: index === 0 && excerptSummary !== "" ? excerptSummary : undefined,
       initial: { x: 50, y: 60 + index * 230 },
@@ -356,16 +375,16 @@ export function videoCanvasModel(project: VideoProject, narrative: VideoNarrativ
   }
   const source = project.previews.find((asset) => asset.role === "source");
   if (source !== undefined) {
-    nodes.push({ id: "source", kind: "source", title: project.title, eyebrow: "原片", path: source.path, initial: { x: 50, y: 60 + documents.length * 230 }, width: 292, height: 282 });
+    nodes.push({ id: "source", kind: "source", title: project.title, eyebrow: t("video.preview.source"), path: source.path, initial: { x: 50, y: 60 + documents.length * 230 }, width: 292, height: 282 });
   }
   const segmentPath = project.narrationPath ?? project.timelinePath;
   for (const [index, segment] of (narrative?.segments ?? []).entries()) {
     nodes.push({
       id: `segment:${segment.id}`,
       kind: segment.kind === "original" ? "world" : "concept",
-      title: segment.kind === "original" ? "留给原声" : `解说第 ${String((segment.index ?? index) + 1)} 段`,
-      eyebrow: `${narrative?.authoredClock === "unknown" ? "文稿时间" : "输出"} ${videoRange(segment.output)}`,
-      excerpt: segment.text ?? "在这里听见原片的声音。",
+      title: segment.kind === "original" ? t("video.canvas.original") : t("video.canvas.narration", { number: (segment.index ?? index) + 1 }),
+      eyebrow: t(narrative?.authoredClock === "unknown" ? "video.time.script" : "video.time.output", { range: videoRange(segment.output) }),
+      excerpt: segment.text ?? t("video.canvas.listen"),
       path: segmentPath,
       segment,
       initial: { x: 442 + index % 3 * 350, y: 60 + Math.floor(index / 3) * 240 },
@@ -379,7 +398,7 @@ export function videoCanvasModel(project: VideoProject, narrative: VideoNarrativ
       id: "preview",
       kind: "preview",
       title: project.title,
-      eyebrow: preview.role === "final" ? "可播放成片" : videoPreviewLabel(preview),
+      eyebrow: preview.role === "final" ? t("video.canvas.playable") : videoPreviewLabel(i18n, preview),
       path: preview.path,
       initial: { x: 792, y: 80 + Math.ceil((narrative?.segments.length ?? 0) / 3) * 240 },
       width: 316,
@@ -389,7 +408,7 @@ export function videoCanvasModel(project: VideoProject, narrative: VideoNarrativ
   // Only evidence-backed source relationships. Chronological order is shown by times, not a forced pipeline.
   const edges: CreativeCanvasEdge[] = source === undefined || narrative?.authoredClock === "unknown" ? [] : nodes.flatMap((node) => {
     const span = node.segment === undefined ? undefined : videoSourceRange(project, node.segment, files);
-    return span === undefined ? [] : [{ from: "source", to: node.id, label: `原片 ${videoRange(span)}` }];
+    return span === undefined ? [] : [{ from: "source", to: node.id, label: t("video.time.source", { range: videoRange(span) }) }];
   });
   return { nodes, edges };
 }

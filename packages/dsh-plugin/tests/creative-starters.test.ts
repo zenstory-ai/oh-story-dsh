@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "../src/client/creative-starters.js";
 import type { WorkbenchMode } from "../src/client/file-activity.js";
+import { CHINESE } from "../src/client/i18n.js";
 import {
   createDramaSkillProvider,
   createNovelToGameSkillProvider,
@@ -35,7 +36,7 @@ describe("starter sentences", () => {
     }));
     const catalog = new Map(lists.flat().map((skill) => [skill.name, skill.description.slice(0, CATALOG_DESCRIPTION)]));
     for (const [mode, { skill, words }] of Object.entries(EXPECTED)) {
-      const sentence = CREATIVE_STARTERS[mode as WorkbenchMode];
+      const sentence = CHINESE.t(CREATIVE_STARTERS[mode as WorkbenchMode]);
       // A leading slash opens DSH's command menu; the open end is where the creator goes on.
       expect(sentence).toMatch(/^我想[^/]+：$/u);
       expect(sentence).not.toMatch(/cover|contain|路径/u);
@@ -45,14 +46,14 @@ describe("starter sentences", () => {
       }
     }
     // Someone without a story yet can finish the sentence with a mood or a genre.
-    expect(CREATIVE_STARTERS.story).toContain("题材或想法");
-    for (const sentence of [IMPORT_STARTER, importChaptersStarter(3)]) {
+    expect(CHINESE.t(CREATIVE_STARTERS.story)).toContain("题材或想法");
+    for (const sentence of [CHINESE.t(IMPORT_STARTER), importChaptersStarter(CHINESE, 3)]) {
       expect(sentence).not.toMatch(/\//u);
       expect(sentence).toContain("把我的书导进来");
     }
     // The count must not limit the import. `story-import` goes by length unless it is told what the book is.
-    expect(importChaptersStarter(3)).toMatch(/找到 3 个.*序章、番外.*一起收/u);
-    expect(importChaptersStarter(3)).toMatch(/长篇.*字数少也按长篇整理.*一章一个文件/u);
+    expect(importChaptersStarter(CHINESE, 3)).toMatch(/找到 3 个.*序章、番外.*一起收/u);
+    expect(importChaptersStarter(CHINESE, 3)).toMatch(/长篇.*字数少也按长篇整理.*一章一个文件/u);
     expect(catalog.get("story-import")).toContain("把我的书导进来");
   });
 });

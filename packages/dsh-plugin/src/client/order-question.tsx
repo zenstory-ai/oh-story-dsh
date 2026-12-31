@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useI18n } from "./i18n.js";
 import type { UnseenJob } from "./production-media-runs.js";
 import { isWalkingTabs, onEscape } from "./workbench-ui.js";
 
@@ -31,6 +32,7 @@ export function OrderQuestion({ label, text, confirmLabel, danger = false, onCon
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }) {
+  const { t } = useI18n();
   const group = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -42,6 +44,6 @@ export function OrderQuestion({ label, text, confirmLabel, danger = false, onCon
   return <div ref={group} className="oh-notice" role="alertdialog" aria-label={label} aria-describedby="oh-story-order-question">
     <span id="oh-story-order-question" className="oh-notice-message">{text}</span>
     <button type="button" className={danger ? "oh-notice-action oh-confirm-danger" : "oh-notice-action"} onClick={onConfirm}>{confirmLabel}</button>
-    <button ref={cancel} type="button" className="oh-notice-action" onClick={onCancel}>取消</button>
+    <button ref={cancel} type="button" className="oh-notice-action" onClick={onCancel}>{t("shared.cancel")}</button>
   </div>;
 }

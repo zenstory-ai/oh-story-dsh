@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import type { ShortcutFixedInput, Shortcuts } from "@deepseek-ai/dsh-client-shortcuts/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createClientRuntime } from "../src/client/client-runtime.js";
+import { I18nStore } from "../src/client/i18n.js";
 import { WorkbenchShortcuts, type WorkbenchCommand } from "../src/client/workbench-shortcuts.js";
+import { localeService } from "./support/i18n.js";
 
 type Fixed = Parameters<Shortcuts["registerFixed"]>[0];
 type Command = Parameters<Shortcuts["register"]>[0];
@@ -44,7 +47,7 @@ const press = (init: KeyboardEventInit, target: EventTarget = document.body): Ke
 
 function workbench(available: readonly WorkbenchCommand[] = ["save"]) {
   const run = vi.fn();
-  const shortcuts = new WorkbenchShortcuts();
+  const shortcuts = new WorkbenchShortcuts(new I18nStore());
   cleanups.push(shortcuts.listen(), shortcuts.publish((command) => available.includes(command) ? () => { run(command); } : undefined));
   return { shortcuts, run };
 }
@@ -97,6 +100,23 @@ describe("workbench shortcuts", () => {
     ]);
     expect(commands.map(({ label, defaults }) => [label(), defaults])).toEqual([
       ["展开或收起创作工作台", {}], ["显示或隐藏目录", {}], ["切换阅读与编辑", {}], ["上一章", {}], ["下一章", {}]
+    ]);
+  });
+
+  it("names its commands in DSH's language, also for a list DSH refreshes first, and is found in both", () => {
+    const { i18n, shortcuts } = createClientRuntime();
+    const { value, fixed, commands } = service("macos");
+    const locale = localeService("en");
+    const labels = (): readonly string[] => [...fixed, ...commands].map(({ label }) => label());
+    let refreshed: readonly string[] = [];
+    // DSH's own service follows the language too, and it was there before the plugin.
+    cleanups.push(locale.service.subscribe(() => { refreshed = labels(); }), i18n.connect(locale.service), shortcuts.connect(value));
+    expect(labels()).toEqual(["Save document", "Open or close the workbench", "Show or hide the file list", "Switch between reading and editing", "Previous chapter", "Next chapter"]);
+    locale.setLocale("zh");
+    expect(refreshed).toEqual(["保存文稿", "展开或收起创作工作台", "显示或隐藏目录", "切换阅读与编辑", "上一章", "下一章"]);
+    expect(commands.map(({ aliases }) => aliases)).toEqual([
+      ["创作", "工作台", "creative", "workbench"], ["创作", "文件", "creative", "files"], ["创作", "预览", "编辑", "源码", "creative", "preview", "edit", "source"],
+      ["创作", "章节", "creative", "chapter"], ["创作", "章节", "creative", "chapter"]
     ]);
   });
 

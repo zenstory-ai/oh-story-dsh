@@ -4,6 +4,7 @@ import type { DocumentBuffers } from "./document-buffers.js";
 import { DramaProductionView } from "./drama-production-view.js";
 import type { DramaEpisodeProduction } from "./drama-production.js";
 import { isHumanDraft } from "./game-workspace-types.js";
+import { useI18n } from "./i18n.js";
 import { runsForEpisode } from "./production-media-runs.js";
 import type { CanvasPoint, ProductionJob, ProductionSequenceItem } from "./production-runtime.js";
 import type { DramaEpisode } from "./use-drama-episode.js";
@@ -19,6 +20,7 @@ export function DramaEpisodePane({ sessionId, episode, production, buffers, useS
   readonly useStore: WorkbenchStore;
   readonly actions: WorkbenchActions;
 } & Pick<ComponentProps<typeof DramaProductionView>, "sessionId" | "sessionRunning" | "mediaRuns" | "onStopMediaRun" | "queue" | "onNavigate" | "onOpenMedia" | "onContinueInChat" | "onSaveDocument" | "onDispatchPrompt" | "onOpenChat" | "onCancelTurn" | "onRemoveQueued" | "onRefresh">) {
+  const { t } = useI18n();
   const { episodeDirectory, episodeReadPaths, episodeDocuments, pendingDocuments, episodeLoadFailure, cutListError, productionLibrary, productionVersions } = episode;
   const productionSection = useStore((memory) => memory.productionSection);
   const productionSelectedIds = useStore((memory) => memory.productionSelectedIds);
@@ -68,7 +70,7 @@ export function DramaEpisodePane({ sessionId, episode, production, buffers, useS
     () => episodeReadPaths.filter((path) => episodeDocuments[path] === undefined && !(cutListError !== undefined && path.endsWith("/剪辑单.md"))),
     [cutListError, episodeDocuments, episodeReadPaths]
   );
-  return <WorkbenchErrorBoundary label="短剧生产视图">
+  return <WorkbenchErrorBoundary label={t("drama.view")}>
     {!opened.current
       ? <EpisodePending error={episodeLoadFailure} onRefresh={onRefresh} />
       : <DramaProductionView

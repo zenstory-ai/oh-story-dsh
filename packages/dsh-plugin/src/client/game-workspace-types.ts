@@ -1,4 +1,5 @@
 import type { CreativeCanvasState } from "./creative-canvas.js";
+import type { UiText } from "./i18n.js";
 
 export interface GameProject {
   readonly id: string;
@@ -25,11 +26,11 @@ export interface GameDocumentBuffer {
   readonly source: "disk" | "human" | "agent";
   readonly version: string;
   readonly saving?: boolean | undefined;
-  readonly error?: string | undefined;
-  readonly errorDetail?: string | undefined;
+  readonly error?: UiText | undefined;
+  readonly errorDetail?: UiText | undefined;
   readonly missing?: boolean | undefined;
   /** The file changed under this draft. Without `theirs` the Agent is still writing the new version. */
-  readonly conflict?: { readonly theirs?: string | undefined; readonly theirsVersion?: string | undefined } | undefined;
+  readonly conflict?: { readonly theirs?: string | undefined; readonly theirsVersion?: string | undefined; /** How often 保存 was pressed instead of an answer. */ readonly savePressed?: number | undefined } | undefined;
   /** The last conflict's answer and the draft it was given about, until the next edit or save. */
   readonly settled?: { readonly keptLocal: boolean; /** Only the rewritten lines were kept, inside the new version. */ readonly merged?: boolean; readonly draft: string; readonly saved: string; readonly version: string } | undefined;
 }

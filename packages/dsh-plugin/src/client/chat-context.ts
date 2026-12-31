@@ -1,4 +1,5 @@
 import type { IConversation } from "@deepseek-ai/dsh-client-ui-conversation/client";
+import type { I18n } from "./i18n.js";
 import { passageText, type Passage } from "./passage.js";
 
 type Input = IConversation["input"];
@@ -41,10 +42,10 @@ function addFileReference(composer: ReturnType<ChatInput["for"]>, mention: strin
 const quoted = (text: string): string => text.split("\n").map((line) => `> ${line}`).join("\n");
 
 /** Quote the passage in the Composer, once however often it is asked for; false when the Composer takes no quote now. */
-function addQuote(composer: ReturnType<ChatInput["for"]>, passage: Passage): boolean {
-  const text = passageText(passage);
+function addQuote(i18n: I18n, composer: ReturnType<ChatInput["for"]>, passage: Passage): boolean {
+  const text = passageText(i18n, passage);
   if (composer.state?.getSnapshot().draft.includes(quoted(text)) === true) return true;
-  return composer.insertQuote?.(text, { label: "选段", title: passage.section ?? "选中的文字", body: passage.text }) === true;
+  return composer.insertQuote?.(text, { label: i18n.t("shell.passage"), title: passage.section ?? i18n.t("shell.passage.untitled"), body: passage.text }) === true;
 }
 
 /**
@@ -52,18 +53,18 @@ function addQuote(composer: ReturnType<ChatInput["for"]>, passage: Passage): boo
  * else `prompt` as the draft. The passage selected in the file follows it. False asks the workbench
  * to keep the topic visible because the Composer already had a draft.
  */
-export function focusChatContext(input: ChatInput, binding: Binding, prompt?: string, mention?: string, passage?: Passage): boolean {
+export function focusChatContext(i18n: I18n, input: ChatInput, binding: Binding, prompt?: string, mention?: string, passage?: Passage): boolean {
   const composer = input.for(binding.ctx);
-  const taken = (mention !== undefined && addFileReference(composer, mention) && (passage === undefined || addQuote(composer, passage)))
+  const taken = (mention !== undefined && addFileReference(composer, mention) && (passage === undefined || addQuote(i18n, composer, passage)))
     || prompt === undefined
-    || input.requestDraftInitialization(binding, { prompt: discussionText(prompt, passage), whenDraftExists: "keep" }) === "applied";
+    || input.requestDraftInitialization(binding, { prompt: discussionText(i18n, prompt, passage), whenDraftExists: "keep" }) === "applied";
   composer.focus();
   return taken;
 }
 
 /** The topic with its passage as text, for where DSH takes neither a reference nor a quote. */
-export function discussionText(prompt: string, passage: Passage | undefined): string {
-  return passage === undefined ? prompt : `${prompt}\n\n${quoted(passageText(passage))}`;
+export function discussionText(i18n: I18n, prompt: string, passage: Passage | undefined): string {
+  return passage === undefined ? prompt : `${prompt}\n\n${quoted(passageText(i18n, passage))}`;
 }
 
 /** Put a topic after the draft that is already in the Composer; false while DSH takes no text. */
@@ -74,7 +75,7 @@ export function appendToChat(input: ChatInput, binding: Binding, prompt: string)
 }
 
 /** Whether a clause of the sentence a button filled in still stands in the draft; edits leave some, another text typed over it none. */
-const keepsRequest = (draft: string, filled: string): boolean => filled.split(/[，。：]/u).some((clause) => clause !== "" && draft.includes(clause));
+const keepsRequest = (draft: string, filled: string): boolean => filled.split(/[，。：,.:]/u).some((clause) => clause.trim() !== "" && draft.includes(clause.trim()));
 
 /**
  * Calls `cleared` with the new draft each time the creator empties the Composer, and with `filled` also when they

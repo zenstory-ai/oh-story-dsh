@@ -29,7 +29,7 @@
 
 ## 这是什么
 
-`oh-story-dsh` 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的开源社区插件，为 DSH Web 加上**小说、短剧、互动游戏、视频解说**四个创作工作台。Agent、会话、模型配置与权限审批继续走原生 DSH，作品直接以普通文件保存在本地工作区里。
+`oh-story-dsh` 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的开源社区插件，为 DSH Web 加上**小说、短剧、互动游戏、视频解说**四个创作工作台。Agent、会话、模型配置与权限审批继续走原生 DSH，作品直接以普通文件保存在本地工作区里。界面跟随 DSH「设置 → 通用设置 → 语言」：DSH 用中文时显示中文，用其他语言时显示英文。作品内容、文件名和文件夹名保持原样。
 
 | 工作台 | 内置技能包（随插件固定版本打包） | 常用入口 |
 | --- | --- | --- |

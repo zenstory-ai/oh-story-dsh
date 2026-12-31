@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { JobsLink } from "./background-work.js";
+import { I18nStore } from "./i18n.js";
 import { WelcomeGuideController } from "./welcome-guide.js";
 import { WorkbenchColumns } from "./workbench-columns.js";
 import { workbenchPreferenceStorage, type WorkbenchPreference } from "./workbench-presence.js";
@@ -187,6 +188,7 @@ export class FileViewerLink {
 
 /** Every piece of client state that outlives one render, created once per `apply`. */
 export interface ClientRuntime {
+  readonly i18n: I18nStore;
   readonly workbenchModes: ReturnType<typeof createWorkbenchModesStore>;
   readonly welcome: WelcomeGuideController;
   readonly heroWelcome: HeroWelcomeRegistry;
@@ -202,7 +204,9 @@ export interface ClientRuntime {
 }
 
 export function createClientRuntime(): ClientRuntime {
+  const i18n = new I18nStore();
   return {
+    i18n,
     workbenchModes: createWorkbenchModesStore(workbenchPreferenceStorage()),
     welcome: new WelcomeGuideController(),
     heroWelcome: new HeroWelcomeRegistry(),
@@ -212,7 +216,7 @@ export function createClientRuntime(): ClientRuntime {
     jobs: new JobsLink(),
     notifications: new NotificationsLink(),
     fileViewer: new FileViewerLink(),
-    shortcuts: new WorkbenchShortcuts()
+    shortcuts: new WorkbenchShortcuts(i18n)
   };
 }
 

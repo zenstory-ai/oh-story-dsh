@@ -5,6 +5,7 @@ import { gameCreativeDocuments } from "./game-canvas-model.js";
 import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
 import { GamePreview } from "./game-preview.js";
 import type { GameWorkspaceTab } from "./game-workspace-types.js";
+import { useI18n, type UiText } from "./i18n.js";
 import { useProjectInWork } from "./use-project-in-work.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import { ToolbarButtons } from "./toolbar-buttons.js";
@@ -31,7 +32,7 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
   readonly onWorkbenchSettings: () => void;
   readonly onCollapse: () => void;
   readonly onRefresh: () => void;
-  readonly fileReadError?: string | null | undefined;
+  readonly fileReadError?: UiText | undefined;
   readonly onRetryRead?: (() => void) | undefined;
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
   readonly justSaved?: boolean | undefined;
@@ -40,6 +41,7 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
   readonly onChatOpen: (open: boolean) => void;
   readonly onContinueInChat: (prompt: string) => void;
 }) {
+  const { t } = useI18n();
   const project = gameProjectId === "" ? undefined : workspace.games.find((item) => item.id === gameProjectId) ?? workspace.games[0];
   const knownGameIds = useRef<ReadonlySet<string>>(new Set(workspace.games.map((item) => item.id)));
   const studioRef = useRef<HTMLElement>(null);
@@ -90,20 +92,19 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
   if (playability.id !== project?.id || playability.ready !== ready || playability.news !== news) setPlayability({ id: project?.id, ready, news });
   // The line stays while the Session works on the game: with every single write it would move the text being read.
   const making = useProjectInWork(project?.id, project?.previewVersion ?? "", building, sessionRunning);
-  const tabLabels = { preview: "试玩", design: "文稿" } as const;
   const tabs = ["preview", "design"] as const;
   return <main ref={studioRef} id={paneId} className="oh-game-studio" hidden={hidden}>
     <header className="oh-workbench-toolbar oh-game-toolbar">
       <div className="oh-workbench-cluster oh-toolbar-lead"><WorkbenchModeTabs className="oh-game-mode-tabs" current="game" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onWorkbenchSettings} /></div>
-      {workspace.games.length > 0 && <div className="oh-game-project oh-toolbar-picker"><span>游戏项目</span><WorkbenchSelect ariaLabel="游戏项目；切换将重新载入试玩" value={project?.id ?? ""} placeholder="新建游戏想法" options={[{ value: "", label: "新建游戏想法" }]} groups={[{ label: "我的项目", options: workspace.games.map((item) => ({ value: item.id, label: item.title })) }]} onChange={onGameProject} /></div>}
-      {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label="游戏工作台">{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={effectiveTab === tab ? 0 : -1} aria-selected={effectiveTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, selectTab); }} onClick={() => { selectTab(tab); }}>{tabLabels[tab]}</button>)}</div>}
-      <div className="oh-toolbar-actions oh-game-toolbar-actions"><ToolbarButtons chatClass="oh-game-chat-toggle" chatOpen={chatOpen} onChatOpen={onChatOpen} refreshLabel="刷新游戏项目" onRefresh={onRefresh} onCollapse={onCollapse} /></div>
+      {workspace.games.length > 0 && <div className="oh-game-project oh-toolbar-picker"><span>{t("game.project")}</span><WorkbenchSelect ariaLabel={t("game.project.choose")} value={project?.id ?? ""} placeholder={t("game.project.new")} options={[{ value: "", label: t("game.project.new") }]} groups={[{ label: t("game.project.mine"), options: workspace.games.map((item) => ({ value: item.id, label: item.title })) }]} onChange={onGameProject} /></div>}
+      {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label={t("shell.workbench.game")}>{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={effectiveTab === tab ? 0 : -1} aria-selected={effectiveTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, selectTab); }} onClick={() => { selectTab(tab); }}>{t(tab === "preview" ? "game.tab.play" : "shared.documents")}</button>)}</div>}
+      <div className="oh-toolbar-actions oh-game-toolbar-actions"><ToolbarButtons chatClass="oh-game-chat-toggle" chatOpen={chatOpen} onChatOpen={onChatOpen} refreshLabel={t("game.refresh")} onRefresh={onRefresh} onCollapse={onCollapse} /></div>
     </header>
     {notices}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
-    {news && complete && <div className="oh-game-new-version" role="status"><p><strong>可以试玩了</strong><span>{sessionRunning ? "AI 还在继续完善，你可以先玩。" : "第一版已经做好。"}</span></p><button type="button" onClick={() => { selectTab("preview"); }}>去试玩</button></div>}
-    {making && effectiveTab === "design" && !(news && complete) && <p className="oh-game-making" role="status">● 正在制作画面与玩法</p>}
-    {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(CREATIVE_STARTERS.game); }} />
+    {news && complete && <div className="oh-game-new-version" role="status"><p><strong>{t("game.playable")}</strong><span>{t(sessionRunning ? "game.playable.improving" : "game.playable.first")}</span></p><button type="button" onClick={() => { selectTab("preview"); }}>{t("game.playable.action")}</button></div>}
+    {making && effectiveTab === "design" && !(news && complete) && <p className="oh-game-making" role="status">● {t("game.making")}</p>}
+    {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(t(CREATIVE_STARTERS.game)); }} />
       : <div className="oh-game-panels">
         <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
           <GamePreview key={project.id} project={project} building={building} sessionRunning={sessionRunning} visible={previewOpen} onDiscuss={onContinueInChat} />

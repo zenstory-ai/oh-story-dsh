@@ -16,6 +16,7 @@ import {
 } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import type { ProductionMediaVersion } from "../src/client/production-runtime.js";
+import { renderInLanguage, zhI18n } from "./support/i18n.js";
 
 const versions: ProductionMediaVersion[] = [
   { id: "still", targetId: "SHOT-EP001-001", kind: "image", url: "/media/still", path: "剧集/EP001/制作成果/SHOT-EP001-001/still.png" },
@@ -94,7 +95,7 @@ describe("production sequence view", () => {
 
     expect(targetDisplayName(production, "SHOT-EP001-001")).toBe("门外停步");
     expect(targetDisplayName(production, "IMG-EP001-CARD")).toBe("泛黄卡片");
-    expect(targetDisplayName(production, "BATCH-VIDEOS")).toBe("批量镜头视频");
+    expect(zhI18n.text(targetDisplayName(production, "BATCH-VIDEOS"))).toBe("批量镜头视频");
 
     const html = renderToStaticMarkup(<SequenceBoard
       production={production}
@@ -383,6 +384,25 @@ describe("production sequence view", () => {
     expect(html).toContain('aria-label="编辑 OpenAI 图片"');
     expect(html).toContain('id="oh-story-production-environment"');
     expect(html).toContain('id="oh-story-production-diagnostics"');
+  });
+
+  it("shows how each model variable is used, in either language and whatever its note says", () => {
+    const status = <ProductionStatus sessionId="s1" initialOpen diagnostics={[]} onNavigate={() => undefined} initialPreflight={{
+      python: { ok: true, version: "3.12.0", minimum: "3.10" },
+      adapterConfig: { path: "/tmp/drama-adapters.json", generated: true, ok: true },
+      writable: true,
+      settings: {},
+      adapters: [{
+        name: "openai-image", label: "OpenAI Image", modality: "image", requiredEnv: ["OPENAI_API_KEY"], configured: true, missing: [], hostOnly: [],
+        optionalEnv: [
+          { name: "OPENAI_IMAGE_MODEL", label: "默认图片模型", configured: true, note: { en: "Name a model for each job.", zh: "每个任务都要写明模型。" } },
+          { name: "OPENAI_BASE_URL", label: "接口地址覆盖", configured: true, note: { en: "Not a model, parameters.model or not.", zh: "这里不是 parameters.model。" } }
+        ]
+      }]
+    }} />;
+    const hints = (language: "zh" | "en"): readonly string[] => [...renderInLanguage(language, status).matchAll(/<li>([^<]*OPENAI_[^<]*)<\/li>/gu)].map((match) => match[1]!);
+    expect(hints("zh")).toEqual([expect.stringMatching(/OPENAI_IMAGE_MODEL.*每个任务都要写明模型。$/u)]);
+    expect(hints("en")).toEqual([expect.stringMatching(/OPENAI_IMAGE_MODEL.*Name a model for each job\.$/u)]);
   });
 
   it("excludes intermediate cut segments, normalized clips, and overlays in findAssembledCut", () => {

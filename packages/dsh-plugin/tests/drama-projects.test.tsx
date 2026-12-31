@@ -8,6 +8,7 @@ import { intentEpisode } from "../src/client/production-intents.js";
 import { mediaBelongsToEpisode } from "../src/client/production-runtime.js";
 import { creativeWorkbenchKey } from "../src/client/workbench-presence.js";
 import { openPage, pageWorld, type WorkbenchPage } from "./support/workbench-page.js";
+import { zhI18n } from "./support/i18n.js";
 
 vi.mock("@deepseek-ai/dsh-client-store", () => ({ defineStore: (definition: unknown) => definition }));
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({ DisclosureRow: () => null }));
@@ -42,9 +43,9 @@ describe("the paths of a short-drama project in a folder of the workspace", () =
     expect(creativeRelativePath("/w/替嫁夜/设定集/人物.md", "/w", dramaProjectFolders(nested))).toBe("替嫁夜/设定集/人物.md");
     expect(creativeRelativePath("/w/我的小说/设定集/人物.md", "/w", dramaProjectFolders(nested))).toBeUndefined();
     expect(creativeRelativePath("/w/设定集/人物.md", "/w")).toBe("设定集/人物.md");
-    expect(fileActivityLabel("替嫁夜/short-drama.json")).toBe("短剧项目配置");
-    expect(fileActivityLabel("替嫁夜/剧集/EP001/制作成果/a.png")).toBe("制作素材");
-    expect(fileActivityLabel("替嫁夜/审查/EP001.md")).toBe("审查记录");
+    expect(fileActivityLabel(zhI18n, "替嫁夜/short-drama.json")).toBe("短剧项目配置");
+    expect(fileActivityLabel(zhI18n, "替嫁夜/剧集/EP001/制作成果/a.png")).toBe("制作素材");
+    expect(fileActivityLabel(zhI18n, "替嫁夜/审查/EP001.md")).toBe("审查记录");
   });
 
   it("keeps the episodes of several projects apart", () => {
@@ -58,8 +59,8 @@ describe("the paths of a short-drama project in a folder of the workspace", () =
     expect(mediaBelongsToEpisode("交付/EP001/a.mp4", "替嫁夜/剧集/EP001")).toBe(false);
     expect(mediaBelongsToEpisode("替嫁夜/交付/EP001/a.mp4", "剧集/EP001")).toBe(false);
     expect(mediaBelongsToEpisode("交付/EP001/a.mp4", "剧集/EP001")).toBe(true);
-    expect(episodeLabels(["替嫁夜/剧集/EP001", "替嫁夜/剧集/EP002"]).map(({ label }) => label)).toEqual(["EP001", "EP002"]);
-    expect(episodeLabels(["剧集/EP001", "替嫁夜/剧集/EP001"]).map(({ label }) => label)).toEqual(["当前文件夹 · EP001", "替嫁夜 · EP001"]);
+    expect(episodeLabels(zhI18n, ["替嫁夜/剧集/EP001", "替嫁夜/剧集/EP002"]).map(({ label }) => label)).toEqual(["EP001", "EP002"]);
+    expect(episodeLabels(zhI18n, ["剧集/EP001", "替嫁夜/剧集/EP001"]).map(({ label }) => label)).toEqual(["当前文件夹 · EP001", "替嫁夜 · EP001"]);
   });
 
   it("finds the project the Agent left out, and never guesses between two", () => {

@@ -4,6 +4,7 @@ import type { ClientConfig } from "../config.js";
 import { copyText } from "./copy-text.js";
 import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "./creative-starters.js";
 import type { WorkbenchMode } from "./file-activity.js";
+import { errorText, message, useI18n, type PlainKey, type UiText } from "./i18n.js";
 import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon } from "./workbench-icons.js";
 import { WorkbenchLimits } from "./workbench-limits.js";
@@ -29,10 +30,10 @@ export interface WelcomeGuideSnapshot extends WelcomeGuideResolutionInput {
   /** The settings form is still loading, so whether the Host accepts writes is unknown. */
   readonly formLoading: boolean;
   readonly saving: boolean;
-  readonly error: string | undefined;
+  readonly error: UiText | undefined;
 }
 
-const SAVE_FAILED = "未能保存欢迎引导设置，请稍后重试。";
+const SAVE_FAILED = message("shell.welcome.saveFailed");
 
 /** Reads `welcomeGuide` from the config DSH delivers and writes it through DSH's settings form. */
 export class WelcomeGuideController {
@@ -93,11 +94,11 @@ export class WelcomeGuideController {
   async setEnabled(enabled: boolean): Promise<boolean> {
     if (this.form !== undefined && this.snapshot.writable) {
       this.update({ optimisticValue: enabled, saving: true, error: undefined });
-      let error: string | undefined;
+      let error: UiText | undefined;
       try {
         if (!await this.form.set("welcomeGuide", enabled)) error = SAVE_FAILED;
       } catch (reason: unknown) {
-        error = reason instanceof Error ? reason.message : SAVE_FAILED;
+        error = reason instanceof Error ? errorText(reason) : SAVE_FAILED;
       }
       // The Host accepts the write before it delivers the new value; until then the choice stays shown.
       const settled = error !== undefined || this.snapshot.hostValue === enabled;
@@ -105,7 +106,7 @@ export class WelcomeGuideController {
       return error === undefined;
     }
     if (this.snapshot.hostValue === false) {
-      this.update({ error: "DSH 的配置文件已固定关闭欢迎引导。" });
+      this.update({ error: message("shell.welcome.lockedOff") });
       return false;
     }
     writeWelcomeGuidePreference(this.getStorage(), enabled);
@@ -116,15 +117,15 @@ export class WelcomeGuideController {
 
 export interface WelcomeStarterCard {
   readonly id: WorkbenchMode;
-  readonly title: string;
-  readonly subtitle: string;
+  readonly title: PlainKey;
+  readonly subtitle: PlainKey;
 }
 
 export const WELCOME_STARTERS: readonly WelcomeStarterCard[] = [
-  { id: "story", title: "写小说", subtitle: "从设定写到正文" },
-  { id: "drama", title: "编短剧", subtitle: "从剧本做到成片" },
-  { id: "game", title: "做互动游戏", subtitle: "把故事改成游戏" },
-  { id: "video", title: "剪视频解说", subtitle: "给原片配上解说" }
+  { id: "story", title: "shell.welcome.story", subtitle: "shell.welcome.story.note" },
+  { id: "drama", title: "shell.welcome.drama", subtitle: "shell.welcome.drama.note" },
+  { id: "game", title: "shell.welcome.game", subtitle: "shell.welcome.game.note" },
+  { id: "video", title: "shell.welcome.video", subtitle: "shell.welcome.video.note" }
 ];
 
 type StarterId = WelcomeStarterCard["id"] | "import";
@@ -136,59 +137,70 @@ interface StarterProps {
   readonly looseChapters: number;
 }
 
-const filledHint = (prompt: string): string => prompt.endsWith("：") ? "已填入输入框，接着写完这句话再发送" : "已填入输入框，看过没问题再发送";
+/** What to do next with the sentence now in the Composer: finish it, or look it over. */
+const filledHint = (prompt: string): PlainKey => /[：:]\s*$/u.test(prompt) ? "shell.welcome.filled.open" : "shell.welcome.filled.complete";
 
 /** Fills the Composer. What became of it stays beside the button until the next one is pressed or that is no longer so. */
 function useStarter({ onStartPrompt, onDraftCleared }: Pick<StarterProps, "onStartPrompt" | "onDraftCleared">) {
-  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly text: string; readonly filled?: string | undefined }>();
+  const { t } = useI18n();
+  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly status: UiText; readonly filled?: string | undefined }>();
   useEffect(() => feedback === undefined ? undefined : onDraftCleared?.(() => { setFeedback(undefined); }, feedback.filled), [feedback, onDraftCleared]);
   const start = (id: StarterId, prompt: string): void => {
     if (onStartPrompt !== undefined) {
-      setFeedback(onStartPrompt(prompt) ? { id, text: filledHint(prompt), filled: prompt } : { id, text: "输入框已有内容，清空后再点一次" });
+      setFeedback(onStartPrompt(prompt) ? { id, status: message(filledHint(prompt)), filled: prompt } : { id, status: message("shell.welcome.occupied") });
       return;
     }
-    void copyText(prompt).then((copied) => { setFeedback({ id, text: copied ? "已复制，粘贴到输入框即可" : `请输入：${prompt}` }); });
+    void copyText(prompt).then((copied) => { setFeedback({ id, status: copied ? message("shell.welcome.copied") : message("shell.welcome.type", { prompt }) }); });
   };
-  return { feedback, start, hint: onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框" };
+  return { feedback, start, hint: t(onStartPrompt === undefined ? "shell.welcome.copy" : "shell.welcome.fill") };
 }
 
-function ImportRow({ looseChapters, starter: { feedback, start, hint } }: { readonly looseChapters: number; readonly starter: ReturnType<typeof useStarter> }) {
+function ImportRow({ looseChapters, starter: { feedback, start, hint }, quiet = false }: {
+  readonly looseChapters: number;
+  readonly starter: ReturnType<typeof useStarter>;
+  /** One line until it is pressed; what taking over costs is said before the message goes out all the same. */
+  readonly quiet?: boolean;
+}) {
+  const i18n = useI18n();
+  const { t, text } = i18n;
   const found = looseChapters > 0;
   return <div className="oh-story-welcome-import" data-found={found || undefined}>
-    <span>{found ? `这个文件夹里有 ${String(looseChapters)} 个章节文件，还没收进工作台` : "已经写了一部分？"}</span>
+    <span>{found ? i18n.plural("shell.welcome.import.found", looseChapters) : t("shell.welcome.import")}</span>
     <WorkbenchTooltip label={hint}><button
       type="button"
-      onClick={() => { start("import", found ? importChaptersStarter(looseChapters) : IMPORT_STARTER); }}
-    >{found ? "让 AI 接管" : "接着写已有的稿子"}</button></WorkbenchTooltip>
-    {feedback?.id === "import" && <span data-feedback role="status">{feedback.text}</span>}
+      onClick={() => { start("import", found ? importChaptersStarter(i18n, looseChapters) : t(IMPORT_STARTER)); }}
+    >{t(found ? "shell.takeOver" : "shell.welcome.import.action")}</button></WorkbenchTooltip>
+    {feedback?.id === "import" && <span data-feedback role="status">{text(feedback.status)}</span>}
+    {found && (!quiet || feedback?.id === "import") && <small>{t("shell.takeOver.cost")}</small>}
   </div>;
 }
 
 /** The way in for loose chapters where the creator has closed the welcome card. */
 export function LooseChaptersOffer({ looseChapters, ...composer }: StarterProps) {
   const starter = useStarter(composer);
-  return <div className="oh-story-welcome-offer"><ImportRow looseChapters={looseChapters} starter={starter} /></div>;
+  return <div className="oh-story-welcome-offer"><ImportRow looseChapters={looseChapters} starter={starter} quiet /></div>;
 }
 
 /** The four directions, and a way in for a creator who already has a manuscript. */
 function WelcomeStarters({ looseChapters, ...composer }: StarterProps) {
+  const { t, text } = useI18n();
   const starter = useStarter(composer);
   const { feedback, start, hint } = starter;
   const found = looseChapters > 0;
   const importRow = <ImportRow looseChapters={looseChapters} starter={starter} />;
   return <>
     {found && importRow}
-    <div className="oh-story-welcome-starters" role="group" aria-label="快速开始创作">
+    <div className="oh-story-welcome-starters" role="group" aria-label={t("shell.welcome.starters")}>
       {WELCOME_STARTERS.map((card) => (
         <WorkbenchTooltip key={card.id} label={hint}>
           <button
             type="button"
             className="oh-story-welcome-starter"
             data-mode={card.id}
-            onClick={() => { start(card.id, CREATIVE_STARTERS[card.id]); }}
+            onClick={() => { start(card.id, t(CREATIVE_STARTERS[card.id])); }}
           >
-            <strong>{card.title}</strong>
-            {feedback?.id === card.id ? <span data-feedback role="status">{feedback.text}</span> : <span>{card.subtitle}</span>}
+            <strong>{t(card.title)}</strong>
+            {feedback?.id === card.id ? <span data-feedback role="status">{text(feedback.status)}</span> : <span>{t(card.subtitle)}</span>}
           </button>
         </WorkbenchTooltip>
       ))}
@@ -198,8 +210,9 @@ function WelcomeStarters({ looseChapters, ...composer }: StarterProps) {
 }
 
 function DismissButton({ dismissing, onDismiss }: { readonly dismissing: boolean; readonly onDismiss: () => void }) {
-  return <WorkbenchTooltip label={dismissing ? "关闭中…" : "不再显示欢迎引导"}>
-    <button type="button" className="oh-story-welcome-dismiss" aria-label="不再显示欢迎引导" disabled={dismissing} onClick={onDismiss}><CloseIcon /></button>
+  const { t } = useI18n();
+  return <WorkbenchTooltip label={t(dismissing ? "shell.welcome.dismissing" : "shell.welcome.dismiss")}>
+    <button type="button" className="oh-story-welcome-dismiss" aria-label={t("shell.welcome.dismiss")} disabled={dismissing} onClick={onDismiss}><CloseIcon /></button>
   </WorkbenchTooltip>;
 }
 
@@ -217,7 +230,7 @@ export function WelcomeGuide({
 }: {
   readonly onDismiss?: (() => void) | undefined;
   readonly dismissing?: boolean | undefined;
-  readonly error?: string | undefined;
+  readonly error?: UiText | undefined;
   readonly onStartPrompt?: StarterProps["onStartPrompt"];
   readonly onDraftCleared?: StarterProps["onDraftCleared"];
   readonly compact?: boolean | undefined;
@@ -226,41 +239,44 @@ export function WelcomeGuide({
   readonly looseChapters?: number | undefined;
   readonly onToggleCompact?: ((compact: boolean) => void) | undefined;
 } = {}) {
+  const i18n = useI18n();
+  const { t, text } = i18n;
   if (compact) {
-    return <section className="oh-story-welcome" data-compact="true" aria-label="Oh Story 使用引导">
+    return <section className="oh-story-welcome" data-compact="true" aria-label={t("shell.welcome")}>
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
-          <h2><ZenStoryMark size={18} /><span>Oh Story 创作工作台</span></h2>
-          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">{filledHint(compactPrompt)}</span>}
+          <h2><ZenStoryMark size={18} /><span>{t("shell.welcome.title")}</span></h2>
+          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">{t(filledHint(compactPrompt))}</span>}
+          {looseChapters > 0 && compactPrompt === importChaptersStarter(i18n, looseChapters) && <span className="oh-story-welcome-compact-status">{t("shell.takeOver.cost")}</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
           {onToggleCompact !== undefined && <button
             type="button"
             className="oh-story-welcome-expand"
             onClick={() => { onToggleCompact(false); }}
-          >展开引导</button>}
+          >{t("shell.welcome.expand")}</button>}
           {onDismiss !== undefined && <DismissButton dismissing={dismissing} onDismiss={onDismiss} />}
         </div>
       </div>
-      {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
+      {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{text(error)}</p>}
     </section>;
   }
-  return <section className="oh-story-welcome" aria-label="Oh Story 使用引导">
+  return <section className="oh-story-welcome" aria-label={t("shell.welcome")}>
     <div className="oh-story-welcome-header">
-      <h2><ZenStoryMark size={20} /><span>Oh Story 创作工作台</span></h2>
+      <h2><ZenStoryMark size={20} /><span>{t("shell.welcome.title")}</span></h2>
       {onDismiss !== undefined && <DismissButton dismissing={dismissing} onDismiss={onDismiss} />}
     </div>
-    {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
-    <p>选一个方向开始，或直接说说想写什么。</p>
+    {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{text(error)}</p>}
+    <p>{t("shell.welcome.intro")}</p>
     <WelcomeStarters onStartPrompt={onStartPrompt} onDraftCleared={onDraftCleared} looseChapters={looseChapters} />
     <details className="oh-story-welcome-details">
-      <summary>使用说明</summary>
+      <summary>{t("shell.welcome.help")}</summary>
       <ol>
-        <li>直接开写：不选文件夹也能开始，作品会自动保存在 DSH 的默认工作区。</li>
-        <li>打开已有作品：点左侧「工作区」旁的「添加工作区」，选中作品所在的文件夹。里面有「正文」「大纲」「设定」这类文件夹时，工作台会自动展开；章节文件散放着的，先让 AI 接管。</li>
-        <li>配置模型：输入框右下角显示模型名，就可以开始对话；只浏览和编辑已有稿件，不需要 API 密钥。</li>
-        <li>会话模式：如果输入框旁有会话模式可选，用默认的就行；聊天模式不能读写文件，写不了作品。</li>
-        <li>重新打开引导：关闭后可在「插件 → Oh Story 创作工作台」里再打开。</li>
+        <li>{t("shell.welcome.help.start")}</li>
+        <li>{t("shell.welcome.help.open")}</li>
+        <li>{t("shell.welcome.help.model")}</li>
+        <li>{t("shell.welcome.help.mode")}</li>
+        <li>{t("shell.welcome.help.reopen")}</li>
       </ol>
     </details>
   </section>;
@@ -273,32 +289,31 @@ export function OhStoryPluginConfig({
   readonly view?: "summary" | "page" | undefined;
   readonly controller: WelcomeGuideController;
 }) {
+  const { t, text } = useI18n();
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const enabled = resolveWelcomeGuideEnabled(snapshot);
   if (view === "summary") {
-    return <span>{enabled ? "空白会话欢迎引导：已开启" : "空白会话欢迎引导：已关闭"}</span>;
+    return <span>{t(enabled ? "shell.welcome.setting.on" : "shell.welcome.setting.off")}</span>;
   }
   const lockedByHost = !snapshot.writable && snapshot.hostValue === false;
   const disabled = snapshot.saving || snapshot.formLoading || lockedByHost;
   return <div className="oh-story-plugin-config">
     <div className="oh-story-plugin-config-row">
       <div className="oh-story-plugin-config-copy">
-        <strong>空白会话欢迎引导</strong>
-        <span>{lockedByHost
-          ? "DSH 的配置文件已固定关闭欢迎引导，这里不能修改。"
-          : "在还没有作品文件的空白会话里显示入门引导。关闭后空白会话不再显示引导卡，已有作品目录仍照常打开创作工作台。"}</span>
+        <strong>{t("shell.welcome.setting")}</strong>
+        <span>{t(lockedByHost ? "shell.welcome.lockedOff.note" : "shell.welcome.setting.note")}</span>
       </div>
       <button
         type="button"
         role="switch"
         className="oh-story-plugin-switch"
-        aria-label="空白会话欢迎引导"
+        aria-label={t("shell.welcome.setting")}
         aria-checked={enabled}
         disabled={disabled}
         onClick={() => { void controller.setEnabled(!enabled); }}
       ><i aria-hidden /></button>
     </div>
-    {snapshot.error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{snapshot.error}</p>}
+    {snapshot.error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{text(snapshot.error)}</p>}
     {controller.configForm !== undefined && <WorkbenchLimits form={controller.configForm} />}
     <MediaServicesEntry />
   </div>;

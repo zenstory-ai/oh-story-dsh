@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import { useAgentWrites } from "./agent-follow.js";
 import { childWorking, isLiveRun, useMediaRuns } from "./background-work.js";
@@ -7,14 +7,15 @@ import { useClientRuntime } from "./client-runtime.js";
 import { CreativeWorkbench } from "./creative-workbench.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
 import { sessionLastOpened } from "./last-opened.js";
+import { holdsUnsavedSetting, keepUnsavedSetting } from "./media-setting-editor.js";
 import { productionQueueFromInbox } from "./production-runtime.js";
 import { useWorkbenchOpen } from "./use-workbench-open.js";
 import { useWorkspace } from "./use-workspace.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
 import { useWorkbenchLayout, useWorkbenchSeat } from "./workbench-layout.js";
 import { useWorkbenchMemoryCache, type WorkbenchSlotProps } from "./workbench-memory.js";
-import { useBlankSessionChat } from "./workbench-panes.js";
-import { workbenchPreferenceStorage } from "./workbench-presence.js";
+import { showCompactPane, useBlankSessionChat } from "./workbench-panes.js";
+import { workbenchPreferenceStorage, type WorkbenchPreference } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 
 const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
@@ -25,7 +26,7 @@ const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
  * one-mount-per-Session contract the workbench was written against.
  */
 export function CreativeSplitBridge(props: WorkbenchSlotProps) {
-  return <WorkbenchErrorBoundary label="创作工作台"><SessionWorkbenchMemory key={props.sessionId} {...props} /></WorkbenchErrorBoundary>;
+  return <WorkbenchErrorBoundary><SessionWorkbenchMemory key={props.sessionId} {...props} /></WorkbenchErrorBoundary>;
 }
 
 /** Restore this Session's workbench memory into a fresh Store before anything reads it. */
@@ -103,17 +104,28 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     });
   }, [agentWorking, creativeProject, heroWelcome, onDraftCleared, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { heroWelcome.delete(sessionId); }, [heroWelcome, sessionId]);
+  const { marker, target } = useWorkbenchSeat(sessionId);
+  /** Closing takes 制作详情 off the page, which may hold a key that was typed and not saved. */
+  const change = useCallback((preference: WorkbenchPreference): void => {
+    const panel = target ?? null;
+    if (preference === "closed" && holdsUnsavedSetting(panel)) {
+      // In a narrow workbench the conversation or the directory may stand in front of the form.
+      flushSync(() => { showCompactPane(actions, workbench, "studio"); actions.setTreeDrawerOpen(false); });
+      keepUnsavedSetting(panel);
+      return;
+    }
+    choose(preference);
+  }, [actions, choose, target, workbench]);
   const { workbenchToggle } = runtime;
   useLayoutEffect(() => {
     // Without creative work there is nothing to open, unless the workspace could not be read. A
     // Session that cannot have a workbench explains itself inside it; any other failure is retried
     // from the button.
     workbenchToggle.set(sessionId, open || creativeProject || error !== undefined
-      ? { open, unread: workspace === undefined && error !== undefined && error.unavailable === undefined, busy: workspaceLoading, retry: reload, choose }
+      ? { open, unread: workspace === undefined && error !== undefined && error.unavailable === undefined, busy: workspaceLoading, retry: reload, choose: change }
       : undefined);
-  }, [choose, creativeProject, error, open, reload, sessionId, workbenchToggle, workspace, workspaceLoading]);
+  }, [change, creativeProject, error, open, reload, sessionId, workbenchToggle, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { workbenchToggle.delete(sessionId); }, [sessionId, workbenchToggle]);
-  const { marker, target } = useWorkbenchSeat(sessionId);
   const layout = useWorkbenchLayout({ target, open, workbench, workspace, opening: workspace === undefined && error === undefined, activities: agentWrites.activities, columns: runtime.columns, useStore, actions });
   useBlankSessionChat({ blank: sessionBlank, unseen: firstVisit && lastOpened === undefined, open, seated: target !== undefined, columns: runtime.columns, focusChat: focusProductionChat, actions });
   return <>
@@ -137,7 +149,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       workspaceLoading={workspaceLoading}
       reload={reload}
       open={open}
-      onOpenChange={choose}
+      onOpenChange={change}
       layout={layout}
       creativeProject={creativeProject}
       sendProductionPrompt={sendProductionPrompt}

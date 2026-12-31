@@ -1,9 +1,10 @@
 import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { DramaDocumentTarget, DramaEpisodeProduction } from "./drama-production.js";
 import type { OrderNoteFor } from "./drama-service-note.js";
+import { useI18n, type PlainKey, type PluralKey } from "./i18n.js";
 import { jobUnfinished, PRODUCTION_STATUS_LABELS, type CanvasPoint, type ProductionJob, type ProductionMediaVersion } from "./production-runtime.js";
 import { FAR_ZOOM, initialReadableViewport, type CanvasViewport } from "./canvas-viewport.js";
-import { productionCanvasEdges, productionCanvasNodes, type ProductionCanvasNode } from "./production-canvas-model.js";
+import { productionCanvasEdges, productionCanvasNodes, type ProductionCanvasEdge, type ProductionCanvasNode } from "./production-canvas-model.js";
 import { nodeRects, useInfiniteCanvas } from "./use-infinite-canvas.js";
 import { CloseIcon, MinusIcon, PlusIcon } from "./workbench-icons.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
@@ -46,11 +47,27 @@ function selectCanvasVersion(
 
 export type CanvasNodeFilter = "all" | "pending" | "ready";
 
-const CANVAS_FILTERS: ReadonlyArray<{ readonly value: CanvasNodeFilter; readonly label: string }> = [
-  { value: "all", label: "全部" },
-  { value: "pending", label: "还没有画面" },
-  { value: "ready", label: "已生成" }
+const CANVAS_FILTERS: ReadonlyArray<{ readonly value: CanvasNodeFilter; readonly label: PlainKey }> = [
+  { value: "all", label: "drama.library.all" },
+  { value: "pending", label: "drama.noImage" },
+  { value: "ready", label: "drama.generated" }
 ];
+
+const KIND_LABELS: Readonly<Record<ProductionCanvasNode["kind"], PlainKey>> = {
+  story: "drama.canvas.story",
+  asset: "drama.canvas.assets",
+  shot: "drama.canvas.shots"
+};
+const CARD_LABELS = {
+  story: "drama.canvas.card.story",
+  asset: "drama.canvas.card.asset",
+  shot: "drama.canvas.card.shot"
+} as const satisfies Record<ProductionCanvasNode["kind"], PluralKey>;
+const EDGE_LABELS: Readonly<Record<ProductionCanvasEdge["kind"], PlainKey>> = {
+  story: "drama.canvas.edge.story",
+  reference: "drama.canvas.edge.reference",
+  sequence: "drama.canvas.edge.sequence"
+};
 
 /** Decide whether a canvas node matches the lightweight status filter (non-matching nodes dim, never unmount). */
 export function canvasNodeMatchesFilter(
@@ -94,8 +111,10 @@ export interface ProductionCanvasProps {
 }
 
 export function ProductionCanvas(props: ProductionCanvasProps) {
+  const i18n = useI18n();
+  const { t, plural } = i18n;
   const [filter, setFilter] = useState<CanvasNodeFilter>(props.initialFilter ?? "all");
-  const nodes = useMemo(() => productionCanvasNodes(props.production, props.documents, props.readingImagePrompts !== undefined), [props.documents, props.production, props.readingImagePrompts]);
+  const nodes = useMemo(() => productionCanvasNodes(i18n, props.production, props.documents, props.readingImagePrompts !== undefined), [i18n, props.documents, props.production, props.readingImagePrompts]);
   const edges = useMemo(
     () => productionCanvasEdges(props.production, new Set(nodes.map((node) => node.id))),
     [props.production, nodes]
@@ -141,7 +160,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
 
   return <section
     className="oh-story-canvas-shell"
-    aria-label="短剧故事与镜头无限画布"
+    aria-label={t("drama.canvas.label")}
     onKeyDown={(event) => {
       // The note beside a button takes Escape itself.
       if (event.target instanceof Element && event.target.closest(".oh-drama-service-note") !== null) return;
@@ -149,35 +168,35 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
     }}
   >
     <div className="oh-story-canvas-toolbar">
-      <div className="oh-story-canvas-help" id="oh-story-canvas-help">拖动空白处平移 · 滚轮缩放 · 方向键移动卡片 · 双击打开原文</div>
-      <div className="oh-story-canvas-filter" role="group" aria-label="筛选画布节点">
+      <div className="oh-story-canvas-help" id="oh-story-canvas-help">{t("drama.canvas.help")}</div>
+      <div className="oh-story-canvas-filter" role="group" aria-label={t("drama.canvas.filter")}>
         {CANVAS_FILTERS.map((option) => {
           const matchCount = option.value === "all"
             ? nodes.length
             : nodes.filter((node) => canvasNodeMatchesFilter(node, nodeVersionsById.get(node.id) ?? [], option.value)).length;
           return (
-            <WorkbenchTooltip key={option.value} label={`${String(matchCount)} 项`}>
-              <button type="button" aria-pressed={filter === option.value} onClick={() => { setFilter(option.value); }}>{option.label}</button>
+            <WorkbenchTooltip key={option.value} label={plural("drama.items.count", matchCount)}>
+              <button type="button" aria-pressed={filter === option.value} onClick={() => { setFilter(option.value); }}>{t(option.label)}</button>
             </WorkbenchTooltip>
           );
         })}
       </div>
       <div className="oh-story-canvas-controls">
-        <WorkbenchTooltip label="缩小画布" keys={["-"]}><button type="button" aria-label="缩小画布" onClick={canvas.zoomOut}><MinusIcon /></button></WorkbenchTooltip>
-        <WorkbenchTooltip label="重置缩放到 100%"><button type="button" className="oh-canvas-zoom-readout" aria-label="重置缩放到 100%" aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button></WorkbenchTooltip>
-        <WorkbenchTooltip label="放大画布" keys={["+"]}><button type="button" aria-label="放大画布" onClick={canvas.zoomIn}><PlusIcon /></button></WorkbenchTooltip>
-        <WorkbenchTooltip label="显示全部卡片" keys={["0"]}><button type="button" onClick={canvas.fitAll}>适应</button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shared.canvas.zoomOut.canvas")} keys={["-"]}><button type="button" aria-label={t("shared.canvas.zoomOut.canvas")} onClick={canvas.zoomOut}><MinusIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shared.canvas.zoomReset")}><button type="button" className="oh-canvas-zoom-readout" aria-label={t("shared.canvas.zoomReset")} aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shared.canvas.zoomIn.canvas")} keys={["+"]}><button type="button" aria-label={t("shared.canvas.zoomIn.canvas")} onClick={canvas.zoomIn}><PlusIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("drama.canvas.fit.hint")} keys={["0"]}><button type="button" onClick={canvas.fitAll}>{t("shared.canvas.fit")}</button></WorkbenchTooltip>
         <span className="oh-canvas-controls-sep" aria-hidden="true" />
-        <WorkbenchTooltip label="把卡片放回默认位置"><button type="button" onClick={canvas.resetLayout}>复位</button></WorkbenchTooltip>
-        {canvas.canUndoReset && <WorkbenchTooltip label="恢复复位前的位置"><button type="button" onClick={canvas.undoResetLayout}>撤销复位</button></WorkbenchTooltip>}
+        <WorkbenchTooltip label={t("drama.canvas.reset.hint")}><button type="button" onClick={canvas.resetLayout}>{t("shared.canvas.reset")}</button></WorkbenchTooltip>
+        {canvas.canUndoReset && <WorkbenchTooltip label={t("drama.canvas.undoReset.hint")}><button type="button" onClick={canvas.undoResetLayout}>{t("shared.canvas.undoReset")}</button></WorkbenchTooltip>}
       </div>
     </div>
     <div
       ref={canvas.viewportRef}
       className="oh-story-canvas-viewport"
       role="application"
-      aria-roledescription="无限画布"
-      aria-label="画布视野"
+      aria-roledescription={t("shared.canvas.surface")}
+      aria-label={t("drama.canvas.viewport")}
       aria-describedby="oh-story-canvas-help"
       tabIndex={0}
       data-panning={canvas.panning || undefined}
@@ -201,7 +220,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
           const edgeDimmed = dimmedIds.has(edge.from) || dimmedIds.has(edge.to);
           return <g data-edge-kind={edge.kind} data-dimmed={edgeDimmed ? "true" : undefined} key={`${edge.kind}:${edge.from}:${edge.to}`}>
             <path className="oh-story-canvas-edge" data-active={active || undefined} d={`M ${String(x1)} ${String(y1)} C ${String(x1 + bend)} ${String(y1)}, ${String(b.x - bend)} ${String(y2)}, ${String(b.x)} ${String(y2)}`} />
-            <text className="oh-story-canvas-edge-label" data-active={active || undefined} x={(x1 + b.x) / 2} y={(y1 + y2) / 2 - 7}>{edge.label}</text>
+            <text className="oh-story-canvas-edge-label" data-active={active || undefined} x={(x1 + b.x) / 2} y={(y1 + y2) / 2 - 7}>{t(EDGE_LABELS[edge.kind])}</text>
           </g>;
         })}</svg>
         {nodes.map((node) => <CanvasNodeCard
@@ -239,15 +258,15 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
         />)}
       </div>
       {filter !== "all" && nodes.length > 0 && dimmedIds.size === nodes.length && <div className="oh-canvas-filter-empty" role="status">
-        <span>当前筛选下没有匹配节点</span>
-        <button type="button" onClick={() => { setFilter("all"); }}>显示全部</button>
+        <span>{t("drama.canvas.filter.none")}</span>
+        <button type="button" onClick={() => { setFilter("all"); }}>{t("shared.showAll")}</button>
       </div>}
     </div>
     {selectedNode !== undefined && <div className="oh-story-canvas-context" aria-live="polite">
       <strong>{selectedNode.title}</strong>
-      {selectedNode.target !== undefined && <button type="button" disabled={props.updatingPaths?.includes(selectedNode.target.path)} onClick={() => { navigate(selectedNode); }}>打开原文</button>}
-      {props.onContinueInChat !== undefined && <button type="button" onClick={() => { props.onContinueInChat?.(selectedNode.id); }}>在对话中继续</button>}
-      <WorkbenchTooltip label="取消选中" keys={["Esc"]}><button type="button" aria-label="取消选中" onClick={() => { props.onSelect(undefined); }}><CloseIcon /></button></WorkbenchTooltip>
+      {selectedNode.target !== undefined && <button type="button" disabled={props.updatingPaths?.includes(selectedNode.target.path)} onClick={() => { navigate(selectedNode); }}>{t("drama.canvas.openSource")}</button>}
+      {props.onContinueInChat !== undefined && <button type="button" onClick={() => { props.onContinueInChat?.(selectedNode.id); }}>{t("drama.canvas.continueInChat")}</button>}
+      <WorkbenchTooltip label={t("shared.canvas.deselect")} keys={["Esc"]}><button type="button" aria-label={t("shared.canvas.deselect")} onClick={() => { props.onSelect(undefined); }}><CloseIcon /></button></WorkbenchTooltip>
     </div>}
   </section>;
 }
@@ -274,6 +293,7 @@ function CanvasNodeCard(props: {
   readonly onPointerDown: (event: ReactPointerEvent<HTMLElement>, id: string) => void;
   readonly onNavigate: (node: ProductionCanvasNode) => void;
 }) {
+  const { t, plural } = useI18n();
   const selectedVersion = selectCanvasVersion(props.node, props.versions, props.selections);
   const hasImageVersion = props.versions.some((version) => !isAudioMediaVersion(version) && version.kind === "image");
   const hasVideoVersion = props.versions.some((version) => !isAudioMediaVersion(version) && version.kind === "video");
@@ -285,8 +305,8 @@ function CanvasNodeCard(props: {
     className="oh-story-canvas-node"
     tabIndex={0}
     role="group"
-    aria-label={`${kindLabel(props.node.kind)} ${props.node.title}，${String(props.relations)} 条关系`}
-    title={`来源条目：${props.node.id}`}
+    aria-label={plural(CARD_LABELS[props.node.kind], props.relations, { title: props.node.title })}
+    title={t("drama.canvas.card.source", { id: props.node.id })}
     data-node-type={props.node.kind}
     data-mark={props.node.mark}
     data-selected={props.selected || undefined}
@@ -306,15 +326,15 @@ function CanvasNodeCard(props: {
     <header className="oh-story-canvas-node-head" title={props.node.title}><div><small>{props.node.eyebrow}</small><strong>{props.node.title}</strong></div></header>
     {props.node.kind !== "story" && <div className="oh-story-canvas-node-media">
       {selectedVersion === undefined
-        ? <div className="oh-story-canvas-node-placeholder">{props.reading ?? "还没有画面"}</div>
+        ? <div className="oh-story-canvas-node-placeholder">{props.reading ?? t("drama.noImage")}</div>
         : <MediaPreview version={selectedVersion} interactive />}
     </div>}
     <div className="oh-story-canvas-node-copy">{props.node.description !== undefined && <p>{props.node.description}</p>}</div>
-    <div className="oh-story-canvas-node-meta">{status !== undefined && <span className="oh-story-status-chip" data-status={canvasNodeStatusTone(props.node, selectedVersion, props.job)}><i aria-hidden />{status}</span>}{props.versions.length > 0 && <span>{props.versions.length} 个版本</span>}</div>
-    {props.versions.length > 1 && <div className="oh-story-canvas-node-versions" aria-label={`${props.node.title} 成果版本`} onPointerDown={stopPointer}>{props.versions.map((version, index) => <button
+    <div className="oh-story-canvas-node-meta">{status !== undefined && <span className="oh-story-status-chip" data-status={canvasNodeStatusTone(props.node, selectedVersion, props.job)}><i aria-hidden />{t(status)}</span>}{props.versions.length > 0 && <span>{plural("drama.canvas.versions", props.versions.length)}</span>}</div>
+    {props.versions.length > 1 && <div className="oh-story-canvas-node-versions" aria-label={t("drama.versions", { title: props.node.title })} onPointerDown={stopPointer}>{props.versions.map((version, index) => <button
       type="button"
       key={version.id}
-      aria-label={`选择 ${props.node.title} 版本 ${String(index + 1)}`}
+      aria-label={t("drama.versions.select", { title: props.node.title, number: index + 1 })}
       aria-pressed={version.id === selectedVersion?.id}
       data-selected={version.id === selectedVersion?.id || undefined}
       onPointerDown={stopPointer}
@@ -326,10 +346,10 @@ function CanvasNodeCard(props: {
             event.stopPropagation();
             if (props.onWriteImagePrompts !== undefined) void props.onWriteImagePrompts(props.node);
             else props.onContinueInChat?.(props.node.id);
-          }}>{submitting(`prompt:${props.node.id}`) ? "正在提交…" : "去写图片提示词"}</button>
-        : props.node.prompt !== undefined && props.onPrepare !== undefined && <button type="button" disabled={submitting(`image:${props.node.id}`)} onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.id, "image", props.node.prompt!); }}>{submitting(`image:${props.node.id}`) ? "正在提交…" : props.node.kind === "shot" ? (hasImageVersion ? "重新生成关键帧" : "生成关键帧") : (hasImageVersion ? "重新生成" : "生成素材")}</button>}
-      {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" disabled={submitting(`video:${videoTargetId}`)} onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!); }}>{submitting(`video:${videoTargetId}`) ? "正在提交…" : hasVideoVersion ? "重新生成视频" : "生成视频"}</button>}
-      {selectedVersion?.path !== undefined && props.onOpenMedia !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); props.onOpenMedia?.(selectedVersion.path!); }}>打开文件</button>}
+          }}>{t(submitting(`prompt:${props.node.id}`) ? "drama.order.sending" : "drama.order.writeImagePrompt")}</button>
+        : props.node.prompt !== undefined && props.onPrepare !== undefined && <button type="button" disabled={submitting(`image:${props.node.id}`)} onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.id, "image", props.node.prompt!); }}>{t(submitting(`image:${props.node.id}`) ? "drama.order.sending" : props.node.kind === "shot" ? (hasImageVersion ? "drama.order.keyframeAgain" : "drama.order.keyframe") : (hasImageVersion ? "drama.order.again" : "drama.order.asset"))}</button>}
+      {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" disabled={submitting(`video:${videoTargetId}`)} onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!); }}>{t(submitting(`video:${videoTargetId}`) ? "drama.order.sending" : hasVideoVersion ? "drama.order.videoAgain" : "drama.order.video")}</button>}
+      {selectedVersion?.path !== undefined && props.onOpenMedia !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); props.onOpenMedia?.(selectedVersion.path!); }}>{t("drama.openFile")}</button>}
     </footer>
     {props.node.prompt !== undefined && props.orderNote?.(`image:${props.node.id}`)}
     {props.node.videoPrompt !== undefined && props.orderNote?.(`video:${videoTargetId}`, props.node.id)}
@@ -337,12 +357,13 @@ function CanvasNodeCard(props: {
 }
 
 function CanvasGroupLabels({ nodes }: { readonly nodes: readonly ProductionCanvasNode[] }) {
+  const { t } = useI18n();
   const labels = (["story", "asset", "shot"] as const).flatMap((kind) => {
     const group = nodes.filter((node) => node.kind === kind);
     if (group.length === 0) return [];
     return [{ kind, x: Math.min(...group.map((node) => node.initial.x)), y: Math.min(...group.map((node) => node.initial.y)) - 34 }];
   });
-  return <>{labels.map((label) => <div className="oh-story-canvas-group-label" data-group={label.kind} key={label.kind} style={{ left: label.x, top: label.y }}>{kindLabel(label.kind)}</div>)}</>;
+  return <>{labels.map((label) => <div className="oh-story-canvas-group-label" data-group={label.kind} key={label.kind} style={{ left: label.x, top: label.y }}>{t(KIND_LABELS[label.kind])}</div>)}</>;
 }
 
 function MediaPreview({ version, interactive = false }: { readonly version: DramaMediaVersion; readonly interactive?: boolean }) {
@@ -370,14 +391,14 @@ export function canvasNodeStatusTone(
 }
 
 /** Undefined for a card without a picture or a job: its placeholder already says so. */
-export function canvasNodeStatus(node: ProductionCanvasNode, version: DramaMediaVersion | undefined, job?: ProductionJob): string | undefined {
+export function canvasNodeStatus(node: ProductionCanvasNode, version: DramaMediaVersion | undefined, job?: ProductionJob): PlainKey | undefined {
   if (job !== undefined && job.status !== "succeeded") return PRODUCTION_STATUS_LABELS[job.status];
   if (version !== undefined) {
-    if (isAudioMediaVersion(version)) return "已有音频";
-    return version.kind === "video" ? "已有视频" : "已有画面";
+    if (isAudioMediaVersion(version)) return "drama.canvas.hasAudio";
+    return version.kind === "video" ? "drama.canvas.hasVideo" : "drama.canvas.hasImage";
   }
-  if (node.kind === "story") return "来自剧本";
-  return node.needsImagePrompt === true ? "待写图片提示词" : undefined;
+  if (node.kind === "story") return "drama.canvas.fromScreenplay";
+  return node.needsImagePrompt === true ? "drama.canvas.needsPrompt" : undefined;
 }
 
 function readableNodes(nodes: readonly ProductionCanvasNode[]): ProductionCanvasNode[] {
@@ -386,12 +407,6 @@ function readableNodes(nodes: readonly ProductionCanvasNode[]): ProductionCanvas
     nodes.find((node) => node.kind === "asset"),
     ...nodes.filter((node) => node.kind === "shot").slice(0, 1)
   ].filter((node): node is ProductionCanvasNode => node !== undefined);
-}
-
-function kindLabel(kind: ProductionCanvasNode["kind"]): string {
-  if (kind === "story") return "故事";
-  if (kind === "asset") return "人物与场景";
-  return "镜头";
 }
 
 function stopPointer(event: ReactPointerEvent<HTMLElement>) {

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useI18n } from "./i18n.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { onEscape } from "./workbench-ui.js";
 
@@ -23,6 +24,7 @@ export function ConfirmButton({
   /** What confirming costs or cannot undo, in the button's tooltip. */
   readonly hint?: string | undefined;
 }) {
+  const { t } = useI18n();
   const [armed, setArmed] = useState(false);
   const groupRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -79,6 +81,6 @@ export function ConfirmButton({
       type="button"
       className="oh-confirm-cancel"
       onClick={() => { disarm(true); }}
-    >取消</button>
+    >{t("shared.cancel")}</button>
   </span>;
 }

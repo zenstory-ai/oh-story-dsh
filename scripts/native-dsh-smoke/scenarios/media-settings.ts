@@ -1,4 +1,4 @@
-import { selectSession, selectWorkbenchMode } from "../browser.js";
+import { assertElementFocused, panelToggle, resizeTo, selectSession, selectWorkbenchMode, settleLayout } from "../browser.js";
 import { dramaSessionTitle, storySessionTitle } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
 import type { SmokeWorld } from "../world.js";
@@ -63,6 +63,30 @@ export const mediaSettingsScenario = browserScenario<SmokeWorld>("media-settings
   await check(false);
   await shared.getByText("已保存", { exact: true }).waitFor({ state: "detached", timeout: 10_000 });
   if (await service.locator('[data-media-setting="TTS_MODEL"] input[type="text"]').inputValue() !== "") throw new Error("Editing prefilled a model name.");
+  // A key that is typed and not saved outlives the header button, also while the conversation stands in front of its form.
+  await drama.bringToFront();
+  const typed = shared.locator('input[type="password"]');
+  await typed.fill(key);
+  // With the conversation beside it, the panel still fits the column it stands in.
+  await resizeTo(drama, { width: 1100, height: 900 });
+  const openChat = panelToggle(drama, "对话", false);
+  if (await openChat.isVisible()) await openChat.click();
+  await settleLayout(drama);
+  const [panelBox, columnBox] = await Promise.all([details.boundingBox(), drama.locator(".oh-story-production").boundingBox()]);
+  if (panelBox === null || columnBox === null || panelBox.x < columnBox.x) throw new Error(`制作详情 is cut off at the left: ${JSON.stringify({ panelBox, columnBox })}`);
+  await resizeTo(drama, { width: 640, height: 900 });
+  const panes = drama.getByRole("group", { name: "窄屏短剧工作台" });
+  await panes.getByRole("button", { name: "对话", exact: true }).click();
+  await typed.waitFor({ state: "hidden", timeout: 10_000 });
+  const toggle = drama.locator(".oh-workbench-header-toggle");
+  await toggle.click();
+  await details.getByRole("alert").filter({ hasText: "刚填的内容还没保存" }).waitFor({ state: "visible", timeout: 10_000 });
+  await assertElementFocused(typed, "The header button did not lead back to the unsaved key.");
+  if (await typed.inputValue() !== key) throw new Error("The header button lost the unsaved key.");
+  await details.getByRole("button", { name: "取消", exact: true }).click();
+  await toggle.click();
+  await drama.locator(".oh-workbench-header-toggle[aria-expanded='false']").waitFor({ state: "visible", timeout: 10_000 });
+  await page.bringToFront();
   // Folded, the dialog names services only.
   await service.getByRole("button", { name: "取消", exact: true }).click();
   const visible = await panel.innerText();

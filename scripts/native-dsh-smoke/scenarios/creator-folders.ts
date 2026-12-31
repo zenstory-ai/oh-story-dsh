@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
 
 import { importChaptersStarter } from "../../../packages/dsh-plugin/src/client/creative-starters.js";
 import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
+import { CHINESE } from "../../../packages/dsh-plugin/src/client/i18n.js";
 import { dshFetch, rpc } from "../../native-dsh-helpers.js";
 import { createWorkspace } from "../api.js";
 import {
@@ -45,7 +46,7 @@ interface WorkspaceListing {
   readonly files: readonly { readonly path: string }[];
   readonly looseChapters: number;
   readonly videos: readonly {
-    readonly stageLabel: string;
+    readonly stageLabel: { readonly en: string; readonly zh: string };
     readonly timelinePath?: string;
     readonly previews: readonly { readonly role: string; readonly path: string }[];
     readonly subtitle?: { readonly path: string; readonly from: string };
@@ -86,7 +87,7 @@ export const looseManuscriptScenario = browserScenario<SmokeWorld>("loose-manusc
   }
   await welcome.getByRole("button", { name: "让 AI 接管", exact: true }).click();
   const composer = composerInput(page);
-  await waitForValue(() => composerText(composer), (text) => text.trim() === importChaptersStarter(looseChapterNames.length), "让 AI 接管 did not reach the Composer");
+  await waitForValue(() => composerText(composer), (text) => text.trim() === importChaptersStarter(CHINESE, looseChapterNames.length), "让 AI 接管 did not reach the Composer");
   await assertNothingSent(world, sessionId, "让 AI 接管");
   await clearComposer(composer);
 });

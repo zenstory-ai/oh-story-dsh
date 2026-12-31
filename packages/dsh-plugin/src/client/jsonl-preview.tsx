@@ -1,3 +1,5 @@
+import { message, useI18n, type UiText } from "./i18n.js";
+
 const TITLE_KEYS = [
   "display_name", "title", "name", "shot_id", "scene_id", "episode_id", "character_id",
   "location_id", "view_id", "prop_id", "state_id", "decision_id", "occurrence_id", "record_id", "id"
@@ -7,7 +9,7 @@ export interface JsonlRecord {
   readonly line: number;
   readonly raw: string;
   readonly value?: unknown;
-  readonly title: string;
+  readonly title: UiText;
   readonly type?: string;
   readonly status?: string;
   readonly error?: string;
@@ -27,12 +29,12 @@ function stringField(record: Record<string, unknown>, keys: readonly string[]): 
 
 function metadata(value: unknown, line: number): Pick<JsonlRecord, "title" | "type" | "status"> {
   const record = objectRecord(value);
-  if (record === undefined) return { title: typeof value === "string" ? value : JSON.stringify(value) ?? `第 ${String(line)} 行` };
+  if (record === undefined) return { title: typeof value === "string" ? value : JSON.stringify(value) ?? message("shell.jsonl.line", { line }) };
   const type = stringField(record, ["record_type", "type", "kind"]);
   const acceptance = objectRecord(record.creator_acceptance);
   const status = stringField(record, ["status"]) ?? (acceptance === undefined ? undefined : stringField(acceptance, ["status"]));
   return {
-    title: stringField(record, TITLE_KEYS) ?? `记录 ${String(line)}`,
+    title: stringField(record, TITLE_KEYS) ?? message("shell.jsonl.record", { line }),
     ...(type === undefined ? {} : { type }),
     ...(status === undefined ? {} : { status })
   };
@@ -50,7 +52,7 @@ export function parseJsonl(content: string): JsonlRecord[] {
       records.push({
         line: index + 1,
         raw,
-        title: `第 ${String(index + 1)} 行格式错误`,
+        title: message("shell.jsonl.invalidLine", { line: index + 1 }),
         error: error instanceof Error ? error.message : String(error)
       });
     }
@@ -61,30 +63,31 @@ export function parseJsonl(content: string): JsonlRecord[] {
 const PREVIEW_LIMIT = 200;
 
 export function JsonlPreview({ content, label }: { readonly content: string; readonly label: string }) {
+  const { t, plural, text } = useI18n();
   const records = parseJsonl(content);
-  if (records.length === 0) return <div className="oh-story-markdown-empty">这个 JSONL 文件还是空的。</div>;
+  if (records.length === 0) return <div className="oh-story-markdown-empty">{t("shell.jsonl.empty")}</div>;
   const valid = records.filter((record) => record.error === undefined).length;
   const errors = records.length - valid;
   const visible = records.slice(0, PREVIEW_LIMIT);
-  return <section className="oh-story-jsonl" aria-label={`${label} 结构化预览`}>
+  return <section className="oh-story-jsonl" aria-label={t("shell.jsonl.label", { label })}>
     <header className="oh-story-jsonl-summary">
-      <strong>{errors === 0 ? `${String(valid)} 条记录` : `${String(valid)} 条有效记录`}</strong>
-      {errors > 0 && <span>{String(errors)} 条格式错误</span>}
-      {records.length > PREVIEW_LIMIT && <span>仅显示前 {String(PREVIEW_LIMIT)} 条</span>}
+      <strong>{plural(errors === 0 ? "shell.jsonl.records" : "shell.jsonl.validRecords", valid)}</strong>
+      {errors > 0 && <span>{plural("shell.jsonl.invalidRecords", errors)}</span>}
+      {records.length > PREVIEW_LIMIT && <span>{t("shell.jsonl.limited", { limit: PREVIEW_LIMIT })}</span>}
     </header>
     <div className="oh-story-jsonl-records">
       {visible.map((record) => record.error === undefined
         ? <details key={record.line} open={records.length <= 2}>
           <summary>
-            <span>第 {String(record.line)} 行</span>
-            <strong>{record.title}</strong>
+            <span>{t("shell.jsonl.line", { line: record.line })}</span>
+            <strong>{text(record.title)}</strong>
             {record.type !== undefined && <code>{record.type}</code>}
             {record.status !== undefined && <em>{record.status}</em>}
           </summary>
           <pre><code>{JSON.stringify(record.value, null, 2)}</code></pre>
         </details>
         : <div className="oh-story-jsonl-error" key={record.line} role="alert">
-          <strong>{record.title}</strong>
+          <strong>{text(record.title)}</strong>
           <span>{record.error}</span>
           <pre>{record.raw}</pre>
         </div>)}

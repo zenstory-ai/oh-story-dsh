@@ -3,11 +3,12 @@ import { createFileSearch, SEARCH_RESULT_LIMIT, type FileGroupList, type FileSea
 import { focusFirstRow, handleTreeKey } from "./file-tree-keys.js";
 import { FileTreeNodes, type FileTreeRows } from "./file-tree-view.js";
 import { buildFileTree, type FileTreeNode } from "./file-tree.js";
+import { useI18n, type PlainKey } from "./i18n.js";
 import { CloseIcon } from "./workbench-icons.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 /** What the search does and does not do: it never looks inside a document. */
-export const SEARCH_LABEL = "按文件名查找";
+export const SEARCH_LABEL: PlainKey = "shell.search";
 
 /** The project tree's filter: a field and, once it has text, the matching files with their folders open. */
 export function FileSearch({ groups, groupName, label, rows, onActive, onClose }: {
@@ -21,6 +22,7 @@ export function FileSearch({ groups, groupName, label, rows, onActive, onClose }
   readonly onActive: (active: boolean) => void;
   readonly onClose: () => void;
 }) {
+  const { t, plural } = useI18n();
   const [query, setQuery] = useState("");
   // Typing stays ahead of the list, however long it is.
   const wanted = useDeferredValue(query);
@@ -38,8 +40,8 @@ export function FileSearch({ groups, groupName, label, rows, onActive, onClose }
           ref={field}
           type="search"
           value={query}
-          placeholder={SEARCH_LABEL}
-          aria-label={SEARCH_LABEL}
+          placeholder={t(SEARCH_LABEL)}
+          aria-label={t(SEARCH_LABEL)}
           spellCheck={false}
           onChange={(event) => { setQuery(event.target.value); }}
           onKeyDown={(event) => {
@@ -48,12 +50,12 @@ export function FileSearch({ groups, groupName, label, rows, onActive, onClose }
             focusFirstRow(list.current);
           }}
         />
-        <WorkbenchTooltip label="关闭搜索" keys={["Esc"]}><button type="button" className="oh-tree-tool" aria-label="关闭搜索" onClick={onClose}><CloseIcon size={14} /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shell.search.close")} keys={["Esc"]}><button type="button" className="oh-tree-tool" aria-label={t("shell.search.close")} onClick={onClose}><CloseIcon size={14} /></button></WorkbenchTooltip>
       </div>
     </div>
-    <p className="oh-tree-search-status" role="status">{!active ? "" : result.count === 0 ? "没有这个名字的文件。这里只找文件名，不找正文里的字。"
-      : result.truncated ? `只显示前 ${String(SEARCH_RESULT_LIMIT)} 个结果，请多输入几个字。` : `${String(result.count)} 个结果`}</p>
-    {active && <nav ref={list} aria-label={`${label}搜索结果`} onKeyDown={(event) => { handleTreeKey(event, () => { field.current?.focus(); }); }}>
+    <p className="oh-tree-search-status" role="status">{!active ? "" : result.count === 0 ? t("shell.search.none")
+      : result.truncated ? t("shell.search.truncated", { limit: SEARCH_RESULT_LIMIT }) : plural("shell.search.count", result.count)}</p>
+    {active && <nav ref={list} aria-label={t("shell.search.results", { label })} onKeyDown={(event) => { handleTreeKey(event, () => { field.current?.focus(); }); }}>
       <SearchResults key={wanted} groups={result.groups} groupName={groupName} rows={rows} />
     </nav>}
   </>;

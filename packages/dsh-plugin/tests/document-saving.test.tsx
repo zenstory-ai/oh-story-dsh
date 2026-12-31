@@ -82,6 +82,19 @@ it("takes a draft that did reach the disk as saved when the answer of its save w
   expect(draft()).toMatchObject({ content: edited, saved: edited, source: "disk", version: String(edited.length) });
 });
 
+it("leads to the question which version to keep each time 保存 is pressed before it is answered", async () => {
+  page.world.files[first] = "# 别人写的\n";
+  await press("保存");
+  const editor = page.find(".oh-story-editor textarea");
+  for (let round = 0; round < 2; round += 1) {
+    editor.focus();
+    await press("保存");
+    expect(document.activeElement?.textContent).toMatch(/用哪一版？$/u);
+    expect(draft()).toMatchObject({ content: edited, conflict: { theirs: "# 别人写的\n" } });
+  }
+  expect(page.world.files[first]).toBe("# 别人写的\n");
+});
+
 describe("a document removed under an unsaved draft", () => {
   it("offers at the first save to write the draft back to its place", async () => {
     delete page.world.files[first];

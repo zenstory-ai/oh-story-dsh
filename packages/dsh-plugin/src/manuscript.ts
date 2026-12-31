@@ -88,23 +88,25 @@ export function createPathOrder(): (left: string, right: string) => number {
 const PLAIN_TITLE = new RegExp(`^[ \\t\u3000]*(?:第[ \\t]*[0-9０-９${NUMERAL}]+[ \\t]*(?:章|[回节卷话](?!\\p{Script=Han}))|Chapter[ \\t]*\\d+|(?:${FRONT_MATTER_NAME}|${ENDING_NAME}|番外(?!\\p{Script=Han})))[^\\n]{0,40}(?<![。，])(?=\\n|$)`, "iu");
 
 /**
- * The length of a text as the workbench shows it: every character but whitespace, punctuation
+ * The length of a text as the workbench shows it, which `shell.words.rule` states in the interface: every character but whitespace, punctuation
  * included, without YAML front matter and the title line. The same rule as `visible_chars_v1` in the
  * Oh Story Skills (`wordcount_core.js` `countVisibleChars`), so the Agent and the workbench agree.
  * A `.txt` has no `#` to mark its title, so there a first line reading 第一章 雨夜 or 楔子 is it: the
  * chapter keeps its length when it becomes a `.md`.
  */
 export function countWords(text: string, path: string): number {
+  return Array.from(countedText(text, path).replace(/[\s\u0085]/gu, "")).length;
+}
+
+/** What `countWords` counts: the text without YAML front matter and the title line. */
+export function countedText(text: string, path: string): string {
   let body = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
   const front = /^---\n([\s\S]*?)\n(?:---|\.\.\.)(?:\n|$)/u.exec(body);
   if (front !== null && /^[A-Za-z_\u3400-\u9FFF][^:\n]{0,80}:/mu.test(front[1]!)) body = body.slice(front[0].length);
   body = body.replace(/^(?:[ \t\u3000]*\n)*/u, "").replace(/^[ \t]{0,3}#{1,6}[ \t]+\S.*/u, "");
   if (/\.txt$/iu.test(path)) body = body.replace(PLAIN_TITLE, "");
-  return Array.from(body.replace(/[\s\u0085]/gu, "")).length;
+  return body;
 }
-
-/** Stated beside every count. */
-export const WORD_COUNT_RULE = "字数含标点，不含空格、换行和标题行";
 
 /** The part of a novel path inside its book: `正文/第1章.md` of `青云志/正文/第1章.md`. */
 function pathInBook(path: string): string {

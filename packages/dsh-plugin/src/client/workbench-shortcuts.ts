@@ -5,6 +5,7 @@ import type { DocumentBuffers } from "./document-buffers.js";
 import { insideComposer } from "./dsh-dom-contract.js";
 import { adjacentStoryChapters, type WorkbenchMode } from "./file-activity.js";
 import { isHumanDraft } from "./game-workspace-types.js";
+import type { I18nStore, PlainKey } from "./i18n.js";
 import { useStableCallback } from "./use-stable-callback.js";
 import type { WorkspaceFile } from "./use-workspace.js";
 import type { WorkbenchPanes } from "./workbench-panes.js";
@@ -14,13 +15,23 @@ export type WorkbenchCommand = "save" | "toggleWorkbench" | "toggleDirectory" | 
 export type ResolveCommand = (command: WorkbenchCommand) => (() => void) | undefined;
 
 /** Listed in DSH's 快捷键 without a key: every free combination may be the creator's own. */
-const EDITABLE_COMMANDS: readonly { readonly command: WorkbenchCommand; readonly id: string; readonly label: string; readonly aliases: readonly string[] }[] = [
-  { command: "toggleWorkbench", id: "oh-story.workbench", label: "展开或收起创作工作台", aliases: ["创作", "工作台"] },
-  { command: "toggleDirectory", id: "oh-story.directory", label: "显示或隐藏目录", aliases: ["创作", "文件"] },
-  { command: "toggleReading", id: "oh-story.reading", label: "切换阅读与编辑", aliases: ["创作", "预览", "编辑", "源码"] },
-  { command: "previousChapter", id: "oh-story.previousChapter", label: "上一章", aliases: ["创作", "章节"] },
-  { command: "nextChapter", id: "oh-story.nextChapter", label: "下一章", aliases: ["创作", "章节"] }
+const EDITABLE_COMMANDS: readonly { readonly command: Exclude<WorkbenchCommand, "save">; readonly id: string; readonly label: PlainKey }[] = [
+  { command: "toggleWorkbench", id: "oh-story.workbench", label: "shell.shortcuts.workbench" },
+  { command: "toggleDirectory", id: "oh-story.directory", label: "shell.shortcuts.directory" },
+  { command: "toggleReading", id: "oh-story.reading", label: "shell.shortcuts.reading" },
+  { command: "previousChapter", id: "oh-story.previousChapter", label: "shell.shortcuts.previousChapter" },
+  { command: "nextChapter", id: "oh-story.nextChapter", label: "shell.shortcuts.nextChapter" }
 ];
+
+/** What else finds a command in DSH's search. DSH reads it once, so both languages are always there. */
+// not-ui: words to search for, in both languages
+const SEARCH_WORDS: Readonly<Record<(typeof EDITABLE_COMMANDS)[number]["command"], readonly string[]>> = {
+  toggleWorkbench: ["创作", "工作台", "creative", "workbench"],
+  toggleDirectory: ["创作", "文件", "creative", "files"],
+  toggleReading: ["创作", "预览", "编辑", "源码", "creative", "preview", "edit", "source"],
+  previousChapter: ["创作", "章节", "creative", "chapter"],
+  nextChapter: ["创作", "章节", "creative", "chapter"]
+};
 
 const onMac = (): boolean => /Mac|iPhone|iPad/u.test(navigator.platform);
 
@@ -33,6 +44,11 @@ export function saveKeys(): readonly string[] {
 export class WorkbenchShortcuts {
   private resolve: ResolveCommand | undefined;
   private service: Shortcuts | undefined;
+
+  constructor(private readonly i18n: I18nStore) {}
+
+  /** DSH calls a label again after a language switch, outside any render, so it asks the store each time. */
+  private readonly label = (key: PlainKey) => (): string => this.i18n.getSnapshot().t(key);
 
   /** The mounted workbench answers the keys until it is disposed. */
   publish(resolve: ResolveCommand): () => void {
@@ -51,7 +67,7 @@ export class WorkbenchShortcuts {
     const disposers = [
       service.registerFixed({
         id: "oh-story.save" as ShortcutCommandId,
-        label: () => "保存文稿",
+        label: this.label("shell.shortcuts.save"),
         keys: service.describeBinding(save).keys,
         bindings: mac ? [save, { code: "KeyS", modifiers: ["control"] }] : [save],
         group: "application"
@@ -66,10 +82,10 @@ export class WorkbenchShortcuts {
         if (code !== "KeyS" && letter.toLocaleLowerCase() !== "s") return;
         if (input.context.region !== "terminal" && this.save(input.context.target, composing)) input.consume();
       }),
-      ...EDITABLE_COMMANDS.map(({ command, id, label, aliases }) => service.register({
+      ...EDITABLE_COMMANDS.map(({ command, id, label }) => service.register({
         id: id as ShortcutCommandId,
-        label: () => label,
-        aliases,
+        label: this.label(label),
+        aliases: SEARCH_WORDS[command],
         defaults: {},
         regions: ["page", "editable"],
         modals: [],

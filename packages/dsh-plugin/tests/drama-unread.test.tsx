@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { creativeWorkbenchKey } from "../src/client/workbench-presence.js";
 import { DRAMA_ADAPTERS } from "../src/drama-adapters.js";
@@ -67,21 +68,26 @@ const watch = async (): Promise<string[]> => {
   }
   return seen;
 };
-const ABSENT = /未开始|待写|还没有「|还没有可展示|还没有(?:关键帧|视频)?提示词|去写图片提示词|未解析|不存在|：还没有画面|去分镜生成|0 个镜头/u;
+/** Half a key in 制作详情. */
+const typeKey = async (): Promise<HTMLInputElement> => {
+  await page.click(".oh-story-status-pill", "制作详情");
+  await page.settle();
+  await page.click('[aria-label^="编辑 "]');
+  const box = page.find("[data-media-service] input") as HTMLInputElement;
+  await act(async () => {
+    box.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "sk-typed");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return box;
+};
+const ABSENT = /未开始|待写|本集还没有|还没有可展示|还没有(?:关键帧|视频)?提示词|去写图片提示词|未解析|不存在|：还没有画面|去分镜生成|0 个镜头/u;
 
 describe("an episode document that the Agent adds while the production view is open", () => {
   it("leaves the view, its open panel and a half-typed key in place", async () => {
     await open({ 分镜: storyboard });
-    await page.click(".oh-story-status-pill", "制作详情");
-    await page.settle();
-    await page.click('[aria-label^="编辑 "]');
     const view = production();
-    const box = page.find("[data-media-service] input") as HTMLInputElement;
-    await act(async () => {
-      box.focus();
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "sk-typed");
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    const box = await typeKey();
     const write = { path: `${EPISODE}/图片提示词.md`, content: imagePrompts };
     await page.stream(write);
     await page.finish(write, true);
@@ -92,6 +98,39 @@ describe("an episode document that the Agent adds while the production view is o
     expect(box.value).toBe("sk-typed");
     expect(document.activeElement).toBe(box);
     expect(stage("settings")).toContain("1 项");
+  });
+
+  it("does not leave 制作详情 for 文稿 while a key is typed and not saved, and says so", async () => {
+    await open({ 分镜: storyboard });
+    const box = await typeKey();
+    await page.click('.oh-workbench-toolbar [role="tab"]', "文稿");
+    expect(box.isConnected).toBe(true);
+    expect(document.activeElement).toBe(box);
+    expect(page.find('.oh-media-editor [role="alert"]').textContent).toContain("刚填的内容还没保存");
+    await page.click(".oh-media-editor button", "取消");
+    await page.click('.oh-workbench-toolbar [role="tab"]', "文稿");
+    expect(box.isConnected).toBe(false);
+    expect(page.memory().dramaPane).toBe("documents");
+  });
+
+  it("stays open under the button in DSH's header too, and brings the reason into view", async () => {
+    await open({ 分镜: storyboard });
+    const header = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { header.render(page.headerButton()); await vi.advanceTimersByTimeAsync(0); });
+    const box = await typeKey();
+    // A narrow workbench that shows the conversation leads back to the form.
+    await page.click(".oh-game-mobile-switcher button", "对话");
+    expect(page.memory().dramaCompactPane).toBe("chat");
+    const seen: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this); };
+    await page.click(".oh-workbench-header-toggle");
+    expect(box.isConnected).toBe(true);
+    expect(page.memory().dramaCompactPane).toBe("studio");
+    expect(seen).toContain(page.find('.oh-media-editor [role="alert"]'));
+    await page.click(".oh-media-editor button", "取消");
+    await page.click(".oh-workbench-header-toggle");
+    expect(page.find(".oh-workbench-header-toggle").getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { header.unmount(); await vi.advanceTimersByTimeAsync(0); });
   });
 
   it("never looks as if it did not exist while it is being read", async () => {

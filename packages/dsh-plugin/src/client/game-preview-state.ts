@@ -1,3 +1,5 @@
+import { message, type I18n, type PlainKey, type UiText } from "./i18n.js";
+
 /** What the out-of-band probe learned about the build the frame is showing. */
 export type PreviewProbeResult = "pending" | "ok" | "failed";
 
@@ -19,7 +21,7 @@ export interface GamePreviewObservation {
 
 export interface GamePreviewStatus {
   readonly tone: "error" | "building" | "ready" | "loading";
-  readonly label: string;
+  readonly label: PlainKey;
 }
 
 export interface GamePreviewErrorPayload {
@@ -42,11 +44,18 @@ function withoutPreviewAddress(text: string): string {
   });
 }
 
-const MISSING_FILE = "缺少 ";
+/** What a preview reports for a file the page asked for and did not get. */
+const MISSING_FILE = /^Resource failed to load: (.+)$/su;
 
 /** Whether every error is a file the page asked for and did not get, as while the Agent still writes them. */
 export function onlyMissingFiles(errors: readonly string[]): boolean {
-  return errors.length > 0 && errors.every((error) => error.startsWith(MISSING_FILE));
+  return errors.length > 0 && errors.every((error) => MISSING_FILE.test(error));
+}
+
+/** An error as the creator reads it: a missing file by its name, anything else in the game's own words. */
+export function runtimeErrorText(error: string): UiText {
+  const file = MISSING_FILE.exec(error)?.[1];
+  return file === undefined ? error : message("game.preview.error.missingFile", { file });
 }
 
 export function normalizeRuntimeError(value: unknown): string | null {
@@ -56,10 +65,9 @@ export function normalizeRuntimeError(value: unknown): string | null {
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const payload = value as GamePreviewErrorPayload;
-  const message = typeof payload.message === "string" ? withoutPreviewAddress(payload.message.trim()) : "";
-  if (message === "") return null;
-  const missing = /^Resource failed to load: (.+)$/su.exec(message)?.[1];
-  if (missing !== undefined) return `${MISSING_FILE}${missing}`.slice(0, 400);
+  const reported = typeof payload.message === "string" ? withoutPreviewAddress(payload.message.trim()) : "";
+  if (reported === "") return null;
+  if (MISSING_FILE.test(reported)) return reported.slice(0, 400);
   const filename = typeof payload.filename === "string" ? withoutPreviewAddress(payload.filename.trim()) : "";
   const lineno = positiveInteger(payload.lineno);
   const colno = positiveInteger(payload.colno);
@@ -67,13 +75,13 @@ export function normalizeRuntimeError(value: unknown): string | null {
   if (filename !== "") {
     if (lineno !== undefined) {
       location = `${filename}:${String(lineno)}${colno === undefined ? "" : `:${String(colno)}`}`;
-    } else if (!message.includes(filename)) {
+    } else if (!reported.includes(filename)) {
       location = filename;
     }
   } else if (lineno !== undefined) {
     location = `line ${String(lineno)}${colno === undefined ? "" : `:${String(colno)}`}`;
   }
-  const formatted = location === "" ? message : `${message} (${location})`;
+  const formatted = location === "" ? reported : `${reported} (${location})`;
   return formatted.slice(0, 400);
 }
 
@@ -94,26 +102,26 @@ export function appendRuntimeError(
   return combined.length > max ? combined.slice(combined.length - max) : combined;
 }
 
-export function formatRuntimeErrorPrompt(projectTitle: string, runtimeError: string): string {
-  return `《${projectTitle}》在游戏预览中出现运行报错，请定位并修复：\n${runtimeError}`;
+export function formatRuntimeErrorPrompt({ t }: I18n, title: string, runtimeError: string): string {
+  return t("game.preview.error.prompt", { title, error: runtimeErrorText(runtimeError) });
 }
 
-export function formatRuntimeErrorsPrompt(projectTitle: string, errors: readonly string[]): string {
+export function formatRuntimeErrorsPrompt(i18n: I18n, title: string, errors: readonly string[]): string {
   const cleaned = errors
     .map((item) => normalizeRuntimeError(item))
     .filter((item): item is string => item !== null);
   if (cleaned.length <= 1) {
-    return formatRuntimeErrorPrompt(projectTitle, cleaned[0] ?? "");
+    return formatRuntimeErrorPrompt(i18n, title, cleaned[0] ?? "");
   }
-  const numbered = cleaned.map((item, index) => `${String(index + 1)}. ${item}`).join("\n");
-  return `《${projectTitle}》在游戏预览中出现 ${String(cleaned.length)} 条运行报错，请逐一定位并修复：\n${numbered}`;
+  const numbered = cleaned.map((item, index) => `${String(index + 1)}. ${i18n.text(runtimeErrorText(item))}`).join("\n");
+  return i18n.t("game.preview.error.promptSeveral", { title, count: cleaned.length, errors: numbered });
 }
 
 /** 讨论试玩, with the scene on screen; without one the creator finishes the sentence. */
-export function discussPlayPrompt(title: string, scene: string | undefined): string {
+export function discussPlayPrompt({ t }: I18n, title: string, scene: string | undefined): string {
   return scene === undefined
-    ? `我刚试玩了《${title}》，想一起聊聊手感、节奏和接下来想调整的地方。我走到：`
-    : `我刚试玩了《${title}》，走到这一幕：「${scene.replace(/[。，；]$/u, "")}」。想一起聊聊手感、节奏和接下来想调整的地方。`;
+    ? t("game.preview.discuss.prompt", { title })
+    : t("game.preview.discuss.scenePrompt", { title, scene: scene.replace(/[。，；]$/u, "") });
 }
 
 /**
@@ -124,15 +132,15 @@ export function discussPlayPrompt(title: string, scene: string | undefined): str
 export function gamePreviewStatus(state: GamePreviewObservation): GamePreviewStatus {
   const failed = state.frameError || state.probe === "failed";
   const runtimeError = normalizeRuntimeError(state.runtimeError);
-  if (state.building) return { tone: "building", label: "Agent 正在更新游戏文件 · 当前预览保持不变" };
-  if (state.pending) return { tone: state.frameLoaded && !failed && runtimeError === null ? "ready" : "loading", label: "新版本已就绪 · 由你决定何时载入" };
-  if (state.unfinished === true) return { tone: "building", label: "正在更新 · 还有文件没写完" };
-  if (failed) return { tone: "error", label: "预览载入失败 · 可重新载入" };
-  if (runtimeError !== null) return { tone: "error", label: "游戏运行报错 · 可重玩或让 AI 修复" };
+  if (state.building) return { tone: "building", label: "game.preview.building" };
+  if (state.pending) return { tone: state.frameLoaded && !failed && runtimeError === null ? "ready" : "loading", label: "game.preview.newReady" };
+  if (state.unfinished === true) return { tone: "building", label: "game.preview.unfinished" };
+  if (failed) return { tone: "error", label: "game.preview.failed" };
+  if (runtimeError !== null) return { tone: "error", label: "game.preview.crashed" };
   if (state.frameLoaded) {
-    return { tone: "ready", label: state.isolated ? "预览已载入" : "预览已载入 · 当前预览环境暂不支持本地存档" };
+    return { tone: "ready", label: state.isolated ? "game.preview.loaded" : "game.preview.loadedNoSaves" };
   }
-  return { tone: "loading", label: "正在载入预览…" };
+  return { tone: "loading", label: "game.preview.loading" };
 }
 
 /**

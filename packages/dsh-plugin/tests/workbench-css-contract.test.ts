@@ -23,6 +23,14 @@ function declarations(sheet: string, selector: string): string {
 }
 
 describe("workbench stylesheet contracts", () => {
+  it("spins the refresh buttons while a refresh runs, whatever language their label is in", () => {
+    expect(declarations(css("plugin.css"), "[data-refreshing] [data-oh-refresh] svg")).toContain("animation: oh-spin");
+    expect(source("toolbar-buttons.tsx")).toMatch(/<button[^\n]*?data-oh-refresh onClick=\{onRefresh\}/u);
+    for (const [name, toolbars] of [["game-studio.tsx", 1], ["video-studio.tsx", 1], ["workbench-states.tsx", 1], ["workbench-toolbars.tsx", 2]] as const) {
+      expect(source(name).match(/<ToolbarButtons [^\n]*?onRefresh=\{(?:props\.)?onRefresh\}/gu), name).toHaveLength(toolbars);
+    }
+  });
+
   it("cancels DSH's Session-panel end reserve on the open workbench scrollport", () => {
     const rule = declarations(css("plugin.css"), "[data-oh-story-scroller][data-oh-story-open]");
     expect(rule).toContain("padding-inline-end: 0");
@@ -118,12 +126,38 @@ describe("workbench stylesheet contracts", () => {
     expect(clipped).toEqual(['[data-oh-story-scroller]:is([data-oh-story-workbench="story"], [data-oh-story-workbench="drama"])[data-oh-panes="studio"]']);
   });
 
-  it("folds toolbar buttons to icons before a toolbar takes a second row", () => {
+  it("folds toolbar buttons to icons before a toolbar takes a second row, and then cuts none of them off", () => {
     const sheet = css("workbench-layout.css");
     expect(sheet).toContain("@container oh-toolbar (max-width: 640px) { .oh-toolbar-fold > span { display: none; }");
+    // Novel has no picker to give way, and its buttons always fit.
     expect(declarations(sheet, ".oh-workbench-toolbar")).not.toContain("flex-wrap");
-    expect(sheet).toContain('[data-oh-story-layout="compact"] .oh-workbench-toolbar:not(.oh-story-workspace-toolbar) { flex-wrap: wrap; }');
-    expect(declarations(sheet, ".oh-toolbar-picker")).toContain("min-width: 48px");
+    expect(declarations(sheet, ".oh-workbench-toolbar:not(.oh-story-workspace-toolbar)")).toContain("flex-wrap: wrap");
+    // A row breaks where the picker would fall below this basis, or below its name when that is shorter.
+    expect(declarations(sheet, ".oh-toolbar-picker")).toMatch(/min-width: 48px; max-width: max-content; flex: 1 1 72px/u);
+    expect(declarations(css("plugin.css"), ".oh-story-production-bar")).toContain("flex-wrap: wrap");
+    expect(css("plugin.css")).not.toMatch(/\.oh-story-production-bar \{[^}]*nowrap/u);
+  });
+
+  it("gives the project's name its room before the stage beside it", () => {
+    const sheet = css("workbench-layout.css");
+    // The slot asks for no width of its own, so it only gets what the whole name leaves over.
+    expect(declarations(sheet, ".oh-toolbar-spare")).toMatch(/flex: 1 1 0; flex-wrap: wrap; overflow: hidden/u);
+    expect(source("video-studio.tsx")).toContain('<span className="oh-toolbar-spare"><span className="oh-video-stage-pill"');
+  });
+
+  it("keeps the question about two versions within reach in a short window", () => {
+    const notices = declarations(css("workbench-documents.css"), ".oh-game-document-notices");
+    expect(notices).toContain("max-height: 100%");
+    expect(notices).toContain("overflow: auto");
+    const layer = (rules: string): number => Number(/z-index: (\d+)/u.exec(rules)?.[1] ?? 0);
+    expect(layer(notices)).toBeGreaterThan(layer(declarations(css("plugin.css"), ".oh-game-document-body > header")));
+  });
+
+  it("keeps the toolbar clear of the narrow layout's switch by the width the switch has", () => {
+    const sheet = css("workbench-layout.css");
+    const narrow = sheet.slice(sheet.indexOf('[data-oh-story-layout="compact"] .oh-game-mobile-switcher {'), sheet.indexOf(".oh-workbench-header-toggle {"));
+    const room = [...narrow.matchAll(/(?:margin|padding)-right: ([^;]+);/gu)].map((match) => match[1]);
+    expect(room.filter((value) => value !== "0")).toEqual(Array.from({ length: 3 }, () => "calc(var(--oh-pane-switch-width, 154px) + 8px)"));
   });
 
   it("keeps the retained discussion inside the Chat column, above the Composer", () => {
@@ -184,7 +218,7 @@ describe("workbench stylesheet contracts", () => {
       ".oh-story-canvas .oh-story-canvas-version-badge",
       ".oh-story-canvas-edge-label",
       ".oh-story-canvas .oh-drama-service-note > span",
-      ".oh-story-production .oh-drama-service-note > button"
+      ".oh-story-production .oh-drama-service-note button"
     ]) {
       const size = Number(/(?:font-size:|font:[^;]*?)\s*([\d.]+)px/u.exec(declarations(sheet, selector))?.[1]);
       expect(size * READABLE_ZOOM, selector).toBeGreaterThanOrEqual(11);
@@ -540,6 +574,14 @@ describe("workbench stylesheet contracts", () => {
     for (const name of readdirSync(new URL("../src/client/", import.meta.url)).filter((file) => file.endsWith(".tsx"))) {
       expect(source(name).match(/<button\b[^<]*?\stitle="[^"]*"/gu), name).toBeNull();
     }
+  });
+
+  it("keeps a studio's question about a document in view while the page scrolls under it", () => {
+    expect(declarations(css("plugin.css"), ".oh-game-document-body")).toContain("overflow: auto");
+    const rule = declarations(css("workbench-documents.css"), ".oh-game-document-notices");
+    expect(rule).toContain("position: sticky");
+    expect(rule).toContain("bottom: 0");
+    expect(rule).toContain("background: var(--os-bg)");
   });
 
   it("bundles every sheet after the base one", () => {

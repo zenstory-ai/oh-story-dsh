@@ -19,13 +19,13 @@ export const DRAMA_PROJECT_RULE = "短剧项目的根目录放着 short-drama.js
  * Upstream's SHOT-* selector extracts only the start frame.
  */
 export const DRAMA_PRODUCE_RULES = `<workbench-generation-rules>
-创作者在「短剧」里点生成时，只会发来一条「准备生成」的短消息。以下规则对这类消息始终有效：
+创作者在「短剧 / Short drama」里点生成时，只会发来一条「准备生成」的短消息。以下规则对这类消息始终有效：
 - 消息只表达“准备预览”，不构成看到预览后的生产确认。只准备消息里的这一项或这一批，不运行 Provider；不得 confirm 或 run。
 - 「对象」是投产对象（source_entry），批量时是「镜头」下列出的每个 ID；「放到」是输出目录，批量时是输出根目录；「任务 ID」是这次的任务 ID。提示词逐字取自创作文档里该条目的当前内容。
 - 按硬闸门建立临时 job 并执行 prepare，在 Chat 中完整展示提示词原文、adapter、模型/profile、数量、参数、references、outputs 与 overwrite；批量还要展示逐项的提示词、输出和成本边界。查不到费用时如实说明，不要猜。
 - 用户在后续消息明确确认这份预览后，才可调用 oh_story_production track_job 登记同一个任务 ID，并运行 Provider；批量时 targetId 填 BATCH-KEYFRAMES（关键帧）或 BATCH-VIDEOS（视频），expectedOutputs 填确认生成的数量。换了参数、数量或对象，就重新展示并重新确认。
-- 预览之后、确认之前，创作者说取消、不生成了或换成别的，就调用 oh_story_production cancel_job，带上同一个任务 ID；不撤下，工作台会一直显示「等你回复」。它只撤下还没确认的任务，不停止已经开始的生成。配乐没有登记，不用撤。
-- 消息写明生成服务还没连接时，第一句就告诉创作者：现在还不能生成，要先到工作台「制作详情」的媒体服务里填好并保存。可以接着展示提示词、参数和费用，但不要问是否确认、不要登记任务，也不要运行 Provider；创作者说连好了，再重新展示预览并等确认。
+- 预览之后、确认之前，创作者说取消、不生成了或换成别的，就调用 oh_story_production cancel_job，带上同一个任务 ID；不撤下，工作台会一直显示「等你回复 / Waiting for your reply」。它只撤下还没确认的任务，不停止已经开始的生成。配乐没有登记，不用撤。
+- 消息写明生成服务还没连接时，第一句就告诉创作者：现在还不能生成，要先到工作台「制作详情 / Production details」的媒体服务里填好并保存。可以接着展示提示词、参数和费用，但不要问是否确认、不要登记任务，也不要运行 Provider；创作者说连好了，再重新展示预览并等确认。
 - 密钥在命令行里本来就看不到，查不到不代表没连接；服务连没连，以工作台消息和 oh_story_media_run 的报错为准。
 - 配乐同样先 prepare、展示、等确认，但不调用 oh_story_production track_job。
 - 每个输出文件名必须同时包含投产对象 ID 与任务 ID，DSH 工作台靠它关联版本。
@@ -46,7 +46,7 @@ export const DRAMA_PRODUCE_RULES = `<workbench-generation-rules>
  * `_loudness_filter`: constant gain + peak limiter when needed, then AAC 192k at 48 kHz).
  */
 export const DRAMA_EDIT_RULES = `<workbench-assembly-rules>
-创作者在「成片」里点「合成成片」时，只会发来一条「合成」的短消息，这就是他对本次成片装配的确认；它不授权任何付费生成。以下规则对这类消息始终有效：
+创作者在「成片 / Final cut」里点「合成成片 / Assemble final cut」时，只会发来一条「合成」的短消息，这就是他对本次成片装配的确认；它不授权任何付费生成。以下规则对这类消息始终有效：
 - 「镜头」清单是创作者排定的镜序与实际来源（自动模式已按视频优先解析；显式选源优先于自动结果），不得自行换序或替换。
 - 先写剪辑单再渲染。逐段看完素材后写下真实的入出点、取舍理由、声音处理与字幕，不要按镜序凭空填时间；字幕逐字取自剧本.md。
 - 标为视频的来源使用对应 MOTION-*（若属于视频提示词里的多镜组则用对应 GROUP-*），标为静帧的来源逐字使用给出的 SHOT-* 或 IMG-*；静帧以列出的分镜时长为起点，但若已有配音，须先量出真实有声区间并据此排时长，不能截断台词。

@@ -17,6 +17,7 @@ import {
   widthHandlesOf
 } from "../src/client/dsh-dom-contract.js";
 import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "../src/client/creative-starters.js";
+import { CHINESE } from "../src/client/i18n.js";
 import { DramaProductionView, SequenceBoard } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
@@ -146,9 +147,9 @@ describe("DSH DOM ledger helpers", () => {
 
   it("enforces symmetrical 目录/对话 panel toggles and minimal single-CTA Novel & Game empty states", () => {
     const client = resolve(dirname(fileURLToPath(import.meta.url)), "../src/client");
-    const indexSource = ["creative-workbench.tsx", "game-preview.tsx", "game-studio.tsx", "toolbar-buttons.tsx", "workbench-states.tsx", "workbench-toolbars.tsx"].map((file) => readFileSync(resolve(client, file), "utf8")).join("\n");
-    expect(indexSource).toContain('<PanelRightIcon size={15} /><span>对话</span>');
-    expect(indexSource).toContain('<SidebarIcon size={15} /><span>目录</span>');
+    const indexSource = ["creative-workbench.tsx", "game-preview.tsx", "game-studio.tsx", "toolbar-buttons.tsx", "workbench-states.tsx", "workbench-toolbars.tsx", "locales/shell.ts", "locales/game.ts"].map((file) => readFileSync(resolve(client, file), "utf8")).join("\n");
+    expect(indexSource).toContain('<PanelRightIcon size={15} /><span>{t("shared.chat")}</span>');
+    expect(indexSource).toContain('<SidebarIcon size={15} /><span>{t("shell.tree")}</span>');
     expect(indexSource).not.toContain(">Chat</button>");
     expect(indexSource).not.toContain(">文稿目录</button>");
     expect(indexSource).not.toContain("当前工作区还没有小说文件");
@@ -285,7 +286,7 @@ describe("audit regression behaviors in DOM", () => {
     const starter = content.querySelector<HTMLButtonElement>(".oh-story-welcome-starter[data-mode='story']");
     expect(starter).not.toBeNull();
     act(() => { starter!.click(); });
-    expect(focusChat).toHaveBeenCalledWith(CREATIVE_STARTERS.story);
+    expect(focusChat).toHaveBeenCalledWith(CHINESE.t(CREATIVE_STARTERS.story));
     const compactWelcome = content.querySelector<HTMLElement>(".oh-story-welcome");
     expect(compactWelcome?.getAttribute("data-compact")).toBe("true");
     expect(compactWelcome?.textContent).toContain("已填入输入框");
@@ -309,11 +310,11 @@ describe("audit regression behaviors in DOM", () => {
     const row = (): HTMLElement => content.querySelector<HTMLElement>(".oh-story-welcome-import")!;
     expect(row().textContent).toContain("这个文件夹里有 3 个章节文件");
     act(() => { row().querySelector("button")!.click(); });
-    expect(focusChat).toHaveBeenCalledWith(importChaptersStarter(3));
+    expect(focusChat).toHaveBeenCalledWith(importChaptersStarter(CHINESE, 3));
     expect(row().textContent).toContain("输入框已有内容，清空后再点一次");
     act(() => { runtime.heroWelcome.set("s", { suppress: false, focusChat, looseChapters: 0 }); });
     act(() => { row().querySelector("button")!.click(); });
-    expect(focusChat).toHaveBeenLastCalledWith(IMPORT_STARTER);
+    expect(focusChat).toHaveBeenLastCalledWith(CHINESE.t(IMPORT_STARTER));
   });
 
   /** The Composer's side of the welcome frame: `empty` is the creator deleting what is in it, `replace` writing over it. */
@@ -369,8 +370,11 @@ describe("audit regression behaviors in DOM", () => {
     runtime.heroWelcome.set("s", { suppress: false, focusChat: () => true, onDraftCleared, looseChapters: 3 });
     const content = conversation("s", runtime);
     const takeOver = (): void => { act(() => { content.querySelector<HTMLButtonElement>(".oh-story-welcome-import button")!.click(); }); };
+    const cost = "往往要十分钟以上，会用掉不少模型额度";
     for (const leave of [empty, () => { replace("帮我想一个书名"); }]) {
+      expect(content.querySelector(".oh-story-welcome-import")?.textContent).toContain(cost);
       takeOver();
+      expect(content.querySelector('[data-compact="true"]')?.textContent).toContain(cost);
       expect(content.textContent).toContain("已填入输入框，看过没问题再发送");
       expect(content.querySelector(".oh-story-welcome-import")).toBeNull();
       leave();

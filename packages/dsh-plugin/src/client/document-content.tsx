@@ -4,6 +4,7 @@ import { useClientRuntime } from "./client-runtime.js";
 import { adjacentStoryChapters } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { editedContent, editorText, type GameDocumentBuffer } from "./game-workspace-types.js";
+import { useI18n, type UiText } from "./i18n.js";
 import { JsonlPreview } from "./jsonl-preview.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import { MissingDraftActions } from "./missing-draft.js";
@@ -51,25 +52,27 @@ export function useDocumentPaneState(selected: string | undefined) {
 export type DocumentPaneState = ReturnType<typeof useDocumentPaneState>;
 
 export function TrackingGuard({ locked, onToggle }: { readonly locked: boolean; readonly onToggle: () => void }) {
+  const { t } = useI18n();
   return <div className="oh-story-warning oh-story-tracking-guard" role="note">
-    <span>这份记录由 AI 写作时自动更新，一般不用手改。</span>
-    <button type="button" onClick={onToggle}>{locked ? "仍然解锁编辑" : "恢复只读"}</button>
+    <span>{t("shell.tracking.note")}</span>
+    <button type="button" onClick={onToggle}>{t(locked ? "shell.tracking.unlock" : "shell.tracking.lock")}</button>
   </div>;
 }
 
 /** A PDF or Word delivery: DSH's viewer beside the workbench shows it. */
 function DeliveryDocument({ sessionId, cwd, path }: { readonly sessionId: string; readonly cwd: string | undefined; readonly path: string }) {
+  const { t, rich } = useI18n();
   const { fileViewer } = useClientRuntime();
   const [failed, setFailed] = useState(false);
   return <div className="oh-story-create-empty">
     <h2>{path.split("/").at(-1)}</h2>
-    {failed ? <p role="status">这里打不开这份文件。请在文件夹里打开：<code>{path}</code></p> : <p>这份文件在 DSH 右侧的文件预览里打开。</p>}
-    <button type="button" className="oh-story-create-primary" onClick={() => { setFailed(cwd === undefined || !fileViewer.open(sessionId, cwd, path)); }}>打开文件</button>
+    {failed ? <p role="status">{rich("shell.delivery.failed", { path: <code>{path}</code> })}</p> : <p>{t("shell.delivery.note")}</p>}
+    <button type="button" className="oh-story-create-primary" onClick={() => { setFailed(cwd === undefined || !fileViewer.open(sessionId, cwd, path)); }}>{t("shell.delivery.open")}</button>
   </div>;
 }
 
 /** The text, media or remaining draft of the story and drama workbenches' selected document. */
-export function DocumentContent({ sessionId, cwd, selected, file, buffer, format: { markdown, text, structured, previewable }, editorMode, readError, onRetryRead, state: { trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onRecreate, onDiscard }: {
+export function DocumentContent({ sessionId, cwd, selected, file, buffer, format: { markdown, text: plain, structured, previewable }, editorMode, readError, onRetryRead, state: { trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onRecreate, onDiscard }: {
   readonly sessionId: string;
   readonly cwd: string | undefined;
   readonly selected: string;
@@ -77,7 +80,7 @@ export function DocumentContent({ sessionId, cwd, selected, file, buffer, format
   readonly buffer: GameDocumentBuffer | undefined;
   readonly format: DocumentFormat;
   readonly editorMode: WorkbenchMemory["editorMode"];
-  readonly readError: string | undefined;
+  readonly readError: UiText | undefined;
   readonly onRetryRead: () => void;
   readonly state: DocumentPaneState;
   readonly reading: ReadingPositionControls;
@@ -88,6 +91,7 @@ export function DocumentContent({ sessionId, cwd, selected, file, buffer, format
   /** Drop the draft of a file that is gone and move on. */
   readonly onDiscard: () => void;
 }) {
+  const { t } = useI18n();
   const title = documentTitle(selected);
   if (isDeliveryDocument(selected)) return <DeliveryDocument key={selected} sessionId={sessionId} cwd={cwd} path={selected} />;
   if (file?.kind === "media") {
@@ -101,14 +105,14 @@ export function DocumentContent({ sessionId, cwd, selected, file, buffer, format
   if (buffer.missing === true) {
     return <div className="oh-story-missing-draft-panel">
       <div className="oh-story-warning" role="alert">
-        <span>文件已从工作区移除，本地草稿仍保留。「重新创建」会按原来的位置写回去。</span>
+        <span>{t("shell.document.removed")}</span>
         <MissingDraftActions key={selected} buffer={buffer} onRecreate={onRecreate} onDiscard={onDiscard} />
       </div>
-      <textarea className="oh-story-missing-draft" aria-label={`${title} 本地草稿`} value={buffer.content} readOnly />
+      <textarea className="oh-story-missing-draft" aria-label={t("shared.draft.label", { title })} value={buffer.content} readOnly />
     </div>;
   }
   if (previewable && editorMode === "preview") {
-    if (text) return <TextPreview content={buffer.content} label={title} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />;
+    if (plain) return <TextPreview content={buffer.content} label={title} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />;
     return markdown
       ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} scrollRef={attachPreview} onScroll={rememberPreviewPosition} />
       : <JsonlPreview content={buffer.content} label={title} />;
@@ -147,11 +151,12 @@ export function ChapterNav({ files, selected, onSelect }: {
   readonly selected: string | undefined;
   readonly onSelect: (path: string) => void;
 }) {
+  const { t } = useI18n();
   const chapterNav = useMemo(() => adjacentStoryChapters(files ?? [], selected), [files, selected]);
   if (chapterNav.prev === undefined && chapterNav.next === undefined) return null;
-  return <nav className="oh-story-chapter-nav" aria-label="章节切换">
-    <button type="button" disabled={chapterNav.prev === undefined} onClick={() => { if (chapterNav.prev !== undefined) onSelect(chapterNav.prev); }}><ArrowLeftIcon size={14} />上一章</button>
-    {chapterNav.index !== undefined && chapterNav.total !== undefined && <span>第 {chapterNav.index + 1} / {chapterNav.total} 章</span>}
-    <button type="button" disabled={chapterNav.next === undefined} onClick={() => { if (chapterNav.next !== undefined) onSelect(chapterNav.next); }}>下一章<ArrowRightIcon size={14} /></button>
+  return <nav className="oh-story-chapter-nav" aria-label={t("shell.chapters")}>
+    <button type="button" disabled={chapterNav.prev === undefined} onClick={() => { if (chapterNav.prev !== undefined) onSelect(chapterNav.prev); }}><ArrowLeftIcon size={14} />{t("shell.shortcuts.previousChapter")}</button>
+    {chapterNav.index !== undefined && chapterNav.total !== undefined && <span>{t("shell.chapters.position", { index: chapterNav.index + 1, total: chapterNav.total })}</span>}
+    <button type="button" disabled={chapterNav.next === undefined} onClick={() => { if (chapterNav.next !== undefined) onSelect(chapterNav.next); }}>{t("shell.shortcuts.nextChapter")}<ArrowRightIcon size={14} /></button>
   </nav>;
 }

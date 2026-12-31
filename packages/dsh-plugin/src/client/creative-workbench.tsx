@@ -21,7 +21,9 @@ import { gameCreativeDocuments } from "./game-canvas-model.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { GameStudio } from "./game-studio.js";
 import { editedContent, isHumanDraft } from "./game-workspace-types.js";
+import { useI18n } from "./i18n.js";
 import { useLastOpened, type OpenedWork } from "./last-opened.js";
+import { keepUnsavedSetting } from "./media-setting-editor.js";
 import { selectedPassage } from "./passage.js";
 import { useProductionIntents } from "./production-intents.js";
 import type { ProductionQueueEntry } from "./production-runtime.js";
@@ -102,6 +104,8 @@ export function CreativeWorkbench({
   const agent = useAgentActivity(agentWrites, workspace);
   const { normalizedActivities, activityPaths, activityPath } = agent;
   const following = useAgentFollowing(agentWrites, useStore, actions);
+  const i18n = useI18n();
+  const { t } = i18n;
   const panes = useWorkbenchPanes({ workbench, compactLayout, treeDrawer, useStore, actions });
   const { dramaPane, dramaCanvasActive, treeOpen } = panes;
   const documents = useDocumentBuffers(useStore, actions);
@@ -221,6 +225,8 @@ export function CreativeWorkbench({
     </div>;
   }
 
+  /** These steps close 制作详情, which may hold a key that was typed and not saved. */
+  const keepsSetting = (): boolean => keepUnsavedSetting(surfaceRef.current);
   const collapse = (): void => { onOpenChange("closed"); };
   const openSettings = (): void => { setSettingsOpen(true); };
   const changeWorkbenchModes = (modes: readonly WorkbenchMode[]): void => {
@@ -229,6 +235,7 @@ export function CreativeWorkbench({
     if (next !== workbench) navigation.selectWorkbench(next);
   };
   const chooseWorkbench = (mode: WorkbenchMode): void => {
+    if (keepsSetting()) return;
     if (mode !== workbench) following.pause();
     navigation.selectWorkbench(mode);
   };
@@ -254,17 +261,19 @@ export function CreativeWorkbench({
     panes.openChat(mode);
     discussion.discuss(prompt, path === undefined || workspace === undefined ? undefined : fileMention(workspace.cwd, path), passage);
   };
-  const discussDrama = (targetId?: string, prompt?: string): void => { discuss("drama", prompt ?? dramaDiscussionPrompt(episode, targetId)); };
+  const discussDrama = (targetId?: string, prompt?: string): void => { discuss("drama", prompt ?? dramaDiscussionPrompt(i18n, episode, targetId)); };
   /** 文稿 follows the episode picker. Unsaved edits stay in their own file's buffer. */
   const revealEpisodeDocument = (directory: string | undefined): void => {
     const path = episodeDocumentToReveal(workspace?.files ?? [], directory, selected);
     if (path !== undefined) choosePath(path);
   };
   const selectDramaEpisode = (directory: string): void => {
+    if (keepsSetting()) return;
     actions.setDramaEpisode(directory);
     if (dramaPane === "documents") revealEpisodeDocument(directory);
   };
   const selectDramaPane = (pane: WorkbenchMemory["dramaPane"]): void => {
+    if (pane === "documents" && keepsSetting()) return;
     if (pane === "canvas") {
       rememberEditorPosition();
       if (dramaPane === "canvas") actions.setProductionSection("overview");
@@ -281,7 +290,7 @@ export function CreativeWorkbench({
   };
   const navigateProductionTarget = (target: DramaDocumentTarget): void => {
     // Offsets refer to the last complete document, never the partial write.
-    if (documents.buffersRef.current[target.path]?.source === "agent") return;
+    if (documents.buffersRef.current[target.path]?.source === "agent" || keepsSetting()) return;
     actions.setDramaPane("documents");
     actions.setDramaFilesOpen(true);
     actions.setTreeDrawerOpen(false);
@@ -294,6 +303,7 @@ export function CreativeWorkbench({
     actions.setEditorMode("source");
   };
   const openDramaDocument = (path: string): void => {
+    if (keepsSetting()) return;
     // The drawer closes over the row that was pressed; the keyboard goes on from the button that opened it.
     if (treeDrawer && document.activeElement?.closest(".oh-story-tree") != null) {
       surfaceRef.current?.querySelector<HTMLButtonElement>(`.oh-${workbench}-files-toggle`)?.focus();
@@ -332,7 +342,7 @@ export function CreativeWorkbench({
     || (editorReady && !selectedMedia && editorMode === "production" && productionAvailable && episodeProduction !== undefined);
   const toolbar = { workbenchModes, onWorkbench: chooseWorkbench, onSettings: openSettings, onRefresh: refresh, onCollapse: collapse };
   const createEmpty = workbench === "story"
-    ? <CreateEmpty workbench="story" onStart={() => { discuss("story", CREATIVE_STARTERS.story); }} />
+    ? <CreateEmpty workbench="story" onStart={() => { discuss("story", t(CREATIVE_STARTERS.story)); }} />
     : <CreateEmpty workbench="drama" onStart={() => { discussDrama(); }} />;
 
   // A document already in memory, a draft above all, stays on screen whatever the workspace request does.
@@ -361,7 +371,7 @@ export function CreativeWorkbench({
     <CompactPaneSwitch workbench={workbench} compactPane={panes.compactPane} studioId={workbench === "game" ? studioId : workbench === "video" ? videoStudioId : storyId} onPane={panes.selectCompactPane} drama={workbench === "drama" && (hasFiles || opening) ? { pane: dramaPane, onPane: selectDramaPane } : undefined} />
     <ColumnHandles columns={layout.columns} />
     {workbench === "game" && workspace === undefined && <StudioPending {...toolbar} workbench="game" id={studioId} chatOpen={panes.gameChatOpen} onChatOpen={panes.setGameChatVisible}>{notices}{pendingWork}</StudioPending>}
-    {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label="游戏工作台" onCollapse={collapse}>
+    {workspace !== undefined && gameStudioMounted && <WorkbenchErrorBoundary label={t("shell.workbench.game")} onCollapse={collapse}>
       <GameStudio
         workspace={workspace}
         notices={workbench === "game" ? notices : undefined}
@@ -394,7 +404,7 @@ export function CreativeWorkbench({
       />
     </WorkbenchErrorBoundary>}
     {workbench === "video" && workspace === undefined && <StudioPending {...toolbar} workbench="video" id={videoStudioId} chatOpen={panes.videoChatOpen} onChatOpen={panes.setVideoChatVisible}>{notices}{pendingWork}</StudioPending>}
-    {workspace !== undefined && videoStudioMounted && <WorkbenchErrorBoundary label="视频工作台" onCollapse={collapse}>
+    {workspace !== undefined && videoStudioMounted && <WorkbenchErrorBoundary label={t("shared.workbench.video")} onCollapse={collapse}>
       <VideoStudio
         sessionId={sessionId}
         projects={workspace.videos}
@@ -420,7 +430,7 @@ export function CreativeWorkbench({
         onWorkbenchSettings={openSettings}
         onCollapse={collapse}
         onRefresh={refresh}
-        onCreateProject={() => { actions.setVideoProjectId(""); discuss("video", CREATIVE_STARTERS.video); }}
+        onCreateProject={() => { actions.setVideoProjectId(""); discuss("video", t(CREATIVE_STARTERS.video)); }}
         fileReadError={selectedReadError}
         onRetryRead={() => { if (selected !== undefined) retryReadFile(selected); }}
         notices={workbench === "video" ? notices : undefined}
@@ -470,7 +480,7 @@ export function CreativeWorkbench({
           editorRef={reading.textareaRef}
           onMode={selectEditorMode}
           onSave={(path) => { void savePath(path); }}
-          onDiscuss={(path) => { discuss(workbench, `我想讨论「${documentTitle(path)}」。文稿：${path}。请先和我讨论思路。`, path); }}
+          onDiscuss={(path) => { discuss(workbench, t("shell.document.discuss", { title: documentTitle(path), path }), path); }}
         />
         {notices}
         <MetadataWarnings messages={workspace?.metadataErrors} />

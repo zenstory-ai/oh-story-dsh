@@ -2,16 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DocumentBuffers, FilePayload } from "./document-buffers.js";
 import { draftOverDisk, reopenConflict, settleConflict } from "./document-conflict.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
+import { message, type Message } from "./i18n.js";
 import { failureDetail, json, WorkspaceRequestError } from "./request-error.js";
 import { endpoint } from "./workbench-ui.js";
 
 /** Why a save failed and what helps. Pressing 保存 again is advised only where it can work, and a reload only after the text is copied. */
-function saveFailureMessage(reason: unknown): string {
-  const kept = "没保存成功，你的改动还在。";
-  if (!(reason instanceof WorkspaceRequestError)) return `${kept}连不上 DSH，请确认它还在运行，再按一次保存。`;
-  if (reason.status >= 500) return `${kept}DSH 没能写入文件，请再按一次保存。`;
-  if (reason.code === undefined) return `${kept}DSH 没有接受这次保存，请先复制你的改动，再刷新页面。`;
-  return `${kept}${reason.message}`;
+function saveFailureMessage(reason: unknown): Message {
+  if (!(reason instanceof WorkspaceRequestError)) return message("shell.document.saveFailed.unreachable");
+  if (reason.status >= 500) return message("shell.document.saveFailed.notWritten");
+  if (reason.code === undefined) return message("shell.document.saveFailed.refused");
+  return message("shell.document.saveFailed.reason", { reason: reason.text });
 }
 
 const isRouteError = (reason: unknown, code: string): boolean => reason instanceof WorkspaceRequestError && reason.code === `oh-story/${code}`;
@@ -102,7 +102,15 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
     const buffer = buffersRef.current[path];
     if (buffer?.missing === true && !saveLocks.current.has(path)) saveLocks.current.set(path, write(path, buffer, true));
   }, [write]);
-  const savePath = useCallback(async (path: string): Promise<void> => { await saveDocument(path); }, [saveDocument]);
+  /** 保存, pressed by the creator. It also leads to the question that has to be answered first. */
+  const savePath = useCallback(async (path: string): Promise<void> => {
+    setBuffers((current) => {
+      const existing = current[path];
+      return existing?.conflict?.theirs === undefined ? current
+        : { ...current, [path]: { ...existing, conflict: { ...existing.conflict, savePressed: (existing.conflict.savePressed ?? 0) + 1 } } };
+    });
+    await saveDocument(path);
+  }, [saveDocument, setBuffers]);
   const changeSelected = (change: (buffer: GameDocumentBuffer) => GameDocumentBuffer): void => {
     if (selected === undefined) return;
     setBuffers((current) => {
