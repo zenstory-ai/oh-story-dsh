@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHAT_END_INSET_VARIABLE } from "../src/client/dsh-dom-contract.js";
 
@@ -197,9 +198,10 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(pluginSheet, ".oh-story-tl-playhead")).toContain("top: 22px");
     expect(declarations(pluginSheet, ".oh-story-sequence-cut-player")).toContain("aspect-ratio: 16 / 9");
 
-    // #6: Dark-mode WCAG AA safe accent fill for white text
+    // #6: 合成成片 is DSH's primary button; the active cut keeps a blue deep enough for white text
     expect(declarations(pluginSheet, ".oh-story-production .oh-story-sequence-summary button")).toContain("var(--os-accent-solid)");
-    expect(declarations(pluginSheet, '.oh-story-production button.oh-story-tl-cut[data-active="true"]')).toContain("var(--os-accent-solid)");
+    expect(declarations(pluginSheet, '.oh-story-production button.oh-story-tl-cut[data-active="true"]')).toContain("var(--os-timeline-active)");
+    expect(declarations(pluginSheet, ".oh-story-production")).toContain("--os-timeline-active: color-mix(in srgb, var(--os-accent) 52%, #0a2463)");
 
     // #8: Direct child editor header selector so overview header stays left-aligned
     expect(declarations(pluginSheet, ".oh-story-editor header")).toBe("");
@@ -258,7 +260,6 @@ describe("workbench stylesheet contracts", () => {
     // DSH-native Popover Select (WorkbenchSelect) + skeleton shimmer
     expect(declarations(pluginSheet, ".oh-select-trigger")).toContain("height: 30px");
     expect(declarations(pluginSheet, ".oh-select-trigger")).toContain("var(--dsw-radius-sm, 8px)");
-    expect(declarations(pluginSheet, ".oh-select-menu")).toContain("var(--dsw-radius-md, 12px)");
     expect(declarations(pluginSheet, ".oh-loading-state::after")).toContain("oh-skeleton-shimmer");
 
     // 12px DSH card radius on Drama cards
@@ -328,5 +329,105 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(pluginSheet, ".oh-story-tl-scroll")).toContain("-webkit-overflow-scrolling: touch");
     expect(pluginSheet).toContain("@container (max-width: 600px)");
     expect(pluginSheet).toContain(".oh-story-tl-canvas { min-width: 560px; }");
+  });
+
+  it("fills primary buttons the way DSH's Button does", () => {
+    const sheet = css("plugin.css");
+    const root = declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]");
+    expect(root).toContain("--os-accent-solid: var(--dsw-alias-button-primary-fill)");
+    expect(root).toContain("--os-accent-solid-hover: var(--dsw-alias-button-primary-hover)");
+    const buttons: readonly (readonly [string, string])[] = [
+      [sheet, ".oh-story-save[data-dirty]"],
+      [sheet, ".oh-story-production .oh-story-sequence-summary button"],
+      [sheet, ".oh-story-create-primary"],
+      [sheet, ".oh-game-create-empty .oh-game-primary"],
+      [css("video-studio.css"), ".oh-video-preview-empty button"],
+      [css("video-studio.css"), '.oh-video-documents .oh-game-document-body>header button.oh-story-save[data-dirty="true"]']
+    ];
+    for (const [source, selector] of buttons) {
+      expect(declarations(source, selector)).toMatch(/color: ?var\(--dsw-alias-label-primary-foreground\)/u);
+      const weights = [...declarations(source, selector).matchAll(/font(?:-weight)?: ?(\d00)/gu)].map((match) => match[1]);
+      if (weights.length > 0) expect(weights.at(-1)).toBe("400");
+    }
+    expect(declarations(sheet, ".oh-story-save")).toContain("font: 400 ");
+    expect(declarations(css("video-studio.css"), ".oh-video-studio")).toMatch(/--video-accent-fill:var\(--dsw-alias-button-primary-fill\);.*--video-timeline-active:color-mix/u);
+    for (const selector of [".oh-story-save:disabled", ".oh-story-production button:disabled", ".oh-select-trigger:disabled", ".oh-select-option:disabled"]) {
+      expect(declarations(sheet, selector)).toContain("opacity: .4;");
+    }
+  });
+
+  it("raises dialogs, menus and 制作详情 on DSH's own surfaces", () => {
+    const sheet = css("plugin.css");
+    const video = css("video-studio.css");
+    for (const dialog of [declarations(sheet, ".oh-workbench-settings"), declarations(video, ".oh-video-details")]) {
+      expect(dialog).toMatch(/border: ?0;/u);
+      expect(dialog).toMatch(/border-radius: ?var\(--dsw-radius-panel\)/u);
+      expect(dialog).toContain("var(--dsw-alias-bg-layer-2)");
+      expect(dialog).toContain("var(--dsw-elevation-prominent)");
+    }
+    expect(declarations(video, ".oh-video-details-header")).toContain("background:var(--vbg)");
+    expect(sheet).toContain(":is(.oh-workbench-settings, .oh-video-details)::backdrop { background: var(--dsw-alias-bg-mask-1); }");
+    expect(video).not.toContain("::backdrop");
+    for (const menu of [".oh-workbench-switcher-menu", ".oh-select-menu"]) {
+      const card = declarations(sheet, menu);
+      for (const token of ["--dsw-menu-surface-fill", "--dsw-menu-backdrop-filter", "--dsw-radius-lg", "--dsw-elevation-prominent"]) expect(card).toContain(`var(${token})`);
+      expect(card).not.toContain("var(--os-bg)");
+    }
+    for (const row of ['.oh-workbench-switcher-menu [role="menuitemradio"]', ".oh-select-option"]) {
+      expect(declarations(sheet, row)).toContain("min-height: 34px");
+      expect(declarations(sheet, row)).toContain("border-radius: var(--dsw-radius-md)");
+    }
+    // The trailing check alone marks the choice, in the text colour.
+    expect(sheet).not.toMatch(/\.oh-(?:select-option|workbench-switcher-menu)[^{},]*\[aria-(?:selected|checked)="true"\]/u);
+    expect(declarations(sheet, ".oh-select-check")).not.toContain("color:");
+    const popover = declarations(sheet, ".oh-story-production-details");
+    expect(popover).toContain("--os-bg: var(--dsw-alias-bg-layer-2)");
+    expect(popover).toContain("var(--dsw-elevation-prominent)");
+  });
+
+  it("marks the open document with DSH's neutral row fill", () => {
+    for (const selector of ['.oh-story-tree nav button[aria-current="page"]', '.oh-game-documents nav button[aria-current="page"]']) {
+      expect(declarations(css("plugin.css"), selector).trim()).toBe("color: var(--os-fg); background: var(--dsw-alias-interactive-bg-active);");
+    }
+    for (const selector of [".oh-story-tree nav button", ".oh-game-documents nav button"]) {
+      expect(declarations(css("plugin.css"), selector)).toContain("border-radius: var(--dsw-radius-md)");
+    }
+  });
+
+  it("sizes the switch and the settings checkbox as DSH does", () => {
+    const sheet = css("plugin.css");
+    const track = declarations(sheet, ".oh-story-plugin-switch");
+    for (const value of ["box-sizing: border-box", "width: 36px", "height: 20px", "padding: 2px", "border: 0"]) expect(track).toContain(value);
+    expect(declarations(sheet, ".oh-story-plugin-switch > i")).toContain("transition: transform");
+    const checkbox = declarations(sheet, ".oh-workbench-settings input");
+    for (const value of ["width: 16px", "height: 16px", "appearance: none"]) expect(checkbox).toContain(value);
+  });
+
+  it("keeps the writing strip's sentence still and pulses only its dot", () => {
+    const sheet = css("plugin.css");
+    expect(declarations(sheet, ".oh-story-stream")).toContain("color: var(--os-fg)");
+    expect(declarations(sheet, ".oh-story-stream::first-letter")).toContain("color: var(--oh-stream-dot)");
+    expect(sheet).toMatch(/@keyframes oh-stream-dot \{ to \{ --oh-stream-dot: [^;]+; \} \}/u);
+    // ::first-letter only finds the dot while the strip's text starts with it.
+    const strips = readdirSync(new URL("../src/client/", import.meta.url)).filter((name) => name.endsWith(".tsx")).map(source).filter((text) => text.includes("oh-story-stream"));
+    expect(strips).not.toEqual([]);
+    for (const strip of strips) expect(strip).toMatch(/className="oh-story-stream"[^>]*>● /u);
+  });
+
+  it("opts every pill and circle out of DSH's superellipse corners", () => {
+    for (const name of ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css"]) {
+      const square = [...css(name).matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
+        .filter(([, , body = ""]) => /border-radius: ?(?:999px|50%)/u.test(body) && !/corner-shape: ?round/u.test(body))
+        .map(([, selector = ""]) => `${name}: ${selector.trim()}`);
+      expect(square).toEqual([]);
+    }
+  });
+
+  it("stops motion for every workbench sheet in one place", () => {
+    const sheets = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css"].map(css).join(" ");
+    expect(sheets.match(/prefers-reduced-motion/gu)).toHaveLength(1);
+    const rule = /@media \(prefers-reduced-motion: reduce\) \{([^{}]*)\{([^{}]*)\}/u.exec(sheets);
+    for (const root of [".oh-story-split-surface", ".oh-story-welcome", ".oh-story-plugin-config", "*::before", "*::after", "*::backdrop", ".oh-tooltip"]) expect(rule?.[1]).toContain(root);
+    expect(rule?.[2]).toContain("animation: none !important; transition: none !important;");
   });
 });
