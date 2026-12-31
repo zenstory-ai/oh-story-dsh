@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
 import { useI18n } from "./i18n.js";
 import { MediaServicesEntry } from "./media-services.js";
+import { holdsUnsavedSetting } from "./media-setting-editor.js";
 import { CloseIcon, SettingsIcon } from "./workbench-icons.js";
 import { visibleWorkbenchModes, WORKBENCH_MODES } from "./workbench-settings.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
@@ -106,7 +107,7 @@ export function WorkbenchSettingsPanel({ modes, onChange, onClose }: SettingsPro
       backdropGuard.current.onPointerDown(dialog.current, event);
     }}
     onClick={(event) => {
-      if (backdropGuard.current.shouldCloseOnClick(dialog.current, event)) dialog.current?.close();
+      if (backdropGuard.current.shouldCloseOnClick(dialog.current, event) && !holdsUnsavedSetting(dialog.current)) dialog.current?.close();
     }}
   >
     <div className="oh-workbench-settings-body">

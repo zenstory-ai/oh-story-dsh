@@ -42,6 +42,7 @@ describe("chapters outside 正文", () => {
     const conversation = { send, input: { requestDraftInitialization: draft, for: () => ({ focus: () => undefined }) } };
     const shown = await open({ files: { "设定/人物.md": "# 人物\n" }, looseChapters: 3, conversation });
     expect(shown.visibleText()).toContain("文件夹里有 3 个章节文件还没收进「正文」，目录里看不到");
+    expect(shown.visibleText()).toContain("往往要十分钟以上，会用掉不少模型额度");
     await shown.click(".oh-notice-action", "让 AI 接管");
     await shown.settle();
     expect(draft).toHaveBeenCalledWith(expect.anything(), { prompt: importChaptersStarter(zhI18n, 3), whenDraftExists: "keep" });
@@ -74,20 +75,22 @@ describe("chapters outside 正文", () => {
     const leave = await shown.hero();
     const line = (): string | null | undefined => document.querySelector(".oh-story-welcome-offer")?.textContent;
     const offer = "这个文件夹里有 3 个章节文件，还没收进工作台让 AI 接管";
+    // What it costs is said once the sentence is there, before it is sent.
+    const filled = `${offer}已填入输入框，看过没问题再发送章节会先收进来；之后整理设定和大纲，往往要十分钟以上，会用掉不少模型额度。`;
     expect(document.querySelector(".oh-story-welcome")).toBeNull();
     expect(line()).toBe(offer);
 
     await shown.click(".oh-story-welcome-offer button");
     expect(state.draft).toBe(importChaptersStarter(zhI18n, 3));
     await shown.settle(10_000);
-    expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
+    expect(line()).toBe(filled);
     await type(`${state.draft}书名叫雨夜。`);
-    expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
+    expect(line()).toBe(filled);
     await type("帮我想一个书名");
     expect(line()).toBe(offer);
     await type("");
     await shown.click(".oh-story-welcome-offer button");
-    expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
+    expect(line()).toBe(filled);
     await type("");
     expect(line()).toBe(offer);
 
@@ -119,6 +122,13 @@ describe("the length of a novel", () => {
     words.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
     await shown.settle(600);
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("字数含标点，不含空格、换行和标题行。全书按已保存的 2 章合计");
+  });
+
+  it("says how many words a text in English has", async () => {
+    const shown = await open({ files: { "正文/第一章.md": "# One\n\nIt rained all night. She didn't sleep." } });
+    shown.find(".oh-story-workspace-words").dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    await shown.settle(600);
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("英文约 8 词。字数含标点，不含空格、换行和标题行");
   });
 
   it("leaves the book out when the Host cannot count it", async () => {

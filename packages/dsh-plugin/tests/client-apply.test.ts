@@ -132,7 +132,7 @@ describe("browser entry", () => {
       await act(async () => { root.render(createElement(page.surface(id).render, props as Record<string, unknown>)); });
       expect(host.textContent, id).toContain(text);
       // The guide names the project folders to look for, which are the same in every language.
-      expect(host.innerHTML.replace("正文, 大纲 or 设定", ""), id).not.toMatch(/\p{Script=Han}/u);
+      expect(host.innerHTML.replace("正文 (chapters), 大纲 (outline) or 设定 (story settings)", ""), id).not.toMatch(/\p{Script=Han}/u);
       act(() => { root.unmount(); });
       host.remove();
     }

@@ -29,7 +29,7 @@ import { generationServiceMissing, ServiceNote, type GenerationModality, type Or
 import { documentTitle } from "./file-tree.js";
 import { DRAMA_MEDIA_SERVICES, readyServices } from "./media-service-catalog.js";
 import { MediaServiceList, MediaServicesHelp } from "./media-services.js";
-import { useMediaSettingsRefresh } from "./media-setting-editor.js";
+import { holdsUnsavedSetting, useMediaSettingsRefresh } from "./media-setting-editor.js";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon } from "./workbench-icons.js";
 import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 
@@ -628,7 +628,7 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
     const onPointerDown = (event: PointerEvent) => {
-      if (statusRef.current !== null && event.target instanceof Node && !statusRef.current.contains(event.target)) {
+      if (statusRef.current !== null && event.target instanceof Node && !statusRef.current.contains(event.target) && !holdsUnsavedSetting(statusRef.current)) {
         setOpen(false);
       }
     };
@@ -2102,9 +2102,9 @@ function PromptText({ kind, text, onEdit }: { readonly text: string | undefined 
 
 /** The document each section is read from. `draft` tells the Agent what is missing and what to do about it, in the creator's words. */
 const MISSING_CONTENT = {
-  shots: { file: "分镜.md", title: "drama.missing.shots", discuss: "drama.missing.shots.discuss", draft: "drama.missing.shots.draft" },
-  design: { file: "图片提示词.md", title: "drama.missing.design", discuss: "drama.missing.design.discuss", draft: "drama.missing.design.draft" },
-  canvas: { file: "分镜.md", title: "drama.missing.canvas", discuss: "drama.missing.canvas.discuss", draft: "drama.missing.canvas.draft" }
+  shots: { file: "分镜.md", missing: "drama.missing.storyboard", title: "drama.missing.shots", discuss: "drama.missing.shots.discuss", draft: "drama.missing.shots.draft" },
+  design: { file: "图片提示词.md", missing: "drama.missing.imagePrompts", title: "drama.missing.design", discuss: "drama.missing.design.discuss", draft: "drama.missing.design.draft" },
+  canvas: { file: "分镜.md", missing: "drama.missing.storyboard", title: "drama.missing.canvas", discuss: "drama.missing.canvas.discuss", draft: "drama.missing.canvas.draft" }
 } as const;
 
 function MissingDocument({ production: { episodeDirectory, documentPaths }, updatingPaths, onNavigate, onContinueInChat, reading, content }: Pick<Props, "production" | "updatingPaths" | "onNavigate" | "onContinueInChat"> & {
@@ -2114,12 +2114,12 @@ function MissingDocument({ production: { episodeDirectory, documentPaths }, upda
 }) {
   const { t } = useI18n();
   if (reading !== undefined) return <div className="oh-story-production-empty" role="status"><strong>{reading}</strong></div>;
-  const { file, title, discuss, draft } = MISSING_CONTENT[content];
+  const { file, missing, title, discuss, draft } = MISSING_CONTENT[content];
   const document = `${episodeDirectory}/${file}`;
   const present = documentPaths.includes(document);
   return <div className="oh-story-production-empty">
     <strong>{t(title)}</strong>
-    <p>{t(present ? "drama.missing.unreadable" : "drama.missing.file", { file })}</p>
+    <p>{present ? t("drama.missing.unreadable", { file }) : t(missing)}</p>
     {present
       ? <button type="button" disabled={updatingPaths?.includes(document)} onClick={() => { onNavigate({ path: document, offset: 0, id: document }); }}>{t("drama.missing.open", { file })}</button>
       : onContinueInChat !== undefined && <button type="button" onClick={() => { onContinueInChat(undefined, t(draft, { episode: episodeDirectory.split("/").at(-1) ?? "" })); }}>{t(discuss)}</button>}

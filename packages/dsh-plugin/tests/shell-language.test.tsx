@@ -336,10 +336,10 @@ describe("the offer for loose chapters in English", () => {
     const { host, setLocale } = show(<div data-conversation-content data-conversation-session="s"><HeroWelcomeFrame hero /></div>, "en", runtime);
     const says = (): string | null | undefined => host.querySelector("[data-feedback]")?.textContent;
     expect(host.querySelector(".oh-story-welcome-offer")?.textContent).toContain("3 chapter files");
-    act(() => { button(host, "Let the AI take over").click(); });
+    act(() => { button(host, "Import with AI").click(); });
     expect(says()).toBe("Added to the input box. Look it over, then send it");
     empty = false;
-    act(() => { button(host, "Let the AI take over").click(); });
+    act(() => { button(host, "Import with AI").click(); });
     expect(chinese(host)).toEqual([]);
     setLocale("zh");
     expect(says()).toBe("输入框已有内容，清空后再点一次");

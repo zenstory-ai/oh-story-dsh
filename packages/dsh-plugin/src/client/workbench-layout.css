@@ -33,7 +33,7 @@
 .oh-workbench-resize:focus-visible { outline: none; }
 .oh-workbench-resize:focus-visible::after { background: var(--os-accent); opacity: 1; }
 
-/* One row: as it narrows the project picker shortens, the stage steps aside, and 目录, 对话 and 制作详情 keep their icon.
+/* One row: as it narrows the stage steps aside, the project picker shortens, and 制作详情, then 目录 and 对话 keep their icon.
    Where that leaves the picker less than 72px and less than its name, the end of the row goes below. */
 .oh-workbench-toolbar { position: relative; z-index: 12; display: flex; box-sizing: border-box; min-height: 46px; flex: none; align-items: center; gap: 5px; padding: 7px 8px; border-bottom: 1px solid var(--os-border); container: oh-toolbar / inline-size; }
 :is([data-workbench="story"], [data-workbench="drama"]) > .oh-workbench-toolbar { position: sticky; }
@@ -42,15 +42,22 @@
 .oh-toolbar-picker { display: flex; min-width: 48px; max-width: max-content; flex: 1 1 72px; align-items: center; gap: 7px; }
 .oh-toolbar-picker .oh-select { min-width: 0; max-width: 100%; flex: 0 1 auto; }
 .oh-toolbar-picker .oh-select-label { max-width: 240px; }
+/* The stage takes what the whole project name leaves over. Where that is too little it wraps out of this one line. */
+.oh-toolbar-spare { display: flex; min-width: 0; height: 22px; flex: 1 1 0; flex-wrap: wrap; overflow: hidden; margin-left: -7px; }
+.oh-toolbar-spare::before { width: 7px; height: 100%; content: ""; }
 .oh-workbench-toolbar > [role="tablist"] { flex: none; }
 .oh-toolbar-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
 .oh-toolbar-fold { position: relative; }
 .oh-toolbar-fold svg { display: block; flex: none; }
-@container oh-toolbar (max-width: 720px) { .oh-video-stage-pill { display: none; } }
+@container oh-toolbar (max-width: 720px) {
+  .oh-toolbar-spare,
+  .oh-video-details-trigger > span { display: none; }
+  .oh-toolbar-actions > .oh-video-details-trigger { width: 28px; min-width: 28px; padding: 0; }
+  .oh-video-details-trigger > .oh-video-details-dot { position: absolute; top: 3px; right: 3px; }
+}
 @container oh-toolbar (max-width: 640px) {
   .oh-toolbar-fold > span { display: none; }
   .oh-toolbar-actions > .oh-toolbar-fold { width: 28px; min-width: 28px; padding: 0; }
-  .oh-toolbar-fold > .oh-video-details-dot { position: absolute; top: 3px; right: 3px; }
 }
 @container oh-toolbar (max-width: 460px) {
   .oh-workbench-toolbar > [role="tablist"] button { min-width: 0; padding-inline: 4px; }

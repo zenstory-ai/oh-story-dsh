@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { VideoCheckItemStatus, VideoQualityReviewHint } from "../video-project.js";
 import { endpoint } from "./workbench-ui.js";
 import { createDialogBackdropGuard } from "./workbench-settings-panel.js";
+import { holdsUnsavedSetting } from "./media-setting-editor.js";
 import { VideoEnvironment } from "./video-environment.js";
 import { CloseIcon } from "./workbench-icons.js";
 import { useI18n, type PlainKey, type UiText } from "./i18n.js";
@@ -171,7 +172,7 @@ export function VideoDetails({
       backdropGuard.current.onPointerDown(dialog.current, event);
     }}
     onClick={(event) => {
-      if (backdropGuard.current.shouldCloseOnClick(dialog.current, event)) closeDialog();
+      if (backdropGuard.current.shouldCloseOnClick(dialog.current, event) && !holdsUnsavedSetting(dialog.current)) closeDialog();
     }}
   >
     <header className="oh-video-details-header">

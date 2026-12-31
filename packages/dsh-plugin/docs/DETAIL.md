@@ -2,6 +2,8 @@ Once the plugin is on, open a folder that holds your work and a creative workben
 
 ![The novel workbench: chapters on the left, the text in the middle, the conversation with the Agent on the right](story-workbench.webp)
 
+This picture was taken with DSH in Chinese. With DSH in English, the buttons and messages are in English.
+
 **Where to start**
 
 In a blank Session, pick Write a novel, Make a short drama, Make an interactive game, or Make a video recap on the welcome card, finish the sentence it fills in, and send it. You can also just say what you want to make, or start with a command:
@@ -13,7 +15,7 @@ In a blank Session, pick Write a novel, Make a short drama, Make an interactive 
 
 The matching workbench opens when the first file is written. Click the workbench name (Novel, Short drama, Game, or Video) at its top left to switch. Workbench settings beside it hides the ones you do not use and deletes nothing. After a page reload you are back at the workbench and document you last had open.
 
-If you have already written part of a book and its chapter files lie loose in the folder, choose Let the AI take over on the welcome card, look over the sentence it fills in, and send it. The chapters are filed where the workbench lists them, and your originals stay.
+If you have already written part of a book and its chapter files lie loose in the folder, choose Import with AI on the welcome card, look over the sentence it fills in, and send it. The chapters are filed where the workbench lists them, and your originals stay.
 
 **Editing together**
 

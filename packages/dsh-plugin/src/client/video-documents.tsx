@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { MAX_SEGMENTS, type VideoNarrativeSegment } from "../video-narrative.js";
 import type { VideoArtifactSummary } from "../video-project.js";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
-import { ConflictNotice } from "./conflict-notice.js";
+import { StudioNotices } from "./conflict-notice.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { useI18n, type I18n, type PlainKey, type UiText } from "./i18n.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import { MissingDraft } from "./missing-draft.js";
 import { SaveButton } from "./save-button.js";
+import { textHeight } from "./text-height.js";
 import { editTimelineLine, narrationTextRange, timelineRows, type NarrationRow } from "./timeline-lines.js";
 import { CheckIcon } from "./workbench-icons.js";
 import { WorkbenchSelect } from "./workbench-select.js";
@@ -32,6 +33,11 @@ function narrationRows(content: string): NarrationRow[] {
     return value.flatMap((row: unknown, index) => typeof row === "object" && row !== null && "narration" in row && typeof row.narration === "string" && "start" in row && typeof row.start === "number" && Number.isFinite(row.start) && "end" in row && typeof row.end === "number" && Number.isFinite(row.end) ? [{ index, key: String(index), narration: row.narration, start: row.start, end: row.end }] : []);
   } catch { return []; }
 }
+
+/** The lines of a script as the editor shows them, one paragraph each, for 对比两版. */
+const spokenWords = (rows: readonly NarrationRow[]): string => rows.map((row) => row.narration.replace(/\s+/gu, " ")).join("\n");
+const narrationWords = (content: string): string => spokenWords(narrationRows(content));
+const timelineWords = (content: string): string => spokenWords(timelineRows(content).rows);
 
 const LABELS: Readonly<Record<string, PlainKey>> = {
   viewer_promise: "video.plan.viewerPromise", dramatic_question: "video.plan.dramaticQuestion", pov: "video.plan.pov",
@@ -111,7 +117,7 @@ export function VideoDocuments({
   readonly running?: boolean | undefined;
 }) {
   const i18n = useI18n();
-  const { t, text } = i18n;
+  const { t } = i18n;
   const creative: VideoArtifactSummary[] = [...videoCreativeDocuments(project)];
   const records: VideoArtifactSummary[] = [...videoProductionRecords(project)];
   const files: VideoArtifactSummary[] = [...creative, ...records];
@@ -197,14 +203,7 @@ export function VideoDocuments({
       if (range === undefined) { setUnmatchedPath(path); return; }
       box.setSelectionRange(...range);
       box.focus();
-      // Include soft wraps in compact JSON. Measure once, only on an explicit 改稿 jump.
-      const prefix = box.cloneNode(false) as HTMLTextAreaElement;
-      prefix.removeAttribute("aria-label");
-      prefix.style.cssText = `position:absolute;visibility:hidden;width:${String(box.offsetWidth)}px;height:0;min-height:0;`;
-      prefix.value = box.value.slice(0, range[0]);
-      box.after(prefix);
-      box.scrollTop = prefix.scrollHeight - box.clientHeight / 2;
-      prefix.remove();
+      box.scrollTop = textHeight(box, range[0]) - box.clientHeight / 2;
       return;
     }
     const box = rowList.current?.querySelector<HTMLTextAreaElement>(`[data-row="${String(row)}"]`);
@@ -270,8 +269,6 @@ export function VideoDocuments({
             {unvoiced.length > 0 || (timeline && justSaved === true && project.previews.some((asset) => asset.role === "final"))
               ? <div className="oh-video-action-notice" role="status"><div><strong>{t("video.documents.oldVoice")}</strong><span>{t("video.documents.oldVoice.detail")}</span></div><button type="button" disabled={running} onClick={() => { onChat(videoRevoicePrompt(i18n, project, unvoiced.map((row) => ({ index: row.index, text: row.narration, reading: row.reading })))); }}>{t("video.documents.revoice")}</button></div>
               : timeline && source && !raw && <p className="oh-video-notice">{t("video.documents.textOnly")}</p>}
-            {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
-            <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
             {buffer.missing === true ? <MissingDraft key={path} title={title} buffer={buffer} onRecreate={editor.onRecreate === undefined ? undefined : () => { editor.onRecreate?.(path); }} onDiscard={() => { editor.onDiscard(path); }} />
               : rows.length > 0 ? <div ref={rowList} className="oh-video-script-document">{rows.map((row) => <section key={row.key} onFocus={() => { setLastRow(row.key); }}><header><strong>{t("video.documents.segment", { number: row.index + 1 })}</strong>{unvoiced.includes(row) && <small>{t("video.documents.segment.oldVoice")}</small>}<span>{rowTime(row)}</span></header>{source ? <textarea readOnly={streaming} aria-label={t("video.documents.segment.narration", { number: row.index + 1 })} data-row={row.index} data-document={row === documentRow ? path : undefined} rows={2} placeholder={t("video.documents.segment.empty")} value={row.narration} onChange={(event) => { const updated = editLine(row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>{t("video.documents.segment.empty")}</small> : row.narration}</p>}</section>)}</div>
                 : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={path} value={editorText(buffer.content)} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
@@ -279,6 +276,7 @@ export function VideoDocuments({
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
                       : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={t("shared.document.source", { title })}>{buffer.content}</pre>
                         : <div className="oh-game-design-empty"><p>{t("video.documents.unstructured")}</p><button type="button" onClick={() => { editor.onMode("source"); }}>{t("shared.document.viewSource")}</button></div>}
+            <StudioNotices key={path} title={title} buffer={buffer} words={raw ? undefined : narration ? narrationWords : timeline ? timelineWords : undefined} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
           </>}
     </section>
   </div>;

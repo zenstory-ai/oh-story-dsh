@@ -56,7 +56,14 @@
 
 /* A version question or its answer, between the header and the text. */
 .oh-story-editor > .oh-notice,
-.oh-game-document-body > .oh-notice { flex: none; margin: 8px 12px; }
+.oh-game-document-notices > .oh-notice { flex: none; margin: 8px 12px; }
+/* The page scrolls under these: a question or a failed save stays in view, and nothing above it moves when it comes up.
+   In a short window 对比两版 covers the document's header rather than going under it, where nothing brings it back. */
+.oh-game-document-notices { position: sticky; z-index: 4; bottom: 0; display: flex; max-height: 100%; flex: none; flex-direction: column; overflow: auto; margin-top: auto; background: var(--os-bg); }
+.oh-game-document-body:has(> .oh-game-document-notices > *) { scroll-padding-bottom: 96px; }
+.oh-game-document-notices button { scroll-margin-bottom: -96px; }
+.oh-notice:has(> .oh-notice-message:focus) { outline: 2px solid var(--dsw-alias-state-business-primary); }
+.oh-notice-message:focus { outline: 0; }
 /* The text fills its column, and the caret shows the focus as in the novel editor; a ring would cross the notice. */
 .oh-game-document-body > textarea:focus-visible { outline: 0; }
 .oh-notice:has(> .oh-conflict-actions) > .oh-notice-message { flex-basis: 220px; }
@@ -114,7 +121,7 @@
 }
 .oh-tree-search:focus-within { border-color: var(--dsw-alias-state-business-primary); }
 .oh-tree-search input { min-width: 0; flex: 1; padding: 0; border: 0; outline: 0; color: var(--dsw-alias-label-primary); background: transparent; font: 13px/20px var(--dsw-font-family); }
-.oh-tree-search input::placeholder { color: var(--dsw-alias-label-dimmed); }
+.oh-tree-search input::placeholder { color: var(--dsw-alias-label-tertiary); }
 .oh-tree-search input::-webkit-search-cancel-button { display: none; }
 .oh-tree-tool { display: inline-flex; width: 24px; height: 24px; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; }
 .oh-tree-tool:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }

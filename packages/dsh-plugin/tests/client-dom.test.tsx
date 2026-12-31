@@ -370,8 +370,11 @@ describe("audit regression behaviors in DOM", () => {
     runtime.heroWelcome.set("s", { suppress: false, focusChat: () => true, onDraftCleared, looseChapters: 3 });
     const content = conversation("s", runtime);
     const takeOver = (): void => { act(() => { content.querySelector<HTMLButtonElement>(".oh-story-welcome-import button")!.click(); }); };
+    const cost = "往往要十分钟以上，会用掉不少模型额度";
     for (const leave of [empty, () => { replace("帮我想一个书名"); }]) {
+      expect(content.querySelector(".oh-story-welcome-import")?.textContent).toContain(cost);
       takeOver();
+      expect(content.querySelector('[data-compact="true"]')?.textContent).toContain(cost);
       expect(content.textContent).toContain("已填入输入框，看过没问题再发送");
       expect(content.querySelector(".oh-story-welcome-import")).toBeNull();
       leave();

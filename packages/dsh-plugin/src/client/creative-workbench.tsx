@@ -23,6 +23,7 @@ import { GameStudio } from "./game-studio.js";
 import { editedContent, isHumanDraft } from "./game-workspace-types.js";
 import { useI18n } from "./i18n.js";
 import { useLastOpened, type OpenedWork } from "./last-opened.js";
+import { keepUnsavedSetting } from "./media-setting-editor.js";
 import { selectedPassage } from "./passage.js";
 import { useProductionIntents } from "./production-intents.js";
 import type { ProductionQueueEntry } from "./production-runtime.js";
@@ -224,7 +225,9 @@ export function CreativeWorkbench({
     </div>;
   }
 
-  const collapse = (): void => { onOpenChange("closed"); };
+  /** These steps close 制作详情, which may hold a key that was typed and not saved. */
+  const keepsSetting = (): boolean => keepUnsavedSetting(surfaceRef.current);
+  const collapse = (): void => { if (!keepsSetting()) onOpenChange("closed"); };
   const openSettings = (): void => { setSettingsOpen(true); };
   const changeWorkbenchModes = (modes: readonly WorkbenchMode[]): void => {
     runtime.workbenchModes.set(cwd, modes);
@@ -232,6 +235,7 @@ export function CreativeWorkbench({
     if (next !== workbench) navigation.selectWorkbench(next);
   };
   const chooseWorkbench = (mode: WorkbenchMode): void => {
+    if (keepsSetting()) return;
     if (mode !== workbench) following.pause();
     navigation.selectWorkbench(mode);
   };
@@ -264,10 +268,12 @@ export function CreativeWorkbench({
     if (path !== undefined) choosePath(path);
   };
   const selectDramaEpisode = (directory: string): void => {
+    if (keepsSetting()) return;
     actions.setDramaEpisode(directory);
     if (dramaPane === "documents") revealEpisodeDocument(directory);
   };
   const selectDramaPane = (pane: WorkbenchMemory["dramaPane"]): void => {
+    if (pane === "documents" && keepsSetting()) return;
     if (pane === "canvas") {
       rememberEditorPosition();
       if (dramaPane === "canvas") actions.setProductionSection("overview");
@@ -284,7 +290,7 @@ export function CreativeWorkbench({
   };
   const navigateProductionTarget = (target: DramaDocumentTarget): void => {
     // Offsets refer to the last complete document, never the partial write.
-    if (documents.buffersRef.current[target.path]?.source === "agent") return;
+    if (documents.buffersRef.current[target.path]?.source === "agent" || keepsSetting()) return;
     actions.setDramaPane("documents");
     actions.setDramaFilesOpen(true);
     actions.setTreeDrawerOpen(false);
@@ -297,6 +303,7 @@ export function CreativeWorkbench({
     actions.setEditorMode("source");
   };
   const openDramaDocument = (path: string): void => {
+    if (keepsSetting()) return;
     // The drawer closes over the row that was pressed; the keyboard goes on from the button that opened it.
     if (treeDrawer && document.activeElement?.closest(".oh-story-tree") != null) {
       surfaceRef.current?.querySelector<HTMLButtonElement>(`.oh-${workbench}-files-toggle`)?.focus();

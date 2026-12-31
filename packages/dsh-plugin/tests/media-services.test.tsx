@@ -9,8 +9,10 @@ import { ProductionStatus } from "../src/client/drama-production-view.js";
 import { DRAMA_MEDIA_SERVICES, mediaServiceState, VIDEO_MEDIA_SERVICES, type MediaService, type MediaSettingStates } from "../src/client/media-service-catalog.js";
 import { MediaServiceList, MediaServicesHelp } from "../src/client/media-services.js";
 import { MediaServiceEditor } from "../src/client/media-setting-editor.js";
+import { VideoDetails } from "../src/client/video-details.js";
 import { VideoEnvironment } from "../src/client/video-environment.js";
 import { OhStoryPluginConfig, WelcomeGuideController } from "../src/client/welcome-guide.js";
+import { WorkbenchSettingsPanel } from "../src/client/workbench-settings-panel.js";
 import { DRAMA_ADAPTERS, dramaAdapterStatuses } from "../src/drama-adapters.js";
 import { MEDIA_SETTING_NAMES, VIDEO_RECAP_SETTINGS } from "../src/media-credentials.js";
 import { enI18n, renderInLanguage, zhI18n } from "./support/i18n.js";
@@ -145,7 +147,7 @@ describe("media service catalogue", () => {
     expect(mediaServiceState(enI18n, drama("openai-image"), {}).text).toBe("Not set: API key");
     const list = (language: "zh" | "en"): string => renderInLanguage(language, <MediaServiceList label="x" services={[drama("minimax-speech")]} preflight={{ settings: {}, writable: false }} />);
     expect(list("zh")).toContain("<strong>MiniMax 配音</strong><span>生成角色对白</span>");
-    expect(list("en")).toContain("<strong>MiniMax voice-over</strong><span>Generates character dialogue</span>");
+    expect(list("en")).toContain("<strong>MiniMax voice-over</strong><span>Speaks character dialogue</span>");
     const editor = (language: "zh" | "en"): string => renderInLanguage(language, <MediaServiceEditor service={drama("minimax-speech")} onClose={() => undefined}
       preflight={{ settings: { MINIMAX_API_KEY: { configured: false, secret: true }, MINIMAX_BASE_URL: { configured: false, secret: false } }, writable: true }} />);
     expect(editor("zh")).toContain("不填就用海外站。国内站账号请填 https://api.minimaxi.com/v1</small>");
@@ -173,6 +175,53 @@ describe("media services on screen", () => {
     await show(<ProductionStatus sessionId="s" diagnostics={[]} onNavigate={() => undefined} initialOpen />);
     expect([...host.querySelectorAll('[data-state="ready"]')].map((item) => item.getAttribute("data-media-service"))).toEqual(["openai-image", "minimax-speech"]);
     expect(host.querySelector(".oh-story-details-head")?.textContent).toContain("媒体配置 2/5");
+  });
+
+  it("keeps 制作详情 open for a click outside while a form holds text that is not saved", async () => {
+    mediaHost();
+    await show(<ProductionStatus sessionId="s" diagnostics={[]} onNavigate={() => undefined} initialOpen />);
+    const outside = () => act(async () => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    const panel = () => host.querySelector("#oh-story-production-details");
+    await edit("openai-image");
+    const input = field("openai-image", "OPENAI_API_KEY").querySelector("input")!;
+    input.value = "sk-typed";
+    await outside();
+    expect(input.isConnected).toBe(true);
+    await press(panel()!.querySelector(".oh-story-details-close"));
+    expect(panel()).toBeNull();
+    await press(host.querySelector(".oh-story-status-pill"));
+    await edit("openai-image");
+    await outside();
+    expect(panel()).toBeNull();
+  });
+
+  it.each([
+    ["制作详情 of a film", () => <VideoDetails sessionId="s" project={undefined} onClose={() => undefined} />],
+    ["工作台设置", () => <WorkbenchSettingsPanel modes={["video"]} onChange={() => undefined} onClose={() => undefined} />]
+  ])("keeps %s open in the same way", async (_name, panel) => {
+    mediaHost();
+    const close = vi.fn();
+    const own = { showModal: HTMLDialogElement.prototype.showModal, close: HTMLDialogElement.prototype.close };
+    Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close });
+    try {
+      await show(panel());
+      const toggle = host.querySelector(".oh-media-entry-toggle");
+      if (toggle !== null) await press(toggle);
+      const dialog = host.querySelector("dialog")!;
+      const backdrop = () => act(async () => {
+        for (const type of ["pointerdown", "click"]) dialog.dispatchEvent(new MouseEvent(type, { bubbles: true, detail: 1, clientX: 900, clientY: 900 }));
+      });
+      await edit("fish");
+      const input = service("fish").querySelector("input")!;
+      input.value = "typed";
+      await backdrop();
+      expect(close).not.toHaveBeenCalled();
+      input.value = "";
+      await backdrop();
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.assign(HTMLDialogElement.prototype, own);
+    }
   });
 
   it("shows no variable name until a folded part is opened", async () => {

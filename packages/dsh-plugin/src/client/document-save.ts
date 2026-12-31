@@ -102,7 +102,15 @@ export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }
     const buffer = buffersRef.current[path];
     if (buffer?.missing === true && !saveLocks.current.has(path)) saveLocks.current.set(path, write(path, buffer, true));
   }, [write]);
-  const savePath = useCallback(async (path: string): Promise<void> => { await saveDocument(path); }, [saveDocument]);
+  /** 保存, pressed by the creator. It also leads to the question that has to be answered first. */
+  const savePath = useCallback(async (path: string): Promise<void> => {
+    setBuffers((current) => {
+      const existing = current[path];
+      return existing?.conflict?.theirs === undefined ? current
+        : { ...current, [path]: { ...existing, conflict: { ...existing.conflict, savePressed: (existing.conflict.savePressed ?? 0) + 1 } } };
+    });
+    await saveDocument(path);
+  }, [saveDocument, setBuffers]);
   const changeSelected = (change: (buffer: GameDocumentBuffer) => GameDocumentBuffer): void => {
     if (selected === undefined) return;
     setBuffers((current) => {

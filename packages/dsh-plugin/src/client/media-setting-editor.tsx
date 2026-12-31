@@ -48,6 +48,22 @@ async function changeMediaSetting(change: { readonly action: "save"; readonly na
   if (result.settings[change.name] === undefined) throw new Error("Media setting status missing");
 }
 
+const UNSAVED_SETTING_KEPT = "oh-story:unsaved-setting-kept";
+
+const unsavedSetting = (panel: Element | null): HTMLInputElement | undefined =>
+  [...panel?.querySelectorAll<HTMLInputElement>(".oh-media-editor input") ?? []].find((input) => input.value.trim() !== "");
+
+/** Whether a form in this panel holds typed text that is not saved: a click beside the panel must not throw it away. */
+export const holdsUnsavedSetting = (panel: Element | null): boolean => unsavedSetting(panel) !== undefined;
+
+/** For a step that takes the form off the page: true when it holds text that is not saved. The form then says so, and the step must not go ahead. */
+export function keepUnsavedSetting(panel: Element | null): boolean {
+  const input = unsavedSetting(panel);
+  input?.form?.dispatchEvent(new Event(UNSAVED_SETTING_KEPT));
+  input?.focus();
+  return input !== undefined;
+}
+
 /**
  * One service's fields. A value goes from its input straight to the Host: it is never React state,
  * a saved one is never read back, and the inputs start empty.
@@ -64,7 +80,13 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
   const [error, setError] = useState<UiText>();
   const canWrite = (name: string): boolean => writable && readOnly?.includes(name) !== true;
   const inputOf = (field: MediaServiceField): HTMLInputElement | null => form.current?.querySelector(`[data-media-setting="${field.names[0]}"] input`) ?? null;
-  useEffect(() => { form.current?.querySelector("input")?.focus(); }, []);
+  useEffect(() => {
+    const element = form.current;
+    element?.querySelector("input")?.focus();
+    const kept = (): void => { setError(message("media.edit.unsaved")); };
+    element?.addEventListener(UNSAVED_SETTING_KEPT, kept);
+    return () => { element?.removeEventListener(UNSAVED_SETTING_KEPT, kept); };
+  }, []);
 
   const save = async (): Promise<void> => {
     if (pending) return;

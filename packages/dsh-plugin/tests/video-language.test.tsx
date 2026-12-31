@@ -320,7 +320,7 @@ describe("labels", () => {
     expect(current.artifacts.map((artifact) => videoDocumentTitle(enI18n, artifact, current))).not.toContainEqual(expect.stringMatching(CHINESE));
     expect(readableJson(enI18n, JSON.stringify({ beats: ["a", "b"] })).map((item) => item.label)).toEqual(["Story beats 1", "Story beats 2"]);
     const { nodes, edges } = videoCanvasModel(enI18n, current, current.narrative);
-    expect(nodes.map((node) => [node.title, node.eyebrow])).toContainEqual(["Narration segment 1", "Output 00:01–00:05"]);
+    expect(nodes.map((node) => [node.title, node.eyebrow])).toContainEqual(["Narration segment 1", "Final cut 00:01–00:05"]);
     expect([...nodes.map((node) => node.eyebrow), ...edges.map((edge) => edge.label)]).not.toContainEqual(expect.stringMatching(CHINESE));
   });
 });
