@@ -3,7 +3,7 @@ import type { ToolCallViewProps } from "@deepseek-ai/dsh-client-ui-tool/client";
 import type { ReactNode } from "react";
 import type { WorkOutcome } from "../background-work.js";
 import type { ProductionIntentAction } from "../production-intent.js";
-import { roleState, useMediaRuns, type MediaRunStatus, type RoleState } from "./background-work.js";
+import { roleParent, roleState, useMediaRuns, type MediaRunStatus, type RoleState } from "./background-work.js";
 import { useClientRuntime } from "./client-runtime.js";
 import { BookSparkIcon, ClapperIcon } from "./workbench-icons.js";
 
@@ -31,16 +31,16 @@ const ROLE_STATES: Readonly<Record<RoleState, Shown>> = {
   ended: ["stopped", "已结束"],
   lost: ["stopped", "已结束"]
 };
-/** What the creator can expect of a Role in these states; the others say it all in their label. */
-const ROLE_WORKING = "这个 Role 在后台工作，结果会作为新消息发到对话里。";
-const ROLE_CUT_OFF = "这个 Role 没来得及把结果送回对话就停了。需要的话，可以让 Agent 接着做或重新派出。";
-const ROLE_NOTES: Partial<Record<RoleState, string>> = {
-  started: ROLE_WORKING,
-  running: ROLE_WORKING,
-  interrupted: ROLE_CUT_OFF,
-  ended: ROLE_CUT_OFF,
-  lost: ROLE_CUT_OFF
-};
+/** What the creator can expect of a Role, unless its label says it all. `parent` is the Session that started it. */
+function roleNote(state: RoleState, outcome: WorkOutcome | undefined, parent: string | undefined, sessionId: string): string | undefined {
+  const working = state === "started" || state === "running";
+  // An end recorded in this Session's log came before the fork.
+  if (parent !== undefined && parent !== sessionId && (working || outcome === undefined)) return "这个 Role 属于原来的对话，结果会发到那里，不会出现在这里。";
+  if (working) return parent === undefined ? undefined : "这个 Role 在后台工作，结果会作为新消息发到对话里。";
+  return state === "interrupted" || state === "ended" || state === "lost"
+    ? "这个 Role 没来得及把结果送回对话就停了。需要的话，可以让 Agent 接着做或重新派出。"
+    : undefined;
+}
 const MEDIA_STATES: Readonly<Record<MediaRunStatus, Shown>> = {
   running: ["running", "运行中"],
   stopping: ["running", "正在停止"],
@@ -55,7 +55,7 @@ const MEDIA_WORKING = "生成在后台进行，停止对话不会停止它；结
 const MEDIA_NOTES: Partial<Record<MediaRunStatus, string>> = {
   running: MEDIA_WORKING,
   lost: "没有这次生成结束的记录，它可能还在运行，也可能已经计费。请先等一等并检查成果，不要直接重新生成。",
-  elsewhere: "这次生成是在原来的对话里开始的，这里看不到它是否完成，也不会收到消息。请回到那个对话查看，不要在这里重新生成。"
+  elsewhere: "这次生成是在原来的对话里开始的，这里看不到它是否完成，也不会收到消息。请先回到那个对话核对；在这里重新生成，可能会重复计费。"
 };
 const MEDIA_SCRIPTS: Readonly<Record<string, string>> = {
   "short-drama-produce/production_tool.py": "短剧画面与音乐",
@@ -134,6 +134,7 @@ export function RoleToolView(call: ToolCallViewProps) {
   const child = kind === "started" && typeof runId === "string" ? runId : undefined;
   const outcome = call.useProjection("ohStoryBackground", (work) => child === undefined ? undefined : work?.roles[child]);
   const state = call.useSessions((sessions) => child === undefined ? undefined : roleState(sessions, child, outcome));
+  const parent = call.useSessions((sessions) => child === undefined ? undefined : roleParent(sessions, child));
   return <ToolCard
     call={call}
     icon={<BookSparkIcon size={14} />}
@@ -141,7 +142,7 @@ export function RoleToolView(call: ToolCallViewProps) {
     subject={argument(call, "role")}
     stages={ROLE_STAGES}
     shown={state && ROLE_STATES[state]}
-    note={state && ROLE_NOTES[state]}
+    note={state && roleNote(state, outcome, parent, call.sessionId)}
   />;
 }
 

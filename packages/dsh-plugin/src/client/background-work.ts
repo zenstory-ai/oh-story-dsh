@@ -113,6 +113,11 @@ export function roleState({ ids, byId }: SessionList, runId: string, outcome: Wo
   return completed === undefined ? "started" : completed ? "finished" : "ended";
 }
 
+/** The Session that DSH sends a Role's result to: the one that started it, not a fork of that one. */
+export function roleParent({ byId }: Pick<SessionList, "byId">, runId: string): string | undefined {
+  return byId[runId as SessionId]?.parentId;
+}
+
 /**
  * Repeat `refresh` while work goes on, and once more when it ends: a script writes its last file just
  * before it exits.
