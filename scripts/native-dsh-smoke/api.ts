@@ -50,6 +50,11 @@ export async function latestSeq(origin: string, sessionId: string): Promise<numb
   return (await sessionEvents(origin, sessionId)).at(-1)?.seq ?? -1;
 }
 
+/** Add a folder to DSH as a workspace, as 添加工作区 does. */
+export async function createWorkspace(origin: string, path: string): Promise<{ readonly workspaceId: string; readonly title: string }> {
+  return (await rpc<{ readonly workspace: { readonly workspaceId: string; readonly title: string } }>(origin, "workspace/create", { request: { path } })).workspace;
+}
+
 /** Queue one prompt on a Session, as the Composer would. */
 export async function promptSession(origin: string, sessionId: string, text: string): Promise<void> {
   await rpc(origin, "session/prompt", {

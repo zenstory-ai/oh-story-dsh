@@ -2,7 +2,7 @@
  * The projects, prompts and replies the packaged smoke runs against. Everything here is data: the
  * scenario modules assert on it and the mock DeepSeek answers from it.
  */
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -255,3 +255,69 @@ export const videoSessionTitle = "视频 · Recap Lab";
 export const dramaSessionTitle = `短剧 · ${dramaProjectName}`;
 export const plainSessionTitle = "通用 · Plain Workspace";
 export const generatedGameProject = `game-adaptations/${generatedGameId}`;
+
+export const looseChapterNames = ["楔子.txt", "第一章 雨夜.txt", "第二章 旧照片.txt"] as const;
+
+/** A manuscript as creators keep it before any workbench: chapter files side by side in the folder. */
+export async function writeLooseManuscript(root: string): Promise<void> {
+  await mkdir(root, { recursive: true });
+  await Promise.all(looseChapterNames.map((name) => writeFile(join(root, name), `${name.replace(".txt", "")}\n\n雨下了一整夜，巷口的灯还亮着。\n`)));
+}
+
+/** A short drama in a folder of its own, one level below the workspace DSH has open. */
+export const nestedDramaFolder = "我的短剧";
+export async function writeNestedDrama(root: string): Promise<void> {
+  await cp(dramaFixture, join(root, nestedDramaFolder), { recursive: true });
+}
+
+export const revisedRecapRoot = "video-recaps/雨夜回响";
+export const revisedRecapLines = ["第二版第一句，雨夜里有人敲门。", "第二版第二句，他把照片翻了过来。"] as const;
+
+/**
+ * A film the Agent has already redone once, by the names Video Recap 1.x gives a second pass. The
+ * first film, its timeline and a copy the Agent set aside later still lie beside the current ones.
+ */
+export async function writeRevisedRecap(root: string): Promise<void> {
+  const project = join(root, revisedRecapRoot);
+  const out = join(project, "work", "out");
+  await Promise.all([mkdir(join(project, "sources"), { recursive: true }), mkdir(out, { recursive: true })]);
+  const film = await readFile(videoMediaFixture);
+  // Two films of one size would be copies of each other. An empty `free` box is valid MP4 padding.
+  const revised = Buffer.concat([film, Buffer.from([0, 0, 0, 8]), Buffer.from("free")]);
+  const timeline = (lines: readonly string[]): string => `${JSON.stringify({
+    schema_version: 3,
+    meta: { title: "雨夜回响" },
+    sources: { film: "../sources/source.mp4" },
+    video: [{ id: "v1", source: "film", in: 0, out: 4 }],
+    audio: { narration: lines.map((text, index) => ({ id: `n${String(index + 1)}`, at: index * 2, file: `tts/n${String(index + 1)}.wav`, duration: 1.8, text })) },
+    subtitles: lines.map((text, index) => ({ id: `s${String(index + 1)}`, start: index * 2, end: index * 2 + 1.8, text }))
+  }, null, 2)}\n`;
+  const check = (media: string, timelineName: string, bytes: number): string => `${JSON.stringify({
+    schema_version: 1,
+    ok: true,
+    media,
+    timeline: timelineName,
+    checks: {
+      container_valid: { status: "pass", detail: "container is readable", evidence: { size_bytes: bytes } },
+      subtitle_and_timing: { status: "pass", detail: "no overlaps", evidence: {} }
+    },
+    review_hints: []
+  }, null, 2)}\n`;
+  // In the order the Agent made them, a minute apart.
+  const files: readonly (readonly [string, string | Buffer])[] = [
+    ["sources/source.mp4", film],
+    ["work/timeline.json", timeline(["第一版第一句，雨夜里很安静。", "第一版第二句，他什么也没有说。"])],
+    ["work/out/final.mp4", film],
+    ["work/check.json", check("out/final.mp4", "timeline.json", film.length)],
+    ["work/timeline_v2.json", timeline(revisedRecapLines)],
+    ["work/out/final_v2.mp4", revised],
+    ["work/check_v2.json", check("out/final_v2.mp4", "timeline_v2.json", revised.length)],
+    ["work/out/prev_final.mp4", film]
+  ];
+  const start = Date.now() / 1_000 - files.length * 60;
+  for (const [index, [name, content]] of files.entries()) {
+    const path = join(project, name);
+    await writeFile(path, content);
+    await utimes(path, start + index * 60, start + index * 60);
+  }
+}

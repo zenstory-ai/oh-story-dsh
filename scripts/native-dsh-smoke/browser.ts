@@ -9,6 +9,10 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import {
   CHAT_FLOW_KEY,
   CHAT_RUNNING,
+  COMPOSER_SEAT,
+  CONVERSATION_CONTENT,
+  CONVERSATION_SESSION_ATTRIBUTE,
+  CONVERSATION_VARIANT_ATTRIBUTE,
   OWNED,
   PROGRAM_CALL,
   STEP_PROCESS,
@@ -243,6 +247,38 @@ export async function workspaceInSidebar(page: Page, workspaceTitle: string): Pr
     await workspaceRow.click();
   }
   return workspaceRow;
+}
+
+/**
+ * Wait until the main Conversation shows a Session other than `previousId` and return its id. A blank
+ * Session has no hierarchy header to read it from. Which Conversation is the main one is decided as
+ * dsh-dom-contract's isMainConversation does (inlined: this runs in the page).
+ */
+export async function waitForOtherSession(page: Page, previousId: string | null): Promise<string> {
+  const shown = await page.waitForFunction(({ previousId, contentSelector, sessionAttribute, variantAttribute }) => {
+    const content = Array.from(document.querySelectorAll<HTMLElement>(contentSelector))
+      .find((element) => element.getAttribute(variantAttribute) === "main" && element.getClientRects().length > 0);
+    const id = content?.getAttribute(sessionAttribute) ?? null;
+    return id !== null && id !== previousId ? id : false;
+  }, { previousId, contentSelector: CONVERSATION_CONTENT, sessionAttribute: CONVERSATION_SESSION_ATTRIBUTE, variantAttribute: CONVERSATION_VARIANT_ATTRIBUTE });
+  const id = await shown.jsonValue();
+  if (id === false) throw new Error("DSH showed no Session.");
+  return id;
+}
+
+/** Open a blank Session in a workspace that was added after the page loaded, so this browser has not seen it before. */
+export async function openBlankSession(page: Page, workspaceTitle: string): Promise<string> {
+  const previousId = await page.locator(CONVERSATION_CONTENT).first()
+    .getAttribute(CONVERSATION_SESSION_ATTRIBUTE, { timeout: 10_000 });
+  await (await workspaceInSidebar(page, workspaceTitle)).hover();
+  await page.getByRole("button", { name: `New session in ${workspaceTitle}`, exact: true })
+    .or(page.getByRole("button", { name: `在“${workspaceTitle}”中新建会话`, exact: true })).click();
+  return waitForOtherSession(page, previousId);
+}
+
+/** DSH's Composer, whether it renders a textarea or a contenteditable. */
+export function composerInput(page: Page): Locator {
+  return page.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
 }
 
 export async function selectSession(page: Page, workspaceTitle: string, sessionTitle: string): Promise<void> {
