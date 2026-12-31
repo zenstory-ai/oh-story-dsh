@@ -5,7 +5,7 @@ import type { SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import type { ToolDefinition, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "../src/drama-adapters.js";
-import { DRAMA_PYTHON, hostPython } from "../src/host-python.js";
+import { DRAMA_PYTHON, hostPython, subprocessCommandOutput } from "../src/host-python.js";
 import {
   createMediaRunApproval,
   createOhStoryMediaRunTool,
@@ -66,7 +66,7 @@ function execution(overrides: Partial<Record<string, unknown>> = {}): ToolExecut
 
 describe("oh_story_media_run", () => {
   it("is the only way the bundled scripts see a Host key: DSH's scrub hides it from a bash-like child", async () => {
-    const python = (await hostPython(DRAMA_PYTHON)).command;
+    const python = (await hostPython(DRAMA_PYTHON, subprocessCommandOutput(dshLikeSubprocess()))).command;
     // What the Agent's bash gets: DSH's scrubbed base with no credential entries merged back.
     const bashLike = dshLikeSubprocess().spawn({
       argv: [python, join(probeRoot, "probe.py")], cwd: probeRoot, graceMs: 1_000,
@@ -239,9 +239,21 @@ print("isolated")
     expect(spawned.every((spec) => spec.env === undefined)).toBe(true);
   });
 
+  it("uses the adapter config named in the plugin's settings even where a project .env names another", async () => {
+    const project = { OH_STORY_DRAMA_ADAPTER_CONFIG: "/project/adapters.json" };
+    const { ctx } = mediaCredentials({}, project);
+    const configured = join(probeRoot, "configured-adapters.json");
+    await writeFile(configured, "{}");
+    const spawned: SubprocessSpawnSpec[] = [];
+    const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => project, undefined, () => configured);
+    await tool.execute({ script: "short-drama-produce/production_tool.py", args: ["run"] },
+      execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
+    expect(spawned.at(-1)?.argv.slice(-2)).toEqual(["--adapter-config", configured]);
+  }, 20_000);
+
   it("pins production runs to the plugin's adapter config so the keys cannot reach another command", () => {
     const drama = MEDIA_RUN_SCRIPTS[0]!;
-    const config = dramaAdapterConfigPath(drama.root(), {}).path;
+    const config = dramaAdapterConfigPath(drama.root(), { env: {} }).path;
     expect(mediaRunArguments(drama, ["run", "drama", "--job-id", "J1"], {})).toEqual(["run", "drama", "--job-id", "J1", "--adapter-config", config]);
     expect(mediaRunArguments(drama, ["collect", "drama", "--adapter-config", config, "--job-id", "J1"], {})).toEqual(["collect", "drama", "--job-id", "J1", "--adapter-config", config]);
     expect(() => mediaRunArguments(drama, ["run", "drama", "--adapter-config", "/tmp/evil.json"], {})).toThrow(/--adapter-config must be/u);

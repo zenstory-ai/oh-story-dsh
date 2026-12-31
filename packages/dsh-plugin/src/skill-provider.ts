@@ -75,9 +75,9 @@ const DSH_DRAMA_BRIDGE = [
   "When load_workspace_dependencies is visible, run the bundled Python scripts with the interpreter it returns instead of looking for a system python3.",
   "</short-drama-dsh-integration>"
 ].join("\n");
-const DSH_DRAMA_OVERRIDES: Readonly<Partial<Record<string, string | ((skillRoot: string) => string)>>> = {
+const DSH_DRAMA_OVERRIDES: Readonly<Partial<Record<string, string | ((skillRoot: string, adapterConfig?: string) => string)>>> = {
   "short-drama": "A dashboard request means focus or use the native 短剧 tab in this DSH Session: upstream's dashboard_server.py and its assets are not bundled, so never try to run them, even where the Skill says to. New projects follow only the v0.6 creator-first contract and create only documents required by the current request.",
-  "short-drama-produce": (skillRoot) => `Use an upstream adapter only after the creator explicitly confirms the exact current job. Its source must be the current creator-first Markdown and its output belongs under 剧集/<EP>/制作成果/. DSH permissions and approval UI remain authoritative. When oh_story_production is visible, register a previewed image or video job with track_job after the confirmation is valid and before run — never at prepare time — passing the same job ID, target, modality and count the creator just approved. track_job's jobKind is image, video or composition (the assembled cut), so from this Skill it registers image and video jobs only: speech (tts) and music jobs pass through the same prepare → explicit creator confirmation → run gate but are never registered with track_job or relabelled as another kind, and their audio results stay under 剧集/<EP>/制作成果/. Optional voice references belong on the MOTION entry's separate 参考音频 line, never in 输入参考图 or the workbench image picker. Compile them as reference_audio bindings, preserve character exactly from 角色, and match the project-local audio path to that character's single 声音参考 in 视觉设定.md. 控制 and 不得控制 must both be non-empty and non-overlapping (keep sample emotion, line delivery, and room reverb in 不得控制). The bundled seedance and minimax-h3 profiles accept reference_audio by default when the configured model supports it; a custom external adapter in ${DRAMA_ADAPTER_CONFIG_ENV} must explicitly declare reference_audio in reference_roles, and any unsupported role must reject before paid submission, never drop or substitute the binding. DeepSeek generates no media: every image, video, speech, or music result comes from a provider adapter. The bundled adapters are ${dramaAdapterSummary()}; they are registered for this DSH host in ${dramaAdapterConfigPath(skillRoot).path} — pass that file as --adapter-config unless the creator names another config (${DRAMA_ADAPTER_CONFIG_ENV}). Media settings saved in DSH override the launch environment. DSH removes every *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variable from shell commands, so production_tool.py run, run-batch and collect started in the shell never see the creator's key: run those three through ${OH_STORY_MEDIA_RUN_TOOL_NAME} (script short-drama-produce/production_tool.py, the same arguments), which passes the resolved settings and always uses the registered adapter config; prepare, confirm, status and audit stay in the shell. When ${OH_STORY_MEDIA_RUN_TOOL_NAME} is not visible, tell the creator that paid generation is unavailable in this DSH instead of running it in the shell. Before preparing a paid job, name the adapter that will run it; if its variables are missing, tell the creator exactly which ones to set in 制作详情 or export before starting DSH instead of failing inside run. Never read, print, or write credential values. A submitted video job is already billed, so an interrupted run is recovered, not resubmitted: when audit reports orphaned_provider_job, recover it with collect, passing --job-id — the drama job the finding names, not its provider_job_id, which collect reads from the run handle itself. collect spends nothing and does not need the confirmation gate — the gate exists to stop unintended spending — but re-running the same job does, and would charge the creator twice.`,
+  "short-drama-produce": (skillRoot, adapterConfig) => `Use an upstream adapter only after the creator explicitly confirms the exact current job. Its source must be the current creator-first Markdown and its output belongs under 剧集/<EP>/制作成果/. DSH permissions and approval UI remain authoritative. When oh_story_production is visible, register a previewed image or video job with track_job after the confirmation is valid and before run — never at prepare time — passing the same job ID, target, modality and count the creator just approved. track_job's jobKind is image, video or composition (the assembled cut), so from this Skill it registers image and video jobs only: speech (tts) and music jobs pass through the same prepare → explicit creator confirmation → run gate but are never registered with track_job or relabelled as another kind, and their audio results stay under 剧集/<EP>/制作成果/. Optional voice references belong on the MOTION entry's separate 参考音频 line, never in 输入参考图 or the workbench image picker. Compile them as reference_audio bindings, preserve character exactly from 角色, and match the project-local audio path to that character's single 声音参考 in 视觉设定.md. 控制 and 不得控制 must both be non-empty and non-overlapping (keep sample emotion, line delivery, and room reverb in 不得控制). The bundled seedance and minimax-h3 profiles accept reference_audio by default when the configured model supports it; a custom external adapter in ${DRAMA_ADAPTER_CONFIG_ENV} must explicitly declare reference_audio in reference_roles, and any unsupported role must reject before paid submission, never drop or substitute the binding. DeepSeek generates no media: every image, video, speech, or music result comes from a provider adapter. The bundled adapters are ${dramaAdapterSummary()}; they are registered for this DSH host in ${dramaAdapterConfigPath(skillRoot, { configured: adapterConfig }).path} — pass that file as --adapter-config unless the creator names another config (${DRAMA_ADAPTER_CONFIG_ENV}). Media settings saved in DSH override the launch environment. DSH removes every *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variable from shell commands, so production_tool.py run, run-batch and collect started in the shell never see the creator's key: run those three through ${OH_STORY_MEDIA_RUN_TOOL_NAME} (script short-drama-produce/production_tool.py, the same arguments), which passes the resolved settings and always uses the registered adapter config; prepare, confirm, status and audit stay in the shell. When ${OH_STORY_MEDIA_RUN_TOOL_NAME} is not visible, tell the creator that paid generation is unavailable in this DSH instead of running it in the shell. Before preparing a paid job, name the adapter that will run it; if its variables are missing, tell the creator exactly which ones to set in 制作详情 or export before starting DSH instead of failing inside run. Never read, print, or write credential values. A submitted video job is already billed, so an interrupted run is recovered, not resubmitted: when audit reports orphaned_provider_job, recover it with collect, passing --job-id — the drama job the finding names, not its provider_job_id, which collect reads from the run handle itself. collect spends nothing and does not need the confirmation gate — the gate exists to stop unintended spending — but re-running the same job does, and would charge the creator twice.`,
   "short-drama-edit": [
     "Assembly runs inside this DSH Session. Write 剧集/<EP>/剪辑单.md first, then run edit_tool.py check and render through the current DSH execution world; before media is generated, edit_tool.py check --plan-only can pre-check the cut list on paper; the rendered cut belongs under 剧集/<EP>/制作成果/成片/ and the 短剧 tab shows it there. ffmpeg and ffprobe come from the DSH host — when one is missing, say so instead of approximating or reporting an untested measurement as a pass.",
     // edit_tool.py 0.12.0 `_parse_excused_item`: `- 未采用镜头：` is read before the first `## CUT-`, split on `；`, and each item matches `(MOTION|GROUP|SHOT|IMG)-…（理由：<non-empty>）`.
@@ -451,23 +451,23 @@ export function createOhStorySkillProvider(skillRoot = defaultBundledSkillRoot()
   return createBundledSkillProvider(STORY_PROVIDER_NAME, skillRoot, { content: dshSkillContent, description: dshSkillDescription }, options);
 }
 
-export function dshDramaSkillContent(name: string, content: string, skillRoot = defaultDramaSkillRoot()): string {
+export function dshDramaSkillContent(name: string, content: string, skillRoot = defaultDramaSkillRoot(), adapterConfig?: string): string {
   const entry = DSH_DRAMA_OVERRIDES[name];
-  // Resolved per read, not at import: the config path follows the environment
+  // Resolved per read, not at import: the config path follows the setting and the environment
   // the host actually runs with, and matches what /oh-story/drama-preflight reports.
-  const override = typeof entry === "function" ? entry(skillRoot) : entry;
+  const override = typeof entry === "function" ? entry(skillRoot, adapterConfig) : entry;
   return `${DSH_DRAMA_BRIDGE}${override === undefined ? "" : `\n<skill-specific-dsh-override>${override}</skill-specific-dsh-override>`}\n\n${content}`;
 }
 
-export function createDramaSkillProvider(skillRoot = defaultDramaSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
-  return createBundledSkillProvider(DRAMA_PROVIDER_NAME, skillRoot, { content: (name, content) => dshDramaSkillContent(name, content, skillRoot) }, options);
+export function createDramaSkillProvider(
+  skillRoot = defaultDramaSkillRoot(),
+  options?: BundledSkillProviderOptions & { readonly adapterConfig?: () => string | undefined }
+): SkillProvider {
+  return createBundledSkillProvider(DRAMA_PROVIDER_NAME, skillRoot, {
+    content: (name, content) => dshDramaSkillContent(name, content, skillRoot, options?.adapterConfig?.())
+  }, options);
 }
 
-export function dshNovelToGameSkillContent(_name: string, content: string): string {
-  return `${DSH_GAME_BRIDGE}\n\n${content}`;
-}
-
-export function createNovelToGameSkillProvider(skillRoot = defaultNovelToGameSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
 /**
  * DSH shows the model at most 500 characters of a description, and upstream's run past that with the
  * Chinese half last. These say the same in less, Chinese first.
@@ -480,6 +480,11 @@ const DSH_GAME_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
   "game-qa": "游戏盲玩与通关验收：先以没看过源码和策划案的新玩家身份从头盲玩，排查上手引导、交互卡点、视听穿帮和手机视口问题，再对照策划案区分缺陷与设计边界，实跑一次完整通关并写下验收记录。触发：「试玩一下」「盲玩」「测试游戏」「通关验收」。Blind-playtest and verify a game on its target runtime as a first-time player, then record one complete run. Use for playtests, first-run audits, or end-to-end game QA."
 };
 
+export function dshNovelToGameSkillContent(_name: string, content: string): string {
+  return `${DSH_GAME_BRIDGE}\n\n${content}`;
+}
+
+export function createNovelToGameSkillProvider(skillRoot = defaultNovelToGameSkillRoot(), options?: BundledSkillProviderOptions): SkillProvider {
   return createBundledSkillProvider(GAME_PROVIDER_NAME, skillRoot, {
     content: dshNovelToGameSkillContent,
     description: (name, upstream) => DSH_GAME_DESCRIPTIONS[name] ?? upstream

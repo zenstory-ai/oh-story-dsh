@@ -31,7 +31,7 @@ import {
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
 import { replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
 import { isChildSessionHeader } from "./session-origin.js";
-import { DRAMA_PYTHON, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandProbe, type PythonProbe } from "./host-python.js";
+import { DRAMA_PYTHON, hostCommandLookup, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandLookup, type CommandProbe, type PythonProbe } from "./host-python.js";
 import {
   MEDIA_SETTING_NAMES, MediaSettingError, projectAdapterConfig, readMediaSettings, removeMediaSetting, saveMediaSetting,
   VIDEO_RECAP_SETTINGS, type MediaSettingState
@@ -39,6 +39,7 @@ import {
 import { defaultDramaSkillRoot } from "./skill-provider.js";
 import type { SkillShadowReport } from "./skill-shadowing.js";
 import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary } from "./video-project.js";
+import { sessionWorkingDirectory } from "./working-directory.js";
 import {
   isBoundPreviewAssetRequest,
   isLoopbackAliasRequest,
@@ -51,7 +52,6 @@ const MEDIA_TYPES: ReadonlyMap<string, string> = new Map([
   [".mp3", "audio/mpeg"], [".wav", "audio/wav"], [".m4a", "audio/mp4"], [".aac", "audio/aac"], [".flac", "audio/flac"]
 ]);
 const MEDIA_MAX_BYTES = 256 * 1_024 * 1_024;
-const FILE_LIMIT = 1_000;
 const MAX_WALK_DEPTH = 20;
 const PREVIEW_FILE_LIMIT = 32 * 1024 * 1024;
 const PREVIEW_TOKEN_TTL_SECONDS = 24 * 3_600;
@@ -64,7 +64,11 @@ interface MediaPreflight {
 }
 
 export interface WorkspaceRouteOptions {
-  readonly maxBytes: number;
+  /** Read once per request, so a changed setting applies to the next one and never splits a request. */
+  readonly maxBytes: () => number;
+  readonly fileLimit: () => number;
+  /** The `dramaAdapterConfig` setting. */
+  readonly dramaAdapterConfig?: () => string | undefined;
   readonly welcomeGuide?: () => boolean;
   /** Optional override for signed game-preview tokens (defaults to a per-mount random 32-byte key). */
   readonly previewTokenSecret?: Uint8Array;
@@ -129,6 +133,7 @@ export interface WorkspacePayload {
   readonly cwd: string;
   readonly files: readonly WorkspaceFile[];
   readonly truncated: boolean;
+  readonly fileLimit: number;
   readonly games: readonly GameProjectSummary[];
   readonly videos: readonly VideoProjectSummary[];
   readonly metadataErrors: readonly string[];
@@ -144,6 +149,8 @@ export interface PreviewTokenPayload {
    * (or its loopback alias) inherits DSH's Host decision instead of re-deciding it.
    */
   readonly host: string;
+  /** Path under which the browser reaches DSH, `/` unless a proxy serves it below a prefix. */
+  readonly base: string;
   /** Expiry unix timestamp in seconds. */
   readonly exp: number;
 }
@@ -200,9 +207,16 @@ export function createPreviewTokenSecret(): Buffer {
   return randomBytes(32);
 }
 
-/** Reset the cached workbench stylesheet (for recovery and unit tests). */
 /**
- * Mint an HMAC-SHA256 signed capability token bound to `{ sessionId, root, host, exp }`. A token is
+ * The path prefix the workbench reports for this browser. It reaches a Content-Security-Policy, so
+ * only plain path characters pass; anything else means no prefix.
+ */
+function previewBase(value: unknown): string {
+  return typeof value === "string" && value.length <= 512 && /^\/(?:[A-Za-z0-9._~%-]+\/)*$/u.test(value) ? value : "/";
+}
+
+/**
+ * Mint an HMAC-SHA256 signed capability token bound to `{ sessionId, root, host, base, exp }`. A token is
  * always bound to the minting Host; without a usable Host there is no preview URL.
  * By default `exp` is quantized to 12-hour buckets (yielding 12–24 hour validity) so periodic
  * workspace polls keep a stable `previewUrl` and active game iframes never rotate or 401 mid-play.
@@ -213,6 +227,7 @@ export function mintPreviewToken(
     readonly sessionId: string;
     readonly root: string;
     readonly host: string;
+    readonly base?: string | undefined;
     readonly exp?: number | undefined;
   },
   nowMs = Date.now()
@@ -223,7 +238,7 @@ export function mintPreviewToken(
   }
   const nowSec = Math.floor(nowMs / 1_000);
   const exp = input.exp ?? (Math.floor(nowSec / PREVIEW_TOKEN_BUCKET_SECONDS) + 2) * PREVIEW_TOKEN_BUCKET_SECONDS;
-  const claims: Record<string, unknown> = { s: input.sessionId, r: input.root, h: boundHost, exp };
+  const claims: Record<string, unknown> = { s: input.sessionId, r: input.root, h: boundHost, b: previewBase(input.base), exp };
   const payload = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
   const signature = createHmac("sha256", secret).update(payload).digest().toString("base64url");
   return `${payload}.${signature}`;
@@ -276,7 +291,7 @@ export function verifyPreviewToken(tokenValue: string, secret: Uint8Array, nowMs
   if (exp - Math.floor(nowMs / 1_000) > PREVIEW_TOKEN_TTL_SECONDS * 2) {
     throw new WorkspaceHttpError(403, "preview-token-invalid", "游戏预览令牌有效期异常。");
   }
-  return { sessionId, root, host, exp };
+  return { sessionId, root, host, base: previewBase(record.b), exp };
 }
 
 // Each mount owns its cache. Dropping a pending promise also prevents an older probe from
@@ -295,24 +310,14 @@ function cachedPreflight<T>(probe: () => Promise<T>) {
   };
 }
 
-async function dramaPreflight(context: Context): Promise<DramaPreflightSummary> {
+async function dramaPreflight(context: Context, configured: string | undefined): Promise<DramaPreflightSummary> {
   const python = await mediaPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")));
-  const adapterConfig = await projectAdapterConfig(context, process.env)
+  const adapterConfig = configured === undefined && await projectAdapterConfig(context, process.env)
     ? { path: "OH_STORY_DRAMA_ADAPTER_CONFIG", generated: false, ok: false }
-    : python.command === undefined ? { ...dramaAdapterConfigPath(defaultDramaSkillRoot()), ok: false }
-      : await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command });
+    : python.command === undefined ? { ...dramaAdapterConfigPath(defaultDramaSkillRoot(), { configured }), ok: false }
+      : await ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: python.command, configured });
   const { writable, states, readOnly } = await readMediaSettings(context, DRAMA_ADAPTER_CREDENTIALS);
   return { python: python.probe, adapterConfig, adapters: dramaAdapterStatuses(states), writable, ...(readOnly ? { readOnly } : {}), settings: states };
-}
-
-async function commandExistsOnPath(
-  name: string,
-  probeCommand: CommandProbe,
-  platform: NodeJS.Platform
-): Promise<boolean> {
-  const locator = platform === "win32" ? "where" : "which";
-  const output = await probeCommand(locator, [name]);
-  return output !== undefined && output.trim() !== "";
 }
 
 async function isRegularFile(path: string): Promise<boolean> {
@@ -329,13 +334,14 @@ export async function probeVideoPreflight(options: {
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly probeCommand?: CommandProbe;
+  readonly hasCommand?: CommandLookup;
   readonly isFile?: (path: string) => Promise<boolean>;
 } = {}): Promise<VideoPreflightStatus> {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const probeCommand = options.probeCommand ?? hostCommandProbe(undefined);
   const checkFile = options.isFile ?? isRegularFile;
-  const has = (name: string): Promise<boolean> => commandExistsOnPath(name, probeCommand, platform);
+  const has = options.hasCommand ?? hostCommandLookup(undefined);
   const whisperModelPath = (env.WHISPER_MODEL_PATH ?? "").trim();
 
   const [
@@ -404,9 +410,12 @@ export async function probeVideoPreflight(options: {
   };
 }
 
-function createMediaPreflights(context: Context) {
-  const drama = cachedPreflight(() => dramaPreflight(context));
-  const video = cachedPreflight(() => probeVideoPreflight({ context, probeCommand: hostCommandProbe(context.get("subprocess")) }));
+function createMediaPreflights(context: Context, dramaAdapterConfig?: () => string | undefined) {
+  const drama = cachedPreflight(() => dramaPreflight(context, dramaAdapterConfig?.()));
+  const video = cachedPreflight(() => {
+    const subprocess = context.get("subprocess");
+    return probeVideoPreflight({ context, probeCommand: hostCommandProbe(subprocess), hasCommand: hostCommandLookup(subprocess) });
+  });
   const reset = () => { drama.reset(); video.reset(); };
   context.on("credentials/reference-updated", (ref) => { if (MEDIA_SETTING_NAMES.includes(ref)) reset(); });
   return { drama, video, reset };
@@ -530,8 +539,9 @@ function mediaBytesResponse(
 /**
  * Resolve the target to a path this web host may open directly, or `undefined` when it may not.
  * `processPath` is canonical in the backend's execution world, which is not necessarily this
- * process's, so containment is re-checked against the host-visible workspace root: a remote path
- * that happens to exist locally never becomes a stream.
+ * process's: a remote project can be mirrored here at the same path. Only the filesystem knows
+ * whether the two are one file, so it must map the host path back to this target. Containment is
+ * checked again on the host's real paths.
  */
 async function hostWorkspaceFile(realm: WorkspaceRealm, target: FsTarget, expectedSize: number): Promise<string | undefined> {
   const [root, path] = await Promise.all([
@@ -540,6 +550,8 @@ async function hostWorkspaceFile(realm: WorkspaceRealm, target: FsTarget, expect
   ]);
   const inside = relative(root, path);
   if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return undefined;
+  const shared = realm.fs.processPathFromHostPath(path);
+  if (shared === undefined || realm.fs.processPath(await realm.fs.resolve(shared)) !== path) return undefined;
   const local = await nodeStat(path);
   return local.isFile() && local.size === expectedSize ? path : undefined;
 }
@@ -731,7 +743,11 @@ async function realmForAgent(rawId: string, agent: Agent, signal?: AbortSignal):
   if (isChildSessionHeader(agent.session.header)) {
     throw new WorkspaceHttpError(403, "child-session", "子 Agent 会话不开放创作编辑器。");
   }
-  const cwd = agent.session.header.cwd;
+  // The files are on the remote machine then; the local directory would show another copy as the project.
+  if (agent.ctx.get("workingDirectory")?.host(agent.session) !== undefined) {
+    throw new WorkspaceHttpError(409, "session-remote-host", "该会话的命令在远程主机上运行，创作工作台暂不支持打开远程项目。");
+  }
+  const cwd = sessionWorkingDirectory(agent.ctx, agent);
   if (cwd === undefined) throw new WorkspaceHttpError(409, "no-working-directory", "当前 DSH 会话没有工作目录。");
   const fs = agent.ctx.get("fs");
   const sandboxPolicy = agent.ctx.get("sandboxPolicy");
@@ -859,7 +875,7 @@ async function isNovelBookDirectory(realm: WorkspaceRealm, bookTarget: FsTarget,
   return false;
 }
 
-async function listFiles(realm: WorkspaceRealm, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly truncated: boolean }> {
+async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSignal): Promise<{ readonly files: WorkspaceFile[]; readonly truncated: boolean }> {
   const files: WorkspaceFile[] = [];
   const seenFiles = new Set<string>();
   const visitedDirs = new Set<string>([realm.root.targetKey]);
@@ -867,7 +883,7 @@ async function listFiles(realm: WorkspaceRealm, signal?: AbortSignal): Promise<{
 
   const pushFile = (entry: WorkspaceFile): boolean => {
     if (seenFiles.has(entry.path)) return true;
-    if (files.length >= FILE_LIMIT) {
+    if (files.length >= limit) {
       truncated = true;
       return false;
     }
@@ -1048,6 +1064,7 @@ async function workspaceGameProjects(
   maxBytes: number,
   previewSecret: Uint8Array,
   requestHost: string | undefined,
+  base: string | undefined,
   signal?: AbortSignal
 ): Promise<GameProjectSummary[]> {
   const roots = [...new Set(files.flatMap((file) => {
@@ -1068,7 +1085,7 @@ async function workspaceGameProjects(
       title: gameProjectTitle(brief, id),
       previewReady: preview.ready,
       previewUrl: preview.ready && requestHost !== undefined && normalizePreviewAuthority(requestHost) !== undefined
-        ? `/oh-story/game-preview/${mintPreviewToken(previewSecret, { sessionId: realm.sessionId, root, host: requestHost })}/index.html`
+        ? `/oh-story/game-preview/${mintPreviewToken(previewSecret, { sessionId: realm.sessionId, root, host: requestHost, base })}/index.html`
         : undefined,
       previewVersion: preview.version
     };
@@ -1205,10 +1222,10 @@ export function injectGamePreviewErrorBridge(html: string): string {
   return `${GAME_PREVIEW_ERROR_BRIDGE}${html}`;
 }
 
-function previewAssetSources(request: IncomingMessage, protocol: "http:" | "https:" = "http:"): string {
+function previewAssetSources(request: IncomingMessage, base: string, protocol: "http:" | "https:"): string {
   const authority = normalizePreviewAuthority(request.headers.host, protocol);
   if (authority === undefined) return "'none'";
-  const prefix = `${authority}/oh-story/game-preview/`;
+  const prefix = `${authority}${base}oh-story/game-preview/`;
   return `http://${prefix} https://${prefix}`;
 }
 
@@ -1250,8 +1267,8 @@ export function previewContentSecurityPolicy(assets: string, isolated: boolean):
  * module scripts and `fetch` are CORS requests; an isolated document loads its own origin and needs
  * none.
  */
-function previewSecurityHeaders(request: IncomingMessage, isolated: boolean, protocol: "http:" | "https:" = "http:"): Record<string, string> {
-  const assets = previewAssetSources(request, protocol);
+function previewSecurityHeaders(request: IncomingMessage, base: string, isolated: boolean, protocol: "http:" | "https:"): Record<string, string> {
+  const assets = previewAssetSources(request, base, protocol);
   return {
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
@@ -1319,10 +1336,11 @@ async function sendPreviewAsset(
   response: ServerResponse,
   asset: ResolvedPreviewAsset,
   signal: AbortSignal,
+  base: string,
   isolated: boolean,
-  protocol: "http:" | "https:" = "http:"
+  protocol: "http:" | "https:"
 ): Promise<void> {
-  const security = previewSecurityHeaders(request, isolated, protocol);
+  const security = previewSecurityHeaders(request, base, isolated, protocol);
   if (asset.mimeType.startsWith("audio/") || asset.mimeType.startsWith("video/")) {
     const fetchResponse = await workspaceMediaResponse(
       request.method ?? "GET",
@@ -1401,28 +1419,31 @@ async function handleApiFetch(
 ): Promise<Response> {
   const signal = request.signal;
   const url = new URL(request.url);
+  const maxBytes = options.maxBytes();
   try {
     if (routeName === "config" && request.method === "GET") {
       return jsonResponse(200, { welcomeGuide: options.welcomeGuide?.() ?? true });
     }
     if (routeName === "workspace" && request.method === "GET") {
       const realm = await workspaceRealm(context, url, signal);
-      const { files, truncated } = await listFiles(realm, signal);
+      const fileLimit = options.fileLimit();
+      const { files, truncated } = await listFiles(realm, fileLimit, signal);
       const trackingPaths = files
         .map((file) => file.path)
         .filter((path) => path === "追踪/_tracking-state.json" || path.endsWith("/追踪/_tracking-state.json"));
       const requestHost = request.headers.get("host") ?? undefined;
       const [trackingErrors, dramaError, games, videos] = await Promise.all([
-        Promise.all(trackingPaths.map((path) => metadataError(realm, files, path, options.maxBytes, signal))),
-        metadataError(realm, files, "short-drama.json", options.maxBytes, signal),
-        workspaceGameProjects(realm, files, options.maxBytes, previewSecret, requestHost, signal),
-        workspaceVideoProjects(realm, files, options.maxBytes, signal)
+        Promise.all(trackingPaths.map((path) => metadataError(realm, files, path, maxBytes, signal))),
+        metadataError(realm, files, "short-drama.json", maxBytes, signal),
+        workspaceGameProjects(realm, files, maxBytes, previewSecret, requestHost, url.searchParams.get("base") ?? undefined, signal),
+        workspaceVideoProjects(realm, files, maxBytes, signal)
       ]);
       const metadataErrors = [...trackingErrors, dramaError].filter((value): value is string => value !== undefined);
       const payload: WorkspacePayload = {
         cwd: realm.cwd,
         files,
         truncated,
+        fileLimit,
         games,
         videos,
         metadataErrors,
@@ -1450,7 +1471,7 @@ async function handleApiFetch(
       const realm = await workspaceRealm(context, url, signal);
       const path = url.searchParams.get("path");
       if (path === null) throw new WorkspaceHttpError(400, "bad-request", "缺少文件路径。");
-      const file = await readVersionedFile(realm.fs, await creativeTarget(realm, path, "text", signal), options.maxBytes, signal);
+      const file = await readVersionedFile(realm.fs, await creativeTarget(realm, path, "text", signal), maxBytes, signal);
       return jsonResponse(200, { path, ...file });
     }
     if (routeName === "media" && (request.method === "GET" || request.method === "HEAD")) {
@@ -1473,14 +1494,14 @@ async function handleApiFetch(
       const realm = await workspaceRealm(context, url, signal);
       const path = url.searchParams.get("path");
       if (path === null) throw new WorkspaceHttpError(400, "bad-request", "缺少文件路径。");
-      const input = await fetchJsonBody(request, options.maxBytes * 6 + 1_024);
+      const input = await fetchJsonBody(request, maxBytes * 6 + 1_024);
       if (typeof input.content !== "string") throw new WorkspaceHttpError(400, "bad-request", "content 必须是字符串。");
       if (typeof input.baseVersion !== "string" || input.baseVersion === "") throw new WorkspaceHttpError(400, "bad-request", "baseVersion 必须是有效版本。");
       const target = await creativeTarget(realm, path, "text", signal);
       const content = input.content.startsWith(BYTE_ORDER_MARK) ? input.content.slice(1) : input.content;
-      const text = await byteOrderMark(realm.fs, target, options.maxBytes, signal) + content;
+      const text = await byteOrderMark(realm.fs, target, maxBytes, signal) + content;
       const bytes = Buffer.byteLength(text);
-      if (bytes > options.maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
+      if (bytes > maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
       const writer: VersionedTextWriter = realm.fs;
       const outcome = await writer.writeText(
         target,
@@ -1523,7 +1544,7 @@ async function handleGamePreview(
       throw new WorkspaceHttpError(403, "untrusted-origin", "请求来源不受信任。");
     }
     const asset = await resolvePreviewAsset(context, parsed, signal);
-    await sendPreviewAsset(request, response, asset, signal, isLoopbackAliasRequest(request, parsed.verified.host, protocol), protocol);
+    await sendPreviewAsset(request, response, asset, signal, parsed.verified.base, isLoopbackAliasRequest(request, parsed.verified.host, protocol), protocol);
   } catch (error) {
     if (response.writableEnded || response.destroyed) return;
     const mapped = error instanceof WorkspaceHttpError ? error : mapFsError(error);
@@ -1537,7 +1558,7 @@ function buildConnectionFetchRoutes(
   options: WorkspaceRouteOptions,
   previewSecret: Uint8Array
 ): readonly ConnectionFetchRoute[] {
-  const preflights = createMediaPreflights(context);
+  const preflights = createMediaPreflights(context, options.dramaAdapterConfig);
   return [
     {
       path: "/api/oh-story/config",

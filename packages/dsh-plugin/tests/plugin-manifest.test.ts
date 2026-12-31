@@ -22,15 +22,14 @@ interface LocaleMeta {
 
 describe("Host entry", () => {
   it("exports only the Cordis plugin surface", () => {
-    expect(Object.keys(hostEntry).sort()).toEqual(["Config", "apply", "default", "inject", "name"]);
-    expect(hostEntry.default).toEqual({ name: hostEntry.name, inject: hostEntry.inject, Config: hostEntry.Config, apply: hostEntry.apply });
+    expect(Object.keys(hostEntry).sort()).toEqual(["Config", "apply", "inject", "name"]);
   });
 });
 
 describe("Config schema", () => {
   it("describes every field in English and Chinese", () => {
     const fields = Object.entries(Config.dict ?? {});
-    expect(fields.map(([key]) => key).sort()).toEqual(["editorMaxBytes", "welcomeGuide"]);
+    expect(fields.map(([key]) => key).sort()).toEqual(["dramaAdapterConfig", "editorMaxBytes", "welcomeGuide", "workspaceFileLimit"]);
     for (const [key, field] of fields) {
       const description = field.meta.description as Record<string, string> | string | undefined;
       expect(typeof description, key).toBe("object");
@@ -43,9 +42,19 @@ describe("Config schema", () => {
 
   it("resolves defaults to the typed Host values", () => {
     const resolved = Config({});
-    expect(resolved.editorMaxBytes).toBe(2_097_152);
+    expect(resolved.editorMaxBytes.get()).toBe(2_097_152);
+    // A serial of 3,000 chapters with an outline and a Tracking file each still lists whole.
+    expect(resolved.workspaceFileLimit.get()).toBe(10_000);
+    expect(resolved.dramaAdapterConfig.get()).toBeUndefined();
     expect(resolved.welcomeGuide.get()).toBe(true);
     expect(Config({ welcomeGuide: false }).welcomeGuide.get()).toBe(false);
+  });
+
+  it("takes the adapter config only as an absolute path", () => {
+    for (const path of ["/srv/adapters.json", String.raw`C:\adapters.json`, String.raw`\\server\share\adapters.json`]) {
+      expect(Config({ dramaAdapterConfig: path }).dramaAdapterConfig.get()).toBe(path);
+    }
+    for (const path of ["adapters.json", "./adapters.json", ""]) expect(() => Config({ dramaAdapterConfig: path }), path).toThrow();
   });
 });
 

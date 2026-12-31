@@ -98,7 +98,8 @@ describe("welcomeGuide Host Config contract", () => {
       inject: ["webServer"],
       apply(context) {
         registerWorkspaceRoute(context, {
-          maxBytes: 65_536,
+          maxBytes: () => 65_536,
+          fileLimit: () => 1_000,
           welcomeGuide: () => welcomeGuide
         });
       }

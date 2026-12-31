@@ -1,6 +1,6 @@
-import type { SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
+import type { SubprocessRuntime, SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import { describe, expect, it } from "vitest";
-import { commandOutput, DRAMA_PYTHON, hostCommandProbe, hostPython, mediaPythonPaths, subprocessCommandOutput } from "../src/host-python.js";
+import { DRAMA_PYTHON, hostCommandLookup, hostCommandProbe, mediaPython, mediaPythonPaths, subprocessCommandOutput } from "../src/host-python.js";
 import { dshLikeSubprocess } from "./support/dsh-like-subprocess.js";
 
 describe("Host probes", () => {
@@ -36,13 +36,36 @@ describe("Host probes", () => {
     expect(await probe("oh-story-no-such-command", [])).toBeUndefined();
   });
 
-  it("falls back to execFile only on a Host without the subprocess service", async () => {
-    expect(hostCommandProbe(undefined)).toBe(commandOutput);
-    const spawned: SubprocessSpawnSpec[] = [];
-    const python = await hostPython(DRAMA_PYTHON, hostCommandProbe(dshLikeSubprocess(spawned)));
-    // Whatever Python this machine has, the choice was made through the subprocess service.
-    expect(spawned.length).toBeGreaterThan(0);
-    expect(spawned.every((spec) => spec.argv.at(-1) === "--version")).toBe(true);
-    expect(typeof python.command).toBe("string");
+  it("find nothing on a Host without the subprocess service", async () => {
+    expect(await hostCommandProbe(undefined)(process.execPath, ["--version"])).toBeUndefined();
+    expect(await hostCommandLookup(undefined)("node")).toBe(false);
+  });
+
+  it("look a program up through DSH without starting it", async () => {
+    const lookups: string[] = [];
+    const subprocess = {
+      resolveExecutable: (name: string) => {
+        lookups.push(name);
+        return name === "whisper" ? Promise.resolve("/usr/local/bin/whisper") : Promise.reject(new Error("not found"));
+      }
+    } as unknown as SubprocessRuntime;
+    const has = hostCommandLookup(subprocess);
+    expect([await has("whisper"), await has("espeak")]).toEqual([true, false]);
+    expect(lookups).toEqual(["whisper", "espeak"]);
+  });
+
+  it("never start Apple's python3 stub while the developer tools it asks for are missing", async () => {
+    const host = { platform: "darwin" as const, searchPath: "/usr/bin:/opt/homebrew/bin", isFile: () => Promise.resolve(true) };
+    const run = async (tools: string | undefined, installed: readonly string[]) => {
+      const calls: string[] = [];
+      const python = await mediaPython(DRAMA_PYTHON, (command, args) => {
+        calls.push([command, ...args].join(" "));
+        return Promise.resolve(command === "/usr/bin/xcode-select" ? tools : installed.includes(command) ? "Python 3.9.6" : undefined);
+      }, host);
+      return { calls, command: python.command };
+    };
+    const missing = await run(undefined, ["/usr/bin/python3", "/opt/homebrew/bin/python3"]);
+    expect(missing).toEqual({ calls: ["/usr/bin/xcode-select -p", "/opt/homebrew/bin/python3 --version"], command: "/opt/homebrew/bin/python3" });
+    expect((await run("/Library/Developer/CommandLineTools", ["/usr/bin/python3"])).command).toBe("/usr/bin/python3");
   });
 });

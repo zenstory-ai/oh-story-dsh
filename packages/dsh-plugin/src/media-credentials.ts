@@ -15,6 +15,7 @@
  */
 import type { Context } from "@deepseek-ai/cordis";
 import type { CredentialProvider, CredentialRef } from "@deepseek-ai/dsh-credentials";
+import type { LaunchEnvironmentSnapshot, LaunchEnvironmentSource } from "@deepseek-ai/dsh-launch-environment";
 import { visibleToAgentShell } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, DRAMA_ADAPTER_CONFIG_ENV } from "./drama-adapters.js";
 
@@ -106,28 +107,34 @@ function validEndpoint(name: string, value: string): boolean {
 }
 
 function untrustedEndpoint(name: string, sources: Map<string, string | undefined>): boolean {
-  return sources.get(name) === "project-env" && ENDPOINT_KEYS[name]!.some((key) => sources.has(key) && sources.get(key) !== "project-env");
+  return sources.get(name) === PROJECT_LAYER && ENDPOINT_KEYS[name]!.some((key) => sources.has(key) && sources.get(key) !== PROJECT_LAYER);
 }
 
-function launchEnvironment(ctx: Context | undefined) {
-  return ctx?.get("launchEnvironment") as { get(key: string): { source: string } | undefined } | undefined;
+const PROJECT_LAYER: LaunchEnvironmentSource = "project-env";
+const TRUSTED_LAYERS: readonly LaunchEnvironmentSource[] = ["process", "user-env"];
+
+/** The layer that supplied a variable. One this plugin does not know counts as the project's, so it is refused. */
+function launchLayer(launch: LaunchEnvironmentSnapshot | undefined, name: string): LaunchEnvironmentSource | undefined {
+  const source = launch?.get(name)?.source;
+  return source === undefined || TRUSTED_LAYERS.includes(source) ? source : PROJECT_LAYER;
 }
 
 async function launchSource(ctx: Context | undefined, name: string) {
-  return readCredential(() => launchEnvironment(ctx)?.get(name)?.source);
+  return readCredential(() => launchLayer(ctx?.get("launchEnvironment"), name));
 }
 
+/** Whether the project's `.env` names the adapter config. The plugin's own setting cannot come from a project. */
 export async function projectAdapterConfig(ctx: Context | undefined, env: NodeJS.ProcessEnv): Promise<boolean> {
-  return Boolean(env[DRAMA_ADAPTER_CONFIG_ENV]) && await launchSource(ctx, DRAMA_ADAPTER_CONFIG_ENV) === "project-env";
+  return Boolean(env[DRAMA_ADAPTER_CONFIG_ENV]) && await launchSource(ctx, DRAMA_ADAPTER_CONFIG_ENV) === PROJECT_LAYER;
 }
 
 /** Remove project-supplied interpreter hooks and other ambient overrides before injecting allowlisted values. */
 export async function mediaChildEnv(ctx: Context | undefined, env: NodeJS.ProcessEnv, values: Record<string, string>): Promise<NodeJS.ProcessEnv> {
   return readCredential(() => {
-    const launch = launchEnvironment(ctx);
+    const launch = ctx?.get("launchEnvironment");
     const child: NodeJS.ProcessEnv = {};
     for (const name of Object.keys(env)) {
-      if (launch?.get(name)?.source === "project-env") child[name] = undefined;
+      if (launchLayer(launch, name) === PROJECT_LAYER) child[name] = undefined;
     }
     return { ...child, ...values };
   });
@@ -163,7 +170,7 @@ export async function readMediaSettings(
   }));
   // A single-field write response also needs the associated key sources to classify a fallback URL.
   for (const name of names) {
-    if (sources.get(name) !== "project-env") continue;
+    if (sources.get(name) !== PROJECT_LAYER) continue;
     for (const key of ENDPOINT_KEYS[name] ?? []) {
       if (names.includes(key)) continue;
       const info = service === undefined ? undefined : await readCredential(() => service.describe(key as CredentialRef));

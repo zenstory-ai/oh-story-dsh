@@ -29,7 +29,7 @@ interface MockResponse {
   readonly body: Buffer;
 }
 
-function makeLocalFs(rootDir: string, options: { readonly remote?: boolean; readonly readByteRangeSpy?: ReturnType<typeof vi.fn> } = {}): FileSystem {
+function makeLocalFs(rootDir: string, options: { readonly remote?: boolean | "mirrored"; readonly readByteRangeSpy?: ReturnType<typeof vi.fn> } = {}): FileSystem {
   const resolveTarget = async (path: string, opts?: { readonly cwd?: string }): Promise<FsTarget> => {
     const joined = isAbsolute(path) ? resolve(path) : resolve(opts?.cwd ?? rootDir, path);
     const canonical = await realpath(joined).catch(() => joined);
@@ -42,6 +42,7 @@ function makeLocalFs(rootDir: string, options: { readonly remote?: boolean; read
   return {
     resolve: vi.fn(resolveTarget),
     processPath: (target: FsTarget) => options.remote === true ? `/nonexistent-remote-world${target.displayPath}` : target.displayPath,
+    processPathFromHostPath: (path: string) => options.remote === undefined ? path : undefined,
     contains: (parent: FsTarget, child: FsTarget) => {
       const rel = relative(parent.displayPath, child.displayPath);
       return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
@@ -98,6 +99,9 @@ function createHarness(
     /** The Host's `clientModules` service, when the test stands one in. */
     readonly clientModules?: unknown;
     readonly credentials?: unknown;
+    /** The Agent's `workingDirectory` service. */
+    readonly workingDirectory?: unknown;
+    readonly limits?: { maxBytes: number; fileLimit: number };
   } = {}
 ) {
   let handler!: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -119,7 +123,7 @@ function createHarness(
   const agent = {
     session: { header: { cwd, ...options.header } },
     ctx: {
-      get: (key: string) => key === "fs" ? fs : key === "sandboxPolicy" ? { resolve: () => ({ mode: "workspace-write" }) } : undefined
+      get: (key: string) => key === "fs" ? fs : key === "sandboxPolicy" ? { resolve: () => ({ mode: "workspace-write" }) } : key === "workingDirectory" ? options.workingDirectory : undefined
     }
   };
   const live = new Set(options.live ?? ["sess-1"]);
@@ -157,8 +161,10 @@ function createHarness(
     }
   } as unknown as Context;
   const previewSecret = options.previewSecret ?? createPreviewTokenSecret();
+  const limits = options.limits ?? { maxBytes: 1_048_576, fileLimit: 1_000 };
   registerWorkspaceRoute(context, {
-    maxBytes: 1_048_576,
+    maxBytes: () => limits.maxBytes,
+    fileLimit: () => limits.fileLimit,
     previewTokenSecret: previewSecret,
     ...(options.skillShadows === undefined ? {} : { skillShadows: options.skillShadows })
   });
@@ -655,10 +661,9 @@ describe("workspace route security, media, scanning, and preflight", () => {
         if (command === "ffmpeg" && args[0] === "-version") return "ffmpeg version 7.0";
         if (command === "ffmpeg" && args[1] === "-filters") return " ... subtitles ... ";
         if (command === "ffprobe") return "ffprobe version 7.0";
-        if (command === "which" && args[0] === "say") return "/usr/bin/say";
-        if (command === "which" && args[0] === "faster-whisper") return "/usr/local/bin/faster-whisper";
         return undefined;
-      }
+      },
+      hasCommand: async (name) => name === "say" || name === "faster-whisper"
     });
     expect(status).toEqual({
       writable: false,
@@ -695,11 +700,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
         WHISPER_MODEL_PATH: "/models/ggml-base.bin"
       },
       isFile: async (path) => path === "/models/ggml-base.bin",
-      probeCommand: async (command, args) => {
-        if (command === "which" && args[0] === "espeak-ng") return "/usr/bin/espeak-ng";
-        if (command === "which" && args[0] === "whisper-cli") return "/usr/local/bin/whisper-cli";
-        return undefined;
-      }
+      hasCommand: async (name) => name === "espeak-ng" || name === "whisper-cli"
     });
     expect(linuxStatus.tts).toEqual({
       local: { ok: true, engine: "espeak-ng" },
@@ -721,9 +722,9 @@ describe("workspace route security, media, scanning, and preflight", () => {
       isFile: async () => false,
       probeCommand: async (command, args) => {
         if (command === "py" && args[0] === "-3" && args[1] === "--version") return "Python 3.11.8";
-        if (command === "where" && args[0] === "whisper-cli") return "C:\\bin\\whisper-cli.exe";
         return undefined;
-      }
+      },
+      hasCommand: async (name) => name === "whisper-cli"
     });
     expect(winStatus.python).toEqual({ ok: true, version: "3.11.8", minimum: "3.10" });
     expect(winStatus.asr.localWhisper).toEqual({ ok: false, cli: undefined });
@@ -826,7 +827,96 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(emptyRes.status).toBe(416);
   });
 
-  it("sets truncated: true in WorkspacePayload when creative files exceed FILE_LIMIT", async () => {
+  it("applies changed limits to the next request", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-limits-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "正文"));
+    for (const name of ["第001章.md", "第002章.md", "第003章.md"]) await writeFile(join(root, "正文", name), "# 一章正文\n");
+    const limits = { maxBytes: 1_048_576, fileLimit: 2 };
+    const harness = createHarness(root, makeLocalFs(root), { limits });
+    const list = async () => JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    const open = () => harness.invokeApi("GET", `/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("正文/第001章.md")}`);
+    expect(await list()).toMatchObject({ truncated: true, fileLimit: 2, files: [{}, {}] });
+    expect((await open()).status).toBe(200);
+    limits.fileLimit = 3;
+    limits.maxBytes = 4;
+    const raised = await list();
+    expect(raised).toMatchObject({ truncated: false, fileLimit: 3 });
+    expect(raised.files).toHaveLength(3);
+    expect((await open()).status).toBe(413);
+  });
+
+  it("follows a Session that moved to another directory, for listing and saving", async () => {
+    const started = await mkdtemp(join(tmpdir(), "oh-story-route-started-"));
+    const moved = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-moved-")));
+    tempDirs.push(started, moved);
+    for (const [root, text] of [[started, "旧目录"], [moved, "新目录"]] as const) {
+      await mkdir(join(root, "正文"));
+      await writeFile(join(root, "正文", "第001章.md"), text);
+    }
+    const fs = makeLocalFs(moved);
+    Object.assign(fs, { writeText: vi.fn(async (target: FsTarget, content: string) => {
+      await writeFile(target.displayPath, content);
+      return { after: content, version: "saved" };
+    }) });
+    const harness = createHarness(started, fs, { workingDirectory: { get: () => moved, host: () => undefined } });
+    const listing = JSON.parse((await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1")).body.toString("utf8")) as WorkspacePayload;
+    expect(listing.cwd).toBe(moved);
+    const path = `/api/oh-story/file?sessionId=sess-1&path=${encodeURIComponent("正文/第001章.md")}`;
+    const opened = JSON.parse((await harness.invokeApi("GET", path)).body.toString("utf8")) as { content: string; version: string };
+    expect(opened.content).toBe("新目录");
+    const save = await harness.fetchRoutes.get("/api/oh-story/file")!.fetch(new Request(`http://127.0.0.1:3080${path}`, {
+      method: "POST",
+      headers: { host: "127.0.0.1:3080", "content-type": "application/json" },
+      body: JSON.stringify({ content: "改过", baseVersion: opened.version })
+    }));
+    expect(save.status).toBe(200);
+    expect(await readFile(join(moved, "正文", "第001章.md"), "utf8")).toBe("改过");
+    expect(await readFile(join(started, "正文", "第001章.md"), "utf8")).toBe("旧目录");
+  });
+
+  it("refuses a Session whose tools run on a remote host instead of showing local files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-remote-"));
+    tempDirs.push(root);
+    const harness = createHarness(root, makeLocalFs(root), { workingDirectory: { get: () => root, host: () => ({ id: "box", cwd: "/srv/book" }) } });
+    const response = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1");
+    expect(response.status).toBe(409);
+    expect(JSON.parse(response.body.toString("utf8"))).toEqual({ code: "oh-story/session-remote-host", message: expect.stringContaining("远程主机") });
+  });
+
+  it("reads media through DSH when a remote project is mirrored at the same local path", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "oh-story-route-mirror-")));
+    tempDirs.push(root);
+    await mkdir(join(root, "剧集", "EP001"), { recursive: true });
+    await writeFile(join(root, "剧集", "EP001", "clip.mp4"), "local-copy");
+    const remoteCopy = vi.fn(async (_target: FsTarget, range: { offset: number; length: number }) => Buffer.from("remotecopy").subarray(range.offset, range.offset + range.length));
+    const clip = async (fs: FileSystem) => (await createHarness(root, fs).invokeApi(
+      "GET", `/api/oh-story/media?sessionId=sess-1&path=${encodeURIComponent("剧集/EP001/clip.mp4")}`, { range: "bytes=0-5" }
+    )).body.toString("utf8");
+    expect(await clip(makeLocalFs(root, { remote: "mirrored", readByteRangeSpy: remoteCopy }))).toBe("remote");
+    expect(await clip(makeLocalFs(root))).toBe("local-");
+  });
+
+  it("names the path a proxy serves DSH under in the preview's policy, and nothing else a request sends", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-prefix-"));
+    tempDirs.push(root);
+    const appDir = join(root, "game-adaptations", "demo", "build", "app");
+    await mkdir(appDir, { recursive: true });
+    await writeFile(join(appDir, "index.html"), "<!doctype html>");
+    const harness = createHarness(root, makeLocalFs(root));
+    const scripts = async (base: string | undefined) => {
+      const query = base === undefined ? "" : `&base=${encodeURIComponent(base)}`;
+      const listing = JSON.parse((await harness.invokeApi("GET", `/api/oh-story/workspace?sessionId=sess-1${query}`)).body.toString("utf8")) as WorkspacePayload;
+      const preview = await harness.invoke("GET", listing.games[0]!.previewUrl!);
+      expect(preview.status).toBe(200);
+      return /connect-src ([^;]*)/u.exec(String(preview.headers["content-security-policy"]))?.[1];
+    };
+    const plain = "http://127.0.0.1:3080/oh-story/game-preview/ https://127.0.0.1:3080/oh-story/game-preview/";
+    expect(await scripts("/ui/")).toBe("http://127.0.0.1:3080/ui/oh-story/game-preview/ https://127.0.0.1:3080/ui/oh-story/game-preview/");
+    for (const base of [undefined, "/", "/ui", "ui/", "/a/; script-src *; x/", "/a b/", "//evil.example/", `/${"x".repeat(600)}/`]) expect(await scripts(base), base).toBe(plain);
+  });
+
+  it("sets truncated: true in WorkspacePayload when creative files exceed the limit", async () => {
     const root = "/synthetic-workspace";
     const rootTarget: FsTarget = { targetKey: root as FsTarget["targetKey"], displayPath: root };
     const proseDir: FsTarget = { targetKey: `${root}/正文` as FsTarget["targetKey"], displayPath: `${root}/正文` };

@@ -29,9 +29,10 @@ export async function apply(context: Context, config: Config): Promise<void> {
     child.effect(() => child.settings.configure({ auto: false }, context.fiber));
   });
   const onSkip = (path: string, error: unknown): void => { logger.warn("bundled Skill %s skipped: %s", path, error); };
+  const adapterConfig = (): string | undefined => config.dramaAdapterConfig.get() ?? undefined;
   const providers = [
     createOhStorySkillProvider(undefined, { onSkip }),
-    createDramaSkillProvider(undefined, { onSkip }),
+    createDramaSkillProvider(undefined, { onSkip, adapterConfig }),
     createNovelToGameSkillProvider(undefined, { onSkip }),
     createVideoRecapSkillProvider(undefined, { onSkip })
   ];
@@ -40,25 +41,27 @@ export async function apply(context: Context, config: Config): Promise<void> {
   context.on("tools/pre-execute", createSkillShadowCheck(context.skills, published, logger));
   registerOhStoryHooks(context);
   registerOhStoryProductionTool(context);
-  registerOhStoryMediaRunTool(context);
+  registerOhStoryMediaRunTool(context, adapterConfig);
   registerWorkspaceRoute(context, {
-    maxBytes: config.editorMaxBytes,
+    maxBytes: () => config.editorMaxBytes.get(),
+    fileLimit: () => config.workspaceFileLimit.get(),
+    dramaAdapterConfig: adapterConfig,
     welcomeGuide: () => readWelcomeGuideConfig(config.welcomeGuide),
     skillShadows: (agent, cwd, signal) => skillShadows(context.skills, published, agent, cwd, signal)
   });
   // Pre-warm the bundled Drama adapter config asynchronously so plugin activation
   // never blocks on Python subprocess probes; cancellation stops writes on dispose.
-  context.effect(() => {
-    let disposed = false;
-    void mediaPython(DRAMA_PYTHON, hostCommandProbe(context.get("subprocess")))
-      .then((probe) => {
-        if (disposed || context.fiber.uid === null || probe.command === undefined) return;
-        return ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: probe.command });
-      })
-      .catch((error: unknown) => { logger.warn("preparing the bundled Drama adapter config failed: %s", error); });
-    return () => { disposed = true; };
-  }, "oh-story: drama adapter prewarm");
+  void context.inject(["subprocess"], (child) => {
+    child.effect(() => {
+      let disposed = false;
+      void mediaPython(DRAMA_PYTHON, hostCommandProbe(child.subprocess))
+        .then((probe) => {
+          if (disposed || probe.command === undefined) return;
+          return ensureDramaAdapterConfig(defaultDramaSkillRoot(), { python: probe.command, configured: adapterConfig() });
+        })
+        .catch((error: unknown) => { logger.warn("preparing the bundled Drama adapter config failed: %s", error); });
+      return () => { disposed = true; };
+    }, "oh-story: drama adapter prewarm");
+  });
   await registerOhStoryRoleTool(context);
 }
-
-export default { name, inject, Config, apply };

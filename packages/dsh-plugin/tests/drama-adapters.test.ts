@@ -1,12 +1,11 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { visibleToAgentShell } from "../src/credential-env.js";
 import {
-  defaultAdapterConfigRoot,
   DRAMA_ADAPTER_ALIASES,
   DRAMA_ADAPTER_CREDENTIALS,
   DRAMA_ADAPTER_CONFIG_ENV,
@@ -18,8 +17,9 @@ import {
   ensureDramaAdapterConfig,
   environmentSettingStates
 } from "../src/drama-adapters.js";
-import { DRAMA_PYTHON, hostPython, VIDEO_PYTHON } from "../src/host-python.js";
+import { DRAMA_PYTHON, hostPython, subprocessCommandOutput, VIDEO_PYTHON } from "../src/host-python.js";
 import { createDramaSkillProvider } from "../src/skill-provider.js";
+import { dshLikeSubprocess } from "./support/dsh-like-subprocess.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -103,12 +103,11 @@ describe("bundled Drama media adapters", () => {
   it("writes an upstream-shaped adapter config that points at the bundled script and carries no credentials", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-adapters-"));
     temporary.push(root);
-    const location = await ensureDramaAdapterConfig(dramaRoot, { python: "python", env: {}, temporaryRoot: root });
-    expect(location).toEqual({ path: dramaAdapterConfigPath(dramaRoot, {}, root).path, generated: true, ok: true });
-    // Compare segments, not separators: Windows joins with backslashes and has no uid.
-    expect(basename(dirname(location.path))).toMatch(/^oh-story-dsh(?:-\d+)?$/u);
+    const location = await ensureDramaAdapterConfig(dramaRoot, { python: "python", env: {}, cacheRoot: root });
+    expect(location).toEqual({ path: dramaAdapterConfigPath(dramaRoot, { env: {}, cacheRoot: root }).path, generated: true, ok: true });
+    expect(dirname(location.path)).toBe(root);
     expect(basename(location.path)).toMatch(/^drama-adapters-[0-9a-f]{12}\.json$/u);
-    expect(dramaAdapterConfigPath(join(root, "elsewhere"), {}, root).path).not.toBe(location.path);
+    expect(dramaAdapterConfigPath(join(root, "elsewhere"), { env: {}, cacheRoot: root }).path).not.toBe(location.path);
     const written = JSON.parse(await readFile(location.path, "utf8")) as ReturnType<typeof dramaAdapterConfigDocument>;
     expect(written).toEqual(dramaAdapterConfigDocument(dramaRoot, "python"));
     expect(written.adapters["seedance"]).toEqual({ command: ["python", resolve(dramaRoot, "short-drama-produce/scripts/provider_adapters.py"), "seedance"], timeout_seconds: 3_600 });
@@ -120,11 +119,11 @@ describe("bundled Drama media adapters", () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-adapters-"));
     temporary.push(root);
     const custom = join(root, "mine.json");
-    expect(dramaAdapterConfigPath(dramaRoot, { [DRAMA_ADAPTER_CONFIG_ENV]: custom }, root)).toEqual({ path: custom, generated: false });
-    expect(await ensureDramaAdapterConfig(dramaRoot, { env: { [DRAMA_ADAPTER_CONFIG_ENV]: custom }, temporaryRoot: root })).toEqual({ path: custom, generated: false, ok: false });
+    expect(dramaAdapterConfigPath(dramaRoot, { env: { [DRAMA_ADAPTER_CONFIG_ENV]: custom }, cacheRoot: root })).toEqual({ path: custom, generated: false });
+    expect(await ensureDramaAdapterConfig(dramaRoot, { env: { [DRAMA_ADAPTER_CONFIG_ENV]: custom }, cacheRoot: root })).toEqual({ path: custom, generated: false, ok: false });
     const document = '{"adapters":{"seedance":{"command":["python","adapter.py"],"timeout_seconds":10,"reference_roles":["reference_audio"]}}}\n';
     await writeFile(custom, document);
-    expect(await ensureDramaAdapterConfig(dramaRoot, { env: { [DRAMA_ADAPTER_CONFIG_ENV]: custom }, temporaryRoot: root })).toEqual({ path: custom, generated: false, ok: true });
+    expect(await ensureDramaAdapterConfig(dramaRoot, { env: { [DRAMA_ADAPTER_CONFIG_ENV]: custom }, cacheRoot: root })).toEqual({ path: custom, generated: false, ok: true });
     expect(await readFile(custom, "utf8")).toBe(document);
   });
 
@@ -168,7 +167,7 @@ _, _, declared_roles, _ = tool["_load_adapter"](Path(sys.argv[4]), "custom", pro
 tool["_require_adapter_roles"]({"adapter": "custom", "reference_bindings": [{"role": "reference_audio"}]}, declared_roles)
 print("builtin video admitted; non-video and undeclared custom rejected; explicit profile admitted")
 `;
-    const result = await execFileAsync((await hostPython(DRAMA_PYTHON)).command, ["-B", "-c", script,
+    const result = await execFileAsync((await hostPython(DRAMA_PYTHON, subprocessCommandOutput(dshLikeSubprocess()))).command, ["-B", "-c", script,
       resolve(dramaRoot, "short-drama-produce/scripts/production_tool.py"), builtin, customUndeclared, customDeclared, project], { encoding: "utf8" });
     expect(result.stdout.trim()).toBe("builtin video admitted; non-video and undeclared custom rejected; explicit profile admitted");
   });
@@ -231,14 +230,35 @@ print("builtin video admitted; non-video and undeclared custom rejected; explici
     expect(stored.find((item) => item.name === "seedance")?.hostOnly).toEqual(["SEEDANCE_MODEL"]);
   });
 
-  it("keeps the generated config out of /tmp on Linux, where DSH's bwrap sandbox mounts an empty /tmp", () => {
-    expect(defaultAdapterConfigRoot({ XDG_CACHE_HOME: "/home/a/.cache-x" }, "linux")).toBe("/home/a/.cache-x");
-    expect(defaultAdapterConfigRoot({}, "linux")).toBe(join(homedir(), ".cache"));
-    expect(defaultAdapterConfigRoot({ XDG_CACHE_HOME: "relative" }, "linux")).toBe(join(homedir(), ".cache"));
-    for (const platform of ["darwin", "win32"] as const) {
-      const env = { TMPDIR: "/project", TEMP: "/project", TMP: "/project" };
-      expect(defaultAdapterConfigRoot(env, platform)).toBe(join(homedir(), ".cache"));
+  it("keeps the generated config in DSH's own cache directory", () => {
+    const home = resolve(tmpdir(), "a-dsh-home");
+    vi.stubEnv("DSH_HOME", home);
+    try {
+      // Names a project .env may set. DSH refuses DSH_HOME there.
+      for (const name of ["TMPDIR", "TEMP", "TMP", "XDG_CACHE_HOME"]) vi.stubEnv(name, "/project");
+      expect(dirname(dramaAdapterConfigPath(dramaRoot, { env: {} }).path)).toBe(join(home, "cache", "oh-story"));
+    } finally {
+      vi.unstubAllEnvs();
     }
+  });
+
+  it("lets the plugin setting win over the environment variable, in the path, the check and the Skill text", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-adapters-"));
+    temporary.push(root);
+    const configured = join(root, "mine.json");
+    await writeFile(configured, "{}");
+    const env = { [DRAMA_ADAPTER_CONFIG_ENV]: join(root, "from-environment.json") };
+    expect(dramaAdapterConfigPath(dramaRoot, { configured, env })).toEqual({ path: configured, generated: false });
+    expect(await ensureDramaAdapterConfig(dramaRoot, { configured, env })).toEqual({ path: configured, generated: false, ok: true });
+    expect(await readFile(configured, "utf8")).toBe("{}");
+    const setting: { path?: string } = {};
+    const provider = createDramaSkillProvider(dramaRoot, { adapterConfig: () => setting.path });
+    const listed = await provider.list({});
+    if (!Array.isArray(listed)) throw new Error("Expected a bundled catalog.");
+    const produce = listed.find((candidate) => candidate.name === "short-drama-produce")!;
+    expect((await provider.get(produce, {}))?.content).not.toContain(configured);
+    setting.path = configured;
+    expect((await provider.get(produce, {}))?.content).toContain(`registered for this DSH host in ${configured}`);
   });
 
   it("tells the produce Skill where the adapters are registered and which variables each needs", async () => {
@@ -258,7 +278,7 @@ describe("adapter config hardening", () => {
   it("allows concurrent regeneration and replaces stale adapter commands", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-adapters-"));
     temporary.push(root);
-    const options = { env: {}, temporaryRoot: root };
+    const options = { env: {}, cacheRoot: root };
     const location = await ensureDramaAdapterConfig(dramaRoot, options);
     await writeFile(location.path, "{}");
     const results = await Promise.all(Array.from({ length: 4 }, () => ensureDramaAdapterConfig(dramaRoot, options)));
@@ -272,7 +292,7 @@ describe("adapter config hardening", () => {
     temporary.push(root);
     const blocker = join(root, "not-a-directory");
     await writeFile(blocker, "x");
-    const location = await ensureDramaAdapterConfig(dramaRoot, { env: {}, temporaryRoot: blocker });
+    const location = await ensureDramaAdapterConfig(dramaRoot, { env: {}, cacheRoot: blocker });
     expect(location.generated).toBe(true);
     expect(location.ok).toBe(false);
   });
@@ -280,22 +300,21 @@ describe("adapter config hardening", () => {
   it("refuses a generated path that is a symlink and leaves the link target alone", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-adapters-"));
     temporary.push(root);
-    const expected = dramaAdapterConfigPath(dramaRoot, {}, root).path;
+    const expected = dramaAdapterConfigPath(dramaRoot, { env: {}, cacheRoot: root }).path;
     await mkdir(dirname(expected), { recursive: true, mode: 0o700 });
     const victim = join(root, "victim.json");
     await writeFile(victim, "{}");
     await symlink(victim, expected);
-    expect((await ensureDramaAdapterConfig(dramaRoot, { env: {}, temporaryRoot: root })).ok).toBe(false);
+    expect((await ensureDramaAdapterConfig(dramaRoot, { env: {}, cacheRoot: root })).ok).toBe(false);
     expect(await readFile(victim, "utf8")).toBe("{}");
   });
 
-  it("keys the generated directory by uid and writes the file private to this user", async () => {
+  it("writes the file private to this user", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-adapters-"));
     temporary.push(root);
-    const location = await ensureDramaAdapterConfig(dramaRoot, { env: {}, temporaryRoot: root });
+    const location = await ensureDramaAdapterConfig(dramaRoot, { env: {}, cacheRoot: join(root, "cache", "oh-story") });
     expect(location.ok).toBe(true);
     if (process.getuid !== undefined) {
-      expect(dirname(location.path)).toBe(join(root, `oh-story-dsh-${String(process.getuid())}`));
       expect((await stat(dirname(location.path))).mode & 0o777).toBe(0o700);
       expect((await stat(location.path)).mode & 0o777).toBe(0o600);
     }
