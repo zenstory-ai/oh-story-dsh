@@ -28,12 +28,14 @@ import { join, win32 } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
 import type { SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
-import { defineTool, ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
+import { defineTool, ToolArgsError, ToolContextUnavailableError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME, redactCredentials } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, ensureDramaAdapterConfig } from "./drama-adapters.js";
 import { DRAMA_PYTHON, mediaPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
 import { ASR_SETTINGS, mediaChildEnv, projectAdapterConfig, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
 import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
+import { OhStoryToolError } from "./tool-error.js";
+import { ensureSessionWorkingDirectory } from "./working-directory.js";
 
 export { OH_STORY_MEDIA_RUN_TOOL_NAME };
 
@@ -228,14 +230,14 @@ export function createOhStoryMediaRunTool(
     },
     isConcurrencySafe: () => false,
     async execute(args, exec): Promise<MediaRunResult> {
-      const cwd = exec.agent?.session.header.cwd;
-      if (cwd === undefined) throw new ToolArgsError(["The Session has no working directory."]);
+      const cwd = exec.agent === undefined ? undefined : await ensureSessionWorkingDirectory(exec.agent.ctx, exec.agent, exec.signal);
+      if (cwd === undefined) throw new ToolContextUnavailableError(`${OH_STORY_MEDIA_RUN_TOOL_NAME} requires a Session with a working directory.`);
       const script = scriptById(scripts, args.script);
       const hostEnv = env();
       const ctx = exec.agent?.ctx;
       const { names, mode } = settingsForRun(script, args.args);
       if (mode === "drama" && await projectAdapterConfig(ctx, hostEnv)) {
-        throw new ToolArgsError(["请在启动 DSH 前显式设置 OH_STORY_DRAMA_ADAPTER_CONFIG，不能由项目 .env 指定适配器。"]);
+        throw new OhStoryToolError("请在启动 DSH 前显式设置 OH_STORY_DRAMA_ADAPTER_CONFIG，不能由项目 .env 指定适配器。", "OH_STORY_ADAPTER_CONFIG");
       }
       const video = script.id === "video-recap/tts.py" || script.id === "video-recap/transcribe.py";
       const windowsVideo = video && process.platform === "win32";
@@ -244,11 +246,11 @@ export function createOhStoryMediaRunTool(
       const runtime = subprocess();
       const python = await mediaPython(script.python, subprocessCommandOutput(runtime, cwd));
       if (!python.probe.ok || python.command === undefined) {
-        throw new Error(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`);
+        throw new OhStoryToolError(`Python ${python.probe.minimum}+ was not found on the DSH machine (python3/python${process.platform === "win32" ? "/py" : ""}).`, "OH_STORY_PYTHON_UNAVAILABLE");
       }
       if (mode === "drama") {
         const config = await ensureDramaAdapterConfig(script.root(), { python: python.command, env: hostEnv });
-        if (!config.ok || config.path !== argv.at(-1)) throw new Error("无法确认短剧适配器配置。");
+        if (!config.ok || config.path !== argv.at(-1)) throw new OhStoryToolError("无法确认短剧适配器配置。", "OH_STORY_ADAPTER_CONFIG");
       }
       const credentials = await resolveMediaSettings(ctx, names, hostEnv, mode);
       const childEnv = await mediaChildEnv(ctx, hostEnv, credentials);
@@ -272,9 +274,12 @@ export function createOhStoryMediaRunTool(
           stderr: redactCredentials(tail(stderr?.text ?? "", stderr?.lossy ?? false), credentials),
           forwarded: Object.keys(credentials)
         };
-      } catch {
-        // Node and provider exceptions can contain the child environment.
-        throw new Error("媒体脚本执行失败，请检查本机运行环境。");
+      } catch (error) {
+        exec.signal.throwIfAborted();
+        // Node and provider exceptions can contain the child environment; only the system error name is safe.
+        const code = (error as { readonly code?: unknown } | null)?.code;
+        const reason = typeof code === "string" && /^E[A-Z0-9]+$/u.test(code) ? `（${code}）` : "";
+        throw new OhStoryToolError(`媒体脚本执行失败${reason}，请检查本机运行环境。`, "OH_STORY_MEDIA_SPAWN_FAILED");
       }
     }
   });
