@@ -280,8 +280,8 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(harness.fetchRoutes.size).toBe(0);
   });
 
-  // DSH 0.3.0 adds origin "rewind": a rewind child (left by the removed 0.3.0-alpha.1 rewind
-  // bundle) names its source as parentSession but is listed and used like an ordinary Session.
+  // An ordinary Session can name the one it came from as parentSession, such as a rewind (origin
+  // "rewind", left by the removed 0.3.0-alpha.1 rewind bundle); DSH lists and uses it like any other.
   // Subagent and side children stay closed, also when no parent is recorded.
   it.each([
     [{ origin: "rewind", parentSession: "sess-0" }, 200],
@@ -289,7 +289,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     [{ origin: "side", parentSession: "sess-0" }, 403],
     [{ origin: "side" }, 403],
     [{ origin: "subagent" }, 403],
-    [{ parentSession: "sess-0" }, 403]
+    [{ parentSession: "sess-0" }, 200]
   ])("opens the creative editor by Session origin %o", async (header, status) => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-route-origin-"));
     tempDirs.push(root);
