@@ -81,9 +81,11 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
     }
   };
   // A game that becomes playable behind 文稿 says so; opening 试玩 or an already playable project does not.
-  const [playability, setPlayability] = useState({ id: project?.id, ready: project?.previewReady === true, news: false });
+  const [playability, setPlayability] = useState({ id: project?.id, ready: project?.previewReady === true && project.previewUnfinished !== true, news: false });
   const previewOpen = !hidden && effectiveTab === "preview";
-  const ready = project?.previewReady === true;
+  const complete = project?.previewReady === true && project.previewUnfinished !== true;
+  // A game that could be played once stays so while a later version adds files to its page.
+  const ready = complete || (playability.id === project?.id && playability.ready && project?.previewReady === true);
   const news = playability.id === project?.id && !previewOpen && (playability.news || (ready && !playability.ready));
   if (playability.id !== project?.id || playability.ready !== ready || playability.news !== news) setPlayability({ id: project?.id, ready, news });
   // The line stays while the Session works on the game: with every single write it would move the text being read.
@@ -99,7 +101,7 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
     </header>
     {notices}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
-    {news && ready && <div className="oh-game-new-version" role="status"><p><strong>可以试玩了</strong><span>{sessionRunning ? "AI 还在继续完善，你可以先玩。" : "第一版已经做好。"}</span></p><button type="button" onClick={() => { selectTab("preview"); }}>去试玩</button></div>}
+    {news && complete && <div className="oh-game-new-version" role="status"><p><strong>可以试玩了</strong><span>{sessionRunning ? "AI 还在继续完善，你可以先玩。" : "第一版已经做好。"}</span></p><button type="button" onClick={() => { selectTab("preview"); }}>去试玩</button></div>}
     {making && effectiveTab === "design" && !news && <p className="oh-game-making" role="status">● 正在制作画面与玩法</p>}
     {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(CREATIVE_STARTERS.game); }} />
       : <div className="oh-game-panels">

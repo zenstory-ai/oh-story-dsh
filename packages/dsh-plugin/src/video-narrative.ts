@@ -257,6 +257,24 @@ function isTimelineV3(value: Record<string, unknown> | undefined): value is Reco
   return first !== undefined && typeof first.in === "number" && typeof first.out === "number";
 }
 
+function spokenWords(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[\s\p{P}]+/gu, "") : "";
+}
+
+/** Whether an `.srt` has every line of the timeline at its time; it may have more, or break a line in two. */
+export function holdsTimelineSubtitles(srt: string, timeline: unknown): boolean {
+  const starts: number[] = [];
+  const said = spokenWords(srt.replace(/^(?:\d+[ \t]*\r?\n)?(\d+):(\d\d):(\d\d)[,.](\d{3})[ \t]*-->.*$/gmu, (_line, hours: string, minutes: string, seconds: string, ms: string) => {
+    starts.push(Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds) + Number(ms) / 1000);
+    return "";
+  }));
+  return (list(record(timeline)?.subtitles) ?? []).map(record).every((cue) => {
+    const start = finiteTime(cue?.start);
+    const words = spokenWords(cue?.text);
+    return words === "" || (said.includes(words) && start !== undefined && starts.some((at) => Math.abs(at - start) <= 0.05));
+  });
+}
+
 /**
  * Narration rows whose words differ from the subtitle cut together with their voice: tts.py writes
  * both from one text, so the row was edited after it was spoken.
@@ -265,7 +283,6 @@ export function unvoicedNarration(timeline: unknown): readonly number[] {
   const document = record(timeline);
   const rows = list(record(document?.audio)?.narration) ?? [];
   const cues = (list(document?.subtitles) ?? []).map(record).filter((cue) => cue !== undefined);
-  const words = (value: unknown): string => typeof value === "string" ? value.replace(/[\s\p{P}]+/gu, "") : "";
   return rows.flatMap((candidate, index) => {
     const row = record(candidate);
     const at = finiteTime(row?.at);
@@ -276,7 +293,7 @@ export function unvoicedNarration(timeline: unknown): readonly number[] {
       const end = finiteTime(item.end);
       return start !== undefined && end !== undefined && Math.abs(start - at) <= 0.05 && Math.abs(end - at - duration) <= 0.05;
     });
-    return cue === undefined || words(cue.text) === words(shortText(row.text) ?? row.spoken_text) ? [] : [index];
+    return cue === undefined || spokenWords(cue.text) === spokenWords(shortText(row.text) ?? row.spoken_text) ? [] : [index];
   });
 }
 

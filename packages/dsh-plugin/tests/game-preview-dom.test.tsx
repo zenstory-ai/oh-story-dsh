@@ -154,6 +154,20 @@ describe("the game studio while the creator reads", () => {
     expect([...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["试玩", "文稿"]);
   });
 
+  it("waits with 可以试玩了 until the files the page loads are there, and says it once", () => {
+    show(game("0", { previewReady: false, previewUrl: undefined }), "design");
+    show(game("1", { previewUnfinished: true }), "design", false, false);
+    expect(host.textContent).not.toContain("可以试玩了");
+    expect(host.textContent).not.toContain("第一版已经做好");
+    show(game("2"), "design", false, false);
+    expect(host.textContent).toContain("可以试玩了第一版已经做好。");
+    show(game("2"), "preview");
+    // The page of a later version names a file that is still to come.
+    show(game("3", { previewUnfinished: true }), "design");
+    show(game("4"), "design");
+    expect(host.textContent).not.toContain("可以试玩了");
+  });
+
   it("keeps the line about the work in place between two writes, until the Session stops", () => {
     show(game("1"), "design");
     expect(host.querySelector(".oh-game-making")).toBeNull();

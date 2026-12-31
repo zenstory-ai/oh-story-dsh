@@ -368,7 +368,12 @@ export function CreativeWorkbench({
         gameTab={gameTab}
         gameProjectId={gameProjectId}
         hidden={workbench !== "game"}
-        onGameTab={(tab) => { actions.setGameTab(tab); actions.setGamePane("studio"); }}
+        onGameTab={(tab) => {
+          actions.setGameTab(tab);
+          actions.setGamePane("studio");
+          // The files may have changed since they were listed, and nothing says so while no Agent runs.
+          if (tab !== "design") reload();
+        }}
         onGameProject={actions.setGameProjectId}
         paneId={studioId}
         onWorkbench={chooseWorkbench}

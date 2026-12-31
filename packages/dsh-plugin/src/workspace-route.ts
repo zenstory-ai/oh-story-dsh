@@ -137,6 +137,8 @@ export interface GameProjectSummary {
   readonly root: string;
   readonly title: string;
   readonly previewReady: boolean;
+  /** `index.html` is there, but not every stylesheet and script it loads. */
+  readonly previewUnfinished: boolean;
   readonly previewUrl?: string | undefined;
   readonly previewVersion: string;
 }
@@ -1110,10 +1112,45 @@ async function workspaceText(realm: WorkspaceRealm, path: string, maxBytes: numb
   return (await readVersionedFile(realm.fs, target, maxBytes, signal)).content;
 }
 
-async function previewDigest(realm: WorkspaceRealm, projectRoot: string, signal?: AbortSignal): Promise<{ readonly ready: boolean; readonly version: string }> {
+/** Stylesheets and scripts of the build that an `index.html` loads, by their path in it; `undefined` for one the preview cannot reach. */
+function linkedBuildFiles(html: string): readonly (string | undefined)[] {
+  const page = new URL("http://build.invalid/app/index.html");
+  const attribute = (tag: string, name: string): string | undefined => {
+    const value = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "iu").exec(tag);
+    return value?.[1] ?? value?.[2] ?? value?.[3];
+  };
+  // Comments and script bodies are matched whole, so a tag written inside one does not count.
+  return [...html.matchAll(/<!--[\s\S]*?-->|<script(\s[^>]*)?>[\s\S]*?<\/script\s*>|<link(\s[^>]*)>/giu)].flatMap(([, script, link]) => {
+    const address = script !== undefined ? attribute(script, "src")
+      : link !== undefined && /(?:^|\s)stylesheet(?:\s|$)/iu.test(attribute(link, "rel") ?? "") ? attribute(link, "href") : undefined;
+    if (address === undefined || !URL.canParse(address, page)) return [];
+    const url = new URL(address, page);
+    if (url.origin !== page.origin) return [];
+    // The preview serves the build from a folder of its own: `/main.js` is not in it.
+    return [url.pathname.startsWith("/app/") ? decodeURIComponent(url.pathname.slice("/app/".length)) : undefined];
+  });
+}
+
+async function missesLinkedFiles(realm: WorkspaceRealm, appPath: string, app: FsTarget, maxBytes: number, signal?: AbortSignal): Promise<boolean> {
+  const html = await workspaceText(realm, `${appPath}/index.html`, maxBytes, signal);
+  const present = await Promise.all([...new Set(linkedBuildFiles(html ?? ""))].map(async (path) => {
+    if (path === undefined) return false;
+    const target = await realm.fs.resolve(`${appPath}/${path}`, signal === undefined ? { cwd: realm.cwd } : { cwd: realm.cwd, signal });
+    return realm.fs.contains(app, target) && (await realm.fs.stat(target, signal))?.type === "file";
+  }));
+  return present.includes(false);
+}
+
+interface PreviewDigest {
+  readonly ready: boolean;
+  readonly unfinished: boolean;
+  readonly version: string;
+}
+
+async function previewDigest(realm: WorkspaceRealm, projectRoot: string, maxBytes: number, signal?: AbortSignal): Promise<PreviewDigest> {
   const appPath = `${projectRoot}/build/app`;
   const app = await realm.fs.resolve(appPath, signal === undefined ? { cwd: realm.cwd } : { cwd: realm.cwd, signal });
-  if (!realm.fs.contains(realm.root, app) || (await realm.fs.stat(app, signal))?.type !== "directory") return { ready: false, version: "missing" };
+  if (!realm.fs.contains(realm.root, app) || (await realm.fs.stat(app, signal))?.type !== "directory") return { ready: false, unfinished: false, version: "missing" };
   const entries: string[] = [];
   const visited = new Set<string>();
   let ready = false;
@@ -1134,7 +1171,9 @@ async function previewDigest(realm: WorkspaceRealm, projectRoot: string, signal?
     }
   };
   await visit(app, "", 0);
-  return { ready, version: createHash("sha256").update(entries.sort().join("\n")).digest("hex").slice(0, 16) };
+  // A page that cannot be read here, such as one too large, may still play.
+  const unfinished = ready && await missesLinkedFiles(realm, appPath, app, maxBytes, signal).catch(() => false);
+  return { ready, unfinished, version: createHash("sha256").update(entries.sort().join("\n")).digest("hex").slice(0, 16) };
 }
 
 /**
@@ -1172,13 +1211,14 @@ async function workspaceGameProjects(
     // mid-rebuild must degrade this one card, never abort the shared workspace listing.
     const [brief, preview] = await Promise.all([
       workspaceText(realm, `${root}/PRODUCT_BRIEF.md`, maxBytes, signal).catch(() => undefined),
-      previewDigest(realm, root, signal).catch(() => ({ ready: false, version: "unavailable" }))
+      previewDigest(realm, root, maxBytes, signal).catch((): PreviewDigest => ({ ready: false, unfinished: false, version: "unavailable" }))
     ]);
     return {
       id,
       root,
       title: gameProjectTitle(brief, id),
       previewReady: preview.ready,
+      previewUnfinished: preview.unfinished,
       previewUrl: preview.ready && requestHost !== undefined && normalizePreviewAuthority(requestHost) !== undefined
         ? `/oh-story/game-preview/${mintPreviewToken(previewSecret, { sessionId: realm.sessionId, root, host: requestHost, base })}/index.html`
         : undefined,
@@ -1241,6 +1281,12 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       }));
       return records.flat();
     };
+    const readSubtitles = async (): Promise<VideoRecord[]> => {
+      const stem = (path: string): string => fileName(path).replace(/\.[^.]+$/u, "");
+      const films = new Set(projectFiles.filter((file) => file.mimeType?.startsWith("video/") === true).map((file) => stem(file.path)));
+      const named = projectFiles.filter((file) => pathExtension(file.path) === ".srt" && films.has(stem(file.path))).slice(0, MAX_VIDEO_RECORDS);
+      return Promise.all(named.map(async ({ path }) => ({ path, value: await workspaceText(realm, path, maxBytes, signal).catch(() => undefined) })));
+    };
     const [
       project,
       runManifest,
@@ -1251,6 +1297,7 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       storyPlan,
       timelines,
       qualityChecks,
+      subtitles,
       storyboard,
       script,
       brief,
@@ -1266,6 +1313,7 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       readJson("recap_story_plan.json"),
       readRecords("timeline.json"),
       readRecords("check.json"),
+      readSubtitles(),
       readTextFile("STORYBOARD.md"),
       readTextFile("SCRIPT.md"),
       readTextFile("BRIEF.md"),
@@ -1287,6 +1335,7 @@ async function workspaceVideoProjects(realm: WorkspaceRealm, files: readonly Wor
       storyPlan,
       timelines,
       qualityChecks,
+      subtitles,
       storyboard,
       script,
       brief,
