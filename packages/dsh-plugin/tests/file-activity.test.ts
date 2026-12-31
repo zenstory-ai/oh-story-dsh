@@ -146,6 +146,58 @@ describe("official DSH file activity", () => {
     expect(fileMutations([call]).at(-1)?.newText).toBe("雨声越来越近");
   });
 
+  describe("in an Agent Mode program", () => {
+    const code = 'await tools.write({ file_path: "正文/一.md", content: ["# 一", "雨夜"].join("\\n") });\nawait tools.edit({ file_path: "正文/二.md", old_string: "旧", new_string: "旧和新" });';
+    const nested = (callId: string, name: string, args: object): RunningToolCall => ({ phase: "start", args: PartialArguments.EMPTY, callId, name, argsRaw: JSON.stringify(args), turn: 1, step: 1, time: 1, subCalls: [] });
+    const program = (subCalls: RunningToolCall["subCalls"]): RunningToolCall => ({ ...nested("run", "run_code", { code, description: "写两章" }), subCalls });
+    const writeOne = nested("run:ptc:1", "write", { file_path: "正文/一.md", content: "# 一\n雨夜" });
+    const settled = (call: RunningToolCall): RunningToolCall["subCalls"][number] => ({
+      kind: "tool-result", callId: call.callId, isError: false, call: { name: call.name, argsRaw: (call as { argsRaw: string }).argsRaw }, subCalls: []
+    }) as unknown as RunningToolCall["subCalls"][number];
+
+    it("shows a chapter while the program is still streaming", () => {
+      const args = new PartialArguments();
+      args.append('{"code":"await tools.write({ file_path: \\"正文/一.md\\", content: [\\"# 一\\", \\"雨');
+      const call: RunningToolCall = { phase: "preparing", args, callId: "run", name: "run_code", turn: 1, step: 1, time: 1, subCalls: [] };
+      expect(fileMutations([call])).toMatchObject([{ callId: "run:program:0", name: "write", stage: "streaming", path: "正文/一.md", newText: "# 一\n雨" }]);
+      args.append('夜');
+      // DSH republishes the call only for a field somebody read.
+      expect(args.refresh()).toBe(true);
+      expect(fileMutations([call])[0]?.newText).toBe("# 一\n雨夜");
+    });
+
+    it("keeps the preview from the end of the stream to the first lasting call", () => {
+      const held = { callId: "run", name: "run_code", argsRaw: JSON.stringify({ code }) };
+      const ids = ["run:program:0", "run:program:1"];
+      const lookup = nested("run:ptc:1", "read", { file_path: "正文/二.md" });
+      expect(fileMutations([], null, [held]).map(({ callId }) => callId)).toEqual(ids);
+      expect(fileMutations([program([])], null, [held]).map(({ callId }) => callId)).toEqual(ids);
+      expect(fileMutations([program([settled(lookup)])], null, [held]).map(({ callId }) => callId)).toEqual(ids);
+      // A Role can run for minutes; the workbench must not be held on a file written after it.
+      const role = nested("run:ptc:2", "oh_story_role", { role: "narrative-writer", prompt: "写" });
+      expect(fileMutations([program([settled(lookup), role])], null, [held])).toEqual([]);
+    });
+
+    it("follows only the calls DSH dispatched, under the id their text had", () => {
+      expect(fileMutations([program([writeOne])])).toMatchObject([{ callId: "run:program:0", stage: "running", path: "正文/一.md" }]);
+      const editTwo = nested("run:ptc:2", "edit", { file_path: "正文/二.md", old_string: "旧", new_string: "旧和新" });
+      const running = fileMutations([program([settled(writeOne), editTwo])]);
+      expect(running).toMatchObject([{ callId: "run:program:1", stage: "running" }]);
+      expect(previewMutation(running[0]!, "旧")).toBe("旧和新");
+      expect(fileMutations([program([settled(writeOne), settled(editTwo)])])).toEqual([]);
+    });
+
+    it("shows a dispatched call the program text did not spell out", () => {
+      const other = nested("run:ptc:1", "write", { file_path: "正文/三.md", content: "三" });
+      expect(fileMutations([program([other])]).map(({ callId }) => callId)).toEqual(["run:ptc:1"]);
+    });
+
+    it("leaves out a call with no text to show, and an edit of text the program has yet to write", () => {
+      const source = 'await tools.write({ file_path: "正文/一.md", content: body });\nawait tools.write({ file_path: "正文/二.md", content: `# 二\\n${body}` });\nawait tools.edit({ file_path: "正文/二.md", old_string: "二", new_string: "贰" });';
+      expect(fileMutations([], null, [{ callId: "run", name: "run_code", argsRaw: JSON.stringify({ code: source }) }]).map(({ callId }) => callId)).toEqual(["run:program:1"]);
+    });
+  });
+
   it("does not apply an edit until its old-string argument is complete", () => {
     const args = new PartialArguments();
     args.append('{"file_path":"正文/新章.md","new_string":"新句","old_string":"旧');

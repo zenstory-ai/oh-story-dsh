@@ -44,13 +44,13 @@ pnpm hosts:check     # pnpm verify 的一部分：任一生成位置或文档里
 pnpm typecheck:hosts --update   # 某条非默认线换了版本后，刷新它的类型检查项目 lockfile
 ```
 
-`.github/workflows/dsh-canary.yml` 每天（也可手动触发）读取 npm 上 `@deepseek-ai/dsh` 的 dist-tags，挑出尚未在 `dsh-hosts.json` 声明、且比同一小版本已声明线更新的版本，在 CI 检出里用 `tsx scripts/dsh-canary.ts widen <版本>` 临时放宽 `engines.dsh` 与 peer 范围后跑同一套打包冒烟。它不是受保护检查、不改仓库；看到它失败说明上游已有新版本与插件不兼容，正式支持仍要按上面的步骤声明新线。
+`.github/workflows/dsh-canary.yml` 每天（也可手动触发）读取 npm 上 `@deepseek-ai/dsh` 的 dist-tags，挑出尚未在 `dsh-hosts.json` 声明、且比同一补丁版本（如 `0.4.1-*`）已声明线更新的版本，在 CI 检出里用 `tsx scripts/dsh-canary.ts widen <版本>` 临时放宽 `engines.dsh` 与 peer 范围后跑同一套打包冒烟。它不是受保护检查、不改仓库；看到它失败说明上游已有新版本与插件不兼容，正式支持仍要按上面的步骤声明新线。
 
 ### 类型矩阵
 
 `pnpm typecheck` 只能用默认线的 DSH 类型编译，因为 workspace overrides 把所有 `@deepseek-ai/dsh-*` 钉在默认线。其余每条线在 `compat/hosts/<line id>/` 有一个独立的类型检查项目：自带 `pnpm-workspace.yaml`（成为独立的 pnpm 根，不读仓库的 overrides）和 lockfile，`devDependencies` 由 `pnpm hosts:write` 按插件的 `@deepseek-ai/dsh-*` 开发依赖与该线版本生成，Cordis、Schemastery 与 React 类型由项目自己钉。`pnpm typecheck:hosts`（`pnpm verify` 的一部分）对每个项目做 frozen 安装，把 `packages/dsh-plugin/src` 复制到临时目录并链接该项目的 `node_modules`，再用插件的编译选项编译；随后在同一份依赖上启动该线真实的 `WebServer`（挂一个全部拒绝的 `webserver/authorize`），确认游戏试玩请求仍由插件的处理器先于 DSH 路由准入应答（默认线由 `tests/preview-interception.test.ts` 覆盖）；可传线 id 只查一条，如 `pnpm typecheck:hosts next`。新增非默认线时，复制一个已有线的目录、改目录名，再运行 `pnpm hosts:write` 与 `pnpm typecheck:hosts --update`；`pnpm hosts:check` 会对缺失的项目和已不在 `dsh-hosts.json` 里的项目报错。
 
-某个 DSH API 在各线上的类型或行为不同时，差异只放进 `packages/dsh-plugin/src/dsh-compat.ts`：每个 shim 写明服务哪条线、何时可以删除。各线一致的 DSH 类型直接导入；只为类型而依赖的 DSH 包（如 `dsh-client-connection`、`dsh-settings`）放在 `devDependencies`，用 `import type {}` 引入，运行时仍通过 `context.inject([...])` 可选注入。`dsh-llm-retry` 也是开发依赖：DSH 发布的 `dsh-client-ui-conversation` 类型引用它却只把它列为自己的开发依赖，不装它 `ConversationNode` 就无法解析。
+某个 DSH API 在各线上的类型或行为不同时，差异只放进 `packages/dsh-plugin/src/dsh-compat.ts`（浏览器端放 `src/client/dsh-compat.ts`）：每个 shim 写明服务哪条线、何时可以删除。各线一致的 DSH 类型直接导入；只为类型而依赖的 DSH 包（如 `dsh-client-connection`、`dsh-settings`）放在 `devDependencies`，用 `import type {}` 引入，运行时仍通过 `context.inject([...])` 可选注入。`dsh-llm-retry` 也是开发依赖：DSH 发布的 `dsh-client-ui-conversation` 类型引用它却只把它列为自己的开发依赖，不装它 `ConversationNode` 就无法解析。
 
 宿主是否接纳插件只看 `engines.dsh`（声明了它，DSH 就忽略 peer 范围）。`peerDependencies` 只放 Host 包 `lib/index.js` 运行时真正导入、必须与 DSH 共享实例的包；纯类型、浏览器端（由 DSH 模块表提供）与 React 只放 `devDependencies`。构建会核对这两者，peer 未被导入或导入了未声明的包都会失败；构建还会像 DSH 一样以 ES 模块 `import()` 产物 `lib/index.js`，打进来的 CommonJS 依赖（如 `yaml`）在加载时出错就直接失败；浏览器包也会在构建时用桩 `__ModuleLoader__` 执行一遍，确认手写的注册 banner 有效、只请求 DSH 基线模块，且 `dsh.client.inject` 与客户端源码实际使用的 DSH 客户端包一致。
 

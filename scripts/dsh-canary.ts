@@ -17,13 +17,14 @@ import { compareVersions } from "./native-dsh-helpers.js";
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u;
 
-function minor(version: string): string {
-  return version.split(".").slice(0, 2).join(".");
+/** `0.4.1` of `0.4.1-alpha.1`: the span one declared line's range covers. */
+function series(version: string): string {
+  return version.split("-", 1)[0]!;
 }
 
 /**
  * The tagged versions worth a canary run: not declared, newer than the oldest declared line, and
- * newer than every declared line of the same minor (a tag behind its own declared line, such as
+ * newer than every declared line of the same patch series (a tag behind its own declared line, such as
  * an `alpha` tag left on 0.3.0-alpha.1 after 0.3.0-rc.1 was declared, is history, not drift).
  */
 export function canaryVersions(hosts: HostsFile, distTags: Readonly<Record<string, string>>): string[] {
@@ -33,7 +34,7 @@ export function canaryVersions(hosts: HostsFile, distTags: Readonly<Record<strin
   for (const version of Object.values(distTags)) {
     if (!EXACT_VERSION.test(version) || declared.includes(version)) continue;
     if (compareVersions(version, oldest) <= 0) continue;
-    if (declared.some((line) => minor(line) === minor(version) && compareVersions(line, version) >= 0)) continue;
+    if (declared.some((line) => series(line) === series(version) && compareVersions(line, version) >= 0)) continue;
     candidates.add(version);
   }
   return [...candidates].sort(compareVersions);

@@ -30,7 +30,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 保持终端开启；浏览器若未自动弹出，复制终端打印的完整 `http://127.0.0.1:3080/?token=...` 链接打开（首次登录靠链接里的 `token` 认证）。进入后在「设置 → 模型」填入 Provider 与 API Key，或在启动前设置环境变量 `DEEPSEEK_API_KEY`；只看本地已有工程可在首次引导点「稍后配置 / Configure later」。
 
 <!-- dsh-hosts:begin plugin-zh -->
-安装和启动请保持同一个 DSH 版本。默认配套 `0.4.0-rc.2`（兼容范围 `>=0.4.0-rc.2 <0.4.1-0`；DSH `>=0.3.0-rc.4 <0.4.0-rc.2` 请固定插件 `0.2.1`，更早的 DSH 需要升级）。
+安装和启动请保持同一个 DSH 版本。默认配套 `0.4.0-rc.2`，并支持 `0.4.1-alpha.1`（兼容范围 `>=0.4.0-rc.2 <0.4.1-0 || >=0.4.1-alpha.1 <0.4.2-0`；DSH `>=0.3.0-rc.4 <0.4.0-rc.2` 请固定插件 `0.2.1`，更早的 DSH 需要升级）。
 <!-- dsh-hosts:end -->
 
 ## 四个创作工作台
@@ -81,7 +81,7 @@ npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --
 ## 常见问题与升级说明
 
 - **安装报 `pnpm not found on PATH`，或要求认证 / 端口冲突**：执行上方带 `--package pnpm@11.7.0` 的完整安装命令；提示需要认证时打开终端打印的完整 `?token=...` 链接，端口 `3080` 被占用可改用 `web --port 3081`。
-- **看不到工作台标签或技能未生效**：打开已有作品目录即可自动展开工作台；从空目录新建作品时，请确认当前会话模式支持加载技能（如默认的 `Standard` 或 `PTC`，`Minimal` 模式不加载插件技能），在对话里发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap` 写出首个项目文件即可。已收起的工作台可点会话角落的「创作工作台」恢复；空白会话的入门引导可点右上角「关闭欢迎引导」，或在「插件 → `@oh-story/dsh`」随时开关。若本机 `~/.agents/skills` 装过同名 Skill，启动前设 `DSH_AGENTS_HOME=~/.dsh-agents` 即可使用插件内置版本。
+- **看不到工作台标签或技能未生效**：打开已有作品目录即可自动展开工作台；从空目录新建作品时，请确认当前会话模式支持加载技能（默认模式即可：DSH `0.4.0` 是 `Standard`，`0.4.1` 是 `Agent Mode`；`Minimal` 模式不加载插件技能），在对话里发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap` 写出首个项目文件即可。已收起的工作台可点会话角落的「创作工作台」恢复；空白会话的入门引导可点右上角「关闭欢迎引导」，或在「插件 → `@oh-story/dsh`」随时开关。若本机 `~/.agents/skills` 装过同名 Skill，启动前设 `DSH_AGENTS_HOME=~/.dsh-agents` 即可使用插件内置版本。
 - **旧版工程升级提示**：Drama Skills `0.12.0` 之前的短剧文稿只浏览无需改动，续写或运行 `creator_markdown_check.py` 前需把旧字段名改为现行字段名；video-recap `0.7+` 续跑旧 `work/` 时需去掉 `--edit-mode dub`、`--review-narration` 等已移除参数。video-recap `1.x` 以四套片型手册取代 `long-form.md` 并移除审片台与素材库，续做旧工程时先按新片型重新确认（`timeline.json` v3 不变）。完整说明见仓库 [README](https://github.com/zenstory-ai/oh-story-dsh#升级到新版本后要做什么) 与 [CHANGELOG](https://github.com/zenstory-ai/oh-story-dsh/blob/main/CHANGELOG.md)。
 
 ---

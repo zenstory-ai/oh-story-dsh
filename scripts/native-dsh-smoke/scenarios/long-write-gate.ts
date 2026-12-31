@@ -2,6 +2,8 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { Page } from "playwright-core";
+
 import { dshAtLeast } from "../../native-dsh-helpers.js";
 import { latestSeq, promptSession, waitForCompletedTurn } from "../api.js";
 import { approveUntilDone } from "../browser.js";
@@ -9,15 +11,14 @@ import { applyPatchGateDenial, applyPatchGatePath, applyPatchGatePrompt, applyPa
 import { browserScenario } from "../harness.js";
 import { fixtureModel, type SmokeWorld } from "../world.js";
 
-export const longWriteGateScenario = browserScenario<SmokeWorld>("long-write-gate", async (world, scope) => {
+/** Have the model patch in a chapter without its 细纲, and check that the gate stops it. `page` answers an approval DSH may ask for first. */
+export async function assertOutlineGate(world: SmokeWorld, page: Page, sessionId: string): Promise<void> {
   const { origin } = world;
-  const s = await world.sessions();
   const mock = fixtureModel(world);
-  // A page only to answer an approval DSH may ask for before its pre-execute hooks run.
-  const page = await scope.open();
-  const before = await latestSeq(origin, s.storySession);
-  const turn = promptSession(origin, s.storySession, applyPatchGatePrompt)
-    .then(() => waitForCompletedTurn(origin, s.storySession, before, world.turnTimeout));
+  const requestsBefore = mock.requests.length;
+  const before = await latestSeq(origin, sessionId);
+  const turn = promptSession(origin, sessionId, applyPatchGatePrompt)
+    .then(() => waitForCompletedTurn(origin, sessionId, before, world.turnTimeout));
   turn.catch(() => undefined);
   const events = await approveUntilDone(page, turn);
   const results = events.filter((event) => event.type === "tool/result")
@@ -26,9 +27,13 @@ export const longWriteGateScenario = browserScenario<SmokeWorld>("long-write-gat
   const serialized = JSON.stringify(events);
   const written = await access(join(world.storyRoot, applyPatchGatePath)).then(() => true, () => false);
   if (results.length !== 1 || results[0]?.isError !== true || !serialized.includes(applyPatchGateDenial)
-    || !serialized.includes(applyPatchGateReply) || written || !mock.requests.includes("apply-patch-gate-denied")) {
+    || !serialized.includes(applyPatchGateReply) || written || !mock.requests.slice(requestsBefore).includes("apply-patch-gate-denied")) {
     throw new Error(`apply_patch wrote 正文 past the outline gate: ${JSON.stringify({ results, written, requests: mock.requests.filter((kind) => kind.startsWith("apply-patch")), eventTypes: events.map((event) => event.type) })}`);
   }
+}
+
+export const longWriteGateScenario = browserScenario<SmokeWorld>("long-write-gate", async (world, scope) => {
+  await assertOutlineGate(world, await scope.open(), (await world.sessions()).storySession);
 }, {
   appliesTo: (world) => world.useRealDeepSeek
     ? "scripts the model, so it runs against the local DeepSeek only"

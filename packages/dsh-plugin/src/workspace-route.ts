@@ -29,6 +29,7 @@ import {
   VIDEO_DIRECTORY
 } from "./creative-paths.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
+import { replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
 import { isChildSessionHeader } from "./session-origin.js";
 import { DRAMA_PYTHON, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandProbe, type PythonProbe } from "./host-python.js";
 import {
@@ -1480,10 +1481,11 @@ async function handleApiFetch(
       const text = await byteOrderMark(realm.fs, target, options.maxBytes, signal) + content;
       const bytes = Buffer.byteLength(text);
       if (bytes > options.maxBytes) throw new WorkspaceHttpError(413, "too-large", "文件超过工作台大小限制。");
-      const outcome = await realm.fs.writeText(
+      const writer: VersionedTextWriter = realm.fs;
+      const outcome = await writer.writeText(
         target,
         text,
-        { kind: "replaceIfVersion", version: input.baseVersion as FsVersion },
+        replaceIfVersion(input.baseVersion as FsVersion),
         signal,
         realm.sandboxPolicy.resolve({ session: realm.agent.session })
       );

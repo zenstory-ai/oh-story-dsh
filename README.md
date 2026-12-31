@@ -52,7 +52,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 保持终端开启；浏览器若未自动弹出，复制终端打印的完整 `http://127.0.0.1:3080/?token=...` 链接打开（首次登录靠链接里的 `token` 认证）。进入后在「设置 → 模型」填入 Provider 与 API Key，或在启动前设置环境变量 `DEEPSEEK_API_KEY`；只看本地已有工程可在首次引导点「稍后配置 / Configure later」。
 
 <!-- dsh-hosts:begin readme-zh -->
-安装和启动请保持同一个 DSH 版本（支持 `>=0.4.0-rc.2 <0.4.1-0`；DSH `>=0.3.0-rc.4 <0.4.0-rc.2` 请使用插件 `0.2.1` 或升级 DSH，更早的 DSH 需要升级）。
+安装和启动请保持同一个 DSH 版本（支持 `>=0.4.0-rc.2 <0.4.1-0` 与 `>=0.4.1-alpha.1 <0.4.2-0`；试用 `0.4.1-alpha.1` 时把两条命令里的版本号一起替换；DSH `>=0.3.0-rc.4 <0.4.0-rc.2` 请使用插件 `0.2.1` 或升级 DSH，更早的 DSH 需要升级）。
 <!-- dsh-hosts:end -->
 
 <details>
@@ -102,7 +102,7 @@ DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 A
 <details>
 <summary>装进独立 profile，与日常编程环境分开</summary>
 
-在装有本插件的 profile 下，只要会话模式启用了技能工具（如 `Standard`、`PTC`；`Minimal` 不加载技能），就能调用内置创作技能。想让默认 `web` 环境保持原样，可装进独立的 `story` profile：
+在装有本插件的 profile 下，只要会话模式启用了技能工具（如 `Standard`、`PTC`，在 DSH `0.4.1` 里叫 `Legacy mode`、`Agent Mode`；`Minimal` 不加载技能），就能调用内置创作技能。想让默认 `web` 环境保持原样，可装进独立的 `story` profile：
 
 ```bash
 npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --profile story add @oh-story/dsh@0.2.2
@@ -170,7 +170,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 点击左侧 **Workspaces** 旁的 **添加工作区 / Add workspace**，选定作品目录并新建会话：
 
 - **已有工程目录**：自动打开对应工作台，点击当前名称可切换小说、短剧、游戏或视频。
-- **全新空目录**：选用支持技能的会话模式（默认的 `Standard` 或 `PTC`），在对话里发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap`，写出第一份项目文件后工作台自动展开。空白会话的入门引导可当场关闭，也可在「插件 → `@oh-story/dsh`」随时开关（或通过 `cordis.patch.yml` 的 `welcomeGuide: false` 控制）。
+- **全新空目录**：选用支持技能的会话模式（默认模式即可：DSH `0.4.0` 是 `Standard`，`0.4.1` 是 `Agent Mode`），在对话里发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap`，写出第一份项目文件后工作台自动展开。空白会话的入门引导可当场关闭，也可在「插件 → `@oh-story/dsh`」随时开关（或通过 `cordis.patch.yml` 的 `welcomeGuide: false` 控制）。
 
 可直接复制下面的开局提示词（替换方括号内容）：
 

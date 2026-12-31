@@ -75,6 +75,8 @@ jobs:
           # dsh-hosts:begin smoke-matrix
           - label: current
             script: test:dsh
+          - label: 0.4.1-alpha.1
+            script: test:dsh:alpha
           # dsh-hosts:end
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

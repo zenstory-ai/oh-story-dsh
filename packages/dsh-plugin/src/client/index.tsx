@@ -95,6 +95,7 @@ import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
 import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { ClientRuntimeContext, createClientRuntime, FileReadOrder, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
+import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
 import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
 
 
@@ -2471,11 +2472,12 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   // A Turn outside the loaded window reports `unknown`; its calls count only while the Session runs.
   const activities = sessionRunning ? mutations.live : mutations.bare;
   const inboxRows = useProjection("inbox", (inbox) => inbox?.["next-turn"]);
-  const pendingSubmissions = useSession((snapshot) => snapshot.pendingSubmissions);
+  const queue = useSession(sessionQueue);
+  const pendingSubmissions = useSession(sessionPendingSubmissions);
   const productionQueue = useMemo(() => productionQueueFromInbox(
-    inboxRows,
-    new Set(pendingSubmissions.filter((item) => item.placement === "transcript").map((item) => item.requestId))
-  ), [inboxRows, pendingSubmissions]);
+    queue ?? inboxRows,
+    new Set(pendingSubmissions?.filter((item) => item.placement === "transcript").map((item) => item.requestId))
+  ), [queue, inboxRows, pendingSubmissions]);
   const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning);
   const modesStore = runtime.workbenchModes;
   const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(workspace?.cwd, notify), [modesStore, workspace?.cwd]);

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { bundledKnowledgePath } from "./bundled-paths.js";
+import { DSH_PROGRAM_WRITES } from "./skill-provider.js";
 
 export const OH_STORY_ROLE_NAMES = [
   "chapter-extractor",
@@ -37,6 +38,7 @@ export async function loadBundledRole(
     "When a task brief lists agent-references/<file>.md, call oh_story_bundled_reference with story-setup/references/agent-references/<file>.md.",
     "If oh_story_bundled_reference or a required bundled reference is unavailable, report the missing reference to the caller. Never call the generic skill tool, fall back to a legacy platform path, or claim that an unread reference was used.",
     "Use only the tools actually visible to you. Mutate files only when the caller explicitly requests it and your visible DSH tools permit it; otherwise return findings to the caller.",
+    DSH_PROGRAM_WRITES,
     "",
     body
   ].join("\n");
