@@ -1,6 +1,9 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
-import { domLiteralViolations } from './dsh-dom-literals.js';
+import { DSH_DOM_CONTRACT } from '../packages/dsh-plugin/src/client/dsh-dom-contract.js';
+import { domLiteralViolations, ledgerProblems } from './dsh-dom-literals.js';
+import { COMPAT_ROOT, loadHosts } from './dsh-hosts.js';
 
 const root = resolve(import.meta.dirname, '..');
 const violations: string[] = [];
@@ -49,4 +52,17 @@ for (const entry of await readdir(resolve(root, 'scripts'), { withFileTypes: tru
 if (domViolations.length > 0) {
   throw new Error(`DSH DOM literals outside packages/dsh-plugin/src/client/dsh-dom-contract.ts:\n${domViolations.join('\n')}`);
 }
-process.stdout.write(`DSH boundary OK: scanned ${String(scannedOutsidePlugin)} non-plugin files; all @deepseek-ai imports stay in @oh-story/dsh; ${String(scannedDom)} files name DSH DOM hooks only through the ledger.\n`);
+
+// Each line's DSH packages: the default line's in the workspace, another line's in its own pnpm
+// root, where they exist only once `pnpm typecheck:hosts` has installed it (`pnpm verify` runs it first).
+const { lines } = await loadHosts(root);
+let checkedSources = 0;
+const ledger = ledgerProblems(DSH_DOM_CONTRACT, lines.map((line) => line.id), (lineId, path) => {
+  const modules = resolve(root, lineId === 'default' ? 'packages/dsh-plugin' : `${COMPAT_ROOT}/${lineId}`, 'node_modules/@deepseek-ai');
+  if (!existsSync(resolve(modules, path.slice(0, path.indexOf('/'))))) return undefined;
+  checkedSources += 1;
+  const file = resolve(modules, path);
+  return existsSync(file) ? readFileSync(file, 'utf8') : null;
+});
+if (ledger.length > 0) throw new Error(`packages/dsh-plugin/src/client/dsh-dom-contract.ts is out of date:\n${ledger.join('\n')}`);
+process.stdout.write(`DSH boundary OK: scanned ${String(scannedOutsidePlugin)} non-plugin files; all @deepseek-ai imports stay in @oh-story/dsh; ${String(scannedDom)} files name DSH DOM hooks only through the ledger, and ${String(checkedSources)} of its sources match the installed DSH packages.\n`);
