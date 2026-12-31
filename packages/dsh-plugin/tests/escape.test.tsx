@@ -87,7 +87,7 @@ describe("Escape closes workbench UI without counting towards DSH's stop shortcu
 
   it("leaves an Escape another control already handled alone", () => {
     const close = vi.fn();
-    const stop = onEscape(close);
+    const stop = onEscape(() => host, close);
     host.addEventListener("keydown", (event) => { event.preventDefault(); }, { once: true });
     escape();
     expect(close).not.toHaveBeenCalled();
@@ -96,6 +96,20 @@ describe("Escape closes workbench UI without counting towards DSH's stop shortcu
     stop();
     escape();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves Escape to an open modal unless the panel is inside it", () => {
+    const close = vi.fn();
+    const modal = document.body.appendChild(document.createElement("dialog"));
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    const stop = [onEscape(() => host, close)];
+    escape();
+    expect(close).not.toHaveBeenCalled();
+    modal.append(host);
+    escape();
+    expect(close).toHaveBeenCalledTimes(1);
+    stop.forEach((dispose) => { dispose(); });
   });
 
   it("marks both modal dialogs the way DSH recognises a modal", () => {

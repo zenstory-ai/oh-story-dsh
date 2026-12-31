@@ -11,7 +11,7 @@ import type {} from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { PropsRenderSlots, PropsRuntime, PropsStore } from "@deepseek-ai/dsh-client-ui-slots";
-import { Component, createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type UIEvent } from "react";
+import { Component, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type UIEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   adjacentStoryChapters,
@@ -38,6 +38,7 @@ import {
   type WorkbenchMode
 } from "./file-activity.js";
 import { buildFileTree, displayFileName, type FileTreeNode } from "./file-tree.js";
+import { FileTreeNodes, usePathSet } from "./file-tree-view.js";
 import { ConfirmButton } from "./confirm-button.js";
 import { JsonlPreview } from "./jsonl-preview.js";
 import { MarkdownPreview } from "./markdown-preview.js";
@@ -424,67 +425,6 @@ async function json<T>(response: Response): Promise<T> {
     throw new WorkspaceRequestError(response.status, "无法解析服务端返回的 JSON 数据。");
   }
 }
-
-/**
- * One level of the workbench file tree. Memoized with stable callbacks and a memoized tree, so a
- * streamed Agent token that changes nothing the tree shows does not re-render every file row.
- */
-const FileTreeNodes = memo(function FileTreeNodes({
-  nodes,
-  depth,
-  expanded,
-  selected,
-  activityPath,
-  dirtyPaths,
-  missingPaths,
-  onToggle,
-  onSelect
-}: {
-  readonly nodes: readonly FileTreeNode[];
-  readonly depth: number;
-  readonly expanded: Readonly<Record<string, boolean>>;
-  readonly selected: string | undefined;
-  readonly activityPath: string | undefined;
-  readonly dirtyPaths: ReadonlySet<string>;
-  readonly missingPaths: ReadonlySet<string>;
-  readonly onToggle: (path: string, open: boolean) => void;
-  readonly onSelect: (path: string) => void;
-}) {
-  return <>{nodes.map((node) => {
-    if (node.kind === "file") {
-      const isDirty = dirtyPaths.has(node.path);
-      const isMissing = missingPaths.has(node.path);
-      return <button
-        type="button"
-        key={node.path}
-        style={{ "--oh-story-indent": `${String(depth * 14)}px` } as CSSProperties}
-        title={isMissing ? `${node.path}（已从工作区移除 · 本地草稿）` : isDirty ? `${node.path}（未保存）` : node.path}
-        aria-label={node.path}
-        data-file-path={node.path}
-        data-agent-target={node.path === activityPath || undefined}
-        data-dirty={isDirty || undefined}
-        data-missing={isMissing || undefined}
-        aria-current={node.path === selected ? "page" : undefined}
-        onClick={() => { onSelect(node.path); }}
-      ><span>{displayFileName(node.name)}</span>{isMissing && <em className="oh-story-file-missing">已删除</em>}{isDirty && <i className="oh-story-dirty-dot" title="尚未保存" aria-hidden />}</button>;
-    }
-    const open = selected?.startsWith(`${node.path}/`) === true || expanded[node.path] === true;
-    return <details className="oh-story-file-folder" key={node.path} open={open} onToggle={(event) => { onToggle(node.path, event.currentTarget.open); }}>
-      <summary style={{ "--oh-story-indent": `${String(depth * 14)}px` } as CSSProperties} title={node.path}>{node.name}<span>{node.fileCount}</span></summary>
-      <FileTreeNodes
-        nodes={node.children}
-        depth={depth + 1}
-        expanded={expanded}
-        selected={selected}
-        activityPath={activityPath}
-        dirtyPaths={dirtyPaths}
-        missingPaths={missingPaths}
-        onToggle={onToggle}
-        onSelect={onSelect}
-      />
-    </details>;
-  })}</>;
-});
 
 /** A callback whose identity never changes but which always runs the latest render's closure. */
 function useStableCallback<Args extends unknown[], Result>(callback: (...args: Args) => Result): (...args: Args) => Result {
@@ -1073,14 +1013,8 @@ function CreativeWorkbench({
   const selectedReadError = selected === undefined ? undefined : fileReadErrors[selected];
   const trackingFile = selected !== undefined && isTrackingPath(selected);
   const trackingLocked = trackingFile && unlockedTracking[selected] !== true;
-  const dirtyPaths = useMemo(
-    () => new Set(Object.entries(buffers).filter(([, value]) => isHumanDraft(value)).map(([path]) => path)),
-    [buffers]
-  );
-  const missingPaths = useMemo(
-    () => new Set(Object.entries(buffers).filter(([, value]) => value.missing === true).map(([path]) => path)),
-    [buffers]
-  );
+  const dirtyPaths = usePathSet(Object.entries(buffers).filter(([, value]) => isHumanDraft(value)).map(([path]) => path));
+  const missingPaths = usePathSet(Object.entries(buffers).filter(([, value]) => value.missing === true).map(([path]) => path));
   const resolveImageSrc = useCallback((rawSrc: string, basePath?: string): string | undefined => {
     const trimmed = rawSrc.trim();
     if (trimmed === "") return undefined;
@@ -1797,9 +1731,9 @@ function CreativeWorkbench({
       all.push({ path: activityPath, bytes: 0, version: "", kind: "text" });
       seen.add(activityPath);
     }
-    for (const [path, entry] of Object.entries(buffers)) {
-      if (entry.missing === true && workbenchModeForPath(path) === workbench && !seen.has(path)) {
-        all.push({ path, bytes: entry.content.length, version: entry.version, kind: "text" });
+    for (const path of missingPaths) {
+      if (workbenchModeForPath(path) === workbench && !seen.has(path)) {
+        all.push({ path, bytes: 0, version: "", kind: "text" });
         seen.add(path);
       }
     }
@@ -1825,7 +1759,7 @@ function CreativeWorkbench({
     return [...value.entries()].sort(([left], [right]) => (
       groupRank(left) - groupRank(right) || left.localeCompare(right, "zh-Hans-CN")
     ));
-  }, [activityPath, buffers, workbench, workspace]);
+  }, [activityPath, missingPaths, workbench, workspace]);
   const groupTrees = useMemo(() => new Map(groups.map(([directory, files]) => [directory, buildFileTree(files, directory)])), [groups]);
 
   useEffect(() => {
@@ -1833,7 +1767,7 @@ function CreativeWorkbench({
     if (!compactLayout || !(drama ? dramaFilesOpen && !dramaChatOpen : workbench === "story" && storyFilesOpen)) return;
     const close = drama ? actions.setDramaFilesOpen : actions.setStoryFilesOpen;
     const toggle = drama ? ".oh-drama-files-toggle" : ".oh-story-files-toggle";
-    const stopEscape = onEscape(() => {
+    const stopEscape = onEscape(() => surfaceRef.current, () => {
       close(false);
       globalThis.requestAnimationFrame(() => {
         surfaceRef.current?.querySelector<HTMLButtonElement>(toggle)?.focus();
@@ -2224,7 +2158,7 @@ function CreativeWorkbench({
           const groupOpen = selectedGroup === directory || expanded[directory] === true;
           return <details className="oh-story-file-group" key={directory} open={groupOpen} onToggle={(event) => { toggleGroup(directory, event.currentTarget.open); }}>
             <summary>{directory}<span>{files.length}</span></summary>
-            <FileTreeNodes
+            {groupOpen && <FileTreeNodes
               nodes={groupTrees.get(directory) ?? EMPTY_FILE_TREE}
               depth={1}
               expanded={expanded}
@@ -2234,7 +2168,7 @@ function CreativeWorkbench({
               missingPaths={missingPaths}
               onToggle={toggleGroup}
               onSelect={selectTreeFile}
-            />
+            />}
           </details>;
         })}
       </nav>

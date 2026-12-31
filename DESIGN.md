@@ -132,7 +132,7 @@ Status: Active。正式 `GameStudio` 围绕 `game-adaptations/<project>/` 提供
 
 - **宿主插槽边界（`shell.overlay` vs `rightbar.session`）**：Oh Story 以 `shell.overlay` 挂载会话级多栏主工作台（文件树 / 创作舞台 / 编辑器与原生 Chat 并排），以获得完整视口宽度与零重挂载 Chat 布局控制；DSH 官方 `rightbar.session` 插槽定位于窄幅辅助侧边栏（如子 Agent 轨迹、辅助检查器），不适合承载多轨时间轴、无限画布与 16:9 视频/游戏主舞台。未来若新增轻量会话级附属工具再评估接入 `rightbar.session`。
 - **断线重连静默同步（`connection/reset`）**：客户端 `apply()` 扩展 `@deepseek-ai/cordis` 的 `connection/reset` 事件并在当前插件实例内广播，触发已挂载工作台静默刷新工作区文件与媒体状态（不闪烁加载态、不覆盖未保存本地草稿）。
-- **样式预算与未来 CSS Modules 拆分路径**：当前遵循 React 18 与 DSH 单注册表样式注入契约（总样式表按压缩后内容严格控制在 `200 KB` 发布预算内，使用 `oh-*` 前缀隔离）。后续随工作台进一步演进，计划按工作台域逐步拆分为独立 CSS Modules（`story.module.css`、`drama.module.css`、`video.module.css`、`game.module.css` + 共享 `tokens.css`）以消除全局选择器的跨工作台耦合。
+- **样式预算与未来 CSS Modules 拆分路径**：当前遵循 React 19 与 DSH 单注册表样式注入契约（总样式表按压缩后内容严格控制在 `200 KB` 发布预算内，使用 `oh-*` 前缀隔离）。后续随工作台进一步演进，计划按工作台域逐步拆分为独立 CSS Modules（`story.module.css`、`drama.module.css`、`video.module.css`、`game.module.css` + 共享 `tokens.css`）以消除全局选择器的跨工作台耦合。
 - **零外部 UI 依赖与验证闭环**：复用 Session Store、`ConversationController` 与既有文件/媒体路由，不加第三方图标库或 UI 框架依赖，不改固定上游知识资产；通过定向 Vitest 单测、`pnpm verify`（含 `eslint --max-warnings=0`、`tsc`、CSS 契约与多宿主检查）及打包 Chrome 的原生 DSH 集成测试验证。
 
 ## Open questions

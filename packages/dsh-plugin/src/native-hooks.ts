@@ -772,9 +772,24 @@ function needsTrackingNotice(session: Session, { book, uninitialized }: Tracking
  * Native DSH equivalents of the upstream prose guards. They join DSH's typed
  * tool waterfall, so decisions remain visible in the official approval/tool UI.
  */
+/**
+ * DSH records an error thrown by a gate as an ordinary failure, even when the user's Stop caused it.
+ * Its `cancel` decision keeps the call's canceled identity.
+ */
+function canceledAsCancel(gate: typeof decideStoryMutation): typeof decideStoryMutation {
+  return async (exec, next) => {
+    try {
+      return await gate(exec, next);
+    } catch (error: unknown) {
+      if (exec.signal.aborted) return { kind: "cancel" };
+      throw error;
+    }
+  };
+}
+
 export function registerOhStoryHooks(context: Context): void {
-  context.on("tools/pre-execute", decideChapterExtractorWrite);
-  context.on("tools/pre-execute", decideStoryMutation);
+  context.on("tools/pre-execute", canceledAsCancel(decideChapterExtractorWrite));
+  context.on("tools/pre-execute", canceledAsCancel(decideStoryMutation));
   context.tools.guard(extractorFenceGuard);
 
   context.on("tools/post-execute", async (exec, result, next): Promise<PostToolDecision> => {

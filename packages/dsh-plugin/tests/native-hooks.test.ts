@@ -354,17 +354,17 @@ describe("native DSH prose guards", () => {
   });
 });
 
-describe("chapter-extractor write fence", () => {
-  async function analysisProject(): Promise<string> {
-    const root = await workspace("oh-story-extractor-");
-    await mkdir(join(root, "拆文库", "某书", "_analysis_cache"), { recursive: true });
-    await writeFile(join(root, "拆文库", "某书", "_progress.md"), "# 进度\n");
-    await mkdir(join(root, "拆文库", "无索引", "_analysis_cache"), { recursive: true });
-    await mkdir(join(root, "大纲"));
-    await writeFile(join(root, "大纲", "细纲_第001章.md"), OUTLINE);
-    return root;
-  }
+async function analysisProject(): Promise<string> {
+  const root = await workspace("oh-story-extractor-");
+  await mkdir(join(root, "拆文库", "某书", "_analysis_cache"), { recursive: true });
+  await writeFile(join(root, "拆文库", "某书", "_progress.md"), "# 进度\n");
+  await mkdir(join(root, "拆文库", "无索引", "_analysis_cache"), { recursive: true });
+  await mkdir(join(root, "大纲"));
+  await writeFile(join(root, "大纲", "细纲_第001章.md"), OUTLINE);
+  return root;
+}
 
+describe("chapter-extractor write fence", () => {
   it("accepts only 输入-{RAW|REUSE}-{起章}-{止章}.md inside a real 拆文目录's _analysis_cache", async () => {
     const root = await analysisProject();
     const fs = localDshFs();
@@ -574,20 +574,6 @@ describe("chapter-extractor write fence", () => {
     await expect(resolveOhStoryRole(childSession("/books/demo", [descriptor("oh-story:chapter-extractor"), descriptor("oh-story:narrative-writer")])))
       .resolves.toBe("chapter-extractor");
   });
-
-  it("ends a canceled write as canceled instead of blaming the missing file it could not read", async () => {
-    const root = await analysisProject();
-    const controller = new AbortController();
-    const fs = { ...localDshFs(), stat: vi.fn(async () => { controller.abort(); throw new Error("canceled"); }) };
-    const canceled = (path: string, agent: ToolExecution["agent"]) => ({ ...execution("write", { file_path: path, content: "x" }, agent), signal: controller.signal });
-    await expect(decideChapterExtractorWrite(canceled("拆文库/某书/_analysis_cache/输入-RAW-4-6.md", agentOn(root, fs, roleSession(root, "oh-story:chapter-extractor"))), vi.fn(allow)))
-      .rejects.toMatchObject({ name: "AbortError" });
-
-    const later = new AbortController();
-    const listing = { ...localDshFs(), listDir: vi.fn(async () => { later.abort(); throw new Error("canceled"); }) };
-    await expect(decideStoryMutation({ ...execution("write", { file_path: "正文/第001章.md", content: "x" }, agentOn(root, listing)), signal: later.signal }, vi.fn(allow)))
-      .rejects.toMatchObject({ name: "AbortError" });
-  });
 });
 
 describe("registered native hooks", () => {
@@ -621,6 +607,20 @@ describe("registered native hooks", () => {
     }
     return decision;
   }
+
+  it("ends a canceled write as canceled instead of blaming the missing file it could not read", async () => {
+    const handlers = registered();
+    const root = await analysisProject();
+    const stopping = (path: string, method: "stat" | "listDir", header?: Parameters<typeof agentOn>[2]) => {
+      const controller = new AbortController();
+      // DSH's Stop aborts with a plain object, not an Error.
+      const fs = { ...localDshFs(), [method]: vi.fn(async () => { controller.abort({ kind: "user" }); throw new Error("canceled"); }) };
+      return { ...execution("write", { file_path: path, content: "x" }, agentOn(root, fs, header)), signal: controller.signal };
+    };
+    await expect(preExecute(handlers, stopping("拆文库/某书/_analysis_cache/输入-RAW-4-6.md", "stat", roleSession(root, "oh-story:chapter-extractor"))))
+      .resolves.toEqual({ kind: "cancel" });
+    await expect(preExecute(handlers, stopping("正文/第001章.md", "listDir"))).resolves.toEqual({ kind: "cancel" });
+  });
 
   it("joins DSH's tool pipeline with two pre-execute gates, one guard and one post-execute reminder", () => {
     const handlers = registered();

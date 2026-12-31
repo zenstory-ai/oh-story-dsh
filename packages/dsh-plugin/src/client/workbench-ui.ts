@@ -25,10 +25,14 @@ export function handleTabKey<T extends string>(
 /**
  * Close transient workbench UI on Escape. DSH stops the running Turn on two Escapes that reach its
  * bubbling `window` listener without `preventDefault`, so this listens on `document`, which runs first.
+ * An open modal owns Escape, so `panel` ignores it unless it is inside that modal.
  */
-export function onEscape(close: () => void): () => void {
+export function onEscape(panel: () => Element | null, close: () => void): () => void {
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
+    const element = panel();
+    const modals = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
+    if (modals.length > 0 && !modals.some((modal) => modal.contains(element))) return;
     event.preventDefault();
     close();
   };
