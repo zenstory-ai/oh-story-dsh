@@ -2,15 +2,16 @@ import { useState } from "react";
 import { CloseIcon } from "./workbench-icons.js";
 
 /** Takes a topic to DSH's Composer, and keeps it on screen when the Composer already held a draft. */
-export function useChatDiscussion(focusProductionChat: (prompt?: string) => boolean) {
+export function useChatDiscussion(focusProductionChat: (prompt?: string, mention?: string) => boolean) {
   const [context, setContext] = useState<string>();
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed">();
   return {
     context,
     copyStatus,
-    discuss: (prompt?: string): void => {
+    /** `mention` is the file the topic is about; the prompt stands in where DSH takes no file reference. */
+    discuss: (prompt?: string, mention?: string): void => {
       globalThis.setTimeout(() => {
-        const applied = focusProductionChat(prompt);
+        const applied = focusProductionChat(prompt, mention);
         if (prompt !== undefined) { setContext(applied ? undefined : prompt); setCopyStatus(undefined); }
       }, 0);
     },

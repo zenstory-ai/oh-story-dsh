@@ -1,0 +1,112 @@
+/* The document header, the version question and the project tree's search. Neutral controls use DSH's Button and FailureNotice values, as in workbench-controls.css. */
+
+.oh-hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Named twice because the game and video headers style every button in them. */
+.oh-story-save.oh-story-save {
+  box-sizing: border-box;
+  min-width: 64px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-button-primary-fill);
+  cursor: pointer;
+  font: 400 13px/1 var(--dsw-font-family);
+}
+.oh-story-save.oh-story-save:hover { color: var(--dsw-alias-label-primary-foreground); background: var(--dsw-alias-button-primary-hover); }
+.oh-story-save.oh-story-save[aria-disabled="true"] { opacity: .4; cursor: default; }
+.oh-story-save.oh-story-save:focus-visible,
+.oh-document-discuss:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+
+.oh-document-discuss {
+  box-sizing: border-box;
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+  font: 500 13px/1 var(--dsw-font-family);
+}
+.oh-document-discuss:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+
+.oh-story-document-panel { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
+.oh-story-document-panel > .oh-story-markdown { padding: clamp(24px, 6%, 48px) clamp(24px, 6%, 48px) 64px; }
+
+/* A version question or its answer, between the header and the text. */
+.oh-story-editor > .oh-notice,
+.oh-game-document-body > .oh-notice { flex: none; margin: 8px 12px; }
+/* The text fills its column, and the caret shows the focus as in the novel editor; a ring would cross the notice. */
+.oh-game-document-body > textarea:focus-visible { outline: 0; }
+.oh-notice:has(> .oh-conflict-actions) > .oh-notice-message { flex-basis: 220px; }
+.oh-conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.oh-conflict-compare {
+  box-sizing: border-box;
+  flex-basis: 100%;
+  min-width: 0;
+  max-height: min(40vh, 360px);
+  overflow: auto;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.oh-conflict-compare:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.oh-conflict-compare p { display: flex; gap: 10px; margin: 0; padding: 4px 10px; overflow-wrap: anywhere; }
+.oh-conflict-compare p > b { flex: none; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; }
+.oh-conflict-compare p > span { min-width: 0; }
+.oh-conflict-compare p[data-side="same"] { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.oh-conflict-compare p[data-side="mine"] { background: var(--dsw-alias-file-diff-deleted-bg); }
+.oh-conflict-compare p[data-side="theirs"] { background: var(--dsw-alias-file-diff-added-bg); }
+
+/* The project tree's head. The field is DSH's file search box. */
+.oh-tree-bar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  box-sizing: border-box;
+  display: flex;
+  height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -10px;
+  padding: 6px 10px 4px 18px;
+  color: var(--dsw-alias-label-tertiary);
+  background: inherit;
+  font: 500 12px/18px var(--dsw-font-family);
+}
+.oh-tree-bar:has(> .oh-tree-search) { padding-left: 10px; }
+[data-oh-story-layout="compact"] .oh-tree-bar { margin: 0 -4px; }
+.oh-tree-search {
+  box-sizing: border-box;
+  display: flex;
+  height: 30px;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  padding: 0 3px 0 8px;
+  border: .5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.oh-tree-search:focus-within { border-color: var(--dsw-alias-state-business-primary); }
+.oh-tree-search input { min-width: 0; flex: 1; padding: 0; border: 0; outline: 0; color: var(--dsw-alias-label-primary); background: transparent; font: 13px/20px var(--dsw-font-family); }
+.oh-tree-search input::placeholder { color: var(--dsw-alias-label-dimmed); }
+.oh-tree-search input::-webkit-search-cancel-button { display: none; }
+.oh-tree-tool { display: inline-flex; width: 24px; height: 24px; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; }
+.oh-tree-tool:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.oh-tree-tool:focus-visible,
+.oh-story-tree nav summary:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+.oh-tree-search-status { margin: 0; padding: 0 8px 4px; color: var(--dsw-alias-label-tertiary); font: 12px/18px var(--dsw-font-family); }
+.oh-tree-search-status:empty { display: none; }
+@media (pointer: coarse) { .oh-tree-search input { font-size: 16px; } }
+
+.oh-story-tree nav button,
+.oh-game-documents nav button { position: relative; }

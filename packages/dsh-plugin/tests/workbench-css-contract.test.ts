@@ -9,7 +9,7 @@ const source = (name: string): string => readFileSync(new URL(`../src/client/${n
 /** The stylesheet without comments and with whitespace collapsed, so selectors compare as written. */
 const css = (name: string): string => source(name).replace(/\/\*[\s\S]*?\*\//gu, "").replace(/\s+/gu, " ");
 
-const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "workbench-layout.css", "workbench-states.css", "welcome-guide.css", "media-services.css", "tool-card.css", "drama-generate.css"];
+const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "workbench-layout.css", "workbench-states.css", "workbench-documents.css", "welcome-guide.css", "media-services.css", "tool-card.css", "drama-generate.css"];
 
 /** Every declaration block whose selector list contains `selector` exactly, joined. */
 function declarations(sheet: string, selector: string): string {
@@ -129,7 +129,7 @@ describe("workbench stylesheet contracts", () => {
   it("sets 预览 and 源码 in the same text column", () => {
     const sheet = css("plugin.css");
     expect(declarations(sheet, '.oh-story-editor textarea[data-format="prose"]')).toContain("max(clamp(24px, 6%, 48px), calc((100% - 42rem) / 2))");
-    expect(declarations(sheet, ".oh-story-editor > .oh-story-markdown")).toContain("clamp(24px, 6%, 48px) 64px");
+    expect(declarations(css("workbench-documents.css"), ".oh-story-document-panel > .oh-story-markdown")).toContain("clamp(24px, 6%, 48px) 64px");
     expect(declarations(sheet, ".oh-story-markdown > :not(.oh-story-markdown-table)")).toContain("max-width: 42rem");
     for (const selector of [".oh-story-editor textarea", ".oh-story-markdown"]) expect(declarations(sheet, selector)).toContain("font: 16px/1.85");
   });
@@ -369,24 +369,24 @@ describe("workbench stylesheet contracts", () => {
     const root = declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]");
     expect(root).toContain("--os-accent-solid: var(--dsw-alias-button-primary-fill)");
     expect(root).toContain("--os-accent-solid-hover: var(--dsw-alias-button-primary-hover)");
+    const saveButton = ".oh-story-save.oh-story-save";
     const buttons: readonly (readonly [string, string])[] = [
-      [sheet, ".oh-story-save[data-dirty]"],
+      [css("workbench-documents.css"), saveButton],
       [sheet, ".oh-story-production .oh-story-sequence-summary button"],
       [sheet, ".oh-story-create-primary"],
       [sheet, ".oh-game-create-empty .oh-game-primary"],
-      [css("video-studio.css"), ".oh-video-preview-empty button"],
-      [css("video-studio.css"), '.oh-video-documents .oh-game-document-body>header button.oh-story-save[data-dirty="true"]']
+      [css("video-studio.css"), ".oh-video-preview-empty button"]
     ];
     for (const [source, selector] of buttons) {
       expect(declarations(source, selector)).toMatch(/color: ?var\(--dsw-alias-label-primary-foreground\)/u);
       const weights = [...declarations(source, selector).matchAll(/font(?:-weight)?: ?(\d00)/gu)].map((match) => match[1]);
       if (weights.length > 0) expect(weights.at(-1)).toBe("400");
     }
-    expect(declarations(sheet, ".oh-story-save")).toContain("font: 400 ");
     expect(declarations(css("video-studio.css"), ".oh-video-studio")).toMatch(/--video-accent-fill:var\(--dsw-alias-button-primary-fill\);.*--video-timeline-active:color-mix/u);
-    for (const selector of [".oh-story-save:disabled", ".oh-story-production button:disabled", ".oh-select-trigger:disabled", ".oh-select-option:disabled"]) {
+    for (const selector of [".oh-story-production button:disabled", ".oh-select-trigger:disabled", ".oh-select-option:disabled"]) {
       expect(declarations(sheet, selector)).toContain("opacity: .4;");
     }
+    expect(declarations(css("workbench-documents.css"), `${saveButton}[aria-disabled="true"]`)).toContain("opacity: .4;");
   });
 
   it("raises dialogs, menus and 制作详情 on DSH's own surfaces", () => {

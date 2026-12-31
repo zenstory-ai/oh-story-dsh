@@ -66,7 +66,7 @@ export function StudioPending({ workbench, id, workbenchModes, onWorkbench, onSe
     <header className={`oh-workbench-toolbar ${classes.toolbar}`}>
       <div className="oh-workbench-cluster oh-toolbar-lead"><WorkbenchModeTabs className={classes.tabs} current={workbench} modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
       <div className={`oh-toolbar-actions ${classes.actions}`}>
-        <WorkbenchTooltip label={chatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className={`oh-toolbar-fold ${classes.chat}`} aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={chatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className={`oh-toolbar-fold ${classes.chat}`} aria-label="对话" aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip>
         <button type="button" className="oh-workbench-icon-btn" aria-label={refreshLabel} title={refreshLabel} onClick={onRefresh}><RefreshIcon /></button>
         <button type="button" className="oh-workbench-collapse oh-workbench-icon-btn" aria-label="收起创作工作台" title="收起创作工作台" onClick={onCollapse}><CloseIcon /></button>
       </div>

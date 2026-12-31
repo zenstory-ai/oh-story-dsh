@@ -53,7 +53,7 @@ function WorkbenchMemoryMirror({ sessionId, useStore }: Pick<WorkbenchSlotProps,
 }
 
 /** Mount beside the official conversation without replacing Chat or Composer. */
-function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProjection, useChat, useStore, actions, sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction, firstVisit }: WorkbenchSlotProps & { readonly firstVisit: boolean }) {
+function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProjection, useChat, useStore, actions, sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction, useContextMenu, firstVisit }: WorkbenchSlotProps & { readonly firstVisit: boolean }) {
   const runtime = useClientRuntime();
   const productionIntents = useProjection("ohStoryProduction") ?? NO_PRODUCTION_INTENTS;
   const selectedWorkbench = useStore((memory) => memory.workbench);
@@ -132,6 +132,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       focusProductionChat={focusProductionChat}
       cancelProduction={cancelProduction}
       removeQueuedProduction={removeQueuedProduction}
+      useContextMenu={useContextMenu}
       useStore={useStore}
       actions={actions}
     />, target)}

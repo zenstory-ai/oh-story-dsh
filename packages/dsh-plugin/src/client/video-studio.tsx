@@ -748,7 +748,7 @@ export function VideoStudio(props: VideoStudioProps) {
           <button className="oh-toolbar-fold oh-video-details-trigger" type="button" aria-label="制作详情" onClick={() => { setDetails(true); }}><InfoIcon /><span>制作详情</span>{project?.qualityCheck !== undefined && project.qualityCheck.status !== "pass" && <i className="oh-video-details-dot" data-status={project.qualityCheck.status} aria-hidden />}</button>
         </WorkbenchTooltip>
         <WorkbenchTooltip label={props.chatOpen ? "收起对话栏" : "展开对话栏"}>
-          <button className="oh-toolbar-fold oh-video-chat-toggle" type="button" aria-label={props.chatOpen ? "收起原生 Chat" : "展开原生 Chat"} aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}><PanelRightIcon /><span>对话</span></button>
+          <button className="oh-toolbar-fold oh-video-chat-toggle" type="button" aria-label="对话" aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}><PanelRightIcon /><span>对话</span></button>
         </WorkbenchTooltip>
         {props.onRefresh !== undefined && <button className="oh-video-refresh" type="button" aria-label="刷新视频项目" title="刷新视频项目" onClick={props.onRefresh}><RefreshIcon /></button>}
         <button className="oh-workbench-collapse" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={props.onCollapse}><CloseIcon /></button>

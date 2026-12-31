@@ -1,10 +1,15 @@
-import { useEffect, useMemo, type RefObject } from "react";
+import type { ContextMenuTargetMap } from "@deepseek-ai/dsh-client-ui-context-menu/client";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { workbenchModeForPath, type WorkbenchMode } from "./file-activity.js";
 import { buildFileTree, groupForPath, type FileTreeNode } from "./file-tree.js";
-import { FileTreeNodes } from "./file-tree-view.js";
+import { FileSearch } from "./file-search-view.js";
+import { handleTreeKey } from "./file-tree-keys.js";
+import { FileTreeNodes, type FileTreeRows, type RowMenu } from "./file-tree-view.js";
 import { useStableCallback } from "./use-stable-callback.js";
 import type { WorkspaceFile } from "./use-workspace.js";
-import type { WorkbenchActions } from "./workbench-memory.js";
+import { SearchIcon } from "./workbench-icons.js";
+import type { WorkbenchActions, WorkbenchSlotProps } from "./workbench-memory.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 const STORY_AUXILIARY_GROUPS = new Set(["拆文库", "扫榜", "封面", "发布资料", "对标", "参考资料"]);
 
@@ -14,6 +19,8 @@ const GROUP_ORDER: Readonly<Record<WorkbenchMode, readonly string[]>> = {
   game: ["game-adaptations"],
   video: ["video-recaps"]
 };
+
+type SessionId = ContextMenuTargetMap["file"]["sessionId"];
 
 const EMPTY_FILE_TREE: readonly FileTreeNode[] = [];
 
@@ -71,7 +78,7 @@ export function useFileGroups({ files, workbench, activityPath, missingPaths }: 
 }
 
 /** Keeps the selected file's row in view. */
-export function useRevealSelectedFile(navRef: RefObject<HTMLElement | null>, selected: string | undefined): void {
+function useRevealSelectedFile(navRef: RefObject<HTMLElement | null>, selected: string | undefined): void {
   useEffect(() => {
     if (selected === undefined) return;
     for (const button of navRef.current?.querySelectorAll<HTMLButtonElement>("button[data-file-path]") ?? []) {
@@ -84,7 +91,7 @@ export function useRevealSelectedFile(navRef: RefObject<HTMLElement | null>, sel
 }
 
 /** The project tree of the story and drama workbenches. */
-export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, workbench, hidden, collapsed, expanded, onExpanded, selected, activityPath, dirtyPaths, missingPaths, onSelect }: {
+export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, workbench, hidden, collapsed, expanded, onExpanded, selected, activityPath, dirtyPaths, missingPaths, onSelect, sessionId, useContextMenu }: {
   readonly fileGroups: FileGroups;
   readonly navRef: RefObject<HTMLElement | null>;
   readonly workbench: WorkbenchMode;
@@ -98,29 +105,50 @@ export function WorkbenchFileTree({ fileGroups: { groups, groupTrees }, navRef, 
   readonly dirtyPaths: ReadonlySet<string>;
   readonly missingPaths: ReadonlySet<string>;
   readonly onSelect: (path: string) => void;
+  readonly sessionId: string;
+  readonly useContextMenu: WorkbenchSlotProps["useContextMenu"] | undefined;
 }) {
   const selectedGroup = selected === undefined ? undefined : groupForPath(selected);
   const toggleGroup = useStableCallback((key: string, open: boolean): void => {
     onExpanded((current) => ({ ...current, [key]: open }));
   });
   const selectFile = useStableCallback(onSelect);
-  return <aside className="oh-story-tree" hidden={hidden} aria-hidden={hidden || collapsed || undefined}>
-    <nav ref={navRef} aria-label={workbench === "story" ? "小说项目文件" : "短剧项目文件"}>
+  const menu = useContextMenu?.();
+  const rowMenu = useMemo<RowMenu | undefined>(() => menu === undefined ? undefined
+    : (kind, path) => menu.getTriggerProps({ kind, value: { sessionId: sessionId as SessionId, path } }), [menu, sessionId]);
+  const rows: FileTreeRows = { selected, activityPath, dirtyPaths, missingPaths, rowMenu, onSelect: selectFile };
+  const [searching, setSearching] = useState(false);
+  /** Results stand in for the tree, which stays mounted for its open folders and its place. */
+  const [filtered, setFiltered] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  const closeSearch = (): void => {
+    returnFocus.current = true;
+    setSearching(false);
+    setFiltered(false);
+  };
+  useLayoutEffect(() => {
+    if (!searching && returnFocus.current) searchButton.current?.focus();
+    returnFocus.current = false;
+  }, [searching]);
+  useRevealSelectedFile(navRef, filtered ? undefined : selected);
+  const label = workbench === "story" ? "小说项目文件" : "短剧项目文件";
+  return <aside className="oh-story-tree" hidden={hidden} aria-hidden={hidden || collapsed || undefined} onKeyDown={(event) => {
+    // Before the listeners on `document`, so the same press does not also close the compact drawer.
+    if (!searching || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    closeSearch();
+  }}>
+    {searching ? <FileSearch groups={groups} label={label} rows={rows} onActive={setFiltered} onClose={closeSearch} />
+      : <div className="oh-tree-bar"><span>目录</span><WorkbenchTooltip label="搜索章节或文稿"><button ref={searchButton} type="button" className="oh-tree-tool" aria-label="搜索章节或文稿" onClick={() => { setSearching(true); }}><SearchIcon size={14} /></button></WorkbenchTooltip></div>}
+    <nav ref={navRef} hidden={filtered} aria-label={label} onKeyDown={handleTreeKey}>
       {groups.map(([directory, files]) => {
         const groupOpen = selectedGroup === directory || expanded[directory] === true;
+        // 短篇 and 项目 gather files of the project root; only a real folder has a folder menu.
+        const folderMenu = files.some((file) => file.path.startsWith(`${directory}/`)) ? rowMenu?.("directory", directory) : undefined;
         return <details className="oh-story-file-group" key={directory} open={groupOpen} onToggle={(event) => { toggleGroup(directory, event.currentTarget.open); }}>
-          <summary>{directory}<span>{files.length}</span></summary>
-          {groupOpen && <FileTreeNodes
-            nodes={groupTrees.get(directory) ?? EMPTY_FILE_TREE}
-            depth={1}
-            expanded={expanded}
-            selected={selected}
-            activityPath={activityPath}
-            dirtyPaths={dirtyPaths}
-            missingPaths={missingPaths}
-            onToggle={toggleGroup}
-            onSelect={selectFile}
-          />}
+          <summary {...folderMenu}>{directory}<span>{files.length}</span></summary>
+          {groupOpen && <FileTreeNodes {...rows} nodes={groupTrees.get(directory) ?? EMPTY_FILE_TREE} depth={1} expanded={expanded} onToggle={toggleGroup} />}
         </details>;
       })}
     </nav>

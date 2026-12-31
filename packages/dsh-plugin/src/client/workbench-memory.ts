@@ -214,7 +214,7 @@ export function createWorkbenchStore() {
 
 export interface ProductionConversationFace {
   readonly sendProductionPrompt: (prompt: string) => Promise<void>;
-  readonly focusProductionChat: (context?: string) => boolean;
+  readonly focusProductionChat: (context?: string, mention?: string) => boolean;
   readonly cancelProduction: () => Promise<void>;
   readonly removeQueuedProduction: (itemId: string) => Promise<void>;
 }

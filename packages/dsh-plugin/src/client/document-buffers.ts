@@ -15,7 +15,6 @@ export interface FilePayload {
 }
 
 const READ_FAILED_MESSAGE = "没能读到最新内容，请点刷新再试。";
-export const conflictMessage = (path: string): string => `${path} 刚在别处改过，可能是 AI 写的。用哪一版？`;
 
 /** The Session's open documents: their text, and which reads and saves are under way. */
 export function useDocumentBuffers(useStore: WorkbenchStore, actions: WorkbenchActions) {
@@ -117,7 +116,6 @@ export function useDocumentLoading({ buffersRef, setBuffers, fileReadErrors, set
             missing: false,
             error: undefined,
             conflict: {
-              message: conflictMessage(file.path),
               theirs: file.content,
               theirsVersion: file.version
             }
@@ -126,7 +124,7 @@ export function useDocumentLoading({ buffersRef, setBuffers, fileReadErrors, set
       }
       return {
         ...current,
-        [file.path]: { content: file.content, saved: file.content, source: "disk", version: file.version }
+        [file.path]: { content: file.content, saved: file.content, source: "disk", version: file.version, settled: existing?.settled }
       };
     });
   }, [setBuffers]);

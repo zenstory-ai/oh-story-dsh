@@ -23,7 +23,7 @@ import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import { parseSkillShadowReport, SkillShadowNotice } from "../src/client/skill-shadow-banner.js";
 import { timelineNarrationRange, VideoDocuments, type VideoEditTarget } from "../src/client/video-documents.js";
 import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
-import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, MinusIcon, PanelRightIcon, PlayIcon, PlusIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
+import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, MinusIcon, PanelRightIcon, PlayIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
 import { WorkbenchSelect } from "../src/client/workbench-select.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
@@ -112,7 +112,7 @@ describe("DSH DOM ledger helpers", () => {
 
   it("draws 16px chrome icons in DSH's two stroke weights, never as raw Unicode glyphs", () => {
     const strokes: readonly (readonly [string, readonly React.ReactElement[]])[] = [
-      ["1.3", [<RefreshIcon key="refresh" />, <SettingsIcon key="settings" />, <SidebarIcon key="sidebar" />, <PanelRightIcon key="panel-right" />, <ArrowLeftIcon key="arrow-left" />, <ArrowRightIcon key="arrow-right" />, <PlusIcon key="plus" />, <MinusIcon key="minus" />, <PlayIcon key="play" />, <FullscreenIcon key="fullscreen" />, <ExitFullscreenIcon key="exit-fullscreen" />]],
+      ["1.3", [<RefreshIcon key="refresh" />, <SettingsIcon key="settings" />, <SidebarIcon key="sidebar" />, <PanelRightIcon key="panel-right" />, <ArrowLeftIcon key="arrow-left" />, <ArrowRightIcon key="arrow-right" />, <PlusIcon key="plus" />, <MinusIcon key="minus" />, <PlayIcon key="play" />, <SearchIcon key="search" />, <FullscreenIcon key="fullscreen" />, <ExitFullscreenIcon key="exit-fullscreen" />]],
       ["1", [<CloseIcon key="close" />, <ChevronDownIcon key="chevron-down" size={16} />, <ChevronUpIcon key="chevron-up" size={16} />, <ChevronRightIcon key="chevron-right" size={16} />, <CheckIcon key="check" size={16} />]]
     ];
     for (const [stroke, icons] of strokes) {
@@ -145,7 +145,7 @@ describe("DSH DOM ledger helpers", () => {
     expect(indexSource).not.toContain("oh-story-create-starters");
     expect(indexSource).toContain('className="oh-game-create-icon"');
     expect(indexSource).not.toContain(">◫<");
-    expect(indexSource).toContain('hidden={dramaCanvasActive || selected === undefined || pending}');
+    expect(indexSource).toContain('const headerHidden = dramaCanvasActive || selected === undefined || pending;');
   });
 
   it("renders WorkbenchSelect as an accessible popover combobox with groups, trailing action, keyboard nav, and Escape dismissal", () => {
@@ -385,6 +385,8 @@ describe("audit regression behaviors in DOM", () => {
       onSave: vi.fn(),
       onMode: vi.fn(),
       onConflict: vi.fn(),
+      onUndoConflict: vi.fn(),
+      onDiscuss: vi.fn(),
       onDiscard: vi.fn(),
       onRememberPosition: vi.fn(),
       onRetry: vi.fn()
@@ -467,7 +469,7 @@ describe("audit regression behaviors in DOM", () => {
     const content = JSON.stringify(Array.from({ length: 201 }, (_, i) => ({ start: i * 2, end: i * 2 + 2, narration: i === 200 ? "" : "解说" })));
     const editor: GameDocumentEditor = {
       selected: path, buffers: { [path]: { content, saved: content, version: "1", source: "disk" } }, mode: "source", textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
-      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
+      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onUndoConflict: vi.fn(), onDiscuss: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
     };
     const project: VideoProject = {
       id: "recap", root: "video-recaps/recap", title: "雨夜来信", state: "working", stage: "narration", stageLabel: "解说", previews: [],
@@ -503,7 +505,7 @@ describe("audit regression behaviors in DOM", () => {
     const rawEditor = { ...editor, buffers: { [path]: { content: oversized, saved: oversized, version: "2", source: "disk" as const } } };
     act(() => { root.render(<VideoDocuments project={refreshed} editor={rawEditor} editRow={editRow} onChat={vi.fn()} />); });
     const raw = document.activeElement as HTMLTextAreaElement;
-    expect(raw.getAttribute("aria-label")).toBe(path);
+    expect(raw.dataset.document).toBe(path);
     expect(raw.value).toBe(oversized);
     expect(raw.value.slice(raw.selectionStart, raw.selectionEnd)).toBe("第 201 段");
 
@@ -515,7 +517,7 @@ describe("audit regression behaviors in DOM", () => {
     const timelineEditor = { ...editor, selected: timelinePath, buffers: { [timelinePath]: { content: timeline, saved: timeline, version: "1", source: "disk" as const } } };
     act(() => { root.render(<VideoDocuments project={{ ...project, artifacts: [{ path: timelinePath, version: "1", label: "时间线", kind: "plan" }] }} editor={timelineEditor} editRow={editRow} onChat={vi.fn()} />); });
     const source = document.activeElement as HTMLTextAreaElement;
-    expect(source.getAttribute("aria-label")).toBe(timelinePath);
+    expect(source.dataset.document).toBe(timelinePath);
     expect(source.value.slice(source.selectionStart, source.selectionEnd)).toBe("同一句");
     expect(source.selectionStart).toBe(source.value.lastIndexOf("同一句"));
     expect(editRow.current).toBeUndefined();
@@ -583,7 +585,7 @@ describe("audit regression behaviors in DOM", () => {
     };
     const editor: GameDocumentEditor = {
       selected: undefined, buffers: {}, mode: "preview", textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
-      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
+      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onUndoConflict: vi.fn(), onDiscuss: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
     };
     const host = document.createElement("div");
     document.body.append(host);

@@ -4,6 +4,7 @@ import { WelcomeGuideController } from "./welcome-guide.js";
 import { WorkbenchColumns } from "./workbench-columns.js";
 import { workbenchPreferenceStorage, type WorkbenchPreference } from "./workbench-presence.js";
 import { createWorkbenchModesStore } from "./workbench-settings.js";
+import { WorkbenchShortcuts } from "./workbench-shortcuts.js";
 
 /** Ignore a late preload once a newer read or a completed write has superseded it. */
 export class FileReadOrder {
@@ -163,6 +164,7 @@ export interface ClientRuntime {
   readonly columns: WorkbenchColumns;
   readonly jobs: JobsLink;
   readonly notifications: NotificationsLink;
+  readonly shortcuts: WorkbenchShortcuts;
 }
 
 export function createClientRuntime(): ClientRuntime {
@@ -174,7 +176,8 @@ export function createClientRuntime(): ClientRuntime {
     workbenchInHeader: new SessionRegistry<boolean>(false),
     columns: new WorkbenchColumns(workbenchPreferenceStorage()),
     jobs: new JobsLink(),
-    notifications: new NotificationsLink()
+    notifications: new NotificationsLink(),
+    shortcuts: new WorkbenchShortcuts()
   };
 }
 

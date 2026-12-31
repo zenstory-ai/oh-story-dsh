@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
 import { ConfirmButton } from "./confirm-button.js";
+import { ConflictNotice } from "./conflict-notice.js";
 import { KNOWN_CREATIVE_DOCUMENTS } from "./game-canvas-model.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import type { GameDocumentBuffer, GameProject, GameWorkspaceFile } from "./game-workspace-types.js";
+import { SaveButton } from "./save-button.js";
 import { CheckIcon } from "./workbench-icons.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { DocumentPending } from "./workbench-states.js";
@@ -21,6 +23,9 @@ export interface GameDocumentEditor {
   readonly onSave: (path: string) => Promise<void>;
   readonly onMode: (mode: "preview" | "source") => void;
   readonly onConflict: (keepLocal: boolean) => void;
+  readonly onUndoConflict: () => void;
+  /** Take the document to Chat; `prompt` stands in where DSH takes no file reference. */
+  readonly onDiscuss: (path: string, prompt: string) => void;
   readonly onDiscard: (path: string) => void;
   readonly onRememberPosition: () => void;
   readonly onRetry: () => void;
@@ -92,20 +97,20 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
     if (bodyRef.current !== null) bodyRef.current.scrollTop = 0;
   }, [selected]);
   const pick = editor.onPick ?? editor.onSelect;
-  const navButton = (file: GameWorkspaceFile, label: string) => <button type="button" key={file.path} aria-label={file.path} title={file.path} aria-current={file.path === selected ? "page" : undefined} onClick={() => { pick(file.path); }}><span>{label}</span>{isHumanDraft(editor.buffers[file.path]) && <i title="尚未保存" />}</button>;
+  const navButton = (file: GameWorkspaceFile, label: string) => <button type="button" key={file.path} title={file.path} aria-current={file.path === selected ? "page" : undefined} onClick={() => { pick(file.path); }}><span>{label}</span>{isHumanDraft(editor.buffers[file.path]) && <><i /><span className="oh-hidden-text">未保存</span></>}</button>;
   return <div className="oh-game-documents">
     <nav aria-label="游戏创作文稿">{creative.map((file) => navButton(file, file.title))}{missingDrafts.map((file) => navButton(file, missingLabel(file.path)))}{groups.map((group) => <details key={group.label} open={group.files.some((file) => file.path === selected)}><summary>{group.label}</summary>{group.files.map((file) => navButton(file, relativePath(file)))}</details>)}</nav>
     <div className="oh-game-doc-picker"><WorkbenchSelect ariaLabel="选择游戏创作文稿" value={selected ?? ""} placeholder="创作文稿" options={[...creative.map((file) => ({ value: file.path, label: file.title })), ...missingDrafts.map((file) => ({ value: file.path, label: missingLabel(file.path) }))]} groups={groups.map((group) => ({ label: group.label, options: group.files.map((file) => ({ value: file.path, label: relativePath(file) })) }))} onChange={pick} /></div>
     <section ref={bodyRef} className="oh-game-document-body">
-      <header><div><h2 title={selected}>{title}</h2>{dirty && <span className="oh-game-draft-label">本地草稿 · 尚未保存</span>}{!streaming && !dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}</div><div>{buffer !== undefined && buffer.missing !== true && <>{dirty && <button className="oh-story-save" data-dirty="true" title="保存（⌘S / Ctrl+S）" type="button" disabled={buffer.saving === true} onClick={() => { if (selected !== undefined) void editor.onSave(selected); }}>{buffer.saving === true ? "正在保存…" : "保存文稿"}</button>}<button type="button" aria-pressed={source} onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : "编辑文稿"}</button></>}<button type="button" aria-label="讨论这份文稿" onClick={() => { onChat(`我想讨论「${title}」这份创作设定。${selected === undefined ? "" : `文稿：${selected}`} 请先和我讨论思路。`); }}>讨论</button></div></header>
+      <header><div><h2 title={selected}>{title}</h2>{dirty && <span className="oh-game-draft-label">本地草稿 · 尚未保存</span>}{!streaming && !dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}</div><div>{buffer !== undefined && buffer.missing !== true && <>{dirty && <SaveButton saving={buffer.saving === true} editorRef={editor.textareaRef} onSave={() => { if (selected !== undefined) void editor.onSave(selected); }} />}<button type="button" aria-pressed={source} onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : "编辑文稿"}</button></>}<button type="button" onClick={() => { if (selected === undefined) onChat(`我想讨论「${title}」这份创作设定。请先和我讨论思路。`); else editor.onDiscuss(selected, `我想讨论「${title}」这份创作设定。文稿：${selected}。请先和我讨论思路。`); }}>讨论</button></div></header>
       {selected === undefined ? <div className="oh-game-design-empty"><strong>把想法留在文稿里</strong><p>先和 AI 讨论故事、玩法和美术方向，已有的创作内容会出现在这里。</p><button type="button" onClick={() => { onChat("我想先梳理这个游戏的故事、核心玩法和美术方向，请和我讨论思路。"); }}>和 AI 讨论创作设定</button></div>
         : buffer === undefined ? <DocumentPending error={readError} onRetry={retryRead} />
           : <>
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
-            {buffer.conflict !== undefined && <div className="oh-story-conflict" role="alert"><p>{buffer.conflict.message}</p>{buffer.conflict.theirs !== undefined && <><ConfirmButton label="载入磁盘版本" confirmLabel="确认覆盖本地草稿" onConfirm={() => { editor.onConflict(false); }} /><button type="button" onClick={() => { editor.onConflict(true); }}>保留本地草稿</button></>}</div>}
-            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已从项目移除，你的草稿仍保留在当前会话中。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${selected} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(selected); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
-              : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={selected} value={editorText(buffer.content)} spellCheck={selected.endsWith(".md")} onChange={(event) => { editor.onEdit(selected, event.target.value); }} onBlur={editor.onRememberPosition} onScroll={editor.onRememberPosition} onSelect={editor.onRememberPosition} />
-                : selected.toLocaleLowerCase().endsWith(".md") ? <MarkdownPreview content={buffer.content} label={selected} resolveImageSrc={resolveImageSrc} /> : <pre className="oh-game-source" aria-label={`${selected} 源码`}>{buffer.content}</pre>}
+            <ConflictNotice key={selected} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
+            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已从项目移除，你的草稿仍保留在当前会话中。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${title} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(selected); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
+              : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={selected} value={editorText(buffer.content)} spellCheck={selected.endsWith(".md")} onChange={(event) => { editor.onEdit(selected, event.target.value); }} onBlur={editor.onRememberPosition} onScroll={editor.onRememberPosition} onSelect={editor.onRememberPosition} />
+                : selected.toLocaleLowerCase().endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} /> : <pre className="oh-game-source" aria-label={`${title} 源码`}>{buffer.content}</pre>}
           </>}
     </section>
   </div>;

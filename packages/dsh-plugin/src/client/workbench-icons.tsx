@@ -35,6 +35,14 @@ export function RefreshIcon(props: WorkbenchIconProps) {
   </IconBase>;
 }
 
+/** Magnifier for a filter that is not open yet. */
+export function SearchIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <circle cx="7" cy="7" r="4.25" />
+    <path d="M10.25 10.25l3 3" />
+  </IconBase>;
+}
+
 /** Clean cross for dismissing panels, notices, and collapsing the workbench. */
 export function CloseIcon(props: WorkbenchIconProps) {
   return <IconBase stroke={REGULAR_STROKE} {...props}>

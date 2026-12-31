@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { conflictMessage, type DocumentBuffers, type FilePayload } from "./document-buffers.js";
-import { insideComposer } from "./dsh-dom-contract.js";
-import { isHumanDraft, keptDraft } from "./game-workspace-types.js";
+import type { DocumentBuffers, FilePayload } from "./document-buffers.js";
+import { reopenConflict, settleConflict } from "./document-conflict.js";
+import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { failureDetail, json, WorkspaceRequestError } from "./request-error.js";
 import { endpoint } from "./workbench-ui.js";
 
 const SAVE_FAILED_MESSAGE = "没保存成功，你的改动还在，请再按一次保存。";
 
 /** Saving a draft, and settling it when the file changed underneath. */
-export function useDocumentSave({ buffers, buffersRef, setBuffers, saveLocks, readOrder }: DocumentBuffers, { sessionId, selected, reload, rememberEditorPosition }: {
+export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }: DocumentBuffers, { sessionId, selected, reload, rememberEditorPosition }: {
   readonly sessionId: string;
   readonly selected: string | undefined;
   readonly reload: () => void;
@@ -68,7 +68,6 @@ export function useDocumentSave({ buffers, buffersRef, setBuffers, saveLocks, re
                 ...latest,
                 saving: false,
                 conflict: {
-                  message: conflictMessage(path),
                   theirs: theirs.content,
                   theirsVersion: theirs.version
                 }
@@ -98,50 +97,14 @@ export function useDocumentSave({ buffers, buffersRef, setBuffers, saveLocks, re
       saveLocks.current.delete(path);
     }
   }, [readOrder, reload, rememberEditorPosition, sessionId]);
-  const resolveConflict = (keepLocal: boolean): void => {
-    const conflict = selected === undefined ? undefined : buffers[selected]?.conflict;
-    if (selected === undefined || conflict?.theirs === undefined || conflict.theirsVersion === undefined) return;
-    const theirs = conflict.theirs;
-    const theirsVersion = conflict.theirsVersion;
+  const changeSelected = (change: (buffer: GameDocumentBuffer) => GameDocumentBuffer): void => {
+    if (selected === undefined) return;
     setBuffers((current) => {
       const existing = current[selected];
-      if (existing === undefined) return current;
-      return {
-        ...current,
-        [selected]: keepLocal
-          ? { ...existing, content: keptDraft(theirs, existing.content), saved: theirs, version: theirsVersion, source: "human", conflict: undefined }
-          : { content: theirs, saved: theirs, source: "disk", version: theirsVersion }
-      };
+      return existing === undefined ? current : { ...current, [selected]: change(existing) };
     });
   };
-  return { savePath, savedPathNotice, resolveConflict };
-}
-
-/** ⌘S / Ctrl+S saves the selected draft while its text is on screen (`editing`). */
-export function useSaveShortcut({ open, editing, selected, buffersRef, savePath }: {
-  readonly open: boolean;
-  readonly editing: boolean;
-  readonly selected: string | undefined;
-  readonly buffersRef: DocumentBuffers["buffersRef"];
-  readonly savePath: (path: string) => Promise<void>;
-}): void {
-  useEffect(() => {
-    if (!open) return;
-    const saveShortcut = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented) return;
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== "s") return;
-      if (insideComposer(event.target)) return;
-      if (!editing || selected === undefined) return;
-      const activeBuffer = buffersRef.current[selected];
-      if (activeBuffer?.source === "agent") {
-        event.preventDefault();
-        return;
-      }
-      if (activeBuffer?.missing === true || !isHumanDraft(activeBuffer)) return;
-      event.preventDefault();
-      void savePath(selected);
-    };
-    globalThis.addEventListener("keydown", saveShortcut);
-    return () => { globalThis.removeEventListener("keydown", saveShortcut); };
-  }, [buffersRef, editing, open, savePath, selected]);
+  const resolveConflict = (keepLocal: boolean): void => { changeSelected((buffer) => settleConflict(buffer, keepLocal)); };
+  const undoConflict = (): void => { changeSelected(reopenConflict); };
+  return { savePath, savedPathNotice, resolveConflict, undoConflict };
 }

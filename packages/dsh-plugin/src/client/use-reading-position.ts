@@ -19,7 +19,7 @@ export function useReadingPosition({ selected, buffer, editorMode, dramaCanvasAc
 
   const rememberEditorPosition = useCallback((): void => {
     const element = textareaRef.current;
-    if (element === null || selected === undefined || element.getAttribute("aria-label") !== selected) return;
+    if (element === null || selected === undefined || element.dataset.document !== selected) return;
     editorPositions.current.set(selected, {
       ratio: scrollRatio(element),
       scrollTop: element.scrollTop,

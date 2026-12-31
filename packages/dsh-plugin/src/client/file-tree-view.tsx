@@ -1,5 +1,19 @@
-import { memo, useMemo, type CSSProperties } from "react";
+import { memo, useMemo, type CSSProperties, type HTMLAttributes } from "react";
 import { displayFileName, type FileTreeNode } from "./file-tree.js";
+
+/** DSH's file menu for a row: handlers to spread on it. Absent where DSH has no menu service. */
+export type RowMenu = (kind: "file" | "directory", path: string) => Pick<HTMLAttributes<HTMLElement>, "onContextMenu" | "onKeyDown" | "tabIndex">;
+
+/** What every row of a tree shares, whichever list it stands in. */
+export interface FileTreeRows {
+  readonly selected: string | undefined;
+  readonly activityPath: string | undefined;
+  readonly dirtyPaths: ReadonlySet<string>;
+  readonly missingPaths: ReadonlySet<string>;
+  /** Stable while DSH offers the same menu. */
+  readonly rowMenu: RowMenu | undefined;
+  readonly onSelect: (path: string) => void;
+}
 
 /**
  * One level of the workbench file tree. Memoized with stable callbacks and a memoized tree, so a
@@ -14,40 +28,36 @@ export const FileTreeNodes = memo(function FileTreeNodes({
   activityPath,
   dirtyPaths,
   missingPaths,
+  rowMenu,
   onToggle,
   onSelect
-}: {
+}: FileTreeRows & {
   readonly nodes: readonly FileTreeNode[];
   readonly depth: number;
   readonly expanded: Readonly<Record<string, boolean>>;
-  readonly selected: string | undefined;
-  readonly activityPath: string | undefined;
-  readonly dirtyPaths: ReadonlySet<string>;
-  readonly missingPaths: ReadonlySet<string>;
   readonly onToggle: (path: string, open: boolean) => void;
-  readonly onSelect: (path: string) => void;
 }) {
   return <>{nodes.map((node) => {
     if (node.kind === "file") {
       const isDirty = dirtyPaths.has(node.path);
       const isMissing = missingPaths.has(node.path);
       return <button
+        {...(isMissing ? undefined : rowMenu?.("file", node.path))}
         type="button"
         key={node.path}
         style={{ "--oh-story-indent": `${String(depth * 14)}px` } as CSSProperties}
         title={isMissing ? `${node.path}（已从工作区移除 · 本地草稿）` : isDirty ? `${node.path}（未保存）` : node.path}
-        aria-label={node.path}
         data-file-path={node.path}
         data-agent-target={node.path === activityPath || undefined}
         data-dirty={isDirty || undefined}
         data-missing={isMissing || undefined}
         aria-current={node.path === selected ? "page" : undefined}
         onClick={() => { onSelect(node.path); }}
-      ><span>{displayFileName(node.name)}</span>{isMissing && <em className="oh-story-file-missing">已删除</em>}{isDirty && <i className="oh-story-dirty-dot" title="尚未保存" aria-hidden />}</button>;
+      ><span>{displayFileName(node.name)}</span>{node.path === activityPath && <span className="oh-hidden-text">AI 正在写</span>}{isMissing && <em className="oh-story-file-missing">已删除</em>}{isDirty && <><i className="oh-story-dirty-dot" /><span className="oh-hidden-text">未保存</span></>}</button>;
     }
     const open = selected?.startsWith(`${node.path}/`) === true || expanded[node.path] === true;
     return <details className="oh-story-file-folder" key={node.path} open={open} onToggle={(event) => { onToggle(node.path, event.currentTarget.open); }}>
-      <summary style={{ "--oh-story-indent": `${String(depth * 14)}px` } as CSSProperties} title={node.path}>{node.name}<span>{node.fileCount}</span></summary>
+      <summary {...rowMenu?.("directory", node.path)} style={{ "--oh-story-indent": `${String(depth * 14)}px` } as CSSProperties} title={node.path}>{node.name}<span>{node.fileCount}</span></summary>
       {open && <FileTreeNodes
         nodes={node.children}
         depth={depth + 1}
@@ -56,6 +66,7 @@ export const FileTreeNodes = memo(function FileTreeNodes({
         activityPath={activityPath}
         dirtyPaths={dirtyPaths}
         missingPaths={missingPaths}
+        rowMenu={rowMenu}
         onToggle={onToggle}
         onSelect={onSelect}
       />}

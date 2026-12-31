@@ -13,7 +13,10 @@ import {
   selectFile,
   selectSession,
   selectWorkbenchMode,
-  settleLayout
+  settleLayout,
+  documentEditor,
+  documentPreview,
+  panelToggle
 } from "../browser.js";
 import { dramaSessionTitle } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
@@ -27,14 +30,14 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await selectWorkbenchMode(page, "短剧");
   const dramaWorkspaceTabs = page.getByRole("tablist", { name: "短剧工作区" });
   await dramaWorkspaceTabs.waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();
+  await panelToggle(page, "目录", false).click();
   await page.getByRole("navigation", { name: "短剧项目文件" }).waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("button", { name: "展开原生 Chat", exact: true }).click();
-  await page.getByRole("button", { name: "收起原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await panelToggle(page, "对话", false).click();
+  await panelToggle(page, "对话", true).waitFor({ state: "visible", timeout: 10_000 });
   await openGroup(page, "剧集");
   await openFolder(page, "EP001");
   await selectFile(page, "剧集/EP001/视频提示词.md");
-  await page.getByRole("article", { name: "剧集/EP001/视频提示词.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/视频提示词.md").waitFor({ state: "visible", timeout: 10_000 });
   await settleLayout(page);
   const treeBox = await page.locator(".oh-story-tree").boundingBox();
   const editorBox = await page.locator(".oh-story-editor").boundingBox();
@@ -108,7 +111,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   }
   // Three columns no longer fit: the tree is a drawer over the document.
   const narrowTreeColumn = await page.locator(".oh-story-tree").boundingBox();
-  await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();
+  await panelToggle(page, "目录", false).click();
   const narrowTree = await page.locator(".oh-story-tree").boundingBox();
   const narrowEditor = await page.locator(".oh-story-editor").boundingBox();
   const narrowChat = await chatLocator.boundingBox();
@@ -128,7 +131,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await openFolder(page, "EP001");
   const compactPath = "剧集/EP001/分镜.md";
   await selectFile(page, compactPath);
-  await page.getByRole("article", { name: `${compactPath} 渲染预览` }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, compactPath).waitFor({ state: "visible", timeout: 10_000 });
   await resizeTo(page, { width: 500, height: 900 });
   // A narrower window keeps the document; 对话 gives Chat the whole surface.
   const dramaCompactSwitch = page.getByRole("group", { name: "窄屏短剧工作台" });
@@ -153,7 +156,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await assertChatAnchorContract(page, chatLocator, scrollerLocator, composerLocator, "compact");
   await dramaCompactSwitch.getByRole("button", { name: "制作", exact: true }).click();
   await page.locator(".oh-story-editor").waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();
+  await panelToggle(page, "目录", false).click();
   const compactFileTextWidth = await page.locator(`button[data-file-path=${JSON.stringify(compactPath)}]`).evaluate((element) => {
     const style = getComputedStyle(element);
     return element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
@@ -162,7 +165,7 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   if (compactFileTextWidth < 32 || compactHeaderWidth < 40) {
     throw new Error(`500px document mode made the project tree or editor unreadable: ${JSON.stringify({ compactFileTextWidth, compactHeaderWidth })}`);
   }
-  await page.getByRole("button", { name: "收起项目文稿", exact: true }).click();
+  await panelToggle(page, "目录", true).click();
   await dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true }).click();
   await page.getByRole("tab", { name: "分镜", exact: true }).click();
   await page.locator(".oh-story-shot-card").first().waitFor({ state: "visible", timeout: 10_000 });
@@ -181,9 +184,9 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await assertTabFocused(dramaProductionTab, "ArrowLeft did not move the drama workspace tabs to 制作.", true);
   await dramaProductionTab.press("ArrowRight");
   await assertTabFocused(dramaDocumentsTab, "ArrowRight did not return the drama workspace tabs to 文稿.", true);
-  await page.getByRole("button", { name: "展开项目文稿", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await panelToggle(page, "目录", false).waitFor({ state: "visible", timeout: 10_000 });
   await page.getByRole("tab", { name: "源码" }).click();
-  const compactSource = page.getByRole("textbox", { name: compactPath });
+  const compactSource = documentEditor(page, compactPath);
   await compactSource.press("End");
   await compactSource.type(" ");
   const compactHeaderControls = await page.locator(".oh-story-editor-actions").evaluate((element) => {

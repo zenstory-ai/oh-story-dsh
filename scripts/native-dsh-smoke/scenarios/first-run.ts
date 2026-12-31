@@ -18,7 +18,8 @@ import {
   selectWorkbenchMode,
   settleLayout,
   waitForValue,
-  workbenchSwitcher
+  workbenchSwitcher,
+  panelToggle
 } from "../browser.js";
 import { dramaSessionTitle, storySessionTitle } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
@@ -186,8 +187,8 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
   await firstRunProductionTabs.waitFor({ state: "visible", timeout: 10_000 });
   if (await firstRunDramaViews.getByRole("tab", { name: "制作", exact: true }).getAttribute("aria-selected") !== "true"
     || await firstRunProductionTabs.getByRole("tab", { name: "概况", exact: true }).getAttribute("aria-selected") !== "true"
-    || await firstRunPage.getByRole("button", { name: "展开项目文稿", exact: true }).getAttribute("aria-expanded") !== "false"
-    || await firstRunPage.getByRole("button", { name: "展开原生 Chat", exact: true }).getAttribute("aria-expanded") !== "false"
+    || !await panelToggle(firstRunPage, "目录", false).isVisible()
+    || !await panelToggle(firstRunPage, "对话", false).isVisible()
     || await firstRunPage.locator(".oh-drama-overview").count() !== 1
     || await firstRunPage.locator(".oh-drama-stage-row").count() !== 5
     || await firstRunPage.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).count() !== 1) {

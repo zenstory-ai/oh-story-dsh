@@ -20,7 +20,8 @@ import {
   selectSession,
   selectWorkbenchMode,
   settleLayout,
-  workbenchSwitcher
+  workbenchSwitcher,
+  panelToggle
 } from "../browser.js";
 import {
   altGameId,
@@ -96,14 +97,14 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   const nativeGameChat = page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).first();
   await nativeGameChat.waitFor({ state: "attached", timeout: 10_000 });
   await nativeGameChat.evaluate((element) => { element.setAttribute("data-game-native-smoke", "persistent"); });
-  const closeGameChat = gameStudio.getByRole("button", { name: "收起原生 Chat", exact: true });
+  const closeGameChat = panelToggle(gameStudio, "对话", true);
   await closeGameChat.click();
-  await gameStudio.getByRole("button", { name: "展开原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await panelToggle(gameStudio, "对话", false).waitFor({ state: "visible", timeout: 10_000 });
   if (await nativeGameChat.getAttribute("data-game-native-smoke") !== "persistent"
     || await generatedIframe.getAttribute("data-e2e-instance") !== "generated-preserved") {
     throw new Error("Collapsing native Game Chat remounted Chat or the active game iframe.");
   }
-  await gameStudio.getByRole("button", { name: "展开原生 Chat", exact: true }).click();
+  await panelToggle(gameStudio, "对话", false).click();
   await closeGameChat.waitFor({ state: "visible", timeout: 10_000 });
   const generatedInputState = async () => {
     const frame = page.frames().find((candidate) => candidate.url().includes("/oh-story/game-preview/"));
@@ -164,37 +165,31 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   // Notes written by an earlier version stay on disk and open as an ordinary project file.
   const existingNotesPath = `game-adaptations/${generatedGameId}/PLAYTEST_NOTES.md`;
   await gameStudio.locator("nav summary").filter({ hasText: "更多项目文件" }).click();
-  await gameStudio.getByRole("button", { name: existingNotesPath, exact: true }).click();
+  await gameStudio.locator("nav").getByTitle(existingNotesPath, { exact: true }).click();
   await gameStudio.getByText("第一次结算后，按钮反馈太弱。", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   const removedNotesRoute = await dshFetch(`${origin}/api/oh-story/game-notes?sessionId=${encodeURIComponent(s.gameSession)}&project=${encodeURIComponent(generatedGameProject)}`);
   if (removedNotesRoute.status !== 404) throw new Error(`The removed playtest notes route still responds: ${String(removedNotesRoute.status)}.`);
   if (await readFile(join(world.storyRoot, generatedGameProject, "PLAYTEST_NOTES.md"), "utf8") !== existingPlaytestNotes) throw new Error("Existing playtest notes on disk changed.");
-  await gameStudio.getByRole("button", { name: "讨论这份文稿", exact: true }).click();
-  if (await gameComposer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value : element.textContent ?? "") !== protectedGameDraft) {
-    throw new Error("Taking a game document to Chat overwrote the creator's existing Composer draft.");
+  await gameStudio.getByRole("button", { name: "讨论", exact: true }).click();
+  // The file joins the draft as DSH's own reference, once however often it is asked for.
+  await gameComposer.getByText("PLAYTEST_NOTES.md", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await gameStudio.getByRole("button", { name: "讨论", exact: true }).click();
+  await settleLayout(page);
+  const discussedDraft = await gameComposer.evaluate((element) => element.textContent ?? "");
+  if (!discussedDraft.startsWith(protectedGameDraft) || discussedDraft.split("PLAYTEST_NOTES.md").length !== 2) {
+    throw new Error(`Taking a game document to Chat lost the creator's draft or did not add the file once: ${discussedDraft}`);
   }
-  const retainedGameContext = page.getByRole("complementary", { name: "带到 Chat 的讨论内容", exact: true });
-  await retainedGameContext.waitFor({ state: "visible", timeout: 10_000 });
-  if (!await retainedGameContext.getByRole("button", { name: "复制讨论内容", exact: true }).isVisible()) throw new Error("The selected context was lost while preserving an existing Chat draft.");
-  // The card belongs to the Chat column: right above the Composer, never over the game workbench.
-  const [retainedBox, gamePaneBox, composerSeatBox] = await Promise.all([retainedGameContext, gameStudio, page.locator(COMPOSER_SEAT).first()].map((locator) => locator.boundingBox()));
-  if (retainedBox == null || gamePaneBox == null || composerSeatBox == null
-    || retainedBox.x < gamePaneBox.x + gamePaneBox.width || retainedBox.y + retainedBox.height > composerSeatBox.y) {
-    throw new Error(`The retained discussion covers the workbench or the Composer: ${JSON.stringify({ retainedBox, gamePaneBox, composerSeatBox })}`);
-  }
-  await retainedGameContext.getByRole("button", { name: "关闭讨论内容", exact: true }).click();
   await gameComposer.fill("");
 
   await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   const gameDocuments = gameStudio.getByRole("navigation", { name: "游戏创作文稿" });
   await gameDocuments.waitFor({ state: "visible", timeout: 10_000 });
   const gameDesignPath = `game-adaptations/${generatedGameId}/design/GAME_DESIGN.md`;
-  const gameDesignButton = gameDocuments.getByRole("button", { name: gameDesignPath, exact: true });
-  if (await gameDesignButton.getAttribute("title") !== gameDesignPath) throw new Error("Game document navigation hid its authoritative project path.");
+  const gameDesignButton = gameDocuments.getByTitle(gameDesignPath, { exact: true });
   await gameDesignButton.click();
   await gameStudio.getByRole("heading", { name: "选择与玩法", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   await gameStudio.getByRole("button", { name: "编辑文稿", exact: true }).click();
-  const gameDesignEditor = gameStudio.getByRole("textbox", { name: gameDesignPath, exact: true });
+  const gameDesignEditor = gameStudio.getByRole("textbox", { name: "选择与玩法", exact: true });
   const originalGameDesign = await gameDesignEditor.inputValue();
   const savedGameDesign = `${originalGameDesign}\n<!-- game document native smoke -->\n`;
   await gameDesignEditor.fill(savedGameDesign);
@@ -208,7 +203,7 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
     if (!await gameDesignEditor.isVisible()) await gameStudio.getByRole("button", { name: "编辑文稿", exact: true }).click();
     if (await gameDesignEditor.inputValue() !== savedGameDesign) throw new Error(`Game document draft was lost after visiting ${label}.`);
   }
-  const saveGameDocument = gameStudio.getByRole("button", { name: "保存文稿", exact: true });
+  const saveGameDocument = gameStudio.getByRole("button", { name: "保存", exact: true });
   await saveGameDocument.click();
   await gameStudio.getByText("本地草稿 · 尚未保存", { exact: true }).waitFor({ state: "detached", timeout: 10_000 });
   if (await readFile(join(world.storyRoot, gameDesignPath), "utf8") !== savedGameDesign) throw new Error("Game document save did not reach the project file.");
@@ -226,11 +221,10 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   });
   const externalGameDesignPayload = await externalGameDesignResponse.json() as { readonly version?: string };
   if (!externalGameDesignResponse.ok || externalGameDesignPayload.version === undefined) throw new Error("Could not stage a concurrent game document update.");
-  await gameStudio.getByRole("button", { name: "保存文稿", exact: true }).click();
-  const gameConflict = gameStudio.getByRole("alert").filter({ hasText: gameDesignPath });
+  await gameStudio.getByRole("button", { name: "保存", exact: true }).click();
+  const gameConflict = gameStudio.getByRole("alert").filter({ hasText: "「选择与玩法」刚被改过" });
   await gameConflict.waitFor({ state: "visible", timeout: 10_000 });
-  await gameConflict.getByRole("button", { name: "载入磁盘版本", exact: true }).click();
-  await gameConflict.getByRole("button", { name: "确认覆盖本地草稿", exact: true }).click();
+  await gameStudio.getByRole("button", { name: "用新版本", exact: true }).click();
   if (await gameDesignEditor.inputValue() !== externalGameDesign) throw new Error("Game document conflict resolution did not use the authoritative disk version.");
   const restoredGameDesignResponse = await dshFetch(gameDesignUrl, {
     method: "POST",
@@ -259,8 +253,8 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   }
   await gameTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   const altBriefPath = `game-adaptations/${altGameId}/PRODUCT_BRIEF.md`;
-  await gameDocuments.getByRole("button", { name: altBriefPath, exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  if (await gameDocuments.getByRole("button", { name: gameDesignPath, exact: true }).count() !== 0) {
+  await gameDocuments.getByTitle(altBriefPath, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  if (await gameDocuments.getByTitle(gameDesignPath, { exact: true }).count() !== 0) {
     throw new Error("Switching game projects leaked generated-project documents into the second game.");
   }
   await gameTabs.getByRole("tab", { name: "试玩", exact: true }).click();
@@ -269,9 +263,9 @@ export const gameScenario = browserScenario<SmokeWorld>("game", async (world, sc
   await startGame.waitFor({ state: "visible", timeout: 30_000 });
   const gameScroller = page.locator(WORKBENCH_SCROLLER);
   const gameChat = page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`);
-  const expandGameChat = gameStudio.getByRole("button", { name: "展开原生 Chat", exact: true });
+  const expandGameChat = panelToggle(gameStudio, "对话", false);
   if (await expandGameChat.isVisible()) await expandGameChat.click();
-  await gameStudio.getByRole("button", { name: "收起原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await panelToggle(gameStudio, "对话", true).waitFor({ state: "visible", timeout: 10_000 });
   const [studioBox, gameChatBox] = await Promise.all([gameStudio.boundingBox(), gameChat.boundingBox()]);
   if (studioBox === null || gameChatBox === null
     || await gameScroller.getAttribute("data-oh-story-workbench") !== "game"

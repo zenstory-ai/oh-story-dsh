@@ -75,7 +75,7 @@ describe("Escape closes workbench UI without counting towards DSH's stop shortcu
     render(<VideoStudio
       sessionId="s" projects={[project]} files={[]} running={false} projectId="recap" tab="preview" hidden={false} paneId="pane"
       chatOpen canvasByProject={{}} onCanvasChange={vi.fn()} onProject={vi.fn()} onTab={vi.fn()} onWorkbench={vi.fn()} onCollapse={vi.fn()} onChatOpen={vi.fn()} onContinueInChat={vi.fn()}
-      editor={{ selected: undefined, buffers: {}, mode: "preview", textareaRef: createRef(), errors: {}, onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn() }}
+      editor={{ selected: undefined, buffers: {}, mode: "preview", textareaRef: createRef(), errors: {}, onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onUndoConflict: vi.fn(), onDiscuss: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn() }}
     />);
     const layout = host.querySelector("[data-script-open]");
     act(() => { button("解说稿").click(); });

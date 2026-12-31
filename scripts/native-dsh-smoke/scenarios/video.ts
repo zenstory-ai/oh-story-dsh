@@ -58,7 +58,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (await videoTabs.getByRole("tab", { name: "创作画布", exact: true }).count() !== 0) {
     throw new Error("Video Studio still rendered the removed 创作画布 tab.");
   }
-  const videoChatToggle = videoStudio.getByRole("button", { name: /^(?:展开|收起)原生 Chat$/u });
+  const videoChatToggle = videoStudio.getByRole("button", { name: "对话", exact: true });
   if (await videoChatToggle.getAttribute("aria-expanded") !== "false" || (await videoChatToggle.innerText()).trim() !== "对话") {
     throw new Error("Video Studio did not start with symmetrical 对话 toggle collapsed.");
   }
@@ -175,7 +175,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (documentPlayerState.marker !== "tabs-preserved" || Math.abs(documentPlayerState.time - 0.75) > 0.2) {
     throw new Error(`Preview/Documents switching remounted or reset the video element: ${JSON.stringify(documentPlayerState)}`);
   }
-  await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*尚未保存)?$/u }).click();
+  await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*未保存)?$/u }).click();
   await videoStudio.getByRole("button", { name: "编辑解说", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   await videoStudio.getByRole("button", { name: "编辑解说", exact: true }).click();
   const narrationEditor = videoStudio.getByRole("textbox", { name: "第 1 段解说", exact: true });
@@ -191,11 +191,11 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
     await selectWorkbenchMode(page, "视频");
     await assertActiveWorkbench(page, "video");
     await videoTabs.getByRole("tab", { name: "文稿", exact: true }).click();
-    await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*尚未保存)?$/u }).click();
+    await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*未保存)?$/u }).click();
     if (!await narrationEditor.isVisible()) await videoStudio.getByRole("button", { name: "编辑解说", exact: true }).click();
     if (await narrationEditor.inputValue() !== "视频工作台烟测改稿") throw new Error(`Video document draft was lost after visiting ${label}.`);
   }
-  await videoStudio.getByRole("button", { name: "保存文稿", exact: true }).click();
+  await videoStudio.getByRole("button", { name: "保存", exact: true }).click();
   await videoStudio.getByText("改稿草稿 · 尚未保存", { exact: true }).waitFor({ state: "detached", timeout: 10_000 });
   const savedNarration = JSON.parse(await readFile(narrationFile, "utf8")) as readonly Record<string, unknown>[];
   if (savedNarration[0]?.narration !== "视频工作台烟测改稿"
@@ -219,11 +219,10 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   });
   const externalNarrationPayload = await externalNarrationResponse.json() as { readonly version?: string };
   if (!externalNarrationResponse.ok || externalNarrationPayload.version === undefined) throw new Error("Could not stage a concurrent video narration update.");
-  await videoStudio.getByRole("button", { name: "保存文稿", exact: true }).click();
-  const narrationConflict = videoStudio.getByRole("alert").filter({ hasText: narrationPath });
+  await videoStudio.getByRole("button", { name: "保存", exact: true }).click();
+  const narrationConflict = videoStudio.getByRole("alert").filter({ hasText: "「解说稿」刚被改过" });
   await narrationConflict.waitFor({ state: "visible", timeout: 10_000 });
-  await narrationConflict.getByRole("button", { name: "载入磁盘版本", exact: true }).click();
-  await narrationConflict.getByRole("button", { name: "确认覆盖本地草稿", exact: true }).click();
+  await videoStudio.getByRole("button", { name: "用新版本", exact: true }).click();
   if (await narrationEditor.inputValue() !== "磁盘并发视频改稿") throw new Error("Narration conflict resolution did not load the authoritative disk version.");
   const externalNarrationRow = JSON.parse(await readFile(narrationFile, "utf8")) as readonly Record<string, unknown>[];
   if (JSON.stringify({ ...externalNarrationRow[0], narration: originalNarration[0]?.narration }) !== JSON.stringify(originalNarration[0])) {
@@ -251,6 +250,13 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (retainedVideoDraft !== "先保留这段视频讨论草稿") throw new Error("Continuing a video segment in Chat overwrote the user's existing draft.");
   const retainedVideoContext = page.getByRole("complementary", { name: "带到 Chat 的讨论内容", exact: true });
   await retainedVideoContext.waitFor({ state: "visible", timeout: 10_000 });
+  if (!await retainedVideoContext.getByRole("button", { name: "复制讨论内容", exact: true }).isVisible()) throw new Error("The selected context was lost while preserving an existing Chat draft.");
+  // The card belongs to the Chat column: right above the Composer, never over the workbench.
+  const [retainedBox, videoPaneBox, composerSeatBox] = await Promise.all([retainedVideoContext, videoStudio, page.locator(COMPOSER_SEAT).first()].map((locator) => locator.boundingBox()));
+  if (retainedBox == null || videoPaneBox == null || composerSeatBox == null
+    || retainedBox.x < videoPaneBox.x + videoPaneBox.width || retainedBox.y + retainedBox.height > composerSeatBox.y) {
+    throw new Error(`The retained discussion covers the workbench or the Composer: ${JSON.stringify({ retainedBox, videoPaneBox, composerSeatBox })}`);
+  }
   await retainedVideoContext.getByRole("button", { name: "关闭讨论内容", exact: true }).click();
   await videoComposer.fill("");
   await videoChatToggle.click();

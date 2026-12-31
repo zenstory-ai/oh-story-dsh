@@ -35,6 +35,8 @@ function makeEditor(overrides: Partial<GameDocumentEditor> = {}): GameDocumentEd
     onSave: vi.fn(),
     onMode: vi.fn(),
     onConflict: vi.fn(),
+    onUndoConflict: vi.fn(),
+    onDiscuss: vi.fn(),
     onDiscard: vi.fn(),
     onRememberPosition: vi.fn(),
     onRetry: vi.fn(),
@@ -54,7 +56,7 @@ describe("VideoDocuments", () => {
     />);
     expect(html).toContain("# 正在");
     expect(html).toMatch(/<textarea[^>]*readonly/iu);
-    expect(html).not.toMatch(/尚未保存|保存文稿|已保存/u);
+    expect(html).not.toMatch(/尚未保存|>保存<|已保存/u);
   });
 
   it("groups v0.8.0 production records under 高级制作记录（JSON）, keeps them collapsed by default, and keeps timeline.json inspectable", () => {
@@ -75,7 +77,8 @@ describe("VideoDocuments", () => {
       onChat={vi.fn()}
     />);
     expect(defaultHtml).toContain("<summary>高级制作记录（JSON）</summary>");
-    expect(defaultHtml).toContain('<optgroup label="高级制作记录（JSON）">');
+    expect(defaultHtml).toMatch(/class="oh-game-doc-picker"><div[^>]*><button[^>]*role="combobox"[^>]*aria-label="选择视频创作文稿"/u);
+    expect(defaultHtml).not.toContain("<select");
     expect(defaultHtml).not.toContain("<details open=\"\"><summary>高级制作记录（JSON）</summary>");
 
     const timelinePath = "video-recaps/ep1/work/timeline.json";
@@ -104,7 +107,7 @@ describe("VideoDocuments", () => {
     expect(html).toContain("schema_version");
   });
 
-  it("keeps Save button and status clearly visible in editing mode before and after edits", () => {
+  it("offers 保存 only once there is something to save, and does not repeat that nothing changed", () => {
     const narrationPath = "video-recaps/ep1/work/narration.json";
     const narrationJson = JSON.stringify([{ start: 0, end: 5, narration: "第一段解说" }]);
     const narrationProject: VideoProject = {
@@ -125,8 +128,7 @@ describe("VideoDocuments", () => {
       })}
       onChat={vi.fn()}
     />);
-    expect(cleanEditingHtml).toContain("当前已保存");
-    expect(cleanEditingHtml).toMatch(/class="oh-story-save"[^>]*disabled=""[^>]*>已保存<\/button>/u);
+    expect(cleanEditingHtml).not.toMatch(/已保存|oh-story-save/u);
 
     const dirtyEditingHtml = renderToStaticMarkup(<VideoDocuments
       project={narrationProject}
@@ -145,7 +147,7 @@ describe("VideoDocuments", () => {
       onChat={vi.fn()}
     />);
     expect(dirtyEditingHtml).toContain("改稿草稿 · 尚未保存");
-    expect(dirtyEditingHtml).toMatch(/class="oh-story-save"[^>]*data-dirty="true"[^>]*>保存文稿<\/button>/u);
+    expect(dirtyEditingHtml).toMatch(/class="oh-story-save"[^>]*>保存<\/button>/u);
   });
 
   it("displays fileReadError with alert role and retry button instead of infinite loading", () => {
@@ -163,7 +165,7 @@ describe("VideoDocuments", () => {
     expect(html).not.toContain("正在打开…");
   });
 
-  it("unifies conflict buttons in disk-first order and copy matching GameDocuments", () => {
+  it("asks which version to keep in the words GameDocuments uses, without a path", () => {
     const path = "video-recaps/ep1/work/EDIT_PLAN.md";
     const html = renderToStaticMarkup(<VideoDocuments
       project={project}
@@ -175,18 +177,15 @@ describe("VideoDocuments", () => {
             saved: "# 旧稿",
             version: "1",
             source: "human",
-            conflict: { message: "磁盘文稿已更新", theirs: "# 磁盘新版", theirsVersion: "2" }
+            conflict: { theirs: "# 磁盘新版", theirsVersion: "2" }
           }
         }
       })}
       onChat={vi.fn()}
     />);
-    const loadDisk = html.indexOf("载入磁盘版本");
-    const keepLocal = html.indexOf("保留本地草稿");
-    expect(loadDisk).toBeGreaterThan(-1);
-    expect(keepLocal).toBeGreaterThan(loadDisk);
-    expect(html).not.toContain("使用磁盘版本");
-    expect(html).not.toContain("保留我的草稿");
+    const notice = /<div class="oh-notice">.*?<\/div><\/div>/u.exec(html)?.[0] ?? "";
+    expect(notice).toMatch(/刚被改过，可能是 AI 写的。用哪一版？.*用新版本.*留我的版本.*对比两版/u);
+    expect(notice).not.toMatch(/磁盘|video-recaps/u);
 
     const missingHtml = renderToStaticMarkup(<VideoDocuments
       project={project}
@@ -254,8 +253,7 @@ describe("VideoDocuments", () => {
     />);
     expect(html).toContain("需求与画幅（已删除草稿）");
     expect(html).toContain("work/custom.md（已删除草稿）");
-    expect(html).toContain('data-dirty="true"');
-    expect(html).toContain('title="保存（⌘S / Ctrl+S）"');
+    expect(html).toMatch(/class="oh-story-save"[^>]*>保存<\/button>/u);
 
     const savedHtml = renderToStaticMarkup(<VideoDocuments
       project={project}
