@@ -1,6 +1,18 @@
 # Validation
 
-The current release candidate is `@oh-story/dsh` 0.2.2 on DeepSeek Harness `0.4.0-rc.2` (default / `latest` and `next`), the only line it declares. The unreleased changes also declare `0.4.1-alpha.1`.
+The current release candidate is `@oh-story/dsh` 0.2.3 on DeepSeek Harness `0.4.0-rc.2` (default / `latest` and `next`) and `0.4.1-alpha.1` (`alpha`).
+
+## 0.2.3 release evidence
+
+Local release checks passed on 2026-12-31 with Node.js 25.9.0 and pnpm 11.7.0; CI repeats them on the supported Node.js line.
+
+- Every `pnpm verify` step passed: lint, type checks, `typecheck:hosts`, all four asset parity checks, the DSH boundary, host and interface text checks, the script suites, 1357 unit tests across 98 files, and the build.
+- The packaged real-Chrome DSH Web runs passed all **25/25** scenarios with the local model fixture on both lines (`pnpm test:dsh`, `pnpm test:dsh:alpha`), from the same tarball.
+- `pnpm test:dsh:real` passed once on `0.4.0-rc.2` with `deepseek-official/deepseek-flash`: `{"ok":true,"skills":["story-review","short-drama-review"],"roleCalls":2,"successfulRoles":2,"durableSessionEvents":{"story":107,"drama":49},"projectUnchanged":true}`. The key was read from an ignored local file and does not appear in the log. It was not run on `0.4.1-alpha.1`, and no paid image, video, voice or music generation was run.
+- Known DSH problem on `0.4.1-alpha.1`: installs made since 2026-12-31 resolve `cordis 4.3.1-alpha.2`, and actions that need a confirmation are refused. The npm dist-tags checked before this release had no newer DSH version.
+- Agents acting as new users walked through the workbenches in a real browser before and after the interface changes, in light, dark and narrow windows and in English; the README screenshots were rendered again from this version.
+- Pinned upstream assets are unchanged from 0.2.2.
+- `node scripts/release.mjs check --tag v0.2.3` passed.
 
 ## 0.2.2 release evidence
 
