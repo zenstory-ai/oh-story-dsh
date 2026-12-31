@@ -15,7 +15,7 @@ import { DRAMA_PYTHON } from "../src/host-python.js";
 import { registerLostWorkNotice } from "../src/lost-work.js";
 import { MEDIA_JOB_KIND } from "../src/media-run-jobs.js";
 import { createOhStoryMediaRunTool, OH_STORY_MEDIA_RUN_TOOL_NAME, registerOhStoryMediaRunTool, type MediaRunOutput, type MediaRunScript } from "../src/media-run-tool.js";
-import { delivered, DshHost, prompt, toolResults, type DshHostOptions } from "./support/dsh-host.js";
+import { delivered, DshHost, prompt, removeHosts, toolResults, type DshHostOptions } from "./support/dsh-host.js";
 import { dshLikeSubprocess } from "./support/dsh-like-subprocess.js";
 
 /** Counts its starts, prints a key in two pieces, then waits for `<gate>` (or exits when it has none). */
@@ -39,8 +39,8 @@ beforeEach(async () => {
   await writeFile(join(scripts, "fake_provider.py"), FAKE_PROVIDER);
 });
 afterEach(async () => {
-  await Promise.all(hosts.splice(0).map((host) => host.remove()));
-  await rm(scripts, { recursive: true, force: true });
+  await removeHosts(hosts.splice(0));
+  await rm(scripts, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const script = (): MediaRunScript => ({ id: "fake/fake_provider.py", path: "fake_provider.py", root: () => scripts, python: DRAMA_PYTHON, credentials: ["ARK_API_KEY"] });
