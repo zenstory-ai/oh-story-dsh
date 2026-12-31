@@ -142,6 +142,17 @@ export function endPreparation(jobs: readonly ProductionJob[], { jobId, outcome 
 }
 
 /**
+ * The jobs after one was called off before the creator confirmed it, by the creator or as the Agent
+ * reports. One that was started stays: something may run for it and be charged.
+ */
+export function withdrawUnconfirmed(jobs: readonly ProductionJob[], jobId: string): ProductionJob[] {
+  return jobs.map((job): ProductionJob => (
+    job.id === jobId && (job.status === "preparing" || job.status === "awaiting_confirmation")
+      ? { ...job, status: "canceled", progress: 0 }
+      : job));
+}
+
+/**
  * The jobs after the creator stopped one. That ends the turn, not a run which may belong to the job: when
  * one failed or was lost sight of, the job may still be charged, so it does not count as canceled.
  */
@@ -325,6 +336,7 @@ export function queuedItemForJob(jobId: string, queue: readonly ProductionQueueE
   return queue.find((item) => labelled.test(item.preview));
 }
 
+/** The job the running turn works on, which stopping the turn stops. One that waits for the creator is not. */
 export function activeProductionJobId(
   jobs: readonly ProductionJob[],
   queue: readonly ProductionQueueEntry[],
@@ -332,7 +344,7 @@ export function activeProductionJobId(
 ): string | undefined {
   if (!sessionRunning) return undefined;
   return [...jobs].reverse().find((job) => (
-    jobUnfinished(job) && queuedItemForJob(job.id, queue) === undefined
+    jobUnfinished(job) && job.status !== "awaiting_confirmation" && queuedItemForJob(job.id, queue) === undefined
   ))?.id;
 }
 

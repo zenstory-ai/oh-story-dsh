@@ -100,6 +100,15 @@ describe("production intents folded from the Session log", () => {
     expect(intents(turn, asks("放到：../剧集/EP001/制作成果\n任务 ID：j1"), call("a", job("j1")), result("a"))).toMatchObject([{ intent: { episode } }]);
   });
 
+  it("tells the workbench which job was called off, and still which run was registered as what", () => {
+    const cancel = { action: "cancel_job", episode, jobId: "j1" };
+    const seen = intents(turn, call("a", job("j1")), result("a"), call("b", cancel), result("b"));
+    expect(seen).toMatchObject([{ intent: { action: "track_job", jobId: "j1" } }, { intent: cancel }]);
+    // Confirmed after all: the newer registration comes last and counts.
+    expect(intents(turn, call("a", cancel), result("a"), call("b", job("j1")), result("b")).map(({ intent }) => intent.action)).toEqual(["cancel_job", "track_job"]);
+    expect(intents(turn, call("a", { ...cancel, jobId: " " }), result("a"))).toEqual([]);
+  });
+
   it("does no work for unrelated events and survives a checkpoint", () => {
     const state = fold(log(call("a", job("j1")), result("a"), call("b", focus)));
     for (const event of log(turn, asks("你好"), call("x", {}, "read"), result("x"), end("completed"), { type: "session/title", data: {} })) {

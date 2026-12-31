@@ -35,7 +35,7 @@ import { ColumnHandles } from "./workbench-column-resize.js";
 import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
 import { useFileGroups, WorkbenchFileTree } from "./workbench-file-tree.js";
 import { WorkbenchLauncher } from "./workbench-launcher.js";
-import type { WorkbenchLayout } from "./workbench-layout.js";
+import { showNewestMessage, type WorkbenchLayout } from "./workbench-layout.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import type { WorkbenchMemory, WorkbenchSlotProps } from "./workbench-memory.js";
 import { useFallbackSelection, useOfficialFileLinks, useWorkbenchNavigation, useWorkbenchTabFocus } from "./workbench-navigation.js";
@@ -465,7 +465,9 @@ export function CreativeWorkbench({
               onDispatchPrompt={async (prompt) => {
                 panes.openChat("drama");
                 await sendProductionPrompt(prompt);
+                showNewestMessage(surfaceRef.current);
               }}
+              onOpenChat={() => { discuss("drama"); showNewestMessage(surfaceRef.current); }}
               onCancelTurn={cancelProduction}
               onRemoveQueued={removeQueuedProduction}
               onRefresh={refresh}

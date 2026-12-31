@@ -70,7 +70,7 @@ describe("tool cards", () => {
   });
 
   it("describes every production action in Chinese, and a call whose arguments left the window", () => {
-    const labels = Object.entries({ open_section: "切换生产视图", focus_target: "聚焦目标", set_sequence: "调整镜头顺序", track_job: "登记任务" });
+    const labels = Object.entries({ open_section: "切换生产视图", focus_target: "聚焦目标", set_sequence: "调整镜头顺序", track_job: "登记任务", cancel_job: "撤下任务" });
     for (const [action, label] of labels) {
       expect(summary(card(ProductionToolView, { phase: "start" }, PartialArguments.fromObject({ action, episode: "剧集/EP001" })))).toBe(`剧集/EP001 · ${label} | 执行中`);
     }

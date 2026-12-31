@@ -1,12 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { DramaAdapterModality } from "../drama-adapters.js";
 import type { DramaPreflight } from "./drama-production-view.js";
+import { GENERATION_SERVICE_NAME } from "./production-prompts.js";
 import { useStableCallback } from "./use-stable-callback.js";
 import { endpoint, onEscape } from "./workbench-ui.js";
 
 export type GenerationModality = Exclude<DramaAdapterModality, "tts">;
 
-const SERVICE_NAME: Readonly<Record<GenerationModality, string>> = { image: "图片", video: "视频", music: "配乐" };
 /** The check must never hold a click up: past this the message is sent as if it had not run. */
 const CHECK_TIMEOUT_MS = 4000;
 
@@ -23,8 +23,8 @@ export async function generationServiceMissing(sessionId: string, modality: Gene
   }
 }
 
-/** Renders the line beside the button that was pressed, or nothing. */
-export type ServiceNoteFor = (key: string) => ReactNode;
+/** Renders what an order waits for beside its button. `card` tells apart cards that order the same thing. */
+export type OrderNoteFor = (key: string, card?: string) => ReactNode;
 
 /** Away from its button the note names the order (`subject`) and has a button to put it away; Escape does so anywhere. */
 export function ServiceNote({ modality, subject, trigger, onConnect, onProceed, onCancel }: {
@@ -38,7 +38,7 @@ export function ServiceNote({ modality, subject, trigger, onConnect, onProceed, 
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const before = useRef<Element | null>(null);
-  const text = `${subject === undefined ? "" : `${subject}还没发出：`}还没连接${SERVICE_NAME[modality]}生成服务`;
+  const text = `${subject === undefined ? "" : `${subject}还没发出：`}还没连接${GENERATION_SERVICE_NAME[modality]}生成服务`;
   // The pressed button was disabled while the check ran, which dropped the keyboard focus.
   useEffect(() => {
     before.current = document.activeElement;
@@ -61,7 +61,7 @@ export function ServiceNote({ modality, subject, trigger, onConnect, onProceed, 
   >
     <span>{text}</span>
     <button type="button" onClick={onConnect}>去连接</button>
-    <button type="button" onClick={onProceed}>仍然继续</button>
+    <button type="button" onClick={onProceed}>发给 AI 继续准备</button>
     {subject !== undefined && <button type="button" onClick={cancel}>取消</button>}
   </div>;
 }

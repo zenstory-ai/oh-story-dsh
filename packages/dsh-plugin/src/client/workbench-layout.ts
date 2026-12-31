@@ -282,3 +282,10 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
   }, [actions, columns, dramaChatOpen, dramaFilesOpen, gameChatOpen, open, storyChatOpen, storyEmpty, storySidebarCollapsed, studioPane, target, treeDrawerOpen, videoChatOpen, workbench]);
   return useMemo(() => ({ ...fit, columns }), [columns, fit]);
 }
+
+/** Takes the conversation beside the workbench to its end, where a sent message or an open question is. Both DSH and the layout above then stay there. */
+export function showNewestMessage(surface: Element | null): void {
+  const scroller = surface?.closest(`[${OWNED.open}]`);
+  // After the pane that shows Chat is laid out.
+  if (scroller != null) globalThis.requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
+}

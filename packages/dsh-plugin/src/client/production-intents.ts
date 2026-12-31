@@ -2,7 +2,7 @@ import { useEffect, type RefObject } from "react";
 import { dramaPath } from "../creative-paths.js";
 import type { ProductionIntentEntry } from "../production-intent.js";
 import { episodeDirectoryForPath, episodeProject, isCreatorDocumentPath } from "./drama-production.js";
-import { endPreparation, trackJob } from "./production-runtime.js";
+import { endPreparation, trackJob, withdrawUnconfirmed } from "./production-runtime.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
@@ -63,6 +63,10 @@ export function useProductionIntents({ productionIntents, workspace, workbenchMo
       } else if (intent.action === "preparation_ended") {
         actions.setProductionJobs((current) => Object.fromEntries(
           Object.entries(current).map(([episode, jobs]) => [episode, endPreparation(jobs, intent)])
+        ));
+      } else if (intent.action === "cancel_job") {
+        actions.setProductionJobs((current) => Object.fromEntries(
+          Object.entries(current).map(([episode, jobs]) => [episode, withdrawUnconfirmed(jobs, intent.jobId)])
         ));
       } else {
         actions.setProductionJobs((current) => ({ ...current, [intent.episode]: trackJob(current[intent.episode] ?? [], intent, inherited) }));

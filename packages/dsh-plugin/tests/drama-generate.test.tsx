@@ -92,21 +92,35 @@ describe("checking the generation service before sending", () => {
     ["shots", "批量生成视频", "视频", "镜头："],
     ["canvas", "生成关键帧", "图片", "SHOT-EP001-001"],
     ["canvas", "生成视频", "视频", "MOTION-EP001-001"]
-  ] as const)("in %s, 「%s」 sends nothing without a service until 仍然继续", async (section, label, service, target) => {
+  ] as const)("in %s, 「%s」 sends nothing without a service until 发给 AI 继续准备", async (section, label, service, target) => {
     preflight = services([]);
     const { host, send, click, jobs } = view({ section });
     await click(label);
     const note = host.querySelector<HTMLElement>(".oh-drama-service-note")!;
-    expect(note.textContent).toBe(`还没连接${service}生成服务去连接仍然继续`);
+    expect(note.textContent).toBe(`还没连接${service}生成服务去连接发给 AI 继续准备`);
     expect(document.activeElement).toBe(note);
     expect(send).not.toHaveBeenCalled();
     expect(jobs()).toEqual([]);
-    await click("仍然继续");
+    await click("发给 AI 继续准备");
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]?.[0]).toContain(target);
     expect(send.mock.calls[0]?.[0]).toContain("先给我看参数和费用，我确认后再开始。");
+    // The Agent cannot see it, and would ask for a confirmation that leads nowhere.
+    expect(send.mock.calls[0]?.[0]).toContain(`${service}生成服务还没连接：先说明这一点，连好之前不要请我确认生成。`);
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(`还没连接${service}生成服务，这次只准备参数，不会生成。`);
     expect(host.querySelector(".oh-drama-service-note")).toBeNull();
     expect(jobs()).toMatchObject([{ status: "preparing" }]);
+  });
+
+  it("does not tell the Agent that a service is missing once it was connected meanwhile", async () => {
+    preflight = services([]);
+    const { host, send, click } = view({ section: "shots" });
+    await click("生成关键帧");
+    preflight = services(["image"]);
+    await click("发给 AI 继续准备");
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]?.[0]).not.toContain("还没连接");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("确认后才会开始生成");
   });
 
   it("checks pictures and music on 设定 too", async () => {
@@ -209,19 +223,19 @@ describe("the two questions before an order", () => {
     expect(repeatQuestion(host)).toBeUndefined();
     expect(serviceQuestion(host)).toBe("还没连接图片生成服务");
     expect(send).not.toHaveBeenCalled();
-    await click("仍然继续");
+    await click("发给 AI 继续准备");
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]?.[0]).toMatch(/先核对以前的任务。[^]*- JOB-1（没有结束记录[^]*准备生成：第 1 集/u);
     expect(repeatQuestion(host)).toBeUndefined();
     expect(serviceQuestion(host)).toBeUndefined();
   });
 
-  it("does not take 仍然继续 for an answer about a run lost sight of meanwhile, nor ask about the service again", async () => {
+  it("does not take 发给 AI 继续准备 for an answer about a run lost sight of meanwhile, nor ask about the service again", async () => {
     preflight = services([]);
     const { host, send, click, runsAre } = view({ section: "shots", jobs: [earlier] });
     await click("生成关键帧");
     runsAre([lost("JOB-1")]);
-    await click("仍然继续");
+    await click("发给 AI 继续准备");
     expect(send).not.toHaveBeenCalled();
     expect(repeatQuestion(host)).toBeDefined();
     await click("仍要重新生成");
@@ -254,7 +268,7 @@ describe("the two questions before an order", () => {
     await click("批量生成关键帧");
     await click("仍要重新生成");
     runsAre([{ ...lost("JOB-1"), status: "running" }]);
-    await click("仍然继续");
+    await click("发给 AI 继续准备");
     expect(send).not.toHaveBeenCalled();
     expect(host.querySelector('[role="status"]')?.textContent).toMatch(/这一批都没有重新提交.*正在生成，请等它完成；要重新生成，先到「生成任务」里停止它/u);
   });
@@ -367,7 +381,7 @@ describe("an order read from a document with unsaved changes", () => {
     expect(question(host)).toBeUndefined();
     expect(host.querySelector(".oh-drama-service-note > span")?.textContent).toBe("还没连接图片生成服务");
     expect(send).not.toHaveBeenCalled();
-    await click("仍然继续");
+    await click("发给 AI 继续准备");
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]?.[0]).toContain("- JOB-1（没有结束记录");
   });
@@ -432,7 +446,7 @@ describe("an order whose button is on another tab by now", () => {
     expect(send).not.toHaveBeenCalled();
     expect(note(host)).toBe(`${subject}还没发出：还没连接图片生成服务`);
     expect(host.querySelectorAll(".oh-drama-service-note")).toHaveLength(1);
-    await click("仍然继续");
+    await click("发给 AI 继续准备");
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]?.[0]).toMatch(/- JOB-1（没有结束记录/u);
     expect(note(host)).toBeUndefined();
@@ -567,7 +581,8 @@ describe("pressing twice", () => {
     await click("批量生成关键帧");
     await answer();
     expect(host.querySelectorAll(".oh-drama-service-note")).toHaveLength(1);
-    await click("仍然继续");
+    await click("发给 AI 继续准备");
+    await answer();
     expect(shots(send)).toEqual([["SHOT-EP001-001", "SHOT-EP001-002"]]);
   });
 
@@ -651,5 +666,82 @@ describe("one name for each job state", () => {
     expect(applied({ [episode]: [batch] }, [{ seq: 7, intent: track("job-1") }, { seq: 8, intent: track("job-0"), inherited: true }])).toMatchObject({
       [episode]: [{ id: "job-1", status: "running", targetId: "BATCH-KEYFRAMES" }, { id: "job-0", status: "running", inherited: true, uncounted: true }]
     });
+  });
+});
+
+describe("where an order asks and answers", () => {
+  const drafts: Readonly<Record<string, string>> = { [`${episode}/分镜.md`]: "改过", [`${episode}/视觉设定.md`]: "改过", [`${episode}/图片提示词.md`]: "改过", [`${episode}/视频提示词.md`]: "改过" };
+  const shotCards = (host: HTMLElement) => [...host.querySelectorAll(".oh-story-shot-card")];
+  const both = parseEpisodeProduction({
+    [`${episode}/分镜.md`]: ["001", "002"].map((id) => `## SHOT-EP001-${id} · 镜头\n- 时长：4s\n\n### 冻结关键帧提示词\n> 雨夜`).join("\n\n"),
+    [`${episode}/视频提示词.md`]: "## GROUP-EP001-01 · 一组\n- 分镜：SHOT-EP001-001、SHOT-EP001-002\n### 可复制提示词\n> 走"
+  }, episode);
+
+  it.each([
+    ["shots", "生成关键帧", ".oh-story-shot-card"],
+    ["shots", "批量生成关键帧", ".oh-story-production-actions"],
+    ["assets", "生成素材", ".oh-story-asset-card"],
+    // Its cards are moved and clipped, so its questions stand above it.
+    ["canvas", "生成关键帧", ".oh-story-production"]
+  ] as const)("in %s, asks to save beside 「%s」 and shows the next note there too", async (section, label, place) => {
+    preflight = services([]);
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    const { host, click } = view({ section, unsaved: drafts, props: { onSaveDocument: (path) => Promise.resolve(drafts[path]) } });
+    await click(label);
+    const asked = host.querySelector('[role="alertdialog"]')!;
+    expect(host.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
+    expect(asked.parentElement?.matches(place)).toBe(true);
+    expect(scrolled.mock.contexts.at(-1)).toBe(asked);
+    await click("保存并继续");
+    const note = host.querySelector(".oh-drama-service-note")!;
+    if (section === "canvas") expect(note.closest(".oh-story-canvas-node")).not.toBeNull();
+    else {
+      expect(note.parentElement?.matches(place)).toBe(true);
+      expect(scrolled.mock.contexts.at(-1)).toBe(note);
+    }
+    scrolled.mockRestore();
+  });
+
+  it("asks once, on the pressed card, when several shots share the video", async () => {
+    preflight = services([]);
+    const { host, send } = view({ section: "shots", unsaved: drafts, props: { production: both, onSaveDocument: (path) => Promise.resolve(drafts[path]) } });
+    const press = async (label: string): Promise<void> => {
+      const found = [...shotCards(host)[1]!.querySelectorAll("button")].find((item) => item.textContent === label)!;
+      await act(async () => { found.click(); await new Promise((accept) => setTimeout(accept, 0)); });
+    };
+    await press("生成视频");
+    expect(shotCards(host).map((card) => card.querySelectorAll('[role="alertdialog"]').length)).toEqual([0, 1]);
+    await press("保存并继续");
+    expect(shotCards(host).map((card) => card.querySelectorAll(".oh-drama-service-note").length)).toEqual([0, 1]);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("a job that waits for the creator's reply", () => {
+  const waits: ProductionJob = { ...createPendingJob({ id: "JOB-1", targetId: "SHOT-EP001-001", orderedIds: ["SHOT-EP001-001"], kind: "image", prompt: "雨夜" }), status: "awaiting_confirmation" };
+
+  it("can be taken back on its card, and is not stopped with another reply", async () => {
+    const onOpenChat = vi.fn();
+    const { host, button, click, jobs, send } = view({ section: "tasks", jobs: [waits], props: { sessionRunning: true, onOpenChat } });
+    expect(button("停止当前生成")).toBeUndefined();
+    await click("去对话回复");
+    expect(onOpenChat).toHaveBeenCalledOnce();
+    await click("取消");
+    expect(jobs()).toMatchObject([{ id: "JOB-1", status: "canceled" }]);
+    expect(host.querySelector(".oh-story-tasks-badge")).toBeNull();
+    expect(button("去对话回复")).toBeUndefined();
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("没有生成，也没有扣费");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("comes back when a run names it after all, so that its shot is not ordered twice", async () => {
+    preflight = services(["image"]);
+    const { click, jobs, runsAre, send } = view({ section: "tasks", jobs: [waits] });
+    await click("取消");
+    runsAre([{ jobId: "oh-story-media-1", label: "production_tool.py run . --job-id JOB-1", status: "running" }]);
+    expect(jobs()).toMatchObject([{ id: "JOB-1", status: "running" }]);
+    await click("分镜");
+    await click("生成关键帧");
+    expect(send).not.toHaveBeenCalled();
   });
 });

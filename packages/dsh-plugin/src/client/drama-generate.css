@@ -21,11 +21,16 @@
 .oh-story-production-actions { flex-wrap: wrap; }
 .oh-story-production .oh-story-production-actions > button { flex: none; white-space: nowrap; }
 .oh-story-production-actions > .oh-drama-service-note { order: -1; margin: 0; padding-block: 0; }
+.oh-story-production-actions > .oh-notice { order: -1; flex: 1 1 100%; }
+:is(.oh-story-shot-card, .oh-story-asset-card) .oh-notice { margin: 8px 2px 0; padding: 8px 10px; }
+.oh-story-sequence > .oh-notice { margin-bottom: 10px; }
 .oh-story-production > .oh-drama-service-note { margin: 8px 12px 0; }
 .oh-story-canvas-node > .oh-drama-service-note { margin: 0 8px 8px; padding: 6px; }
 .oh-story-production .oh-story-canvas-node > .oh-drama-service-note > button { padding-inline: 6px; }
 
-/* The question before an order. It and the note away from its button are scrolled into view, below the sticky production bar. */
+/* What an order waits for is scrolled into view, below the sticky production bar. The answer to a
+   press stays in view there too: the button may stand far below the start of the section. */
 .oh-story-production > .oh-notice { margin: 8px 12px 0; }
-.oh-story-production > :is(.oh-notice, .oh-drama-service-note),
-.oh-story-production > .oh-notice > button { scroll-margin-top: 64px; }
+.oh-story-production :is(.oh-notice, .oh-drama-service-note),
+.oh-story-production .oh-notice > button { scroll-margin-block: 64px 16px; }
+.oh-story-production-notice[data-reply] { position: sticky; z-index: 11; top: 48px; }

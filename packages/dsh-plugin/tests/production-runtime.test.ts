@@ -15,6 +15,7 @@ import {
   reorderSequence,
   sequenceIssues,
   settleSupersededCompositions,
+  withdrawUnconfirmed,
   type ProductionJob,
   type ProductionMediaVersion
 } from "../src/client/production-runtime.js";
@@ -345,7 +346,20 @@ describe("production runtime", () => {
       status: "awaiting_confirmation" as const
     };
     expect(reconcileProductionJobs([prepared], [], false, [])[0]).toEqual(prepared);
-    expect(activeProductionJobId([prepared], [], true)).toBe("prepare-1");
+    // A turn that runs meanwhile does something else, so stopping it is not offered as stopping this job.
+    expect(activeProductionJobId([prepared], [], true)).toBeUndefined();
+    expect(activeProductionJobId([{ ...prepared, id: "prepare-0", status: "preparing" }, prepared], [], true)).toBe("prepare-0");
+  });
+
+  it("takes down only a job nobody has started", () => {
+    const job = createPendingJob({ id: "j1", targetId: "SHOT-001", kind: "image", prompt: "p" });
+    for (const status of ["preparing", "awaiting_confirmation"] as const) {
+      expect(withdrawUnconfirmed([{ ...job, status }], "j1")).toMatchObject([{ status: "canceled" }]);
+      expect(withdrawUnconfirmed([{ ...job, status }], "j2")).toMatchObject([{ status }]);
+    }
+    for (const status of ["running", "dispatched_unknown", "succeeded", "failed"] as const) {
+      expect(withdrawUnconfirmed([{ ...job, status }], "j1")).toMatchObject([{ status }]);
+    }
   });
 });
 

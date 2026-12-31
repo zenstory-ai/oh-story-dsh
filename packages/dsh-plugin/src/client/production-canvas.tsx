@@ -1,6 +1,6 @@
 import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { DramaDocumentTarget, DramaEpisodeProduction } from "./drama-production.js";
-import type { ServiceNoteFor } from "./drama-service-note.js";
+import type { OrderNoteFor } from "./drama-service-note.js";
 import { jobUnfinished, PRODUCTION_STATUS_LABELS, type CanvasPoint, type ProductionJob, type ProductionMediaVersion } from "./production-runtime.js";
 import { initialReadableViewport, type CanvasViewport } from "./canvas-viewport.js";
 import { productionCanvasEdges, productionCanvasNodes, type ProductionCanvasNode } from "./production-canvas-model.js";
@@ -81,10 +81,10 @@ export interface ProductionCanvasProps {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   readonly initialFilter?: CanvasNodeFilter | undefined;
   readonly onSelectionsChange?: ((value: Record<string, string>) => void) | undefined;
-  readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string) => void | Promise<void>) | undefined;
+  readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string, card?: string) => void | Promise<void>) | undefined;
   /** Keys of the buttons whose order is being checked or sent, such as `image:<target>`. */
   readonly submittingIds?: ReadonlySet<string> | undefined;
-  readonly serviceNote?: ServiceNoteFor | undefined;
+  readonly orderNote?: OrderNoteFor | undefined;
   readonly onWriteImagePrompts?: ((node: ProductionCanvasNode) => void | Promise<void>) | undefined;
   readonly onOpenMedia?: ((path: string) => void) | undefined;
   readonly onContinueInChat?: ((targetId: string) => void) | undefined;
@@ -219,10 +219,10 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
           onSelectionsChange={props.onSelectionsChange}
           onPrepare={props.onPrepare === undefined ? undefined : (targetId, kind, prompt) => {
             props.onSelect(node.id);
-            return props.onPrepare?.(targetId, kind, prompt);
+            return props.onPrepare?.(targetId, kind, prompt, node.id);
           }}
           submittingIds={props.submittingIds}
-          serviceNote={props.serviceNote}
+          orderNote={props.orderNote}
           onWriteImagePrompts={props.onWriteImagePrompts === undefined ? undefined : (target) => {
             props.onSelect(target.id);
             return props.onWriteImagePrompts?.(target);
@@ -261,7 +261,7 @@ function CanvasNodeCard(props: {
   readonly onSelectionsChange?: ((value: Record<string, string>) => void) | undefined;
   readonly onPrepare?: ProductionCanvasProps["onPrepare"];
   readonly submittingIds?: ProductionCanvasProps["submittingIds"];
-  readonly serviceNote?: ServiceNoteFor | undefined;
+  readonly orderNote?: OrderNoteFor | undefined;
   readonly onWriteImagePrompts?: ProductionCanvasProps["onWriteImagePrompts"];
   readonly onContinueInChat?: ProductionCanvasProps["onContinueInChat"];
   readonly onOpenMedia?: ProductionCanvasProps["onOpenMedia"];
@@ -325,8 +325,8 @@ function CanvasNodeCard(props: {
       {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" disabled={submitting(`video:${videoTargetId}`)} onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!); }}>{submitting(`video:${videoTargetId}`) ? "正在提交…" : hasVideoVersion ? "重新生成视频" : "生成视频"}</button>}
       {selectedVersion?.path !== undefined && props.onOpenMedia !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); props.onOpenMedia?.(selectedVersion.path!); }}>打开文件</button>}
     </footer>
-    {props.node.prompt !== undefined && props.serviceNote?.(`image:${props.node.id}`)}
-    {props.node.videoPrompt !== undefined && props.serviceNote?.(`video:${videoTargetId}`)}
+    {props.node.prompt !== undefined && props.orderNote?.(`image:${props.node.id}`)}
+    {props.node.videoPrompt !== undefined && props.orderNote?.(`video:${videoTargetId}`, props.node.id)}
   </article>;
 }
 

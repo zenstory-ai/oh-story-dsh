@@ -7,7 +7,8 @@ export const PRODUCTION_INTENT_ACTIONS = [
   "open_section",
   "focus_target",
   "set_sequence",
-  "track_job"
+  "track_job",
+  "cancel_job"
 ] as const;
 
 export const PRODUCTION_INTENT_SECTIONS = ["shots", "assets", "tasks", "sequence", "canvas"] as const;
@@ -54,6 +55,12 @@ export type ValidatedProductionIntent =
       readonly jobKind: ProductionIntentJobKind;
       readonly expectedOutputs?: number | undefined;
       readonly prompt?: string | undefined;
+    }
+  | {
+      /** The creator called off an order in Chat before confirming it. */
+      readonly action: "cancel_job";
+      readonly episode: string;
+      readonly jobId: string;
     };
 
 /** The turn that was asked to prepare this job ended: its parameters are in Chat, or it was cut short. */
@@ -123,6 +130,7 @@ export function validateProductionIntent(args: ProductionIntentArgs): ValidatedP
     }
     return { action: args.action, episode, shotIds };
   }
+  if (args.action === "cancel_job") return { action: args.action, episode, jobId: requiredText(args.jobId, "jobId") };
   // Leave expectedOutputs/prompt undefined when the caller omits them: track_job re-registers a job the
   // workbench already created, and defaulting here would silently reset a batch's count to 1.
   const expectedOutputs = args.expectedOutputs;

@@ -13,6 +13,7 @@ import { productionProjection } from "./production-projection.js";
 
 function intentMessage(intent: ValidatedProductionIntent): string {
   if (intent.action === "track_job") return `已把 ${intent.targetId} 的 ${intent.jobKind} 任务同步到 ${intent.episode} 的任务板。`;
+  if (intent.action === "cancel_job") return `已通知工作台撤下还没确认的任务 ${intent.jobId}。已经开始的生成不受影响，也不会因此停止。`;
   if (intent.action === "set_sequence") return `已把 ${String(intent.shotIds.length)} 个镜头的顺序发送到 ${intent.episode} 成片视图。`;
   if (intent.action === "focus_target") return `已请求 ${intent.episode} 生产视图聚焦 ${intent.targetId}。`;
   return `已把 ${intent.action} 界面意图发送到 ${intent.episode} 生产工作台。`;
@@ -22,7 +23,7 @@ export function createOhStoryProductionTool(): ToolDefinition {
   return defineTool({
     name: OH_STORY_PRODUCTION_TOOL_NAME,
     host: "independent",
-    description: "Operate the native oh-story short-drama production projection in the current DSH Session. It can open or focus semantic production targets, set an explicit shot order, or track a job the Agent is actually executing. It never controls cosmetic canvas layout, generates media, changes creator documents, or counts as creator confirmation for paid production.",
+    description: "Operate the native oh-story short-drama production projection in the current DSH Session. It can open or focus semantic production targets, set an explicit shot order, track a job the Agent is actually executing, or take down with cancel_job a previewed job the creator called off before confirming it (this stops nothing that already runs). It never controls cosmetic canvas layout, generates media, changes creator documents, or counts as creator confirmation for paid production.",
     parameters: {
       action: { type: "string", required: true, enum: PRODUCTION_INTENT_ACTIONS, description: "The exact production UI/task projection operation." },
       episode: { type: "string", required: true, description: "Creator-first episode directory relative to the workspace: 剧集/EP001, or <project folder>/剧集/EP001 when the project is a folder in the workspace. Copy the form the workbench message uses." },

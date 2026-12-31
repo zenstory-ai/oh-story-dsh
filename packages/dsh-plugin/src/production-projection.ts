@@ -49,6 +49,8 @@ const navigates = ({ intent }: ProductionIntentEntry): boolean => intent.action 
 function slotOf(intent: ProductionIntentEntry["intent"]): string {
   if (intent.action === "preparation_ended") return `preparation:${intent.jobId}`;
   if (intent.action === "set_sequence") return `sequence:${intent.episode}`;
+  // Beside the registration, never instead of it: that one still tells which run is whose.
+  if (intent.action === "cancel_job") return `cancel:${intent.jobId}`;
   if (intent.action === "track_job") return `job:${intent.episode}:${intent.jobId}`;
   return intent.action;
 }

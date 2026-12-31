@@ -24,6 +24,9 @@ export const DRAMA_PRODUCE_RULES = `<workbench-generation-rules>
 - 「对象」是投产对象（source_entry），批量时是「镜头」下列出的每个 ID；「放到」是输出目录，批量时是输出根目录；「任务 ID」是这次的任务 ID。提示词逐字取自创作文档里该条目的当前内容。
 - 按硬闸门建立临时 job 并执行 prepare，在 Chat 中完整展示提示词原文、adapter、模型/profile、数量、参数、references、outputs 与 overwrite；批量还要展示逐项的提示词、输出和成本边界。查不到费用时如实说明，不要猜。
 - 用户在后续消息明确确认这份预览后，才可调用 oh_story_production track_job 登记同一个任务 ID，并运行 Provider；批量时 targetId 填 BATCH-KEYFRAMES（关键帧）或 BATCH-VIDEOS（视频），expectedOutputs 填确认生成的数量。换了参数、数量或对象，就重新展示并重新确认。
+- 预览之后、确认之前，创作者说取消、不生成了或换成别的，就调用 oh_story_production cancel_job，带上同一个任务 ID；不撤下，工作台会一直显示「等你回复」。它只撤下还没确认的任务，不停止已经开始的生成。配乐没有登记，不用撤。
+- 消息写明生成服务还没连接时，第一句就告诉创作者：现在还不能生成，要先到工作台「制作详情」的媒体服务里填好并保存。可以接着展示提示词、参数和费用，但不要问是否确认、不要登记任务，也不要运行 Provider；创作者说连好了，再重新展示预览并等确认。
+- 密钥在命令行里本来就看不到，查不到不代表没连接。不要为了确认这一点打开、搜索或用脚本读取 DSH 的 .credentials.yaml、.env 或其他存放密钥的文件，只取变量名也不行；服务连没连，以工作台消息和 oh_story_media_run 的报错为准。
 - 配乐同样先 prepare、展示、等确认，但不调用 oh_story_production track_job。
 - 每个输出文件名必须同时包含投产对象 ID 与任务 ID，DSH 工作台靠它关联版本。
 - 建议 adapter 契约：图片 openai-image，视频 seedance，配乐 minimax-music；实际配置与模型以当前 DSH 运行环境为准。
