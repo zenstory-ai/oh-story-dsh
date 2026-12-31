@@ -16,6 +16,10 @@ export interface PageWorld {
   readonly games: unknown[];
   readonly videos: unknown[];
   readonly shadows: unknown[];
+  /** Chapter files the Host found in the workspace root. */
+  readonly looseChapters?: number;
+  /** The Host's count of the open book; without it the request fails. */
+  readonly bookWords?: unknown;
   /** How the workspace request answers: a delay never ends while `hang`. */
   workspace: "ok" | "hang" | { readonly status: number; readonly body?: unknown };
   readonly unreadable: Set<string>;
@@ -59,11 +63,12 @@ function answer(world: PageWorld, url: URL, init?: RequestInit): Response | unde
     if (world.workspace === "hang") return undefined;
     if (world.workspace !== "ok") return world.workspace.body === undefined ? new Response("boom", { status: world.workspace.status }) : reply(world.workspace.status, world.workspace.body);
     return reply(200, {
-      cwd: world.cwd, games: world.games, videos: world.videos, metadataErrors: [],
+      cwd: world.cwd, games: world.games, videos: world.videos, metadataErrors: [], looseChapters: world.looseChapters ?? 0,
       files: Object.entries(world.files).map(([name, content]) => ({ path: name, bytes: content.length, version: String(content.length), kind: "text" }))
     });
   }
   if (route === "skill-shadows") return reply(200, { shadows: world.shadows, complete: true });
+  if (route === "book-words" && world.bookWords !== undefined) return reply(200, world.bookWords);
   const content = world.files[path];
   if (route !== "file" || content === undefined) return reply(404, { code: "oh-story/not-found", message: "没有这个文件。" });
   if (world.unreadable.has(path)) return new Response("boom", { status: 500 });

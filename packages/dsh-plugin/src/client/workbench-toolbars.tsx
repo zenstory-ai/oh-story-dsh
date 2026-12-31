@@ -1,4 +1,7 @@
+import { useMemo } from "react";
+import { countWords, WORD_COUNT_RULE } from "../manuscript.js";
 import type { WorkbenchMode } from "./file-activity.js";
+import type { BookWords } from "./use-book-words.js";
 import { CloseIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
 import type { WorkbenchMemory } from "./workbench-memory.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
@@ -8,10 +11,16 @@ import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { handleTabKey } from "./workbench-ui.js";
 
-function countCreativeWords(text: string): number {
-  const cjk = text.match(/[\u4E00-\u9FFF\u3400-\u4DBF]/gu)?.length ?? 0;
-  const latin = text.replace(/[\u4E00-\u9FFF\u3400-\u4DBF]/gu, " ").match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/gu)?.length ?? 0;
-  return cjk + latin;
+/** The open document's length and its book's. The book is left out where the toolbar has no room for all of it. */
+function StoryWords({ manuscript, book }: { readonly manuscript: string | undefined; readonly book: BookWords | undefined }) {
+  const words = useMemo(() => manuscript === undefined ? undefined : countWords(manuscript), [manuscript]);
+  if (words === undefined && book === undefined) return null;
+  const rule = book === undefined ? WORD_COUNT_RULE
+    : `${WORD_COUNT_RULE}。全书按已保存的 ${String(book.chapters - book.unread)} 章合计${book.unread === 0 ? "" : `，另有 ${String(book.unread)} 章读不出来，没有计入`}`;
+  return <WorkbenchTooltip label={rule}><span className="oh-story-workspace-words">
+    {words !== undefined && <span>{words.toLocaleString("zh-Hans-CN")} 字</span>}
+    {book !== undefined && <span>全书 {book.words.toLocaleString("zh-Hans-CN")} 字</span>}
+  </span></WorkbenchTooltip>;
 }
 
 /** What every workbench toolbar offers. */
@@ -62,16 +71,17 @@ export function DramaToolbar({ workbenchModes, onWorkbench, onSettings, onRefres
   </header>;
 }
 
-export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, manuscript, hasFiles, panes: { treeOpen, storyChatOpen, toggleTree, toggleStoryChat } }: WorkbenchToolbarActions & {
+export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, manuscript, bookWords, hasFiles, panes: { treeOpen, storyChatOpen, toggleTree, toggleStoryChat } }: WorkbenchToolbarActions & {
   /** The text whose words the toolbar counts. */
   readonly manuscript: string | undefined;
+  /** The length of the book the document belongs to. */
+  readonly bookWords: BookWords | undefined;
   readonly hasFiles: boolean;
   readonly panes: WorkbenchPanes;
 }) {
-  const storyWordCount = manuscript === undefined ? undefined : countCreativeWords(manuscript);
   return <header className="oh-workbench-toolbar oh-story-workspace-toolbar">
     <div className="oh-toolbar-lead oh-story-workspace-brand"><WorkbenchModeTabs className="oh-story-mode-tabs" current="story" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
-    <div className="oh-story-workspace-meta">{storyWordCount !== undefined && <span className="oh-story-workspace-words">{storyWordCount.toLocaleString("zh-Hans-CN")} 字</span>}</div>
+    <div className="oh-story-workspace-meta"><StoryWords manuscript={manuscript} book={bookWords} /></div>
     <div className="oh-toolbar-actions oh-story-workspace-actions">
       {hasFiles && <WorkbenchTooltip label={treeOpen ? "收起目录" : "展开目录"}><button type="button" className="oh-toolbar-fold oh-story-files-toggle" aria-label="目录" aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>目录</span></button></WorkbenchTooltip>}
       <WorkbenchTooltip label={storyChatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className="oh-toolbar-fold oh-story-chat-toggle" aria-label="对话" aria-expanded={storyChatOpen} onClick={toggleStoryChat}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip>

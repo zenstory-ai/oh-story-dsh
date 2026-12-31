@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import type { WorkspaceFailure } from "./use-workspace.js";
+import { isManuscriptPath } from "../manuscript.js";
+import { importChaptersStarter } from "./creative-starters.js";
+import type { WorkspaceFailure, WorkspacePayload } from "./use-workspace.js";
 import { BookSparkIcon, ClapperIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchNotice } from "./workbench-notice.js";
@@ -87,6 +89,17 @@ export function DocumentPending({ error, onRetry }: { readonly error: string | u
   return error !== undefined
     ? <div className="oh-workbench-failed"><WorkbenchNotice message="这个文件暂时打不开" action={{ label: "重新读取", onAction: onRetry }} details={error} /></div>
     : <div className="oh-story-empty oh-loading-state" role="status">正在打开…</div>;
+}
+
+/** Chapters lying in the workspace root of a novel without 正文: the tree cannot show them, so say where they are. */
+export function LooseChaptersNotice({ workspace, onTakeOver }: { readonly workspace: WorkspacePayload | undefined; readonly onTakeOver: (prompt: string) => void }) {
+  const count = workspace?.looseChapters ?? 0;
+  if (workspace === undefined || count === 0 || workspace.files.some((file) => isManuscriptPath(file.path))) return null;
+  return <WorkbenchNotice
+    role="status"
+    message={`文件夹里有 ${String(count)} 个章节文件还没收进「正文」，目录里看不到`}
+    action={{ label: "让 AI 接管", onAction: () => { onTakeOver(importChaptersStarter(count)); } }}
+  />;
 }
 
 const CREATE_EMPTY = {

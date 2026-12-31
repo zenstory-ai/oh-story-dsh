@@ -49,7 +49,7 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
   }
   if (stylesheetRequests.length !== 0) throw new Error(`DSH ${world.dshVersion} still requested the retired workbench stylesheet route: ${JSON.stringify(stylesheetRequests)}`);
   const welcomeText = await welcome.innerText();
-  if (!welcomeText.includes("Oh Story 创作工作台") || !welcomeText.includes("用默认的会话模式就可以") || /Standard|Minimal|Workspace|welcomeGuide/u.test(welcomeText)) {
+  if (!welcomeText.includes("Oh Story 创作工作台") || !welcomeText.includes("选一个方向开始，或直接说说想写什么。") || /Standard|Minimal|Workspace|welcomeGuide/u.test(welcomeText)) {
     throw new Error(`First launch did not give its advice in plain words: ${welcomeText}`);
   }
   await welcome.getByRole("button", { name: "不再显示欢迎引导", exact: true }).waitFor({ state: "visible", timeout: 5_000 });

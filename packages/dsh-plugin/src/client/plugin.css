@@ -1329,8 +1329,9 @@ video.oh-story-media-preview { background: var(--os-media-frame); }
 }
 .oh-story-workspace-brand { display: flex; flex: none; min-width: 0; align-items: center; gap: 4px; }
 .oh-story-workspace-brand .oh-story-mode-tabs { margin: 0; padding: 0; }
-.oh-story-workspace-meta { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; overflow: hidden; color: var(--os-muted); font-size: 12px; white-space: nowrap; }
-.oh-story-workspace-words { flex: none; color: var(--os-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oh-story-workspace-meta { display: flex; min-width: 0; flex: 1; align-items: center; overflow: hidden; }
+/* One line high: a count that does not fit wraps out of sight instead of being cut in half. */
+.oh-story-workspace-words { display: flex; height: 18px; min-width: 0; flex-wrap: wrap; gap: 0 12px; overflow: hidden; color: var(--os-muted); font: 12px/18px var(--os-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .oh-story-workspace-actions { display: flex; flex: none; margin-left: auto; align-items: center; gap: 4px; }
 .oh-story-workspace-actions button { display: inline-flex; height: 28px; min-height: 28px; box-sizing: border-box; align-items: center; justify-content: center; gap: 5px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm); padding: 0 10px; color: var(--os-fg2); background: transparent; cursor: pointer; font: 500 13px/1 var(--os-font); white-space: nowrap; transition: background-color .12s ease, color .12s ease; }
 .oh-story-workspace-actions button:hover { color: var(--os-fg); background: var(--os-hover); }

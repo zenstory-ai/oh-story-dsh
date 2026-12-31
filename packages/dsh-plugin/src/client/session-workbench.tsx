@@ -91,7 +91,8 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     const suppress = !sessionBlank || workspaceLoading || workspace === undefined || creativeProject || open;
     heroWelcome.set(sessionId, {
       suppress,
-      focusChat: startWelcomePrompt
+      focusChat: startWelcomePrompt,
+      looseChapters: workspace?.looseChapters
     });
   }, [creativeProject, heroWelcome, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { heroWelcome.delete(sessionId); }, [heroWelcome, sessionId]);

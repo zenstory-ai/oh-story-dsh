@@ -234,7 +234,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
   await addToChat.waitFor({ state: "visible", timeout: 10_000 });
   await page.keyboard.press("Escape");
   await addToChat.waitFor({ state: "detached", timeout: 10_000 });
-  await page.getByRole("button", { name: "搜索章节或文稿", exact: true }).click();
+  await page.getByRole("button", { name: "按文件名查找", exact: true }).click();
   await page.keyboard.type("1");
   await page.getByRole("status").filter({ hasText: /^\d+ 个结果$/u }).waitFor({ state: "visible", timeout: 10_000 });
   await page.keyboard.press("Escape");

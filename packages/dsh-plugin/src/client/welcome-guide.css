@@ -2,6 +2,11 @@
 
 .oh-story-welcome { container-type: inline-size; }
 .oh-story-welcome-starters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.oh-story-welcome-import { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 8px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
+.oh-story-welcome-import[data-found] { margin: 10px 0; padding: 6px 6px 6px 12px; border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--dsw-alias-label-primary) 5.5%, transparent); }
+.oh-story-welcome-import button { min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-state-business-primary); background: transparent; cursor: pointer; font: inherit; }
+.oh-story-welcome-import button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.oh-story-welcome-import button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .oh-story-welcome-starter { padding: 10px; }
 .oh-story-welcome-starter span { color: var(--dsw-alias-label-secondary); font-size: 12px; }
 @container (max-width: 460px) {

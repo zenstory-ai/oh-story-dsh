@@ -20,6 +20,9 @@ export interface WorkspacePayload {
   readonly games: readonly GameProject[];
   readonly videos: readonly VideoProject[];
   readonly metadataErrors: readonly string[];
+  /** Files named like chapters in the workspace root, which no workbench lists. */
+  readonly looseChapters?: number | undefined;
+  readonly shortStoryTitle?: string | undefined;
 }
 
 export interface WorkspaceFailure {

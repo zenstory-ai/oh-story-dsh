@@ -16,7 +16,7 @@ import {
   moduleStylesheet,
   widthHandlesOf
 } from "../src/client/dsh-dom-contract.js";
-import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
+import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "../src/client/creative-starters.js";
 import { DramaProductionView, SequenceBoard } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
@@ -297,6 +297,22 @@ describe("audit regression behaviors in DOM", () => {
     composer.value = "/";
     act(() => { composer.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(content.querySelector(".oh-story-welcome")?.getAttribute("data-compact")).toBe("true");
+  });
+
+  it("says on the welcome card how many chapters lie in the folder, and fills the Composer to have them taken over", () => {
+    const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
+    const focusChat = vi.fn(() => false);
+    runtime.heroWelcome.set("s", { suppress: false, focusChat, looseChapters: 3 });
+    const content = conversation("s", runtime);
+    const row = (): HTMLElement => content.querySelector<HTMLElement>(".oh-story-welcome-import")!;
+    expect(row().textContent).toContain("这个文件夹里有 3 个章节文件");
+    act(() => { row().querySelector("button")!.click(); });
+    expect(focusChat).toHaveBeenCalledWith(importChaptersStarter(3));
+    expect(row().textContent).toContain("输入框已有内容，清空后再点一次");
+    act(() => { runtime.heroWelcome.set("s", { suppress: false, focusChat, looseChapters: 0 }); });
+    act(() => { row().querySelector("button")!.click(); });
+    expect(focusChat).toHaveBeenLastCalledWith(IMPORT_STARTER);
   });
 
   describe("closing the welcome guide", () => {

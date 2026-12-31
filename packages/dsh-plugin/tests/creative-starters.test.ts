@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
+import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "../src/client/creative-starters.js";
 import type { WorkbenchMode } from "../src/client/file-activity.js";
 import {
   createDramaSkillProvider,
@@ -44,5 +44,13 @@ describe("starter sentences", () => {
         expect(catalog.get(skill), skill).toContain(word);
       }
     }
+    // Someone without a story yet can finish the sentence with a mood or a genre.
+    expect(CREATIVE_STARTERS.story).toContain("题材或想法");
+    for (const sentence of [IMPORT_STARTER, importChaptersStarter(3)]) {
+      expect(sentence).not.toMatch(/\//u);
+      expect(sentence).toContain("把我的书导进来");
+    }
+    expect(importChaptersStarter(3)).toContain("3 个章节文件");
+    expect(catalog.get("story-import")).toContain("把我的书导进来");
   });
 });

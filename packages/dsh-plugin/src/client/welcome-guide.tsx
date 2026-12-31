@@ -1,7 +1,7 @@
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ClientConfig } from "../config.js";
-import { CREATIVE_STARTERS } from "./creative-starters.js";
+import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "./creative-starters.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon } from "./workbench-icons.js";
@@ -126,53 +126,69 @@ export const WELCOME_STARTERS: readonly WelcomeStarterCard[] = [
   { id: "video", title: "剪视频解说", subtitle: "给原片配上解说" }
 ];
 
-function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prompt: string) => boolean) | undefined }) {
-  const [feedback, setFeedback] = useState<{ readonly id: WelcomeStarterCard["id"]; readonly text: string }>();
+type StarterId = WelcomeStarterCard["id"] | "import";
+
+/** The four directions, and a way in for a creator who already has a manuscript. */
+function WelcomeStarters({ onStartPrompt, looseChapters }: { readonly onStartPrompt?: ((prompt: string) => boolean) | undefined; readonly looseChapters: number }) {
+  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly text: string }>();
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => { clearTimeout(timerRef.current); }, []);
 
-  const flash = (id: WelcomeStarterCard["id"], text: string): void => {
+  const flash = (id: StarterId, text: string): void => {
     clearTimeout(timerRef.current);
     setFeedback({ id, text });
     timerRef.current = setTimeout(() => { setFeedback(undefined); }, 1800);
   };
 
-  const handleSelect = (card: WelcomeStarterCard): void => {
-    const prompt = CREATIVE_STARTERS[card.id];
+  const start = (id: StarterId, prompt: string): void => {
     if (onStartPrompt !== undefined) {
       const filled = onStartPrompt(prompt);
       if (filled) {
-        flash(card.id, "已填入输入框");
+        flash(id, "已填入输入框");
         return;
       }
-      flash(card.id, "输入框已有内容，清空后再点一次");
+      flash(id, "输入框已有内容，清空后再点一次");
       return;
     }
     const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
     if (clipboard !== undefined && typeof clipboard.writeText === "function") {
       void clipboard.writeText(prompt)
-        .then(() => { flash(card.id, "已复制，粘贴到输入框即可"); })
-        .catch(() => { flash(card.id, `请输入：${prompt}`); });
+        .then(() => { flash(id, "已复制，粘贴到输入框即可"); })
+        .catch(() => { flash(id, `请输入：${prompt}`); });
       return;
     }
-    flash(card.id, `请输入：${prompt}`);
+    flash(id, `请输入：${prompt}`);
   };
 
-  return <div className="oh-story-welcome-starters" role="group" aria-label="快速开始创作">
-    {WELCOME_STARTERS.map((card) => (
-      <WorkbenchTooltip key={card.id} label={onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框"}>
-        <button
-          type="button"
-          className="oh-story-welcome-starter"
-          data-mode={card.id}
-          onClick={() => { handleSelect(card); }}
-        >
-          <strong>{card.title}</strong>
-          {feedback?.id === card.id ? <span data-feedback role="status">{feedback.text}</span> : <span>{card.subtitle}</span>}
-        </button>
-      </WorkbenchTooltip>
-    ))}
+  const hint = onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框";
+  const found = looseChapters > 0;
+  const importRow = <div className="oh-story-welcome-import" data-found={found || undefined}>
+    <span>{found ? `这个文件夹里有 ${String(looseChapters)} 个章节文件，还没收进工作台` : "已经写了一部分？"}</span>
+    <WorkbenchTooltip label={hint}><button
+      type="button"
+      onClick={() => { start("import", found ? importChaptersStarter(looseChapters) : IMPORT_STARTER); }}
+    >{found ? "让 AI 接管" : "接着写已有的稿子"}</button></WorkbenchTooltip>
+    {feedback?.id === "import" && <span data-feedback role="status">{feedback.text}</span>}
   </div>;
+  return <>
+    {found && importRow}
+    <div className="oh-story-welcome-starters" role="group" aria-label="快速开始创作">
+      {WELCOME_STARTERS.map((card) => (
+        <WorkbenchTooltip key={card.id} label={hint}>
+          <button
+            type="button"
+            className="oh-story-welcome-starter"
+            data-mode={card.id}
+            onClick={() => { start(card.id, CREATIVE_STARTERS[card.id]); }}
+          >
+            <strong>{card.title}</strong>
+            {feedback?.id === card.id ? <span data-feedback role="status">{feedback.text}</span> : <span>{card.subtitle}</span>}
+          </button>
+        </WorkbenchTooltip>
+      ))}
+    </div>
+    {!found && importRow}
+  </>;
 }
 
 function DismissButton({ dismissing, onDismiss }: { readonly dismissing: boolean; readonly onDismiss: () => void }) {
@@ -189,6 +205,7 @@ export function WelcomeGuide({
   onStartPrompt,
   compact = false,
   compactPrompt,
+  looseChapters = 0,
   onToggleCompact
 }: {
   readonly onDismiss?: (() => void) | undefined;
@@ -197,6 +214,8 @@ export function WelcomeGuide({
   readonly onStartPrompt?: ((prompt: string) => boolean) | undefined;
   readonly compact?: boolean | undefined;
   readonly compactPrompt?: string | undefined;
+  /** Chapter files lying in the root of the Session's workspace. */
+  readonly looseChapters?: number | undefined;
   readonly onToggleCompact?: ((compact: boolean) => void) | undefined;
 } = {}) {
   if (compact) {
@@ -204,7 +223,7 @@ export function WelcomeGuide({
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
           <h2><ZenStoryMark size={18} /><span>Oh Story 创作工作台</span></h2>
-          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">已填入输入框，接着写完这句话再发送</span>}
+          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">{compactPrompt.endsWith("：") ? "已填入输入框，接着写完这句话再发送" : "已填入输入框，看过没问题再发送"}</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
           {onToggleCompact !== undefined && <button
@@ -224,15 +243,15 @@ export function WelcomeGuide({
       {onDismiss !== undefined && <DismissButton dismissing={dismissing} onDismiss={onDismiss} />}
     </div>
     {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{error}</p>}
-    <p>选一个方向开始，或直接说说想写什么。用默认的会话模式就可以。</p>
-    <WelcomeStarterGrid onStartPrompt={onStartPrompt} />
+    <p>选一个方向开始，或直接说说想写什么。</p>
+    <WelcomeStarters onStartPrompt={onStartPrompt} looseChapters={looseChapters} />
     <details className="oh-story-welcome-details">
       <summary>使用说明</summary>
       <ol>
         <li>直接开写：不选文件夹也能开始，作品会自动保存在 DSH 的默认工作区。</li>
-        <li>打开已有作品：点左侧「工作区」旁的「添加工作区」，选中作品所在的文件夹，工作台会自动展开。</li>
+        <li>打开已有作品：点左侧「工作区」旁的「添加工作区」，选中作品所在的文件夹。里面有「正文」「大纲」「设定」这类文件夹时，工作台会自动展开；章节文件散放着的，先让 AI 接管。</li>
         <li>配置模型：输入框右下角显示模型名，就可以开始对话；只浏览和编辑已有稿件，不需要 API 密钥。</li>
-        <li>会话模式：如果你启用了聊天模式，它不能读写文件，写不了作品。</li>
+        <li>会话模式：如果输入框旁有会话模式可选，用默认的就行；聊天模式不能读写文件，写不了作品。</li>
         <li>重新打开引导：关闭后可在「插件 → Oh Story 创作工作台」里再打开。</li>
       </ol>
     </details>

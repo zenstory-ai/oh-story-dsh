@@ -91,6 +91,7 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
       error={welcomeSnapshot.error}
       compact={compact}
       compactPrompt={compactPrompt}
+      looseChapters={sessionHero.looseChapters}
       onToggleCompact={setCompact}
       // Until the settings form has loaded, where the choice would be stored is unknown.
       onDismiss={welcomeSnapshot.formLoading ? undefined : () => { void dismiss(); }}
