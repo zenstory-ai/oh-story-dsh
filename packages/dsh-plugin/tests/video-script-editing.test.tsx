@@ -6,6 +6,7 @@ import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import type { GameDocumentBuffer } from "../src/client/game-workspace-types.js";
 import { editTimelineLine } from "../src/client/video-documents.js";
 import { VideoStudio, type VideoProject, type VideoStudioProps } from "../src/client/video-studio.js";
+import { videoRevoicePrompt } from "../src/client/video-workspace-model.js";
 import { summarizeVideoProject } from "../src/video-project.js";
 
 const ROOT = "video-recaps/老收音机";
@@ -83,7 +84,7 @@ describe("改稿 in a timeline.json project", () => {
     expect(host.textContent).toContain("这里只改文字");
 
     type(box, "一修，就是半辈子");
-    expect(draft).toBe(SAVED.replace('"text": "一修，就是30年",', '"text": "一修，就是半辈子",').replace('"spoken_text": "一修，就是三十年"', '"spoken_text": "一修，就是半辈子"'));
+    expect(draft).toBe(SAVED.replace('"text": "一修，就是30年",', '"text": "一修，就是半辈子",'));
     expect(JSON.parse(draft).subtitles).toEqual(JSON.parse(SAVED).subtitles);
     press("保存");
     show(projectWith(draft, 3));
@@ -91,7 +92,8 @@ describe("改稿 in a timeline.json project", () => {
     expect(onContinueInChat).not.toHaveBeenCalled();
     press("请 AI 重配这几段");
     expect(onContinueInChat).toHaveBeenCalledTimes(1);
-    expect(onContinueInChat.mock.calls[0]?.[0]).toContain("第 2 段：一修，就是半辈子");
+    expect(onContinueInChat.mock.calls[0]?.[0]).toContain("第 2 段：一修，就是半辈子（原来的读法：一修，就是三十年）");
+    expect(onContinueInChat.mock.calls[0]?.[0]).toContain("其他段落也不要重新配音；如果只能整篇重配，先告诉我一共几段、会重新收费，等我同意");
     expect(onContinueInChat.mock.calls[0]?.[0]).toContain(TIMELINE);
     press("预览");
     expect(host.querySelector('.oh-video-script-panel [data-segment-id="n2"]')?.textContent).toContain("配音还是旧的");
@@ -106,6 +108,40 @@ describe("改稿 in a timeline.json project", () => {
     expect(host.querySelector("pre")?.textContent).toBe(SAVED);
     press("回到解说稿");
     expect(host.textContent).toContain("第 2 段");
+  });
+
+  it("changes what the voice reads only where that repeats the words shown", () => {
+    const line = (text: string, spoken: string) => JSON.stringify({ audio: { narration: [{ at: 0, text, spoken_text: spoken }] } });
+    expect(editTimelineLine(line("开篇", "开篇"), 0, "开场", line("开篇", "开篇"))).toBe(line("开场", "开场"));
+    const tagged = line("2026开篇", "[兴奋]二零二六开篇");
+    expect(editTimelineLine(tagged, 0, "2026开场", tagged)).toBe(line("2026开场", "[兴奋]二零二六开篇"));
+    // Typing past the spelled-out words does not turn them into a copy.
+    const passing = editTimelineLine(line("3年", "三年"), 0, "三年", line("3年", "三年"))!;
+    expect(editTimelineLine(passing, 0, "三年半", line("3年", "三年"))).toBe(line("三年半", "三年"));
+  });
+
+  it("never asks for a new voice without saying for which lines", () => {
+    expect(videoRevoicePrompt(projectWith(SAVED), [])).toContain("告诉我哪几段的文字和配音不一样，再只重做那几段配音");
+  });
+
+  it("stays on the revised script when it is saved before its film was checked", () => {
+    const [first, firstFilm, film] = [`${ROOT}/work/timeline.json`, FILM, `${ROOT}/work/out/final_v2.mp4`];
+    const revised = (timelineAt: number, content: string): VideoProject => summarizeVideoProject(ROOT, [
+      { path: first, bytes: 1, version: "1", kind: "text", modified: 90 },
+      { path: firstFilm, bytes: 1, version: "1", kind: "media", mimeType: "video/mp4", modified: 100 },
+      { path: TIMELINE, bytes: 1, version: String(content.length), kind: "text", modified: timelineAt },
+      { path: film, bytes: 2, version: "1", kind: "media", mimeType: "video/mp4", modified: 210 }
+    ], { timelines: [{ path: first, value: document3("第一版的句子") }, { path: TIMELINE, value: JSON.parse(content) }] });
+    show(revised(200, SAVED));
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
+    type(document.activeElement as HTMLTextAreaElement, "一修，就是半辈子");
+    press("保存");
+    show(revised(300, draft));
+    expect(host.textContent).toContain("文字已改，配音还是旧的");
+    expect(host.textContent).not.toContain("schema_version");
+    expect([...host.querySelectorAll<HTMLTextAreaElement>("textarea")].map((box) => box.value)).toContain("一修，就是半辈子");
+    press("预览");
+    expect(host.querySelector(".oh-video-script-panel")?.textContent).not.toContain("第一版的句子");
   });
 
   it("brings a line back as it was saved, spelling and spoken words included", () => {

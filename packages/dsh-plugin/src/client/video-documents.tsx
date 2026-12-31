@@ -23,7 +23,14 @@ import {
 } from "./video-workspace-model.js";
 import { DocumentPending } from "./workbench-states.js";
 
-interface NarrationRow { readonly index: number; readonly narration: string; readonly start: number; readonly end?: number | undefined }
+interface NarrationRow {
+  readonly index: number;
+  readonly narration: string;
+  readonly start: number;
+  readonly end?: number | undefined;
+  /** What the voice was given to read, when that is not simply the words shown. */
+  readonly reading?: string | undefined;
+}
 function narrationRows(content: string): NarrationRow[] {
   try {
     const value: unknown = JSON.parse(content);
@@ -87,6 +94,11 @@ function fields(value: unknown): Readonly<Record<string, unknown>> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : undefined;
 }
 
+/** `spoken_text` that spells out numbers or carries voice tags, unlike one that repeats `text`. */
+function separateReading(text: unknown, spoken: unknown): string | undefined {
+  return typeof text === "string" && typeof spoken === "string" && text.trim() !== "" && spoken.trim() !== "" && spoken.trim() !== text.trim() ? spoken : undefined;
+}
+
 /** The spoken lines of `timeline.json`: its narration, or its subtitles while nothing is voiced. */
 function timelineRows(content: string): { readonly source: TimelineLines; readonly rows: readonly NarrationRow[] } {
   const none = { source: "timeline" as const, rows: [] };
@@ -104,7 +116,7 @@ function timelineRows(content: string): { readonly source: TimelineLines; readon
       const text = typeof line.text === "string" && (line.text.trim() !== "" || typeof line.spoken_text !== "string") ? line.text : line.spoken_text;
       if (typeof text !== "string") return [];
       const end = voiced ? typeof line.duration === "number" ? start + line.duration : line.end : line.end;
-      return [{ index, narration: text, start, end: typeof end === "number" && end > start ? end : undefined }];
+      return [{ index, narration: text, start, end: typeof end === "number" && end > start ? end : undefined, reading: separateReading(line.text, line.spoken_text) }];
     });
     return { source: voiced ? "timeline" : "subtitle", rows };
   } catch { return none; }
@@ -178,7 +190,8 @@ function narrationTextRange(content: string, row: number, source: "timeline" | "
 
 /**
  * Change the words of one timeline line and nothing else: every other byte, times included, stays.
- * `spoken_text` is what the voice reads, so it follows; undoing an edit brings both back as saved.
+ * `spoken_text` follows only where it repeats `text`: a reading of its own cannot be derived from the
+ * new words, so it stays for the Agent to adapt. Undoing an edit brings the line back as saved.
  */
 export function editTimelineLine(content: string, row: number, text: string, saved: string, source: TimelineLines = "timeline"): string | undefined {
   const literals = (json: string) => {
@@ -197,7 +210,12 @@ export function editTimelineLine(content: string, row: number, text: string, sav
   if (current === undefined || current.length === 0) return undefined;
   const before = literals(saved) ?? [];
   const undone = before[0] !== undefined && JSON.parse(before[0].raw) === text;
-  return [...current].sort((left, right) => right.range[0] - left.range[0]).reduce((json, { field, range }) => {
+  const [shown, spoken] = ["text", "spoken_text"].map((field): unknown => {
+    const raw = (before.length > 0 ? before : current).find((item) => item.field === field)?.raw;
+    return raw === undefined ? undefined : JSON.parse(raw);
+  });
+  const followers = separateReading(shown, spoken) === undefined ? current : current.filter(({ field }) => field === "text");
+  return [...followers].sort((left, right) => right.range[0] - left.range[0]).reduce((json, { field, range }) => {
     const raw = undone ? before.find((item) => item.field === field)?.raw : undefined;
     return `${json.slice(0, range[0])}${raw ?? JSON.stringify(text)}${json.slice(range[1])}`;
   }, content);
@@ -381,7 +399,7 @@ export function VideoDocuments({
           : <>
             {unmatchedPath === path && <div className="oh-video-notice" role="status">{running ? "AI 正在修改这份稿子，稍后再试。" : "这一段在稿子里已经变了，请在下面找到它再改。"}</div>}
             {unvoiced.length > 0 || (timeline && justSaved === true && project.previews.some((asset) => asset.role === "final"))
-              ? <div className="oh-video-action-notice" role="status"><div><strong>文字已改，配音还是旧的</strong><span>成片里的声音和字幕要请 AI 重做，发送前你可以再改改这段话。</span></div><button type="button" disabled={running} onClick={() => { onChat(videoRevoicePrompt(project, unvoiced.map((row) => ({ index: row.index, text: row.narration })))); }}>请 AI 重配这几段</button></div>
+              ? <div className="oh-video-action-notice" role="status"><div><strong>文字已改，配音还是旧的</strong><span>成片里的声音和字幕要请 AI 重做，发送前你可以再改改这段话。</span></div><button type="button" disabled={running} onClick={() => { onChat(videoRevoicePrompt(project, unvoiced.map((row) => ({ index: row.index, text: row.narration, reading: row.reading })))); }}>请 AI 重配这几段</button></div>
               : timeline && source && !raw && <p className="oh-video-notice">这里只改文字，画面和时间不会动。配音要在保存后请 AI 重做。</p>}
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
             <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />

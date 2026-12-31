@@ -157,10 +157,13 @@ export function timelineSubtitles(content: string): string | undefined {
   return cues.length === 0 ? undefined : cues.map((cue, index) => `${String(index + 1)}\n${cue}`).join("\n");
 }
 
-/** 请 AI 重配: the lines whose words changed, for the creator to send. */
-export function videoRevoicePrompt(project: VideoProject, lines: readonly { readonly index: number; readonly text: string }[]): string {
-  const changed = lines.map((line) => `第 ${String(line.index + 1)} 段：${line.text}`).join("\n");
-  return `我改了《${project.title}》解说稿的文字，配音还是旧的。${changed === "" ? "" : `\n${changed}\n`}请按 ${project.timelinePath ?? "解说稿"} 里的新文字重做这几段配音，同步字幕，再重新出片和体检。画面和其他段落不要动；新配音放不下时先告诉我。`;
+/** 请 AI 重配: the lines whose words changed, for the creator to send. Never an order for more than those. */
+export function videoRevoicePrompt(project: VideoProject, lines: readonly { readonly index: number; readonly text: string; readonly reading?: string | undefined }[]): string {
+  const changed = lines.map((line) => `第 ${String(line.index + 1)} 段：${line.text}${line.reading === undefined ? "" : `（原来的读法：${line.reading}）`}`).join("\n");
+  const scope = changed === "" ? `请先对照 ${project.timelinePath ?? "解说稿"} 告诉我哪几段的文字和配音不一样，再只重做那几段配音`
+    : `\n${changed}\n请按 ${project.timelinePath ?? "解说稿"} 里的新文字只重做这几段配音`;
+  const reading = lines.some((line) => line.reading !== undefined) ? "原来的读法请按新文字改好，没改的部分照旧读。" : "";
+  return `我改了《${project.title}》解说稿的文字，配音还是旧的。${scope}，同步字幕，再重新出片和体检。${reading}画面和其他段落不要动，其他段落也不要重新配音；如果只能整篇重配，先告诉我一共几段、会重新收费，等我同意。新配音放不下时也先告诉我。`;
 }
 
 /** 请 AI 重新体检, for a film its report does not describe. */

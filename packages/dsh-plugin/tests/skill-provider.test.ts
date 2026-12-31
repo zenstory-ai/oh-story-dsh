@@ -576,7 +576,7 @@ describe("video-recap bundled provider", () => {
     // The bridge tells the Agent which of the two is safe to repeat.
     const videoScript = (script: string) => readFile(resolve(videoRoot, "video-recap/scripts", script), "utf8");
     expect(await videoScript("tts.py")).toContain("cached_hit");
-    for (const flag of ["--update-timeline", "--sync-subtitles"]) expect(await videoScript("tts.py")).toContain(`"${flag}"`);
+    for (const flag of ["--update-timeline", "--sync-subtitles", "--segments", "--measure-only", "--whole-article"]) expect(await videoScript("tts.py")).toContain(`"${flag}"`);
     expect(await videoScript("render.py")).toContain('"--out-srt"');
     expect(await videoScript("transcribe.py")).not.toMatch(/cache/iu);
     for (const candidate of listed) {
@@ -600,8 +600,12 @@ describe("video-recap bundled provider", () => {
       expect(skill?.content).toContain("trial renders out of work/out/");
       expect(skill?.content).toContain("write its words as text on that audio.sfx item");
       expect(skill?.content).toContain("the user may stop there");
-      expect(skill?.content).toContain("tts.py again with its earlier arguments plus --update-timeline --sync-subtitles");
-      expect(skill?.content).toContain("repeating tts.py with the same arguments reuses the segments already in its cache, but repeating a remote transcribe.py is charged again");
+      // Redoing edited lines must not record, and charge for, the lines that did not change.
+      expect(skill?.content).not.toContain("tts.py again with its earlier arguments");
+      expect(skill?.content).toContain("voice only those lines: copy their rows, id included, into work/tmp/revoice.json");
+      expect(skill?.content).toContain("--measure-only --update-timeline --sync-subtitles in the shell, which records nothing");
+      expect(skill?.content).toContain("all of them are charged again, and wait for their consent");
+      expect(skill?.content).toContain("repeating tts.py with the same arguments reuses the segments already in its cache, but a cut-off tts.py --whole-article and a remote transcribe.py are charged again in full");
       expect(skill?.resourceBase).toEqual({ kind: "directory", path: resolve(videoRoot, candidate.name) });
     }
   });

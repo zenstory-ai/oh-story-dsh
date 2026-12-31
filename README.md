@@ -99,7 +99,7 @@ DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 A
 <details>
 <summary>配置视频解说本地依赖（Python / ffmpeg）</summary>
 
-视频解说 1.2.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情」的语音与转写设置中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
+视频解说 1.2.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情」的语音与转写设置中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。改稿后只重配改过的段落；整篇重配会重新收费，Agent 要先告诉你段数并得到同意。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
 
 </details>
 
