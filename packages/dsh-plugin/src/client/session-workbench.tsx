@@ -56,7 +56,7 @@ function WorkbenchMemoryMirror({ sessionId, useStore }: Pick<WorkbenchSlotProps,
 }
 
 /** Mount beside the official conversation without replacing Chat or Composer. */
-function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProjection, useChat, useStore, actions, sendProductionPrompt, focusProductionChat, appendToChat, onChatSent, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, firstVisit }: WorkbenchSlotProps & { readonly firstVisit: boolean }) {
+function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProjection, useChat, useStore, actions, sendProductionPrompt, focusProductionChat, appendToChat, onChatSent, onDraftCleared, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, firstVisit }: WorkbenchSlotProps & { readonly firstVisit: boolean }) {
   const runtime = useClientRuntime();
   const productionIntents = useProjection("ohStoryProduction") ?? NO_PRODUCTION_INTENTS;
   const selectedWorkbench = useStore((memory) => memory.workbench);
@@ -71,8 +71,9 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
   ), [queue, inboxRows, pendingSubmissions]);
   const mediaRuns = useMediaRuns(runtime.jobs, sessionId, useProjection("ohStoryBackground"));
   const roleWorking = useSessions((sessions) => childWorking(sessions, sessionId));
+  const agentWorking = sessionRunning || roleWorking;
   const stopMediaRun = useCallback((jobId: string) => runtime.jobs.stop(sessionId, jobId), [runtime.jobs, sessionId]);
-  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning || roleWorking || mediaRuns.some(isLiveRun), useProjection("workingDirectory"));
+  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, agentWorking || mediaRuns.some(isLiveRun), useProjection("workingDirectory"));
   // A subagent's Session has no workbench, whatever its folder holds.
   const subagent = useSessions((sessions) => sessions.byId[sessionId]?.origin === "subagent");
   const headerCwd = useSession((snapshot) => snapshot.cwd);
@@ -96,9 +97,11 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
     heroWelcome.set(sessionId, {
       suppress,
       focusChat: startWelcomePrompt,
-      looseChapters: workspace?.looseChapters
+      onDraftCleared,
+      // The Agent may be taking them over already.
+      looseChapters: agentWorking ? 0 : workspace?.looseChapters
     });
-  }, [creativeProject, heroWelcome, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
+  }, [agentWorking, creativeProject, heroWelcome, onDraftCleared, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
   useLayoutEffect(() => () => { heroWelcome.delete(sessionId); }, [heroWelcome, sessionId]);
   const { workbenchToggle } = runtime;
   useLayoutEffect(() => {
@@ -121,6 +124,7 @@ function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProject
       lastOpened={lastOpened}
       agentWrites={agentWrites}
       sessionRunning={sessionRunning}
+      agentWorking={agentWorking}
       mediaRuns={mediaRuns}
       stopMediaRun={stopMediaRun}
       productionQueue={productionQueue}

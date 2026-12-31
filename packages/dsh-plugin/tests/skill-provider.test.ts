@@ -92,6 +92,9 @@ describe("rules the plugin adds where the pinned Skills leave a gap", () => {
     for (const name of ["story-import", "story-long-write"]) {
       expect(skills.get(name), name).toContain("Keep the author's chapter titles and headings; ask before renaming existing chapter files.");
     }
+    expect(skills.get("story-import")).toContain("Separate chapter files (第一章 …) are a serial: whatever their length, import them as 长篇, one file per chapter, unless the author says otherwise");
+    // Upstream takes anything under 20000 characters for a short story, chapters or not.
+    await expect(readFile(resolve(skillRoot, "story-import/SKILL.md"), "utf8")).resolves.toContain("`<20000` 字无论是否分章");
     expect(skills.get("story-import")).toContain("Leave the author's own files unchanged, and tell the author that the 小说 view shows the copies in 正文/ (正文.md for a short story), that a long book's copies are listed as 第001章, 第002章 … while titles and headings stay as written");
     await expect(readFile(resolve(skillRoot, "story-import/references/structure-mapping-long.md"), "utf8")).resolves.toContain("`正文/第{三位补零}章_{章名}.md`");
     for (const [name, content] of skills) {
@@ -738,7 +741,14 @@ describe("video-recap bundled provider", () => {
       // Redoing edited lines must not record, and charge for, the lines that did not change.
       expect(skill?.content).not.toContain("tts.py again with its earlier arguments");
       expect(skill?.content).toContain("Copy only those rows, id included, into work/tmp/revoice.json");
-      expect(skill?.content).toContain("--measure-only --update-timeline --sync-subtitles in the shell, which records nothing");
+      expect(skill?.content).toContain("--measure-only --update-timeline in the shell, which records nothing");
+      // --sync-subtitles would join the clause cues plan.py cut, on every line of the film.
+      expect(skill?.content).toContain("With a recap section, plan.py build (with its --probe) then lays out picture and subtitles again");
+      expect(skill?.content).toContain("plan.py voice and build do not notice an edited line that still has its old recording");
+      expect(skill?.content).toContain("So before every plan.py build, whatever it is for, look for lines, other than those just voiced, whose text differs from the subtitles in their time span");
+      expect(skill?.content).toContain("the same in both places");
+      expect(skill?.content).toContain("Give a row without an id n<its position from 1> in the timeline");
+      expect(skill?.content).toContain("a fresh take of them needs a new --cache-dir");
       expect(skill?.content).toContain("first tell the user how many lines that is and wait for consent");
     }
   });

@@ -1,13 +1,17 @@
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import type { JobHandle, JobRegistry, JobSpec } from "@deepseek-ai/dsh-jobs";
 import type { SessionId } from "@deepseek-ai/dsh-session";
 import type { SubprocessHandle, SubprocessSpawnSpec } from "@deepseek-ai/dsh-subprocess";
 import type { ToolDefinition, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "../src/drama-adapters.js";
-import { DRAMA_PYTHON, hostPython, subprocessCommandOutput } from "../src/host-python.js";
+import { editTimelineLine } from "../src/client/timeline-lines.js";
+import { unvoicedNarration } from "../src/video-narrative.js";
+import { DRAMA_PYTHON, hostPython, subprocessCommandOutput, VIDEO_PYTHON } from "../src/host-python.js";
 import {
   createMediaRunApproval,
   createOhStoryMediaRunTool,
@@ -51,6 +55,15 @@ afterEach(async () => {
   Object.assign(process.env, savedEnv);
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
+
+/** Silence of that length. */
+function wav(seconds: number): Buffer {
+  const data = Buffer.alloc(8_000 * 2 * seconds);
+  const head = Buffer.alloc(44);
+  head.write("RIFF"); head.writeUInt32LE(36 + data.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(8_000, 24); head.writeUInt32LE(16_000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
 
 function probeScript(credentials: readonly string[]): MediaRunScript {
   return { id: "probe.py", path: "probe.py", root: () => probeRoot, python: DRAMA_PYTHON, credentials };
@@ -104,7 +117,7 @@ describe("oh_story_media_run", () => {
     const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => process.env, [probeScript(DRAMA_ADAPTER_CREDENTIALS)]);
     const run = () => tool.execute({ script: "probe.py", args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
     const result = await run() as MediaRunResult;
-    expect(spawned.at(-1)?.env).toEqual({ OPENAI_API_KEY: "stored-key", SEEDANCE_MODEL: "stored-model" });
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1", OPENAI_API_KEY: "stored-key", SEEDANCE_MODEL: "stored-model" });
     expect(result.stdout).toContain("stored-model");
     expect(JSON.stringify(result)).not.toContain("stored-key");
     stored.set("OPENAI_API_KEY", "xyz");
@@ -167,10 +180,10 @@ describe("oh_story_media_run", () => {
     const run = (script: string) => tool.execute({ script, args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
     await run("video-recap/tts.py");
     expect(spawned.at(-1)?.env).toEqual({
-      TTS_API_URL: "https://speech.example", TTS_MODEL: "tts-model", FISH_MODEL: "fish-model", INDEX_TTS_ENDPOINT: "https://index.example", INDEX_TTS_VOICE: "demo-voice"
+      PYTHONUTF8: "1", TTS_API_URL: "https://speech.example", TTS_MODEL: "tts-model", FISH_MODEL: "fish-model", INDEX_TTS_ENDPOINT: "https://index.example", INDEX_TTS_VOICE: "demo-voice"
     });
     expect(JSON.stringify(await run("video-recap/transcribe.py"))).not.toContain("asr-secret");
-    expect(spawned.at(-1)?.env).toEqual({ ASR_API_URL: "https://asr.example", ASR_API_KEY: "asr-secret", ASR_MODEL: "asr-model" });
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1", ASR_API_URL: "https://asr.example", ASR_API_KEY: "asr-secret", ASR_MODEL: "asr-model" });
   });
 
   it("isolates unrelated invalid endpoints without switching the automatic TTS provider", async () => {
@@ -183,9 +196,9 @@ describe("oh_story_media_run", () => {
     const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => ({}), scripts);
     const run = (script: string, args: string[]) => tool.execute({ script, args }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } }));
     await run("video-recap/tts.py", ["--engine", "local"]);
-    expect(spawned.at(-1)?.env).toEqual({});
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1" });
     await run("video-recap/tts.py", ["--engine=fish"]);
-    expect(spawned.at(-1)?.env).toEqual({ FISH_API_KEY: "fish-key" });
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1", FISH_API_KEY: "fish-key" });
     await run("video-recap/tts.py", []);
     expect(spawned.at(-1)?.env?.FISH_API_KEY).toBe("fish-key");
     stored.set("INDEX_TTS_ENDPOINT", "https://localhost/\0");
@@ -195,7 +208,7 @@ describe("oh_story_media_run", () => {
     await expect(run("video-recap/tts.py", [])).rejects.toThrow(/INDEX_TTS_ENDPOINT/u);
     stored.set("OPENAI_BASE_URL", "https://example.org/" + "x".repeat(4096));
     await run("short-drama-produce/production_tool.py", ["collect"]);
-    expect(spawned.at(-1)?.env).toEqual({ ARK_API_KEY: "seedance-key", OPENAI_BASE_URL: "" });
+    expect(spawned.at(-1)?.env).toEqual({ PYTHONUTF8: "1", ARK_API_KEY: "seedance-key", OPENAI_BASE_URL: "" });
   });
 
   it("clears project-level interpreter overrides while retaining approved media settings", async () => {
@@ -205,7 +218,7 @@ describe("oh_story_media_run", () => {
     const spawned: SubprocessSpawnSpec[] = [];
     const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(spawned), () => project, [probeScript(["FISH_API_KEY", "FISH_MODEL"])]);
     const result = await tool.execute({ script: "probe.py", args: [] }, execution({ agent: { ctx, session: { header: { cwd: probeRoot } } } })) as MediaRunResult;
-    expect(spawned.at(-1)?.env).toStrictEqual({ PYTHONUSERBASE: undefined, TMPDIR: undefined, FISH_MODEL: "selected", FISH_API_KEY: "stored-key" });
+    expect(spawned.at(-1)?.env).toStrictEqual({ PYTHONUTF8: "1", PYTHONUSERBASE: undefined, TMPDIR: undefined, FISH_MODEL: "selected", FISH_API_KEY: "stored-key" });
     expect(result.forwarded.sort()).toEqual(["FISH_API_KEY", "FISH_MODEL"]);
   });
 
@@ -305,13 +318,6 @@ print("isolated")
   }, 20_000);
 
   it("puts newly voiced lines into the timeline without a provider, as the Skill bridge tells the Agent to", async () => {
-    const wav = (seconds: number): Buffer => {
-      const data = Buffer.alloc(8_000 * 2 * seconds);
-      const head = Buffer.alloc(44);
-      head.write("RIFF"); head.writeUInt32LE(36 + data.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
-      head.writeUInt32LE(8_000, 24); head.writeUInt32LE(16_000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
-      return Buffer.concat([head, data]);
-    };
     await mkdir(join(probeRoot, "vo"));
     await writeFile(join(probeRoot, "vo", "n1.wav"), wav(2));
     await writeFile(join(probeRoot, "vo", "n2.wav"), wav(3));
@@ -327,6 +333,45 @@ print("isolated")
     expect(synced.audio.narration.map((row) => row.duration)).toEqual([2, 3]);
     expect(synced.subtitles.map((cue) => [cue.text, cue.end])).toEqual([["没改的", 2], ["改过的", 7]]);
   }, 20_000);
+
+  it("keeps the creator's words and the cues of the other lines when a long film is laid out again", async () => {
+    const scripts = resolve(import.meta.dirname, "../../knowledge/video-recap/skills/video-recap/scripts");
+    const { command } = await hostPython(VIDEO_PYTHON, subprocessCommandOutput(dshLikeSubprocess()));
+    // Without ffmpeg: plan.py falls back to the length of each clause where it finds no pause.
+    const plan = async (name: string): Promise<string> => (await promisify(execFile)(command, ["-B", "-c", "import sys; sys.path.insert(0, sys.argv.pop(1)); import plan; plan._pauses = lambda wav: []; raise SystemExit(plan.main(sys.argv[1:]))", scripts, name, "timeline.json"], { cwd: probeRoot, encoding: "utf8" })).stdout;
+    const line = (id: string, text: string) => ({ id, type: "narr", source: "ep1", text, shots: [[0, 20], [30, 50]] });
+    const timeline = join(probeRoot, "timeline.json");
+    const read = async () => JSON.parse(await readFile(timeline, "utf8")) as { audio: { narration: { text: string; file?: string; duration?: number }[] }; subtitles: { text: string }[] };
+    const measure = async (): Promise<void> => {
+      const tool = createOhStoryMediaRunTool(() => dshLikeSubprocess(), () => ({}));
+      const result = await tool.execute({ script: "video-recap/tts.py", args: ["--timeline", "timeline.json", "--out-dir", "vo", "--measure-only", "--update-timeline"] }, execution()) as MediaRunResult;
+      expect(result.exitCode, result.stderr).toBe(0);
+    };
+    await mkdir(join(probeRoot, "vo"));
+    for (const name of ["n1", "n2"]) await writeFile(join(probeRoot, "vo", `${name}.wav`), wav(4));
+    await writeFile(timeline, JSON.stringify({ schema_version: 3, sources: { ep1: "ep1.mp4" }, recap: { items: [line("n1", "他推开了那扇旧门，看见桌上放着一封信"), line("n2", "她始终没有回头看，只把钥匙留在了门口")] } }));
+    await plan("voice");
+    await measure();
+    await plan("build");
+    expect((await read()).subtitles.map((cue) => cue.text)).toEqual(["他推开了那扇旧门", "看见桌上放着一封信", "她始终没有回头看", "只把钥匙留在了门口"]);
+
+    const saved = await readFile(timeline, "utf8");
+    await writeFile(timeline, editTimelineLine(saved, 1, "她始终没有回头看，只在雨里站了很久", saved)!);
+    // Why the Skill has old recordings looked for before every build: plan.py takes them for new ones, and the mark is gone after it.
+    const edited = await readFile(timeline, "utf8");
+    expect(unvoicedNarration(JSON.parse(edited))).toEqual([1]);
+    expect(await plan("voice")).toContain("2 lines, 0 need tts.py");
+    await plan("build");
+    expect(unvoicedNarration(await read())).toEqual([]);
+    await writeFile(timeline, edited);
+
+    await writeFile(join(probeRoot, "vo", "n2.wav"), wav(5));
+    await measure();
+    await plan("build");
+    expect((await read()).subtitles.map((cue) => cue.text)).toEqual(["他推开了那扇旧门", "看见桌上放着一封信", "她始终没有回头看", "只在雨里站了很久"]);
+    expect(await plan("voice")).toContain("2 lines, 0 need tts.py");
+    expect((await read()).audio.narration).toMatchObject([{ text: "他推开了那扇旧门，看见桌上放着一封信", duration: 4 }, { text: "她始终没有回头看，只在雨里站了很久", file: "vo/n2.wav", duration: 5 }]);
+  }, 30_000);
 
   it("stops before running a project-selected adapter with saved credentials", async () => {
     const project = { OH_STORY_DRAMA_ADAPTER_CONFIG: "/project/adapters.json" };
@@ -410,12 +455,15 @@ print("isolated")
     for (const row of rows) await writeFile(join(probeRoot, "work", row.file), "RIFF");
     for (const mode of ["workspace-write", "danger-full-access"]) {
       for (const args of [whole, ["--timeline", "work/timeline.json"]]) {
-        expect(await run(mode, args)).toMatchObject({ kind: "deny", reason: expect.stringContaining("all 3 lines are recorded and charged again"), info: { code: "OH_STORY_NARRATION_SCOPE" } });
+        expect(await run(mode, args)).toMatchObject({ kind: "deny", reason: expect.stringMatching(/id n<its position from 1>.*up to all 3 lines are recorded and charged again.*new --cache-dir/u), info: { code: "OH_STORY_NARRATION_SCOPE" } });
       }
       // A shortened name is still --timeline to the script.
       expect(await run(mode, ["--timel", "work/timeline.json"])).toMatchObject({ kind: "deny" });
     }
-    expect(await run("workspace-write", whole, { rerecordAll: true })).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("整篇解说 3 段会全部重新配音并重新收费") } });
+    // tts.py takes a line whose words and settings did not change from its cache.
+    expect(await run("workspace-write", ["--timeline", "work/timeline.json"], { rerecordAll: true })).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("最多 3 段解说会重新配音并收费；文字和配音设置都没变的段落，通常沿用原来的录音") } });
+    expect(await run("workspace-write", [...whole, "--cache-dir", "work/tmp/fresh"], { rerecordAll: true })).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("最多 3 段解说会重新配音并收费，没改过的段落也算在内") } });
+    expect(await run("workspace-write", whole, { rerecordAll: true })).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("最多 3 段解说会重新配音并收费：只要有一段文字或配音设置变了，就可能整篇重配") } });
     expect(await run("workspace-write", ["--segments", "work/revoice.json"])).toMatchObject({ kind: "ask", displayReason: { zh: expect.stringContaining("最多为 1 段解说配音") } });
     expect(await run("danger-full-access", ["--timeline", "work/timeline.json", "--measure-only"])).toEqual({ kind: "allow" });
   });

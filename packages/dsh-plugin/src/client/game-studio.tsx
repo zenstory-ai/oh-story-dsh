@@ -83,9 +83,11 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
     }
   };
   // A game that becomes playable behind 文稿 says so; opening 试玩 or an already playable project does not.
-  const [playability, setPlayability] = useState({ id: project?.id, ready: project?.previewReady === true, news: false });
+  const [playability, setPlayability] = useState({ id: project?.id, ready: project?.previewReady === true && project.previewUnfinished !== true, news: false });
   const previewOpen = !hidden && effectiveTab === "preview";
-  const ready = project?.previewReady === true;
+  const complete = project?.previewReady === true && project.previewUnfinished !== true;
+  // A game that could be played once stays so while a later version adds files to its page.
+  const ready = complete || (playability.id === project?.id && playability.ready && project?.previewReady === true);
   const news = playability.id === project?.id && !previewOpen && (playability.news || (ready && !playability.ready));
   if (playability.id !== project?.id || playability.ready !== ready || playability.news !== news) setPlayability({ id: project?.id, ready, news });
   // The line stays while the Session works on the game: with every single write it would move the text being read.
@@ -100,8 +102,8 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
     </header>
     {notices}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
-    {news && ready && <div className="oh-game-new-version" role="status"><p><strong>{t("game.playable")}</strong><span>{t(sessionRunning ? "game.playable.improving" : "game.playable.first")}</span></p><button type="button" onClick={() => { selectTab("preview"); }}>{t("game.playable.action")}</button></div>}
-    {making && effectiveTab === "design" && !news && <p className="oh-game-making" role="status">● {t("game.making")}</p>}
+    {news && complete && <div className="oh-game-new-version" role="status"><p><strong>{t("game.playable")}</strong><span>{t(sessionRunning ? "game.playable.improving" : "game.playable.first")}</span></p><button type="button" onClick={() => { selectTab("preview"); }}>{t("game.playable.action")}</button></div>}
+    {making && effectiveTab === "design" && !(news && complete) && <p className="oh-game-making" role="status">● {t("game.making")}</p>}
     {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(t(CREATIVE_STARTERS.game)); }} />
       : <div className="oh-game-panels">
         <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>

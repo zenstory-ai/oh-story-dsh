@@ -157,6 +157,13 @@ describe("the video workbench in English", () => {
     expect(onContinueInChat).toHaveBeenLastCalledWith(`I want to fix "Black screen" (time 00:02–00:03) from the final cut check of "${TITLE}": 2–3 s: black screen (1 s).\nCheck report: ${ROOT}/work/check.json\nWork out the cause from the timeline and the footage, and suggest how to fix it.`);
   });
 
+  it("marks a segment that still has its old voice-over", async () => {
+    await show(<Page current={{ ...project(), unvoiced: [1] }} />);
+    await press("Documents");
+    expect([...host.querySelectorAll(".oh-video-script-document section header")].map((row) => row.querySelector("small")?.textContent)).toEqual([undefined, "Text changed · old voice-over"]);
+    expectEnglish();
+  });
+
   it("asks for a check where there is none", async () => {
     await show(<Page current={project(false)} />);
     expect(host.querySelector(".oh-video-stage-pill")?.textContent).toBe("Final cut not checked yet");

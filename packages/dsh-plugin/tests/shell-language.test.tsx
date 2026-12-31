@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundWork } from "../src/background-work.js";
 import { ChatDiscussionFallback } from "../src/client/chat-discussion.js";
 import { ClientRuntimeContext, createClientRuntime } from "../src/client/client-runtime.js";
+import { ConflictNotice } from "../src/client/conflict-notice.js";
 import { DocumentContent, documentFormat, TrackingGuard } from "../src/client/document-content.js";
 import { DocumentHeader } from "../src/client/document-header.js";
 import { fileActivityLabel } from "../src/client/file-activity.js";
@@ -28,7 +29,7 @@ import { WorkbenchHeaderToggle, WorkbenchLauncher } from "../src/client/workbenc
 import { TruncatedBanner } from "../src/client/workbench-limits.js";
 import { creativeWorkbenchKey } from "../src/client/workbench-presence.js";
 import { WorkbenchSettingsForm } from "../src/client/workbench-settings-panel.js";
-import { CreateEmpty, DocumentPending, EpisodePending, GameCreateEmpty, LooseChaptersNotice, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "../src/client/workbench-states.js";
+import { CreateEmpty, DocumentPending, EpisodePending, FirstDocumentPending, GameCreateEmpty, LooseChaptersNotice, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "../src/client/workbench-states.js";
 import { CompactPaneSwitch, DramaToolbar } from "../src/client/workbench-toolbars.js";
 import { enI18n, localeService } from "./support/i18n.js";
 import { openPage, pageWorld, type PageWorld, type WorkbenchPage } from "./support/workbench-page.js";
@@ -189,7 +190,8 @@ describe("the shell in English", () => {
       <WorkspaceFailureNotice failure={failure} stale busy={false} onRetry={nothing} />
       <WorkspacePending failure={undefined} busy={false} onRetry={nothing} />
       <WorkspacePending failure={failure} busy={false} onRetry={nothing} />
-      <TreeOpening />
+      <TreeOpening /><FirstDocumentPending />
+      <ConflictNotice title="a.md" buffer={{ content: "a", saved: "b", source: "human", version: "2", settled: { keptLocal: true, merged: true, draft: "a", saved: "c", version: "1" } }} onResolve={nothing} onUndo={nothing} />
       <EpisodePending error={undefined} onRefresh={nothing} /><EpisodePending error="HTTP 500" onRefresh={nothing} />
       <DocumentPending error={undefined} onRetry={nothing} /><DocumentPending error="HTTP 500" onRetry={nothing} />
       <LooseChaptersNotice workspace={workspace} onTakeOver={nothing} /><LooseChaptersNotice workspace={{ ...workspace, looseChapters: 3 }} onTakeOver={nothing} />
@@ -322,6 +324,25 @@ describe("the welcome guide in English", () => {
     expect(host.textContent).toBe('The welcome guide is off. You can turn it back on under "Plugins → Oh Story creative workbenches".Undo');
     setLocale("zh");
     expect(host.textContent).toBe("已关闭欢迎引导，可在「插件 → Oh Story 创作工作台」重新打开。撤销");
+  });
+});
+
+describe("the offer for loose chapters in English", () => {
+  it("stays where the guide is off, and says what became of its sentence", () => {
+    const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => false, subscribe: () => nothing });
+    let empty = true;
+    runtime.heroWelcome.set("s", { suppress: false, focusChat: () => empty, looseChapters: 3 });
+    const { host, setLocale } = show(<div data-conversation-content data-conversation-session="s"><HeroWelcomeFrame hero /></div>, "en", runtime);
+    const says = (): string | null | undefined => host.querySelector("[data-feedback]")?.textContent;
+    expect(host.querySelector(".oh-story-welcome-offer")?.textContent).toContain("3 chapter files");
+    act(() => { button(host, "Let the AI take over").click(); });
+    expect(says()).toBe("Added to the input box. Look it over, then send it");
+    empty = false;
+    act(() => { button(host, "Let the AI take over").click(); });
+    expect(chinese(host)).toEqual([]);
+    setLocale("zh");
+    expect(says()).toBe("输入框已有内容，清空后再点一次");
   });
 });
 

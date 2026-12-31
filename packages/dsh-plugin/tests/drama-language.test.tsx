@@ -58,6 +58,8 @@ const everyJob = [
   job("JOB-B", { targetId: "BATCH-KEYFRAMES" })
 ];
 
+const unread = ["剧本", "视觉设定", "图片提示词", "分镜", "视频提示词"].map((name) => `${episode}/${name}.md`);
+
 type ViewProps = ComponentProps<typeof DramaProductionView>;
 const nothing = (): void => undefined;
 const resolved = (): Promise<void> => Promise.resolve();
@@ -89,6 +91,10 @@ const views: ReadonlyArray<readonly [string, () => ReactNode, string]> = [
   ["生成任务", () => <DramaProductionView {...viewProps("tasks", { jobs: everyJob, sessionRunning: true })} />, "Assemble in final cut order"],
   ["生成任务 without jobs", () => <DramaProductionView {...viewProps("tasks")} />, "No generation jobs in this session yet"],
   ["unread documents", () => <DramaProductionView {...viewProps("shots", { documentError: "x", cutListError: "x" })} />, "Some documents could not be read"],
+  ...(["overview", "assets", "shots", "sequence", "canvas"] as const).flatMap((section) => [undefined, "x"].map((documentError): readonly [string, () => ReactNode, string] =>
+    [`${section} ${documentError === undefined ? "while its documents are read" : "whose documents cannot be read"}`,
+      () => <DramaProductionView {...viewProps(section, { production: parseEpisodeProduction({}, episode), documents: {}, versions: [], libraryVersions: [], sequence: [], unreadPaths: unread, documentError })} />,
+      documentError === undefined ? "Reading…" : "Cannot be read right now"])),
   ...(["shots", "assets", "canvas"] as const).flatMap((section) => [{}, { [`${episode}/分镜.md`]: "x", [`${episode}/图片提示词.md`]: "x" }].map((texts): readonly [string, () => ReactNode, string] =>
     [`${section} ${Object.keys(texts).length === 0 ? "without its document" : "with an unreadable document"}`,
       () => <DramaProductionView {...viewProps(section, { production: parseEpisodeProduction(texts, episode), documents: texts, versions: [], libraryVersions: [] })} />,
@@ -182,6 +188,15 @@ describe("changing the language while a view is open", () => {
     const prompt = send.mock.calls[0]![0];
     expect(prompt).toContain("先给我看参数和费用，我确认后再开始。");
     expect(queuedItemForJob(jobs()[0]!.id, [{ id: "q", preview: prompt }])).toMatchObject({ id: "q" });
+  });
+
+  it("translates that nothing was sent because a document is still to be read", async () => {
+    const { send, status, speak, click } = open({ versions: [], unreadPaths: unread.filter((path) => /(?:图片|视频)提示词/u.test(path)) });
+    await click("批量生成关键帧");
+    expect(status()).toBe("还没读到「图片提示词」，所以这次没有提交。读到后请再点一次。");
+    speak("en");
+    expect(status()).toBe('Nothing was sent, because "图片提示词" could not be read yet. Click again once that is done.');
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("asks in the current language before it generates again", async () => {

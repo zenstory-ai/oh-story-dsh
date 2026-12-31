@@ -165,6 +165,7 @@ export const zh = {
   "video.documents.textOnly": "这里只改文字，画面和时间不会动。配音要在保存后请 AI 重做。",
   "video.documents.segment": "第 {number} 段",
   "video.documents.segment.narration": "第 {number} 段解说",
+  "video.documents.segment.oldVoice": "文字已改 · 配音还是旧的",
   "video.documents.segment.empty": "这一段没有解说",
   "video.documents.unstructured": "这份文稿尚没有可整理的创作段落，可以查看原文，或在对话里讨论。",
 
@@ -397,6 +398,7 @@ export const en = {
   "video.documents.textOnly": "Only the text changes here; picture and times stay. After saving, ask the AI to redo the voice-over.",
   "video.documents.segment": "Segment {number}",
   "video.documents.segment.narration": "Narration of segment {number}",
+  "video.documents.segment.oldVoice": "Text changed · old voice-over",
   "video.documents.segment.empty": "This segment has no narration",
   "video.documents.unstructured": "This document has nothing to lay out yet. View the source, or discuss it in Chat.",
 

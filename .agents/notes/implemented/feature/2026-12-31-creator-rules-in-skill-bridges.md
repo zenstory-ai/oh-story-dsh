@@ -19,6 +19,7 @@ Status: implemented
 - 规则写成 `src/skill-provider.ts` 顶部的常量，拼进四套桥接或单个 Skill 的 override。每条只给用得上的一套或一个 Skill；`narrative-writer` Role 另带「正文只放成稿」一条，因为委派时正文由它写。
 - 四组改动合并后，同一件事只留一句：目录列什么、字数怎么算、不开密钥文件、先说「能玩了、能看了」。每个 Skill 比改动前多约 1000 个字符，写正文与投产的约 1200 至 1500；`video-recap` 约 2400，因为改稿重配写错一步就会整篇重新收费，这一段只给它，不给 `video-reference`。`story-long-write` 与 `story-short-write` 里和桥接重复的两句「Role 走 oh_story_role、不查平台目录」删掉，换出空间。
 - `story` 和 `story-setup` 的 DSH 版正文把「已有稿子但没进 `正文/`」直接转给 `story-import`。已在 `正文/` 里但没有 `追踪/` 的长篇只建议导入，因为导入会另建一份工程；短篇本来就没有 `追踪/`，不导入。
+- 分开的章节文件按长篇导入，不看字数。上游把 2 万字以内的稿子一律初判为短篇，刚写三章的连载会被并成一个 `正文.md`。`story-import` 的 override 说明这一点，工作台填好的那句话也直接写明，创作者发送前可以改；作者另有说法时以作者为准。
 - 导入的长篇仍存成 `第001章_标题.md`，上游脚本按这个名字找章；`story-import` 要求 Agent 告诉作者目录里会这样编号，标题照旧。
 - 桥接原来把 `--provider whisper` 说成离线，这是错的：`whisper`、`faster-whisper`、`mlx_whisper` 命令首次使用会自己下载模型。改成只有 `srt`、`embedded` 离线。
 - 短剧规则里与付费生成有关的仍在 `drama-generation-rules.ts`，其余放在桥接。

@@ -228,7 +228,7 @@ for (const forbidden of ["react-dom.development", "react.development", "process.
   }
 }
 // The budget is for the script: the stylesheet the registration carries is budgeted on its own. The
-// script holds every text of the workbench in Chinese and English, some 1,150 of them, and is 544 KB.
+// script holds every text of the workbench in Chinese and English, some 1,150 of them, and is 551 KB.
 const stylesheetBytes = Buffer.byteLength(jsStringLiteral(minifiedWorkbenchCss.code));
 const clientBytes = Buffer.byteLength(clientBundle) - stylesheetBytes;
 if (clientBytes > 600_000) {

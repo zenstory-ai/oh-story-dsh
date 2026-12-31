@@ -2,7 +2,7 @@ import { basename, extname, posix } from "node:path";
 import { VIDEO_DIRECTORY } from "./creative-paths.js";
 import type { HostText } from "./host-text.js";
 import { compareVideoNames, isEditorDraftMedia, isVideoBackup, isVideoNote, sharesVideoPass, videoRecordName, videoRecordSuffix } from "./video-files.js";
-import { projectVideoNarrative, unvoicedNarration, type VideoNarrativeProjection, type VideoTimelineClip } from "./video-narrative.js";
+import { holdsTimelineSubtitles, projectVideoNarrative, unvoicedNarration, type VideoNarrativeProjection, type VideoTimelineClip } from "./video-narrative.js";
 
 export { VIDEO_DIRECTORY };
 export type {
@@ -739,7 +739,8 @@ function chooseSubtitle(
   film: VideoWorkspaceFile | undefined,
   timeline: VideoWorkspaceFile | undefined,
   timelineDocument: Record<string, unknown> | undefined,
-  unvoiced: boolean
+  unvoiced: boolean,
+  subtitles: readonly VideoRecord[]
 ): VideoSubtitleSource | undefined {
   const own = files.filter((file) => {
     const folders = file.path.slice(root.length + 1).split("/").slice(0, -1);
@@ -753,8 +754,11 @@ function chooseSubtitle(
   const burned = timeline !== undefined && Array.isArray(cues) && cues.some((cue) => text(record(cue)?.text) !== undefined) ? timeline : undefined;
   // render.py writes the .srt before the film, and only when asked to: one from before the film's
   // timeline is from an earlier render. The timeline still holds the film's lines when nothing was
-  // written to it since, or nothing but new words that are not voiced yet.
-  const outdated = burned !== undefined && file !== undefined && film !== undefined && isLater(burned, file) && (unvoiced || !isLater(burned, film));
+  // written to it since, or nothing but new words that are not voiced yet. Only those words make it
+  // newer than the film's own .srt too, which still has all of its lines and can have more.
+  const content = subtitles.find((entry) => entry.path === file?.path)?.value;
+  const outdated = burned !== undefined && file !== undefined && film !== undefined && isLater(burned, file)
+    && (unvoiced ? !(typeof content === "string" && holdsTimelineSubtitles(content, timelineDocument)) : !isLater(burned, film));
   if (file !== undefined && !outdated) return { path: file.path, version: file.version, from: "file" };
   if (burned !== undefined) return { path: burned.path, version: burned.version, from: "timeline" };
   const single = legacy.length === 1 ? legacy[0] : undefined;
@@ -778,6 +782,8 @@ export function summarizeVideoProject(
     readonly storyPlan?: unknown;
     readonly timelines?: readonly VideoRecord[] | undefined;
     readonly qualityChecks?: readonly VideoRecord[] | undefined;
+    /** The text of `.srt` files named like a film. */
+    readonly subtitles?: readonly VideoRecord[] | undefined;
     readonly storyboard?: string | undefined;
     readonly script?: string | undefined;
     readonly brief?: string | undefined;
@@ -1029,7 +1035,7 @@ export function summarizeVideoProject(
     narrationVersion: narrationFile?.version,
     timelinePath: timelineFile?.path,
     timelineVersion: timelineFile?.version,
-    subtitle: chooseSubtitle(projectFiles, root, final, timelineFile, timeline, unvoiced.length > 0),
+    subtitle: chooseSubtitle(projectFiles, root, final, timelineFile, timeline, unvoiced.length > 0, metadata.subtitles ?? []),
     ...(unvoiced.length === 0 ? {} : { unvoiced })
   };
 }

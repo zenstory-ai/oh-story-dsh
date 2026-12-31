@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useI18n } from "./i18n.js";
 import type { UnseenJob } from "./production-media-runs.js";
-import { onEscape } from "./workbench-ui.js";
+import { isWalkingTabs, onEscape } from "./workbench-ui.js";
 
 /**
  * What the creator has answered about one order. Each question is about something else, so one yes never
@@ -37,8 +37,8 @@ export function OrderQuestion({ label, text, confirmLabel, danger = false, onCon
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const trigger = document.activeElement;
-    cancel.current?.focus();
-    return () => { if (trigger instanceof HTMLElement) trigger.focus(); };
+    if (!isWalkingTabs()) cancel.current?.focus();
+    return () => { if (trigger instanceof HTMLElement && !isWalkingTabs()) trigger.focus(); };
   }, [text]);
   useEffect(() => onEscape(() => group.current, onCancel), [onCancel]);
   return <div ref={group} className="oh-notice" role="alertdialog" aria-label={label} aria-describedby="oh-story-order-question">

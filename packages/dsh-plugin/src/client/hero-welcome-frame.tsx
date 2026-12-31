@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useEffect, useRef, useState, useSyncExter
 import { useClientRuntime } from "./client-runtime.js";
 import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE, conversationSessionOf, insideComposer } from "./dsh-dom-contract.js";
 import { useI18n } from "./i18n.js";
-import { WelcomeGuide } from "./welcome-guide.js";
+import { LooseChaptersOffer, WelcomeGuide } from "./welcome-guide.js";
 import { WorkbenchNotice } from "./workbench-notice.js";
 import { resolveWelcomeGuideEnabled } from "./workbench-presence.js";
 
@@ -41,6 +41,12 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
     setCompact(false);
     setCompactPrompt(undefined);
   }, [sessionId, showWelcome]);
+  const { focusChat, onDraftCleared, looseChapters = 0 } = sessionHero;
+  useEffect(() => compactPrompt === undefined ? undefined : onDraftCleared?.((draft) => {
+    // DSH's command menu needs the room, as below.
+    setCompact(draft.trimStart().startsWith("/"));
+    setCompactPrompt(undefined);
+  }, compactPrompt), [compactPrompt, onDraftCleared]);
   const [closed, setClosed] = useState(false);
   useEffect(() => { setClosed(false); }, [sessionId]);
   useEffect(() => {
@@ -56,7 +62,6 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
     setClosed(!shown);
   };
   const handleStartPrompt = useCallback((prompt: string): boolean => {
-    const focusChat = sessionHero.focusChat;
     if (focusChat === undefined) return false;
     const filled = focusChat(prompt);
     if (filled) {
@@ -64,7 +69,7 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
       setCompact(true);
     }
     return filled;
-  }, [sessionHero.focusChat]);
+  }, [focusChat]);
   useEffect(() => {
     if (!showWelcome || compact) return;
     const content = marker.current?.closest(CONVERSATION_CONTENT);
@@ -87,15 +92,17 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
   }, [compact, showWelcome]);
   return <>
     {showWelcome && <WelcomeGuide
+      key={sessionId}
       dismissing={welcomeSnapshot.saving}
       error={welcomeSnapshot.error}
       compact={compact}
       compactPrompt={compactPrompt}
-      looseChapters={sessionHero.looseChapters}
+      looseChapters={looseChapters}
       onToggleCompact={setCompact}
       // Until the settings form has loaded, where the choice would be stored is unknown.
       onDismiss={welcomeSnapshot.formLoading ? undefined : () => { void dismiss(); }}
-      onStartPrompt={sessionHero.focusChat === undefined ? undefined : handleStartPrompt}
+      onStartPrompt={focusChat === undefined ? undefined : handleStartPrompt}
+      onDraftCleared={onDraftCleared}
     />}
     {closed && hero && !sessionHero.suppress && !showWelcome && <div className="oh-story-welcome-closed">
       <WorkbenchNotice
@@ -104,6 +111,9 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
         action={{ label: t("shared.undo"), busy: welcomeSnapshot.saving, onAction: () => { void welcomeController.setEnabled(true); } }}
       />
     </div>}
+    {/* An undelivered setting may still bring the card, which says the same. */}
+    {hero && !sessionHero.suppress && !showWelcome && welcomeSnapshot.hostValue !== undefined && looseChapters > 0
+      && <LooseChaptersOffer key={sessionId} looseChapters={looseChapters} onStartPrompt={focusChat} onDraftCleared={onDraftCleared} />}
     <span ref={marker} className="oh-story-bridge-marker" hidden aria-hidden />
     {children}
   </>;

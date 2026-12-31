@@ -75,6 +75,37 @@ describe("following the Agent's writing", () => {
     expect(page.memory().selected).toBe(A);
   });
 
+  it("leaves the Agent's own records closed, whether they are streamed, settled or all there is", async () => {
+    const meta = "拆文库/雨夜/_meta.json";
+    await open();
+    expect(page.memory().selected).toBe(A);
+    for (const [index, path] of [meta, "拆文库/雨夜/_progress.md", "拆文库/雨夜/_analysis_cache/输入-RAW-1-3.md"].entries()) {
+      const write = { path, content: "{}", callId: `m${String(index)}` };
+      await page.stream(write);
+      expect(page.memory().selected, path).toBe(A);
+      expect(page.visibleText()).toContain("拆文分析");
+      expect(canReturn(), path).toBe(false);
+      await page.finish(write);
+      expect(page.memory().selected, path).toBe(A);
+    }
+    await page.stream({ path: "拆文库/雨夜/拆文报告.md", content: "# 报告", callId: "r" });
+    expect(page.memory().selected).toBe("拆文库/雨夜/拆文报告.md");
+    await page.close();
+
+    await open({ files: { [meta]: "{}", "拆文库/雨夜/_progress.md": "进度" } });
+    expect(page.memory().selected).toBeUndefined();
+    // The tree still lists them.
+    expect(page.find(".oh-story-tree").textContent).toContain("拆文库");
+    // Nobody is asked to start a new work in the middle of this one.
+    expect(page.visibleText()).toContain("和 AI 聊聊新故事");
+    await page.run(true);
+    expect(page.visibleText()).not.toContain("开始一部新作品");
+    expect(page.visibleText()).toContain("AI 正在工作，写好的文稿会在这里打开。");
+    await page.stream({ path: "拆文库/雨夜/拆文报告.md", content: "# 报告", callId: "r2" });
+    expect(page.memory().selected).toBe("拆文库/雨夜/拆文报告.md");
+    expect(page.visibleText()).not.toContain("AI 正在工作");
+  });
+
   it("stays paused when the reader leaves the Session and comes back", async () => {
     await open();
     await page.stream({ path: A, content: "# 新" });
@@ -148,6 +179,24 @@ describe("following the Agent's writing", () => {
     expect(page.visibleText()).toContain("正在制作画面与玩法");
     await page.finish({ path: css, content: "body{}", callId: "w2", turn: 2 }, true);
     expect(page.memory().selected).toBe(design);
+  });
+
+  it("looks at the game's files again when 试玩 is pressed", async () => {
+    const root = "game-adaptations/late";
+    const games: unknown[] = [{ id: "late", root, title: "末班来电", previewReady: false, previewVersion: "0" }];
+    await open({ files: { [`${root}/PRODUCT_BRIEF.md`]: "# 立项" }, games });
+    if (page.memory().workbench !== "game") {
+      await page.click(".oh-workbench-switcher-trigger");
+      await page.click('[role^="menuitem"]', "游戏");
+    }
+    await page.click('.oh-game-tabs [role="tab"]', "文稿");
+    // Finished outside a Turn, so nothing tells the workbench.
+    games[0] = { id: "late", root, title: "末班来电", previewReady: true, previewUrl: "/oh-story/game-preview/token/index.html", previewVersion: "1" };
+    await page.settle();
+    await page.click('.oh-game-tabs [role="tab"]', "试玩");
+    await page.settle();
+    expect(page.visibleText()).not.toContain("还没有可试玩版本");
+    expect(page.find(".oh-game-iframe-stage iframe").getAttribute("src")).toContain("build=1");
   });
 
   it("follows a write that finished before it was ever shown, unless this Turn is paused", async () => {

@@ -96,6 +96,9 @@ export interface ProductionCanvasProps {
   readonly jobs?: readonly ProductionJob[] | undefined;
   readonly selections?: Readonly<Record<string, string>> | undefined;
   readonly documents?: Readonly<Record<string, string>> | undefined;
+  /** Shown while 图片提示词.md or 视频提示词.md was not read yet, as no card can say then that its prompt or picture is missing. */
+  readonly readingImagePrompts?: string | undefined;
+  readonly readingVideoPrompts?: string | undefined;
   readonly initialFilter?: CanvasNodeFilter | undefined;
   readonly onSelectionsChange?: ((value: Record<string, string>) => void) | undefined;
   readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string, card?: string) => void | Promise<void>) | undefined;
@@ -111,7 +114,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
   const i18n = useI18n();
   const { t, plural } = i18n;
   const [filter, setFilter] = useState<CanvasNodeFilter>(props.initialFilter ?? "all");
-  const nodes = useMemo(() => productionCanvasNodes(i18n, props.production, props.documents), [i18n, props.production, props.documents]);
+  const nodes = useMemo(() => productionCanvasNodes(i18n, props.production, props.documents, props.readingImagePrompts !== undefined), [i18n, props.documents, props.production, props.readingImagePrompts]);
   const edges = useMemo(
     () => productionCanvasEdges(props.production, new Set(nodes.map((node) => node.id))),
     [props.production, nodes]
@@ -223,6 +226,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
         {nodes.map((node) => <CanvasNodeCard
           key={node.id}
           node={node}
+          reading={node.kind === "shot" ? props.readingVideoPrompts : props.readingImagePrompts}
           point={canvas.positions[node.id] ?? node.initial}
           selected={node.id === props.selectedId}
           dragging={canvas.draggingId === node.id}
@@ -269,6 +273,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
 
 function CanvasNodeCard(props: {
   readonly node: ProductionCanvasNode;
+  readonly reading: string | undefined;
   readonly point: CanvasPoint;
   readonly selected: boolean;
   readonly dragging: boolean;
@@ -321,7 +326,7 @@ function CanvasNodeCard(props: {
     <header className="oh-story-canvas-node-head" title={props.node.title}><div><small>{props.node.eyebrow}</small><strong>{props.node.title}</strong></div></header>
     {props.node.kind !== "story" && <div className="oh-story-canvas-node-media">
       {selectedVersion === undefined
-        ? <div className="oh-story-canvas-node-placeholder">{t("drama.noImage")}</div>
+        ? <div className="oh-story-canvas-node-placeholder">{props.reading ?? t("drama.noImage")}</div>
         : <MediaPreview version={selectedVersion} interactive />}
     </div>}
     <div className="oh-story-canvas-node-copy">{props.node.description !== undefined && <p>{props.node.description}</p>}</div>

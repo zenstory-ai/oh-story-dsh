@@ -16,4 +16,7 @@
   .oh-story-welcome-starters { grid-template-columns: minmax(0, 1fr); }
 }
 
-.oh-story-welcome-closed { box-sizing: border-box; order: -1; flex-shrink: 0; width: min(640px, calc(100% - 32px)); margin: 12px auto 0; }
+.oh-story-welcome-closed,
+.oh-story-welcome-offer { box-sizing: border-box; order: -1; flex-shrink: 0; width: min(640px, calc(100% - 32px)); margin: 12px auto 0; }
+.oh-story-welcome-offer { font: 13px/1.65 var(--dsw-font-family); }
+.oh-story-welcome-offer > .oh-story-welcome-import { margin: 0; }

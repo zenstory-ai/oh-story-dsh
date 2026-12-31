@@ -1,19 +1,28 @@
 import { keptDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
+import { mergeTimelineLines } from "./timeline-lines.js";
 
-/** A draft beside the text now on disk. It is only a question when that is not the text the draft started from: a file can come back, or be written again, unchanged. */
+/**
+ * A draft beside the text now on disk. It is only a question when that is neither the draft itself, saved although
+ * the answer got lost, nor the text the draft started from: a file can come back, or be written again, unchanged.
+ * Rewritten lines of a film go into the new version, unless one was rewritten there too.
+ */
 export function draftOverDisk(draft: GameDocumentBuffer, disk: { readonly content: string; readonly version: string }): GameDocumentBuffer {
+  if (draft.content === disk.content) return { content: disk.content, saved: disk.content, source: "disk", version: disk.version };
   const kept = { ...draft, missing: false, error: undefined, conflict: undefined };
   if (draft.version === disk.version) return kept;
-  return draft.saved === disk.content ? { ...kept, version: disk.version } : { ...kept, conflict: { theirs: disk.content, theirsVersion: disk.version } };
+  if (draft.saved === disk.content) return { ...kept, version: disk.version };
+  const merged = mergeTimelineLines(draft.saved, draft.content, disk.content);
+  return merged !== undefined ? { ...kept, content: merged, saved: disk.content, version: disk.version } : { ...kept, conflict: { theirs: disk.content, theirsVersion: disk.version } };
 }
 
 /** Answer a conflict. The buffer keeps the creator's draft as it was, so 撤销 can ask the question again. */
 export function settleConflict(buffer: GameDocumentBuffer, keepLocal: boolean): GameDocumentBuffer {
   const { theirs, theirsVersion } = buffer.conflict ?? {};
   if (theirs === undefined || theirsVersion === undefined) return buffer;
-  const settled = { keptLocal: keepLocal, draft: buffer.content, saved: buffer.saved, version: buffer.version };
+  const merged = keepLocal ? mergeTimelineLines(buffer.saved, buffer.content, theirs, true) : undefined;
+  const settled = { keptLocal: keepLocal, merged: merged !== undefined, draft: buffer.content, saved: buffer.saved, version: buffer.version };
   return keepLocal
-    ? { ...buffer, content: keptDraft(theirs, buffer.content), saved: theirs, version: theirsVersion, source: "human", conflict: undefined, settled }
+    ? { ...buffer, content: merged ?? keptDraft(theirs, buffer.content), saved: theirs, version: theirsVersion, source: "human", conflict: undefined, settled }
     : { content: theirs, saved: theirs, source: "disk", version: theirsVersion, settled };
 }
 

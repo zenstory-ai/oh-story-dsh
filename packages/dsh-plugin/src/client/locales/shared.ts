@@ -1,6 +1,7 @@
 /** Texts that more than one part of the workbench shows. */
 export const zh = {
   "shared.list.separator": "、",
+  "shared.list.pair": "{first}、{second}",
   "shared.detail.reason": "{message}（{reason}）",
 
   "shared.save": "保存",
@@ -53,6 +54,7 @@ export const zh = {
   "shared.conflict.compare": "对比两版",
   "shared.conflict.keptMine": "按保存后会替换新版本",
   "shared.conflict.usedTheirs": "已换成新版本",
+  "shared.conflict.merged": "你改的字已放进新版本，保存后生效",
   "shared.conflict.comparison": "两版对比",
   "shared.conflict.sameText": "两版的文字一样，只有空行或换行不同。",
   "shared.conflict.sameParagraphs": "{count} 段相同",
@@ -93,8 +95,8 @@ export const zh = {
   "shared.starter.game": "我想把故事做成游戏，故事是：",
   "shared.starter.video": "我想做一条视频解说，原片是：",
   "shared.starter.import": "我想把我的书导进来接着写，稿子在：",
-  "shared.starter.importChapters": "把我的书导进来：稿子是这个文件夹里的章节文件（按文件名找到 {count} 个），序章、番外这些也一起收。请保留原文件，把正文原样收进工作台的目录里，再整理设定和大纲。",
-  "shared.starter.importChapters.one": "把我的书导进来：稿子是这个文件夹里的章节文件（按文件名找到 {count} 个），序章、番外这些也一起收。请保留原文件，把正文原样收进工作台的目录里，再整理设定和大纲。",
+  "shared.starter.importChapters": "把我的书导进来：稿子是这个文件夹里的章节文件（按文件名找到 {count} 个），序章、番外这些也一起收。这是分章写的长篇，现在字数少也按长篇整理，收进来还是一章一个文件。请保留原文件，把正文原样收进工作台的目录里，再整理设定和大纲。",
+  "shared.starter.importChapters.one": "把我的书导进来：稿子是这个文件夹里的章节文件（按文件名找到 {count} 个），序章、番外这些也一起收。这是分章写的长篇，现在字数少也按长篇整理，收进来还是一章一个文件。请保留原文件，把正文原样收进工作台的目录里，再整理设定和大纲。",
 
   "shared.media.sourceAudio": "原声",
   "shared.media.voiceover": "配音",
@@ -122,6 +124,7 @@ export const zh = {
 
 export const en = {
   "shared.list.separator": ", ",
+  "shared.list.pair": "{first}, {second}",
   "shared.detail.reason": "{message} ({reason})",
 
   "shared.save": "Save",
@@ -174,6 +177,7 @@ export const en = {
   "shared.conflict.compare": "Compare versions",
   "shared.conflict.keptMine": "Saving will replace the new version",
   "shared.conflict.usedTheirs": "Switched to the new version",
+  "shared.conflict.merged": "Your changed words are now in the new version. Save to apply them",
   "shared.conflict.comparison": "Version comparison",
   "shared.conflict.sameText": "The words are the same in both versions. Only blank lines or line breaks differ.",
   "shared.conflict.sameParagraphs": "{count} paragraphs are the same",
@@ -214,8 +218,8 @@ export const en = {
   "shared.starter.game": "I want to turn a story into a game. The story is: ",
   "shared.starter.video": "I want to make a video recap. The source video is: ",
   "shared.starter.import": "I want to import my book and keep writing it. The manuscript is in: ",
-  "shared.starter.importChapters": "Import my book: the manuscript is the chapter files in this folder ({count} found by file name). Take in prologues, side stories and the like as well. Keep the original files, bring the text into the workbench's folders unchanged, then sort out the story settings and the outline.",
-  "shared.starter.importChapters.one": "Import my book: the manuscript is the chapter file in this folder ({count} found by file name). Take in prologues, side stories and the like as well. Keep the original file, bring the text into the workbench's folders unchanged, then sort out the story settings and the outline.",
+  "shared.starter.importChapters": "Import my book: the manuscript is the chapter files in this folder ({count} found by file name). Take in prologues, side stories and the like as well. This is a long novel written chapter by chapter: treat it as one even if it is still short, and keep one file per chapter. Keep the original files, bring the text into the workbench's folders unchanged, then sort out the story settings and the outline.",
+  "shared.starter.importChapters.one": "Import my book: the manuscript is the chapter file in this folder ({count} found by file name). Take in prologues, side stories and the like as well. This is a long novel written chapter by chapter: treat it as one even if it is still short, and keep one file per chapter. Keep the original file, bring the text into the workbench's folders unchanged, then sort out the story settings and the outline.",
 
   "shared.media.sourceAudio": "Original audio",
   "shared.media.voiceover": "Voice-over",

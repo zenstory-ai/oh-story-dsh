@@ -1,4 +1,4 @@
-import { deduplicateEpisodeAssets, type DramaAssetKind, type DramaDocumentTarget, type DramaEpisodeProduction } from "./drama-production.js";
+import { cleanAssetDescription, deduplicateEpisodeAssets, type DramaAssetKind, type DramaDocumentTarget, type DramaEpisodeProduction } from "./drama-production.js";
 import type { I18n, PlainKey } from "./i18n.js";
 import type { CanvasPoint } from "./production-runtime.js";
 
@@ -56,7 +56,7 @@ const ASSET_LABEL: Readonly<Record<DramaAssetKind, PlainKey>> = {
   unknown: "shared.file.visualDesign"
 };
 
-export function productionCanvasNodes({ t, plural }: I18n, production: DramaEpisodeProduction, documents: Readonly<Record<string, string>> = {}): ProductionCanvasNode[] {
+export function productionCanvasNodes({ t, plural }: I18n, production: DramaEpisodeProduction, documents: Readonly<Record<string, string>> = {}, imagePromptsUnread = false): ProductionCanvasNode[] {
   const screenplayPath = `${production.episodeDirectory}/剧本.md`;
   const documentScenes = screenplayScenes(screenplayPath, documents[screenplayPath]);
   const sceneIds = unique([...documentScenes.map((scene) => scene.id), ...production.shots.flatMap((shot) => shot.sceneIds.length > 0
@@ -91,9 +91,9 @@ export function productionCanvasNodes({ t, plural }: I18n, production: DramaEpis
       id: entry.asset.id,
       title: entry.asset.title,
       kind: entry.asset.kind,
-      description: cleanVisualExcerpt(entry.asset.description),
+      description: cleanAssetDescription(entry.asset.description),
       prompt: undefined,
-      needsImagePrompt: true,
+      needsImagePrompt: !imagePromptsUnread,
       target: production.targets.get(entry.asset.id)
     });
   const assets = assetSources.map((asset) => ({
@@ -184,19 +184,6 @@ function uniqueBy<T>(values: readonly T[], key: (value: T) => string): T[] {
     seen.add(id);
     return true;
   });
-}
-
-function cleanVisualExcerpt(raw: string): string {
-  const first = raw.split(/\r?\n/u)
-    .map((line) => line.trim())
-    .find((line) => line !== "" && !/^[-*•]\s*(?:\*\*|__)?(?:ID|资产\s*ID)(?:\*\*|__)?\s*[：:]/iu.test(line));
-  if (first === undefined) return raw.trim();
-  return first
-    .replace(/^\s*(?:[-*•]+|\d+\.)\s+/u, "")
-    .replace(/\*\*([^*]+)\*\*/gu, "$1")
-    .replace(/__([^_]+)__/gu, "$1")
-    .replace(/^(?:外观特征|外观|视觉特征|核心特征|特征|描述|说明|用途)[：:]\s*/u, "")
-    .trim();
 }
 
 function storyExcerpt(target: DramaDocumentTarget | undefined, documents: Readonly<Record<string, string>>): { readonly title: string; readonly body?: string | undefined } | undefined {

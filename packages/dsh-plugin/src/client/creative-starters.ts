@@ -18,8 +18,8 @@ export const IMPORT_STARTER: PlainKey = "shared.starter.import";
 
 /**
  * The same with the chapter files already found in the workspace root, so there is nothing left to
- * fill in. The count is what their names told, not the extent of the book, and where the prose goes is
- * left to the Skill: `story-import` keeps a short story in one 正文.md and forbids it a 正文 folder.
+ * fill in. The count is what their names told, not the extent of the book. `story-import` would take a
+ * young serial for a short story by its length and put it into one file, so the sentence says what it is.
  */
 export function importChaptersStarter(i18n: I18n, count: number): string {
   return i18n.plural("shared.starter.importChapters", count);

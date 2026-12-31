@@ -412,6 +412,17 @@ describe("video recap project projection", () => {
     expect(subtitle(100, 300, 200, lines("work/timeline.json", "又改了", "新词"))).toBe("timeline.json");
     // Voiced and synced again but not rendered yet: the cues are ahead of the film.
     expect(subtitle(190, 300, 200)).toBe("final.srt");
+    // Rendered again without its .srt after a line was taken out or cut short: the file still says it.
+    const said = (first: string) => `1\n00:00:00,000 --> 00:00:02,000\n${first}\n\n2\n00:00:03,000 --> 00:00:04,000\n老周也红了眼。\n`;
+    const leftover = (content: string, timeline: number, value = lines("work/timeline.json", "新词")) => named(summarizeVideoProject("video-recaps/片子",
+      [at("work/out/final.srt", 100), at("work/timeline.json", timeline), at("work/out/final.mp4", 200, 500)],
+      { timelines: [value], subtitles: [{ path: "video-recaps/片子/work/out/final.srt", value: content }] })).subtitle;
+    expect(leftover(said("新词"), 150)).toBe("timeline.json");
+    expect(leftover(said("新词，后面还有半句"), 150)).toBe("timeline.json");
+    // The same after one more edit; only a file that says what the film says stays.
+    const edited = lines("work/timeline.json", "又改了", "新词");
+    expect(leftover(said("新词，后面还有半句"), 300, edited)).toBe("timeline.json");
+    expect(leftover(said("新词"), 300, edited)).toBe("final.srt");
   });
 
   it("counts a check of the delivered copy for the film it is a copy of", () => {

@@ -66,6 +66,22 @@ it("saves over the same text written again without asking which version to keep"
   expect(draft()).toMatchObject({ content: edited, source: "disk" });
 });
 
+it("takes a draft that did reach the disk as saved when the answer of its save was lost", async () => {
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const response = await answer(input, init);
+    if (init?.method !== "POST") return response;
+    globalThis.fetch = answer;
+    throw new TypeError("Failed to fetch");
+  };
+  await press("保存");
+  expect(alert()).toContain("再按一次保存");
+  expect(page.world.files[first]).toBe(edited);
+  await press("保存");
+  expect(page.visibleText()).not.toContain("用哪一版");
+  expect(draft()).toMatchObject({ content: edited, saved: edited, source: "disk", version: String(edited.length) });
+});
+
 describe("a document removed under an unsaved draft", () => {
   it("offers at the first save to write the draft back to its place", async () => {
     delete page.world.files[first];

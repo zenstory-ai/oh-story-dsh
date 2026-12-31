@@ -1,5 +1,5 @@
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ClientConfig } from "../config.js";
 import { copyText } from "./copy-text.js";
 import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "./creative-starters.js";
@@ -130,36 +130,36 @@ export const WELCOME_STARTERS: readonly WelcomeStarterCard[] = [
 
 type StarterId = WelcomeStarterCard["id"] | "import";
 
-/** The four directions, and a way in for a creator who already has a manuscript. */
-function WelcomeStarters({ onStartPrompt, looseChapters }: { readonly onStartPrompt?: ((prompt: string) => boolean) | undefined; readonly looseChapters: number }) {
-  const i18n = useI18n();
-  const { t, text } = i18n;
-  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly status: UiText }>();
-  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => { clearTimeout(timerRef.current); }, []);
+interface StarterProps {
+  readonly onStartPrompt?: ((prompt: string) => boolean) | undefined;
+  /** Calls back when the creator empties the Composer, or replaces the sentence `filled` into it. */
+  readonly onDraftCleared?: ((cleared: (draft: string) => void, filled?: string) => () => void) | undefined;
+  readonly looseChapters: number;
+}
 
-  const flash = (id: StarterId, status: UiText): void => {
-    clearTimeout(timerRef.current);
-    setFeedback({ id, status });
-    timerRef.current = setTimeout(() => { setFeedback(undefined); }, 1800);
-  };
+/** What to do next with the sentence now in the Composer: finish it, or look it over. */
+const filledHint = (prompt: string): PlainKey => /[：:]\s*$/u.test(prompt) ? "shell.welcome.filled.open" : "shell.welcome.filled.complete";
 
+/** Fills the Composer. What became of it stays beside the button until the next one is pressed or that is no longer so. */
+function useStarter({ onStartPrompt, onDraftCleared }: Pick<StarterProps, "onStartPrompt" | "onDraftCleared">) {
+  const { t } = useI18n();
+  const [feedback, setFeedback] = useState<{ readonly id: StarterId; readonly status: UiText; readonly filled?: string | undefined }>();
+  useEffect(() => feedback === undefined ? undefined : onDraftCleared?.(() => { setFeedback(undefined); }, feedback.filled), [feedback, onDraftCleared]);
   const start = (id: StarterId, prompt: string): void => {
     if (onStartPrompt !== undefined) {
-      const filled = onStartPrompt(prompt);
-      if (filled) {
-        flash(id, message("shell.welcome.filled"));
-        return;
-      }
-      flash(id, message("shell.welcome.occupied"));
+      setFeedback(onStartPrompt(prompt) ? { id, status: message(filledHint(prompt)), filled: prompt } : { id, status: message("shell.welcome.occupied") });
       return;
     }
-    void copyText(prompt).then((copied) => { flash(id, copied ? message("shell.welcome.copied") : message("shell.welcome.type", { prompt })); });
+    void copyText(prompt).then((copied) => { setFeedback({ id, status: copied ? message("shell.welcome.copied") : message("shell.welcome.type", { prompt }) }); });
   };
+  return { feedback, start, hint: t(onStartPrompt === undefined ? "shell.welcome.copy" : "shell.welcome.fill") };
+}
 
-  const hint = t(onStartPrompt === undefined ? "shell.welcome.copy" : "shell.welcome.fill");
+function ImportRow({ looseChapters, starter: { feedback, start, hint } }: { readonly looseChapters: number; readonly starter: ReturnType<typeof useStarter> }) {
+  const i18n = useI18n();
+  const { t, text } = i18n;
   const found = looseChapters > 0;
-  const importRow = <div className="oh-story-welcome-import" data-found={found || undefined}>
+  return <div className="oh-story-welcome-import" data-found={found || undefined}>
     <span>{found ? i18n.plural("shell.welcome.import.found", looseChapters) : t("shell.welcome.import")}</span>
     <WorkbenchTooltip label={hint}><button
       type="button"
@@ -167,6 +167,21 @@ function WelcomeStarters({ onStartPrompt, looseChapters }: { readonly onStartPro
     >{t(found ? "shell.takeOver" : "shell.welcome.import.action")}</button></WorkbenchTooltip>
     {feedback?.id === "import" && <span data-feedback role="status">{text(feedback.status)}</span>}
   </div>;
+}
+
+/** The way in for loose chapters where the creator has closed the welcome card. */
+export function LooseChaptersOffer({ looseChapters, ...composer }: StarterProps) {
+  const starter = useStarter(composer);
+  return <div className="oh-story-welcome-offer"><ImportRow looseChapters={looseChapters} starter={starter} /></div>;
+}
+
+/** The four directions, and a way in for a creator who already has a manuscript. */
+function WelcomeStarters({ looseChapters, ...composer }: StarterProps) {
+  const { t, text } = useI18n();
+  const starter = useStarter(composer);
+  const { feedback, start, hint } = starter;
+  const found = looseChapters > 0;
+  const importRow = <ImportRow looseChapters={looseChapters} starter={starter} />;
   return <>
     {found && importRow}
     <div className="oh-story-welcome-starters" role="group" aria-label={t("shell.welcome.starters")}>
@@ -201,6 +216,7 @@ export function WelcomeGuide({
   dismissing = false,
   error,
   onStartPrompt,
+  onDraftCleared,
   compact = false,
   compactPrompt,
   looseChapters = 0,
@@ -209,7 +225,8 @@ export function WelcomeGuide({
   readonly onDismiss?: (() => void) | undefined;
   readonly dismissing?: boolean | undefined;
   readonly error?: UiText | undefined;
-  readonly onStartPrompt?: ((prompt: string) => boolean) | undefined;
+  readonly onStartPrompt?: StarterProps["onStartPrompt"];
+  readonly onDraftCleared?: StarterProps["onDraftCleared"];
   readonly compact?: boolean | undefined;
   readonly compactPrompt?: string | undefined;
   /** Chapter files lying in the root of the Session's workspace. */
@@ -222,7 +239,7 @@ export function WelcomeGuide({
       <div className="oh-story-welcome-header">
         <div className="oh-story-welcome-compact-copy">
           <h2><ZenStoryMark size={18} /><span>{t("shell.welcome.title")}</span></h2>
-          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">{t(/[：:]\s*$/u.test(compactPrompt) ? "shell.welcome.filled.open" : "shell.welcome.filled.complete")}</span>}
+          {compactPrompt !== undefined && <span className="oh-story-welcome-compact-status">{t(filledHint(compactPrompt))}</span>}
         </div>
         <div className="oh-story-welcome-compact-actions">
           {onToggleCompact !== undefined && <button
@@ -243,7 +260,7 @@ export function WelcomeGuide({
     </div>
     {error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{text(error)}</p>}
     <p>{t("shell.welcome.intro")}</p>
-    <WelcomeStarters onStartPrompt={onStartPrompt} looseChapters={looseChapters} />
+    <WelcomeStarters onStartPrompt={onStartPrompt} onDraftCleared={onDraftCleared} looseChapters={looseChapters} />
     <details className="oh-story-welcome-details">
       <summary>{t("shell.welcome.help")}</summary>
       <ol>

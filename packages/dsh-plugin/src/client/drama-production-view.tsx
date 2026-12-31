@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
+import { EPISODE_DOCUMENTS } from "../creative-paths.js";
 // Type-only: erased from the browser bundle, but a modality added to the host registry
 // without a label below becomes a type error instead of an unlabelled chip.
 import type { DramaAdapterOptionalEnvStatus, DramaAdapterStatus } from "../drama-adapters.js";
 import {
+  cleanAssetDescription,
   deduplicateEpisodeAssets,
   parseCutList,
   parseEpisodeAspect,
@@ -31,7 +33,7 @@ import { useMediaSettingsRefresh } from "./media-setting-editor.js";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon } from "./workbench-icons.js";
 import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 
-export { targetDisplayName };
+export { cleanAssetDescription, targetDisplayName };
 import type { CanvasViewport } from "./canvas-viewport.js";
 import { isAudioMediaVersion, ProductionCanvas, type DramaMediaVersion } from "./production-canvas.js";
 import { agreedToRepeat, OrderQuestion, type OrderAnswers } from "./order-question.js";
@@ -61,6 +63,8 @@ interface Props {
   readonly production: DramaEpisodeProduction;
   readonly documents?: Readonly<Record<string, string>> | undefined;
   readonly updatingPaths?: readonly string[] | undefined;
+  /** Documents that exist but were not read yet, so `production` lacks what they hold. */
+  readonly unreadPaths?: readonly string[] | undefined;
   /** The text of each document, by path, whose changes are not on disk. The views show it; the Agent cannot. */
   readonly unsaved?: Readonly<Record<string, string>> | undefined;
   /** Saves one document; the text that is on disk by then, or undefined when it did not get there. */
@@ -173,6 +177,12 @@ type AskedOrder = OrderDoubt & {
 };
 /** What follows once the Agent has prepared an order. */
 const whatNext = (kind: GenerationModality, missingService: boolean): Message => message(missingService ? PREPARE_ONLY[kind] : "drama.next.confirm");
+/** What to say in place of what the episode's documents called `names` hold, while one of them was not read yet: that nothing is there would be untrue. */
+function unreadNote({ t }: I18n, { production, unreadPaths, documentError }: Pick<Props, "production" | "unreadPaths" | "documentError">, ...names: readonly string[]): string | undefined {
+  return names.some((name) => unreadPaths?.includes(`${production.episodeDirectory}/${name}`) === true)
+    ? t(documentError === undefined ? "drama.reading" : "drama.unreadable")
+    : undefined;
+}
 const INTERACTIVE_CARD_DESCENDANTS = "button, a, input, select, textarea, summary, video, audio";
 
 function isVisualMediaVersion(version: DramaMediaVersion): version is ProductionMediaVersion {
@@ -247,22 +257,6 @@ function selectShotCardPreview(
     return selectedImage;
   }
   return selectedVideo ?? selectedImage;
-}
-
-export function cleanAssetDescription(raw: string | undefined): string | undefined {
-  if (raw === undefined) return undefined;
-  const lines = raw.split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !/^[-*•]\s*(?:\*\*|__)?(?:ID|资产\s*ID)(?:\*\*|__)?\s*[：:]/iu.test(line));
-  const first = lines[0];
-  if (first === undefined) return undefined;
-  const cleaned = first
-    .replace(/^\s*(?:[-*•]+|\d+\.)\s+/u, "")
-    .replace(/\*\*([^*]+)\*\*/gu, "$1")
-    .replace(/__([^_]+)__/gu, "$1")
-    .replace(/^(?:外观特征|外观|视觉特征|核心特征|特征|描述|说明|用途)[：:]\s*/u, "")
-    .trim();
-  return cleaned === "" ? undefined : cleaned;
 }
 
 export function formatAudioTrackLabel(raw: string): string {
@@ -774,7 +768,8 @@ export function batchProductionCandidates(
 }
 
 export function DramaProductionView(props: Props) {
-  const { t, plural, text, list } = useI18n();
+  const i18n = useI18n();
+  const { t, plural, text, list } = i18n;
   const [notice, setNotice] = useState<UiText>();
   /** An order that goes on after its documents were saved can ask while the question of a later order is open. */
   const [questions, setQuestions] = useState<readonly AskedOrder[]>([]);
@@ -883,6 +878,16 @@ export function DramaProductionView(props: Props) {
     if (unsaved.length > 0) ask(order, answers, { unsaved });
     return unsaved.length === 0;
   };
+  /** Whether a document an order is read from is still to come, which it then says. The order would lack what that holds. */
+  const stillReading = (order: Order): boolean => {
+    const [first, ...others] = documentsRead(order.kind, "target" in order ? order.target.id : undefined)
+      .filter((name) => unreadNote(i18n, props, name) !== undefined)
+      .map((name) => message("drama.unsaved.document", { title: documentTitle(name) }));
+    if (first === undefined) return false;
+    const documents = others.reduce((all, name) => message("shared.list.pair", { first: all, second: name }), first);
+    setNotice(message("drama.notice.unread", { documents }));
+    return true;
+  };
   /** Saves what an order is read from and goes on with it. When a document cannot be saved, nothing goes out. */
   const saveAndOrder = async (order: Order, answers: OrderAnswers, paths: readonly string[]): Promise<void> => {
     const saved: Record<string, string> = { ...answers.saved };
@@ -982,6 +987,7 @@ export function DramaProductionView(props: Props) {
     if (isLocked(`${kind}:${targetId}`)) return;
     withdrawQuestions(answers);
     const order: Order = { section, trigger, card, kind, target: { id: targetId, prompt } };
+    if (stillReading(order)) return;
     const name = targetDisplayName(props.production, targetId);
     if (prompt.trim() === "") { setNotice(message("drama.notice.noPrompt", { title: name })); return; }
     /** The earlier jobs the creator agreed to repeat, or undefined when the order must not go out now. */
@@ -1005,7 +1011,7 @@ export function DramaProductionView(props: Props) {
 
   const writeImagePromptsForVisual = async (visual: VisualToDescribe, answers: OrderAnswers = {}, { section, trigger }: Placed = placedNow()) => {
     const order: Order = { section, trigger, kind: "prompt", visual };
-    if (isLocked(keysOf(order)[0]) || !onDisk(order, answers)) return;
+    if (isLocked(keysOf(order)[0]) || stillReading(order) || !onDisk(order, answers)) return;
     await trackSubmitting(keysOf(order), async () => {
       try {
         await send(nativeVisualImagePromptRequest(props.production, visual), message("drama.notice.writingPrompt", { title: visual.title }));
@@ -1019,7 +1025,7 @@ export function DramaProductionView(props: Props) {
     const order: GenerationOrder = { section, trigger, kind: "music", music };
     if (isLocked(keysOf(order)[0])) return;
     withdrawQuestions(answers);
-    if (!onDisk(order, answers)) return;
+    if (stillReading(order) || !onDisk(order, answers)) return;
     await submitGeneration(order, answers, async (missingService) => {
       if (!onDisk(order, answers)) return;
       try {
@@ -1033,6 +1039,7 @@ export function DramaProductionView(props: Props) {
   const createBatch = async (kind: "image" | "video", answers: OrderAnswers = {}, { section, trigger }: Placed = placedNow(), { leftOut, over }: BatchLimits = { leftOut: [], over: jobsRef.current.flatMap((job) => jobUnfinished(job) ? [] : [job.id]) }) => {
     if (isLocked(`batch:${kind}`)) return;
     withdrawQuestions(answers);
+    if (stillReading({ section, trigger, kind, leftOut, over })) return;
     const all = batchProductionCandidates(props.production, kind);
     if (all.length === 0) { setNotice(message(kind === "image" ? "drama.notice.noKeyframePrompts" : "drama.notice.noVideoPrompts")); return; }
     /** Another button is ordering it now, or did while the creator was being asked about this batch, and that order was not called off. */
@@ -1105,9 +1112,11 @@ export function DramaProductionView(props: Props) {
   const composeSequence = (answers: OrderAnswers = {}, { section, trigger }: Placed = placedNow()) => {
     if (isLocked("composition")) return;
     withdrawQuestions(answers);
+    const order: Order = { section, trigger, kind: "composition" };
+    if (stillReading(order)) return;
     const [issue] = sequenceIssues(props.sequence, visualVersions, props.production.episodeDirectory);
     if (issue !== undefined) { setNotice(sequenceIssueText(issue, props.production)); return; }
-    if (!onDisk({ section, trigger, kind: "composition" }, answers)) return;
+    if (!onDisk(order, answers)) return;
     // short-drama-edit renders to this fixed path, so the job correlates on the deliverable
     // rather than on a job id in the filename, and ignores a cut that was already there.
     const outputPath = `${props.production.episodeDirectory}/${ASSEMBLED_CUT_PATH}`;
@@ -1123,6 +1132,8 @@ export function DramaProductionView(props: Props) {
 
   const activeJobs = props.jobs.filter(jobUnfinished).length;
   const canvasAvailable = productionCanvasAvailable(props.production, props.documents);
+  // That something is unknown is certain only once every document was read.
+  const diagnostics = props.production.diagnostics.filter(({ code }) => !code.startsWith("unknown_") || (props.unreadPaths ?? []).length === 0);
   return <div ref={productionRef} className="oh-story-production">
     <div className="oh-story-production-head">
       <div className="oh-story-production-bar">
@@ -1149,7 +1160,7 @@ export function DramaProductionView(props: Props) {
           <ProductionStatus
             inline
             sessionId={props.sessionId}
-            diagnostics={props.production.diagnostics}
+            diagnostics={diagnostics}
             updatingPaths={props.updatingPaths}
             hasGeneratedMedia={props.versions.length > 0}
             onNavigate={props.onNavigate}
@@ -1178,10 +1189,10 @@ export function DramaProductionView(props: Props) {
     {props.section === "shots" && <ShotBoard {...props} submittingIds={submittingIds} orderNote={orderNote} onCreateJob={(id, kind, prompt, card) => createJob(id, kind, prompt, {}, placedNow(card))} onBatch={createBatch} />}
     {props.section === "assets" && <AssetBoard {...props} submittingIds={submittingIds} orderNote={orderNote} onCreateJob={(id, kind, prompt) => createJob(id, kind, prompt)} onWriteImagePrompts={(visual) => writeImagePromptsForVisual(visual)} onPrepareMusic={(music) => prepareMusic(music)} />}
     {props.section === "tasks" && <TaskBoard production={props.production} jobs={props.jobs} queue={props.queue} sessionRunning={props.sessionRunning} mediaRuns={mediaRuns} onStopMediaRun={stopMediaRun} onCancel={cancelTurn} onRemoveQueued={removeQueuedJob} onOpenChat={props.onOpenChat} onRefresh={props.onRefresh} onContinueInChat={props.onContinueInChat} onSectionChange={props.onSectionChange} />}
-    {props.section === "sequence" && <SequenceBoard {...props} versions={visualVersions} production={props.production} episodeDirectory={props.production.episodeDirectory} submitting={submittingIds.has("composition")} orderNote={orderNote} onCompose={() => { composeSequence(); }} />}
+    {props.section === "sequence" && <SequenceBoard {...props} reading={unreadNote(i18n, props, "分镜.md", "图片提示词.md", "视频提示词.md")} versions={visualVersions} production={props.production} episodeDirectory={props.production.episodeDirectory} submitting={submittingIds.has("composition")} orderNote={orderNote} onCompose={() => { composeSequence(); }} />}
     {props.section === "canvas" && (canvasAvailable
-      ? <ProductionCanvas key={props.production.episodeDirectory} updatingPaths={props.updatingPaths} production={props.production} documents={props.documents} selectedId={props.selectedId} canvas={props.canvas} viewport={props.viewport} versions={props.versions} jobs={props.jobs.map((job) => queuedItemForJob(job.id, props.queue) === undefined ? job : { ...job, status: "pending" as const })} selections={props.selections} onSelectionsChange={props.onSelectionsChange} submittingIds={submittingIds} onPrepare={(id, kind, prompt, card) => createJob(id, kind, prompt, {}, placedNow(card))} orderNote={orderNote} onWriteImagePrompts={(node) => writeImagePromptsForVisual({ id: node.id, title: node.title, path: node.target?.path })} onOpenMedia={props.onOpenMedia} onContinueInChat={props.onContinueInChat === undefined ? undefined : (targetId) => { props.onContinueInChat?.(targetId); }} onSelect={props.onSelect} onNavigate={props.onNavigate} onCanvasChange={props.onCanvasChange} onViewportChange={props.onViewportChange} />
-      : <section className="oh-story-canvas-shell" aria-label={t("drama.canvas.label.empty")}><MissingDocument {...props} content="canvas" /></section>)}
+      ? <ProductionCanvas key={props.production.episodeDirectory} updatingPaths={props.updatingPaths} readingImagePrompts={unreadNote(i18n, props, "图片提示词.md")} readingVideoPrompts={unreadNote(i18n, props, "视频提示词.md")} production={props.production} documents={props.documents} selectedId={props.selectedId} canvas={props.canvas} viewport={props.viewport} versions={props.versions} jobs={props.jobs.map((job) => queuedItemForJob(job.id, props.queue) === undefined ? job : { ...job, status: "pending" as const })} selections={props.selections} onSelectionsChange={props.onSelectionsChange} submittingIds={submittingIds} onPrepare={(id, kind, prompt, card) => createJob(id, kind, prompt, {}, placedNow(card))} orderNote={orderNote} onWriteImagePrompts={(node) => writeImagePromptsForVisual({ id: node.id, title: node.title, path: node.target?.path })} onOpenMedia={props.onOpenMedia} onContinueInChat={props.onContinueInChat === undefined ? undefined : (targetId) => { props.onContinueInChat?.(targetId); }} onSelect={props.onSelect} onNavigate={props.onNavigate} onCanvasChange={props.onCanvasChange} onViewportChange={props.onViewportChange} />
+      : <section className="oh-story-canvas-shell" aria-label={t("drama.canvas.label.empty")}><MissingDocument {...props} reading={unreadNote(i18n, props, ...EPISODE_DOCUMENTS)} content="canvas" /></section>)}
   </div>;
 }
 
@@ -1243,10 +1254,12 @@ function OverviewBoard(props: Props) {
   const imagePromptCount = dedupAssets.filter((entry) => entry.kind === "prompt" && entry.asset.prompt !== undefined).length;
   const videoPromptCount = props.production.shots.filter((shot) => productionCompleteness(shot).motion).length;
 
+  const readingAny = unreadNote(i18n, props, ...EPISODE_DOCUMENTS);
+  const readingSettings = unreadNote(i18n, props, "视觉设定.md", "图片提示词.md");
   const facts = [
     displayDuration > 0 ? t(assembledCut !== undefined || cutList !== undefined ? "drama.overview.duration.finalCut" : "drama.overview.duration.storyboard", { duration: formatDurationShort(i18n, displayDuration) }) : undefined,
     props.production.shots.length > 0 ? plural("drama.shots.count", props.production.shots.length) : undefined,
-    dedupAssets.length > 0 ? plural("drama.overview.design", dedupAssets.length) : undefined
+    dedupAssets.length > 0 && readingSettings === undefined ? plural("drama.overview.design", dedupAssets.length) : undefined
   ].filter((value): value is string => value !== undefined);
 
   const isWritten = (path: string): boolean => props.production.documentPaths.includes(path) || props.documents?.[path] !== undefined;
@@ -1255,10 +1268,12 @@ function OverviewBoard(props: Props) {
   const promptPath = imagePromptCount < dedupAssets.length
     ? isWritten(imagePromptPath) ? imagePromptPath : undefined
     : isWritten(videoPromptPath) ? videoPromptPath : imagePromptPath;
-  const stages: ReadonlyArray<{
+  const written: ReadonlyArray<{
     readonly id: string;
     readonly label: string;
     readonly state: DramaStageState;
+    /** Set while a document the row counts was not read yet. */
+    readonly reading: string | undefined;
     readonly targetPath?: string | undefined;
     readonly fact: string;
     readonly onClick: () => void;
@@ -1267,6 +1282,7 @@ function OverviewBoard(props: Props) {
       id: "script",
       targetPath: screenplayPath,
       label: t("drama.screenplay"),
+      reading: unreadNote(i18n, props, "剧本.md"),
       state: screenplayText.trim() !== "" || isWritten(screenplayPath) ? "done" : "todo",
       fact: scenes.length > 0
         ? [plural("drama.scenes.count", scenes.length), ...totalLines > 0 ? [plural("drama.lines.count", totalLines)] : []].join(" · ")
@@ -1277,6 +1293,7 @@ function OverviewBoard(props: Props) {
       id: "settings",
       targetPath: dedupAssets.length === 0 ? visualPath : undefined,
       label: t("shared.file.visualDesign"),
+      reading: readingSettings,
       state: stageState(readyAssetCount, dedupAssets.length),
       fact: dedupAssets.length > 0
         ? plural("drama.stage.design", dedupAssets.length, { ready: readyAssetCount, total: dedupAssets.length })
@@ -1289,6 +1306,7 @@ function OverviewBoard(props: Props) {
     {
       id: "shots",
       label: t("drama.storyboard"),
+      reading: unreadNote(i18n, props, "分镜.md", "视频提示词.md"),
       state: stageState(readyKeyframeCount + readyVideoCount, shotCount * 2),
       fact: shotCount > 0
         ? [
@@ -1304,6 +1322,7 @@ function OverviewBoard(props: Props) {
       id: "prompts",
       targetPath: promptPath,
       label: t("drama.prompts"),
+      reading: unreadNote(i18n, props, ...EPISODE_DOCUMENTS.filter((name) => name !== "剧本.md")),
       state: stageState(imagePromptCount + videoPromptCount, dedupAssets.length + shotCount),
       fact: [
         dedupAssets.length > 0 ? t("drama.stage.images", { ready: imagePromptCount, total: dedupAssets.length }) : undefined,
@@ -1318,6 +1337,7 @@ function OverviewBoard(props: Props) {
     {
       id: "film",
       label: t("drama.stage.film"),
+      reading: unreadNote(i18n, props, "剪辑单.md"),
       state: assembledCut !== undefined ? "done" : cutList !== undefined ? "partial" : "todo",
       fact: [
         cutList !== undefined ? plural("drama.stage.cuts", cutList.cuts.length, { duration: formatClock(cutList.totalSeconds) }) : undefined,
@@ -1326,6 +1346,7 @@ function OverviewBoard(props: Props) {
       onClick: () => { props.onSectionChange("sequence"); }
     }
   ];
+  const stages = written.map(({ reading, ...stage }) => reading === undefined ? stage : { ...stage, state: "partial" as const, fact: reading });
 
   const mediaShots = shotPreviews.filter((item) => item.media !== undefined);
   const sampledShots = mediaShots.length > 6
@@ -1368,8 +1389,8 @@ function OverviewBoard(props: Props) {
                   <span className="oh-drama-overview-media-badge">{t("drama.overview.asset", { title: firstAssetWithMedia.entry.asset.title })}</span>
                 </button>
               : <div className="oh-drama-overview-empty-frame">
-                  <strong>{t("drama.noImage")}</strong>
-                  <span>{t(props.production.shots.length > 0 ? "drama.overview.emptyShots" : "drama.overview.empty")}</span>
+                  <strong>{readingAny ?? t("drama.noImage")}</strong>
+                  <span>{readingAny !== undefined ? "" : t(props.production.shots.length > 0 ? "drama.overview.emptyShots" : "drama.overview.empty")}</span>
                 </div>}
       </div>
       <div className="oh-drama-overview-panel">
@@ -1458,7 +1479,7 @@ function OverviewBoard(props: Props) {
 
         {shownAssets.length > 0 && <section className="oh-drama-overview-section oh-drama-overview-assets" aria-label={t("shared.file.visualDesign")}>
           <header className="oh-drama-section-head">
-            <div><h3>{t("shared.file.visualDesign")}</h3><span>{plural("drama.items.count", dedupAssets.length)}</span></div>
+            <div><h3>{t("shared.file.visualDesign")}</h3><span>{readingSettings ?? plural("drama.items.count", dedupAssets.length)}</span></div>
             <button type="button" className="oh-drama-section-link" onClick={() => { props.onSectionChange("assets"); }}>{t("drama.viewAll")}<ChevronRightIcon /></button>
           </header>
           <div className="oh-drama-overview-asset-grid">
@@ -1498,12 +1519,14 @@ function ShotBoard(props: Props & {
   readonly onCreateJob: (targetId: string, kind: "image" | "video", prompt: string, card?: string) => Promise<void>;
   readonly onBatch: (kind: "image" | "video") => Promise<void>;
 }) {
-  const { t, plural } = useI18n();
+  const i18n = useI18n();
+  const { t, plural } = i18n;
   const selectedRef = useScrollIntoView(props.selectedId);
   const imageBatchCount = batchProductionCandidates(props.production, "image").length;
   const videoBatchCount = batchProductionCandidates(props.production, "video").length;
-  if (props.production.shots.length === 0) return <section className="oh-story-shot-board"><MissingDocument {...props} content="shots" /></section>;
-  return <section className="oh-story-shot-board"><div className="oh-story-production-actions"><OrderButton submittingIds={props.submittingIds} order="batch:image" disabled={imageBatchCount === 0} title={imageBatchCount === 0 ? t("drama.order.keyframes.none") : plural("drama.order.keyframes.count", imageBatchCount)} onClick={() => { void props.onBatch("image"); }}>{t("drama.order.keyframes")}</OrderButton><OrderButton submittingIds={props.submittingIds} order="batch:video" disabled={videoBatchCount === 0} title={videoBatchCount === 0 ? t("drama.order.videos.none") : plural("drama.order.videos.count", videoBatchCount)} onClick={() => { void props.onBatch("video"); }}>{t("drama.order.videos")}</OrderButton>{props.orderNote("batch:image")}{props.orderNote("batch:video")}</div><div className="oh-story-shot-grid">{props.production.shots.map((shot, index) => {
+  const readingVideoPrompts = unreadNote(i18n, props, "视频提示词.md");
+  if (props.production.shots.length === 0) return <section className="oh-story-shot-board"><MissingDocument {...props} reading={unreadNote(i18n, props, "分镜.md")} content="shots" /></section>;
+  return <section className="oh-story-shot-board"><div className="oh-story-production-actions"><OrderButton submittingIds={props.submittingIds} order="batch:image" disabled={imageBatchCount === 0} title={imageBatchCount === 0 ? t("drama.order.keyframes.none") : plural("drama.order.keyframes.count", imageBatchCount)} onClick={() => { void props.onBatch("image"); }}>{t("drama.order.keyframes")}</OrderButton><OrderButton submittingIds={props.submittingIds} order="batch:video" disabled={videoBatchCount === 0} title={videoBatchCount === 0 ? readingVideoPrompts ?? t("drama.order.videos.none") : plural("drama.order.videos.count", videoBatchCount)} onClick={() => { void props.onBatch("video"); }}>{t("drama.order.videos")}</OrderButton>{props.orderNote("batch:image")}{props.orderNote("batch:video")}</div><div className="oh-story-shot-grid">{props.production.shots.map((shot, index) => {
     const versions = versionsForShot(shot, props.versions);
     const selectedImage = selectShotVersion(shot, props.versions, props.selections, "image");
     const selectedVideo = selectShotVersion(shot, props.versions, props.selections, "video");
@@ -1520,9 +1543,9 @@ function ShotBoard(props: Props & {
       key={shot.id}
       {...selectableCard(props, t("drama.shot.label", { title: shot.title }), shot.id, selectedRef)}
     >
-      {selected === undefined ? <div className="oh-story-shot-placeholder"><strong>{t("drama.shot.number", { number: twoDigits(index + 1) })}</strong><span>{t("drama.noImage")}</span></div> : <MediaPreview version={selected} />}<header><h3>{shot.title}</h3><span>{shot.durationSeconds === undefined ? t("drama.shot.noDuration") : t("drama.seconds", { seconds: shot.durationSeconds })}</span></header>{shot.shotSpec !== undefined && <p>{shot.shotSpec}</p>}<dl><dt>{t("drama.shot.start")}</dt><dd>{shot.start ?? t("drama.shot.empty")}</dd><dt>{t("drama.shot.end")}</dt><dd>{shot.end ?? t("drama.shot.empty")}</dd>{shot.sound !== undefined && <><dt>{t("drama.shot.sound")}</dt><dd>{shot.sound}</dd></>}</dl>
+      {selected === undefined ? <div className="oh-story-shot-placeholder"><strong>{t("drama.shot.number", { number: twoDigits(index + 1) })}</strong><span>{readingVideoPrompts ?? t("drama.noImage")}</span></div> : <MediaPreview version={selected} />}<header><h3>{shot.title}</h3><span>{shot.durationSeconds === undefined ? t("drama.shot.noDuration") : t("drama.seconds", { seconds: shot.durationSeconds })}</span></header>{shot.shotSpec !== undefined && <p>{shot.shotSpec}</p>}<dl><dt>{t("drama.shot.start")}</dt><dd>{shot.start ?? t("drama.shot.empty")}</dd><dt>{t("drama.shot.end")}</dt><dd>{shot.end ?? t("drama.shot.empty")}</dd>{shot.sound !== undefined && <><dt>{t("drama.shot.sound")}</dt><dd>{shot.sound}</dd></>}</dl>
       {versions.length > 0 && <div className="oh-story-shot-status">{selectedImage !== undefined && <span><CheckIcon size={12} />{t("drama.keyframe")}</span>}{selectedVideo !== undefined && <span><CheckIcon size={12} />{t("drama.video")}</span>}</div>}<div className="oh-story-reference-links">{shot.sceneIds.length > 0 ? shot.sceneIds.map((sceneId) => <ReferenceButton updatingPaths={props.updatingPaths} key={sceneId} id={sceneId} production={props.production} documents={props.documents} onNavigate={props.onNavigate} />) : shot.source !== undefined && <ReferenceButton updatingPaths={props.updatingPaths} id={shot.source} production={props.production} documents={props.documents} onNavigate={props.onNavigate} />}{shot.references.map((id) => <ReferenceButton updatingPaths={props.updatingPaths} id={id} production={props.production} onNavigate={props.onNavigate} key={id} />)}{shot.group !== undefined && <ReferenceButton updatingPaths={props.updatingPaths} id={shot.group.id} production={props.production} onNavigate={props.onNavigate} />}</div>
-      <div className="oh-story-card-actions">{shot.keyframePrompt !== undefined && <OrderButton submittingIds={props.submittingIds} order={`image:${shot.id}`} quiet={selectedImage !== undefined} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(shot.id, "image", shot.keyframePrompt ?? ""); }}>{t(selectedImage !== undefined ? "drama.order.keyframeAgain" : "drama.order.keyframe")}</OrderButton>}{videoPrompt !== undefined && <OrderButton submittingIds={props.submittingIds} order={`video:${videoTargetId}`} quiet={selectedVideo !== undefined} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(videoTargetId, "video", videoPrompt, shot.id); }}>{t(selectedVideo !== undefined ? "drama.order.videoAgain" : "drama.order.video")}</OrderButton>}</div>{props.orderNote(`image:${shot.id}`)}{videoPrompt !== undefined && props.orderNote(`video:${videoTargetId}`, shot.id)}{versions.length > 1 && <VersionStrip targetId={shot.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}<details className="oh-story-card-details" onClick={(event) => { event.stopPropagation(); }}><summary>{t("drama.source")}</summary><PromptText kind="keyframe" text={shot.keyframePrompt} onEdit={editPrompt(shot, shot.keyframePrompt)} /><PromptText kind="video" text={videoPrompt} onEdit={editPrompt(shot.group?.prompt !== undefined ? shot.group : shot.motion, videoPrompt)} /><SourceButton {...props} entry={shot} /></details>
+      <div className="oh-story-card-actions">{shot.keyframePrompt !== undefined && <OrderButton submittingIds={props.submittingIds} order={`image:${shot.id}`} quiet={selectedImage !== undefined} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(shot.id, "image", shot.keyframePrompt ?? ""); }}>{t(selectedImage !== undefined ? "drama.order.keyframeAgain" : "drama.order.keyframe")}</OrderButton>}{videoPrompt !== undefined && <OrderButton submittingIds={props.submittingIds} order={`video:${videoTargetId}`} quiet={selectedVideo !== undefined} onClick={(event) => { event.stopPropagation(); void props.onCreateJob(videoTargetId, "video", videoPrompt, shot.id); }}>{t(selectedVideo !== undefined ? "drama.order.videoAgain" : "drama.order.video")}</OrderButton>}</div>{props.orderNote(`image:${shot.id}`)}{videoPrompt !== undefined && props.orderNote(`video:${videoTargetId}`, shot.id)}{versions.length > 1 && <VersionStrip targetId={shot.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}<details className="oh-story-card-details" onClick={(event) => { event.stopPropagation(); }}><summary>{t("drama.source")}</summary><PromptText kind="keyframe" text={shot.keyframePrompt} onEdit={editPrompt(shot, shot.keyframePrompt)} /><PromptText kind="video" text={videoPrompt ?? readingVideoPrompts} onEdit={editPrompt(shot.group?.prompt !== undefined ? shot.group : shot.motion, videoPrompt)} /><SourceButton {...props} entry={shot} /></details>
     </article>;
   })}</div></section>;
 }
@@ -1534,11 +1557,13 @@ function AssetBoard(props: Props & {
   readonly onWriteImagePrompts: (visual: VisualToDescribe) => Promise<void>;
   readonly onPrepareMusic: (music: DramaMusicPrompt) => Promise<void>;
 }) {
-  const { t, plural, text } = useI18n();
+  const i18n = useI18n();
+  const { t, plural, text } = i18n;
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | "image" | "video" | "audio">("all");
   const assets = useMemo(() => deduplicateEpisodeAssets(props.production), [props.production]);
   const musicItems = props.production.music;
+  const readingImagePrompts = unreadNote(i18n, props, "图片提示词.md");
   const needle = query.trim().toLocaleLowerCase();
   const library = props.libraryVersions.filter((version) => (kind === "all" || effectiveMediaKind(version) === kind) && (needle === "" || `${text(targetDisplayName(props.production, version.targetId))} ${version.targetId} ${version.path ?? ""}`.toLocaleLowerCase().includes(needle)));
   const selectedRef = useScrollIntoView(props.selectedId);
@@ -1550,7 +1575,7 @@ function AssetBoard(props: Props & {
     const mutable = Object.fromEntries(Object.entries(props.manualReferences).map(([target, ids]) => [target, [...ids]]));
     props.onManualReferencesChange({ ...mutable, [referenceTarget]: next });
   };
-  if (assets.length === 0 && musicItems.length === 0 && props.libraryVersions.length === 0) return <section className="oh-story-assets"><MissingDocument {...props} content="design" /></section>;
+  if (assets.length === 0 && musicItems.length === 0 && props.libraryVersions.length === 0) return <section className="oh-story-assets"><MissingDocument {...props} reading={unreadNote(i18n, props, "视觉设定.md", "图片提示词.md", "视频提示词.md")} content="design" /></section>;
   return <section className="oh-story-assets">
     <div className="oh-story-asset-grid">{assets.map((entry) => {
       const asset = entry.asset;
@@ -1572,12 +1597,12 @@ function AssetBoard(props: Props & {
         selectedRef={selectedRef}
         versions={versions}
         selected={selected}
-        chip={selected === undefined && unresolvedVisual ? t("drama.asset.noPrompt") : undefined}
+        chip={selected === undefined && unresolvedVisual ? readingImagePrompts ?? t("drama.asset.noPrompt") : undefined}
         description={description ?? t(CARD_DESCRIPTIONS[asset.kind])}
         order={order}
-        prompts={<PromptText kind="image" text={prompt} onEdit={prompt === undefined ? undefined : promptEditor(props, asset, prompt)} />}
+        prompts={<PromptText kind="image" text={prompt ?? readingImagePrompts} onEdit={prompt === undefined ? undefined : promptEditor(props, asset, prompt)} />}
       >{unresolvedVisual
-          ? <OrderButton submittingIds={props.submittingIds} order={order} onClick={() => { void props.onWriteImagePrompts(asset); }}>{t("drama.order.writeImagePrompt")}</OrderButton>
+          ? readingImagePrompts === undefined && <OrderButton submittingIds={props.submittingIds} order={order} onClick={() => { void props.onWriteImagePrompts(asset); }}>{t("drama.order.writeImagePrompt")}</OrderButton>
           : prompt !== undefined && <OrderButton submittingIds={props.submittingIds} order={order} quiet={selected !== undefined} onClick={() => { void props.onCreateJob(asset.id, "image", prompt); }}>{t(selected !== undefined ? "drama.order.again" : "drama.order.asset")}</OrderButton>}</AssetCard>;
     })}{musicItems.map((music) => {
       const versions = props.versions.filter((version) => version.targetId === music.id);
@@ -1676,6 +1701,8 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
   readonly onOpenMedia?: ((path: string) => void) | undefined;
   readonly production?: DramaEpisodeProduction;
   readonly episodeDirectory?: string;
+  /** Set while a document that lists the shots or their pictures was not read yet. */
+  readonly reading?: string | undefined;
   /** The order for a cut is being sent. */
   readonly submitting?: boolean | undefined;
   readonly orderNote?: OrderNoteFor | undefined;
@@ -1696,7 +1723,8 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
     [scopedVersions]
   );
   const assembledCut = findAssembledCut(props.versions, props.libraryVersions, props.episodeDirectory);
-  const issues = sequenceIssues(props.sequence, scopedVersions, props.episodeDirectory).map((issue) => text(sequenceIssueText(issue, props.production)));
+  // What a shot has is certain only once those documents were read.
+  const issues = props.reading !== undefined ? [] : sequenceIssues(props.sequence, scopedVersions, props.episodeDirectory).map((issue) => text(sequenceIssueText(issue, props.production)));
   const versionById = new Map(scopedVersions.map((version) => [version.id, version]));
 
   const timeline = useMemo(
@@ -1761,7 +1789,7 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
       />
     : null;
 
-  if (props.sequence.length === 0 && assembledCut === undefined && timelineWidget === null) return <section className="oh-story-create-empty">
+  if (props.sequence.length === 0 && assembledCut === undefined && timelineWidget === null) return props.reading !== undefined ? <div className="oh-story-production-empty" role="status"><strong>{props.reading}</strong></div> : <section className="oh-story-create-empty">
     <span className="oh-story-create-icon" aria-hidden="true"><ClapperIcon size={22} /></span>
     <h2>{t("drama.sequence.empty")}</h2>
     <p>{t("drama.sequence.empty.text")}</p>
@@ -1791,7 +1819,7 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
           {timelineWidget}
         </div>
       : timelineWidget !== null && <div className="oh-story-sequence-cut oh-story-sequence-timeline-only">{timelineWidget}</div>}
-    <div className="oh-story-sequence-summary"><strong>{plural("drama.shots.count", props.sequence.length)}</strong><span>{blocked !== undefined ? t(blocked) : issues.length === 0 ? t("drama.sequence.ready") : plural("drama.sequence.missing", issues.length)}</span><button type="button" disabled={blocked !== undefined || issues.length > 0} title={blocked !== undefined ? t(blocked) : issues[0] ?? t("drama.sequence.assemble.hint")} onClick={props.onCompose}>{t("drama.sequence.assemble")}</button></div>
+    <div className="oh-story-sequence-summary">{(props.reading === undefined || props.sequence.length > 0) && <strong>{plural("drama.shots.count", props.sequence.length)}</strong>}<span>{props.reading !== undefined && blocked !== "drama.sequence.assembling" ? props.reading : blocked !== undefined ? t(blocked) : issues.length === 0 ? t("drama.sequence.ready") : plural("drama.sequence.missing", issues.length)}</span><button type="button" disabled={blocked !== undefined || issues.length > 0} title={blocked !== undefined ? t(blocked) : issues[0] ?? t("drama.sequence.assemble.hint")} onClick={props.onCompose}>{t("drama.sequence.assemble")}</button></div>
     {props.orderNote?.("composition")}
     {issues.length > 0 && <ul className="oh-story-sequence-issues">{issues.slice(0, 3).map((issue) => <li key={issue}>{issue}</li>)}{issues.length > 3 && <li>{plural("drama.sequence.more", issues.length - 3)}</li>}</ul>}
     <ol>{props.sequence.map((item, index) => {
@@ -1817,7 +1845,7 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
         }}
       >
         <span>{twoDigits(index + 1)}</span>
-        {thumbnailVersion === undefined ? <div className="oh-story-sequence-missing">{t("drama.noImage")}</div> : <MediaPreview version={thumbnailVersion} interactive={false} />}
+        {thumbnailVersion === undefined ? <div className="oh-story-sequence-missing">{props.reading ?? t("drama.noImage")}</div> : <MediaPreview version={thumbnailVersion} interactive={false} />}
         <div className="oh-story-sequence-main">
           <div className="oh-story-sequence-meta">
             <strong title={item.shotId}>{shotName}</strong>
@@ -1825,7 +1853,7 @@ export function SequenceBoard(props: Pick<Props, "jobs" | "sequence" | "versions
             {rowCut !== undefined && timeline.source === "cutlist" && <span className="oh-story-sequence-badge oh-story-sequence-cut-badge">{t("drama.cut.number", { number: rowCut.label })}</span>}
           </div>
           <div className="oh-story-sequence-pick">
-            {version === undefined && !explicitMissing && <button type="button" className="oh-story-sequence-generate" aria-label={t("drama.sequence.generate", { title: shotName })} onClick={() => { props.onSelect?.(item.shotId); props.onSectionChange?.("shots"); }}>{t("drama.jobs.goToStoryboard")}</button>}
+            {version === undefined && !explicitMissing && props.reading === undefined && <button type="button" className="oh-story-sequence-generate" aria-label={t("drama.sequence.generate", { title: shotName })} onClick={() => { props.onSelect?.(item.shotId); props.onSectionChange?.("shots"); }}>{t("drama.jobs.goToStoryboard")}</button>}
             {(choices.length > 0 || explicitMissing) && <select aria-label={t("drama.sequence.source", { title: shotName })} title={version?.path} value={item.sourceVersionId ?? ""} onChange={(event) => { chooseSource(item.shotId, event.target.value); }}>
             <option value="">{t("drama.sequence.source.auto")}</option>
             {explicitMissing && <option value={item.sourceVersionId} disabled>{t("drama.sequence.source.gone")}</option>}
@@ -2079,10 +2107,13 @@ const MISSING_CONTENT = {
   canvas: { file: "分镜.md", title: "drama.missing.canvas", discuss: "drama.missing.canvas.discuss", draft: "drama.missing.canvas.draft" }
 } as const;
 
-function MissingDocument({ production: { episodeDirectory, documentPaths }, updatingPaths, onNavigate, onContinueInChat, content }: Pick<Props, "production" | "updatingPaths" | "onNavigate" | "onContinueInChat"> & {
+function MissingDocument({ production: { episodeDirectory, documentPaths }, updatingPaths, onNavigate, onContinueInChat, reading, content }: Pick<Props, "production" | "updatingPaths" | "onNavigate" | "onContinueInChat"> & {
+  /** Set while a document that could show something here was not read yet. */
+  readonly reading: string | undefined;
   readonly content: keyof typeof MISSING_CONTENT;
 }) {
   const { t } = useI18n();
+  if (reading !== undefined) return <div className="oh-story-production-empty" role="status"><strong>{reading}</strong></div>;
   const { file, title, discuss, draft } = MISSING_CONTENT[content];
   const document = `${episodeDirectory}/${file}`;
   const present = documentPaths.includes(document);

@@ -33,5 +33,5 @@ function blockLines(block: MarkdownBlock): readonly string[] {
 
 /** A Markdown manuscript as a reader sees it: no marks, no front matter and no comments. */
 export function plainManuscript(markdown: string): string {
-  return parseMarkdownBlocks(markdown).map((block) => blockLines(block).join("\n")).join("\n\n").trim();
+  return parseMarkdownBlocks(markdown).map((block) => blockLines(block).join("\n")).join("\n\n").replace(/^\n+|\n+$/gu, "");
 }

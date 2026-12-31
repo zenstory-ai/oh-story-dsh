@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { documentFormat } from "./document-content.js";
 import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf, widthHandlesOf } from "./dsh-dom-contract.js";
 import { creativeRelativePath, workbenchModeForPath, type FileMutationActivity, type WorkbenchMode } from "./file-activity.js";
 import { isHumanDraft } from "./game-workspace-types.js";
@@ -126,9 +127,9 @@ export function useWorkbenchLayout({ target, open, workbench, workspace, opening
     })) return false;
     return !hasMissingStoryBuffer;
   }, [activities, hasMissingStoryBuffer, opening, workbench, workspace?.cwd, workspace?.files]);
-  /** Text being changed stays on screen when the room goes; opening a DSH sidebar moves the focus out of it. */
+  /** Text being changed stays on screen when the room goes; opening a DSH sidebar moves the focus out of it. A file whose only view is its source is not being changed by being looked at. */
   const editing = useStore((memory) => (workbench === "story" || (workbench === "drama" ? memory.dramaPane === "documents" : workbench === "game" ? memory.gameTab === "design" : memory.videoTab === "docs"))
-    && (memory.editorMode === "source" || (memory.selected !== undefined && isHumanDraft(memory.buffers[memory.selected]))));
+    && ((memory.editorMode === "source" && documentFormat(memory.selected).previewable) || (memory.selected !== undefined && isHumanDraft(memory.buffers[memory.selected]))));
   const latestEditing = useRef(editing);
   latestEditing.current = editing;
   const [fit, setFit] = useState<Pick<ColumnLayout, "compact" | "drawer">>({ compact: false, drawer: false });

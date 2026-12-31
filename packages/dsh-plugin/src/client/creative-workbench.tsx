@@ -14,7 +14,7 @@ import { DocumentHeader, DocumentNotices, readingModes } from "./document-header
 import { useDocumentSave } from "./document-save.js";
 import { DramaEpisodePane } from "./drama-episode-pane.js";
 import { episodeDirectoryForPath, episodeDocumentToReveal, type DramaDocumentTarget } from "./drama-production.js";
-import { preferredWorkbenchFile, workbenchModeForPath, type WorkbenchMode } from "./file-activity.js";
+import { isAgentRecord, preferredWorkbenchFile, workbenchModeForPath, type WorkbenchMode } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { usePathSet } from "./file-tree-view.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
@@ -48,7 +48,7 @@ import type { WorkbenchPreference } from "./workbench-presence.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { useWorkbenchShortcuts } from "./workbench-shortcuts.js";
-import { CreateEmpty, LooseChaptersNotice, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
+import { CreateEmpty, FirstDocumentPending, LooseChaptersNotice, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
 import { CompactPaneSwitch, DramaToolbar, StoryToolbar } from "./workbench-toolbars.js";
 import { useImageSrc } from "./workspace-images.js";
 
@@ -57,7 +57,7 @@ import { useImageSrc } from "./workspace-images.js";
  * effects write the selection in one commit, and the last write wins.
  */
 export function CreativeWorkbench({
-  sessionId, firstVisit, lastOpened, agentWrites, sessionRunning, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, cwd, workbench, workbenchModes, error,
+  sessionId, firstVisit, lastOpened, agentWrites, sessionRunning, agentWorking, mediaRuns, stopMediaRun, productionQueue, productionIntents, workspace, cwd, workbench, workbenchModes, error,
   workspaceLoading, reload, open, onOpenChange, layout, creativeProject,
   sendProductionPrompt, focusProductionChat, appendToChat, onChatSent, onNextReference, cancelProduction, removeQueuedProduction, useContextMenu, useStore, actions
 }: {
@@ -67,6 +67,8 @@ export function CreativeWorkbench({
   readonly lastOpened: OpenedWork | undefined;
   readonly agentWrites: AgentWrites;
   readonly sessionRunning: boolean;
+  /** The Session or one of its Roles runs. */
+  readonly agentWorking: boolean;
   readonly mediaRuns: readonly MediaRun[];
   readonly stopMediaRun: (jobId: string) => Promise<boolean>;
   readonly productionQueue: readonly ProductionQueueEntry[];
@@ -173,7 +175,7 @@ export function CreativeWorkbench({
     else following.pause();
     revealPath(path);
   });
-  useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, compactLayout, revealPath: choosePath, actions });
+  useOfficialFileLinks({ surfaceRef, enabled: open && normalizedActivities.length === 0, workspace, workbenchModes, compactLayout, revealPath: choosePath, actions });
   const { savePath, saveDocument, recreateDocument, savedPathNotice, resolveConflict, undoConflict } = useDocumentSave(documents, { sessionId, selected, reload, rememberEditorPosition });
   const studio = workbench === "game" || workbench === "video";
   const editing = workbench === "video" ? videoTab === "docs"
@@ -339,7 +341,7 @@ export function CreativeWorkbench({
   // A document already in memory, a draft above all, stays on screen whatever the workspace request does.
   const pending = workspace === undefined && (dramaCanvasActive || workbench === "game" || workbench === "video" || buffer === undefined);
   const pendingWork = <WorkspacePending failure={error} busy={workspaceLoading} onRetry={refresh} />;
-  const canReturn = activityPath !== undefined && (following.paused || activityPath !== selected)
+  const canReturn = activityPath !== undefined && !isAgentRecord(activityPath) && (following.paused || activityPath !== selected)
     && workbenchModes.includes(workbenchModeForPath(activityPath) ?? "story");
   const writingStrip = <AgentWritingStrip activity={agent.activity} activityPath={activityPath} onReturn={canReturn ? () => { openDramaDocument(activityPath); } : undefined} />;
   const headerHidden = dramaCanvasActive || selected === undefined || pending;
@@ -349,7 +351,7 @@ export function CreativeWorkbench({
   const notices = <>
     <div className="oh-workbench-notices">
       {error !== undefined && !pending && <WorkspaceFailureNotice failure={error} stale={workspace !== undefined} busy={workspaceLoading} onRetry={refresh} />}
-      {workbench === "story" && <LooseChaptersNotice workspace={workspace} onTakeOver={(prompt) => { discuss("story", prompt); }} />}
+      {workbench === "story" && !agentWorking && <LooseChaptersNotice workspace={workspace} onTakeOver={(prompt) => { discuss("story", prompt); }} />}
       {skillShadows !== undefined && <SkillShadowNotice advice={skillShadows} />}
     </div>
     {/* The studios say themselves when their build runs; here only the way back is missing. */}
@@ -371,7 +373,12 @@ export function CreativeWorkbench({
         gameTab={gameTab}
         gameProjectId={gameProjectId}
         hidden={workbench !== "game"}
-        onGameTab={(tab) => { actions.setGameTab(tab); actions.setGamePane("studio"); }}
+        onGameTab={(tab) => {
+          actions.setGameTab(tab);
+          actions.setGamePane("studio");
+          // The files may have changed since they were listed, and nothing says so while no Agent runs.
+          if (tab !== "design") reload();
+        }}
         onGameProject={actions.setGameProjectId}
         paneId={studioId}
         onWorkbench={chooseWorkbench}
@@ -502,7 +509,7 @@ export function CreativeWorkbench({
               onRefresh={refresh}
             />
             : selected === undefined
-              ? createEmpty
+              ? agentWorking && hasFiles ? <FirstDocumentPending /> : createEmpty
               : <DocumentContent
                 sessionId={sessionId}
                 cwd={cwd}

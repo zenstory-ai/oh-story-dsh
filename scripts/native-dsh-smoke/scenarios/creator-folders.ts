@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 
 import { importChaptersStarter } from "../../../packages/dsh-plugin/src/client/creative-starters.js";
+import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { CHINESE } from "../../../packages/dsh-plugin/src/client/i18n.js";
 import { dshFetch, rpc } from "../../native-dsh-helpers.js";
 import { createWorkspace } from "../api.js";
@@ -56,6 +57,8 @@ interface WorkspaceListing {
 async function openFolderAsCreator(world: SmokeWorld, page: Page, name: string, write: (root: string) => Promise<void>): Promise<{ readonly root: string; readonly sessionId: string; readonly listing: WorkspaceListing }> {
   const root = join(world.temporaryRoot, "projects", name);
   await write(root);
+  // A page still choosing its first Session would take the new folder's, and 新建会话 there stays in that blank one.
+  await page.locator(`${CONVERSATION_CONTENT}[${CONVERSATION_SESSION_ATTRIBUTE}]`).first().waitFor({ state: "visible", timeout: 20_000 });
   const workspace = await createWorkspace(world.origin, root);
   const sessionId = await openBlankSession(page, workspace.title);
   const response = await dshFetch(`${world.origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(sessionId)}`);
@@ -119,11 +122,11 @@ export const narrowNewSessionScenario = browserScenario<SmokeWorld>("narrow-new-
   await selectWorkbenchMode(page, "短剧");
   await page.getByRole("tablist", { name: "短剧生产视图" }).waitFor({ state: "visible", timeout: 10_000 });
   await resizeTo(page, { width: 500, height: 900 });
-  // DSH's own 新建会话 stays in the current workspace. At this width it lies in the sidebar drawer.
+  // DSH's own 新建会话 stays in the current workspace. At this width it lies in the sidebar drawer,
+  // which first slides away and has an 打开侧边栏 of its own beside the one in the header.
   const create = page.getByRole("button", { name: /^(?:New session|新建会话)$/u }).filter({ visible: true }).first();
-  const drawer = page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first();
-  await drawer.waitFor({ state: "visible", timeout: 10_000 });
-  await drawer.click();
+  await create.waitFor({ state: "hidden", timeout: 10_000 });
+  await page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).filter({ visible: true }).first().click();
   await create.click();
   await waitForOtherSession(page, s.dramaSession);
 

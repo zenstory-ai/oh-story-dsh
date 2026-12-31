@@ -126,6 +126,12 @@ export function CreateEmpty({ workbench, onStart }: { readonly workbench: keyof 
   </div>;
 }
 
+/** In place of that invitation while the Agent works and has written nothing yet but its own records. */
+export function FirstDocumentPending() {
+  const { t } = useI18n();
+  return <div className="oh-story-empty oh-loading-state" role="status">{t("shell.work.first")}</div>;
+}
+
 export function GameCreateEmpty({ onStart }: { readonly onStart: () => void }) {
   const { t } = useI18n();
   return <div className="oh-game-create-empty"><span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span><h2>{t("game.create.title")}</h2><p>{t("game.create.text")}</p><button type="button" className="oh-game-primary" onClick={onStart}>{t("game.create.action")}</button></div>;

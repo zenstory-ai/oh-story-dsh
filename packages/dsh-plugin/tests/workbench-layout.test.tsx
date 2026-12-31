@@ -153,7 +153,7 @@ describe("column handles", () => {
 });
 
 /** The layout and pane hooks on a scrollport whose width the test sets. */
-function workbench(mode: WorkbenchMode, initial: Partial<WorkbenchMemory> = {}, startWidth = 1153) {
+function workbench(mode: WorkbenchMode, initial: Partial<WorkbenchMemory> = {}, startWidth = 1153, workbenchModes: readonly WorkbenchMode[] = ["story", "drama", "game", "video"]) {
   const definition = createWorkbenchStore() as unknown as { init: () => WorkbenchMemory; actions: Record<string, (draft: WorkbenchMemory, ...args: unknown[]) => void> };
   let memory: WorkbenchMemory = { ...definition.init(), workbench: mode, ...initial };
   const listeners = new Set<() => void>();
@@ -183,7 +183,7 @@ function workbench(mode: WorkbenchMode, initial: Partial<WorkbenchMemory> = {}, 
     seen.layout = layout;
     seen.panes = useWorkbenchPanes({ workbench: mode, compactLayout: layout.compact, treeDrawer: layout.drawer, useStore, actions });
     const surfaceRef = useRef(target.querySelector<HTMLElement>(".oh-story-split-surface"));
-    useOfficialFileLinks({ surfaceRef, enabled: true, workspace, compactLayout: layout.compact, revealPath, actions });
+    useOfficialFileLinks({ surfaceRef, enabled: true, workspace, workbenchModes, compactLayout: layout.compact, revealPath, actions });
     return null;
   }
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -242,6 +242,11 @@ describe("Chat beside a DSH sidebar", () => {
     unsaved.resize(505);
     expect(unsaved.shown()).toBe("studio");
 
+    // Looking at a record that has no 预览 is not editing it.
+    const record = workbench("story", { selected: "追踪/_tracking-state.json", editorMode: "source" });
+    record.resize(505);
+    expect(record.shown()).toBe("chat");
+
     // Chat was the pane of an earlier narrow layout.
     const returned = workbench("story", { selected: "正文/第001章.md", editorMode: "source", storyPane: "chat" });
     returned.resize(505, "window");
@@ -288,6 +293,18 @@ describe("Chat beside a DSH sidebar", () => {
     expect(page.revealPath).toHaveBeenCalledWith("剧集/EP001/剧本.md");
     expect(page.shown()).toBe("studio");
     expect(page.memory().dramaChatOpen).toBe(true);
+  });
+
+  it("leaves the link of a hidden workbench to DSH", () => {
+    const page = workbench("story", {}, undefined, ["story"]);
+    const opened = vi.fn();
+    const link = page.target.querySelector("button")!;
+    link.addEventListener("click", opened);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => { link.dispatchEvent(click); });
+    expect(opened).toHaveBeenCalledOnce();
+    expect(click.defaultPrevented).toBe(false);
+    expect(page.revealPath).not.toHaveBeenCalled();
   });
 });
 

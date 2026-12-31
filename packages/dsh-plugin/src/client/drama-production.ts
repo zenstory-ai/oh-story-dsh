@@ -961,6 +961,23 @@ export function parseCutList(path: string, content: string): DramaCutList | unde
   };
 }
 
+/** The first line that says something about a visual setting, without Markdown marks and field names. */
+export function cleanAssetDescription(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const lines = raw.split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !/^[-*•]\s*(?:\*\*|__)?(?:ID|资产\s*ID)(?:\*\*|__)?\s*[：:]/iu.test(line));
+  const first = lines[0];
+  if (first === undefined) return undefined;
+  const cleaned = first
+    .replace(/^\s*(?:[-*•]+|\d+\.)\s+/u, "")
+    .replace(/\*\*([^*]+)\*\*/gu, "$1")
+    .replace(/__([^_]+)__/gu, "$1")
+    .replace(/^(?:外观特征|外观|视觉特征|核心特征|特征|描述|说明|用途)[：:]\s*/u, "")
+    .trim();
+  return cleaned === "" ? undefined : cleaned;
+}
+
 /** What the creator calls a target: its title in the documents, else a name of ours, else its ID. */
 export function targetDisplayName(
   production: DramaEpisodeProduction | undefined,

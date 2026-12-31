@@ -315,12 +315,13 @@ export function createOhStoryMediaRunTool(
       script: script.id,
       credentials,
       spawn: (signal) => runtime.spawn({
-        argv: [command, ...(video ? ["-I", "-B", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
+        argv: [command, ...(video ? ["-I", "-B", "-X", "utf8", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
         cwd: windowsVideo ? script.root() : cwd,
         stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
         graceMs: GRACE_MS,
         signal,
-        env: childEnv
+        // A report in Chinese must not end a paid run: Windows writes to a pipe in its own code page. Isolated Python reads -X instead.
+        env: { ...childEnv, PYTHONUTF8: "1" }
       })
     };
   };
@@ -330,7 +331,7 @@ export function createOhStoryMediaRunTool(
     parameters: {
       script: { type: "string", required: true, enum: scripts.map((candidate) => candidate.id), description: "The bundled script to run." },
       args: { type: "array", required: true, items: { type: "string" }, description: "The script's own arguments, exactly as on its command line (project paths relative to the Session's working directory)." },
-      rerecordAll: { type: "boolean", description: "Only for video-recap/tts.py on a timeline whose narration is already recorded: every line may be recorded and charged again. Pass true only after you told the creator how many lines that is and that all are charged again, and they agreed in this conversation." }
+      rerecordAll: { type: "boolean", description: "Only for video-recap/tts.py on a timeline whose narration is already recorded: up to every line is recorded and charged again. Pass true only after you told the creator how many lines that is and that all may be charged again, and they agreed in this conversation." }
     },
     output: {
       schema: {
@@ -422,7 +423,7 @@ export function createMediaRunApproval() {
       if (narration !== undefined && narration.recorded > 0 && args.rerecordAll !== true) {
         return {
           kind: "deny",
-          reason: `Nothing was started. ${narration.recorded} of the ${narration.lines} narration lines in this timeline are already recorded, and this run can record and charge for all of them again. To voice only new or edited lines, copy those rows of audio.narration[] with their id into a JSON list, pass it as --segments with the same --out-dir, engine, voice and speed, then run tts.py --timeline … --measure-only --update-timeline --sync-subtitles in the shell. To record everything again, first tell the creator that all ${narration.lines} lines are recorded and charged again; once they agree, repeat this call with rerecordAll: true.`,
+          reason: `Nothing was started. ${narration.recorded} of the ${narration.lines} narration lines in this timeline are already recorded, and this run can record and charge for all of them again. To voice only new or edited lines, copy those rows of audio.narration[] with their id into a JSON list (give a row without one the id n<its position from 1> in the timeline first), pass it as --segments with the same --out-dir, engine, voice and speed, then run tts.py --timeline … --measure-only --update-timeline in the shell; how the subtitles follow is in the video-recap Skill. To run the whole narration, first tell the creator that up to all ${narration.lines} lines are recorded and charged again; once they agree, repeat this call with rerecordAll: true. Lines whose words and settings did not change come from the cache: fresh takes of them need a new --cache-dir.`,
           info: NARRATION_DENIAL
         };
       }
@@ -434,8 +435,12 @@ export function createMediaRunApproval() {
     if (mode === "danger-full-access") return decision;
     const command = [typeof args?.script === "string" ? args.script : "?", ...argv].join(" ");
     const again = (narration?.recorded ?? 0) > 0;
+    // tts.py takes unchanged lines from its cache, unless it is given another one; --whole-article sends all of them as soon as one is new.
+    const reuse = optionValue(argv, "--cache-dir") !== undefined ? { en: ", unchanged lines included.", zh: "，没改过的段落也算在内。" }
+      : argv.includes("--whole-article") ? { en: " if any line or voice setting changed; otherwise the recordings are normally kept.", zh: "：只要有一段文字或配音设置变了，就可能整篇重配；都没变时，通常沿用原来的录音。" }
+        : { en: "; lines whose words and voice settings did not change normally keep their recording.", zh: "；文字和配音设置都没变的段落，通常沿用原来的录音。" };
     const scope = narration === undefined ? { en: "", zh: "" } : again
-      ? { en: ` The whole narration, ${narration.lines} lines, is recorded and charged again, unchanged lines included.`, zh: `整篇解说 ${narration.lines} 段会全部重新配音并重新收费，没改过的段落也算在内。` }
+      ? { en: ` Up to ${narration.lines} narration lines may be recorded and charged again${reuse.en}`, zh: `最多 ${narration.lines} 段解说会重新配音并收费${reuse.zh}` }
       : { en: ` It voices up to ${narration.lines} narration lines.`, zh: `最多为 ${narration.lines} 段解说配音。` };
     return {
       kind: "ask",

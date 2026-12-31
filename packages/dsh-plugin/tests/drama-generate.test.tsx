@@ -184,7 +184,9 @@ describe("checking the generation service before sending", () => {
       button(elsewhere)!.focus();
       await click(elsewhere);
     }
-    expect(document.activeElement).toBe(host.querySelector(".oh-drama-service-note"));
+    // On its way to the top of another section it leaves the keyboard on the tabs.
+    expect(host.querySelector(".oh-drama-service-note")).not.toBeNull();
+    expect(document.activeElement).toBe(elsewhere === undefined ? host.querySelector(".oh-drama-service-note") : button(elsewhere));
     act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     window.removeEventListener("keydown", reached);
     // DSH stops the running reply on two Escapes that nobody took.
@@ -192,6 +194,21 @@ describe("checking the generation service before sending", () => {
     expect(host.querySelector(".oh-drama-service-note")).toBeNull();
     expect(document.activeElement).toBe(elsewhere === undefined ? pressed : button(elsewhere));
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([["the service", undefined], ["the documents to save", { [`${episode}/分镜.md`]: "x" }]] as const)("lets the arrow keys walk the tabs while it asks about %s", async (_case, unsaved) => {
+    preflight = services([]);
+    const { host, button, click } = view({ section: "shots", ...unsaved === undefined ? {} : { unsaved } });
+    await click("生成关键帧");
+    const waits = (): boolean => host.querySelector(".oh-drama-service-note, [role=alertdialog]") !== null;
+    expect(host.querySelector(".oh-drama-service-note, [role=alertdialog]")!.contains(document.activeElement)).toBe(true);
+    button("分镜")!.focus();
+    for (const [key, label] of [["ArrowRight", "成片"], ["ArrowRight", "画布"], ["ArrowLeft", "成片"], ["ArrowLeft", "分镜"], ["ArrowLeft", "设定"]] as const) {
+      act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+      expect(document.activeElement).toBe(button(label));
+      expect(button(label)!.getAttribute("aria-selected")).toBe("true");
+      expect(waits()).toBe(true);
+    }
   });
 
   it("withdraws the request when the creator leaves the episode during the check", async () => {

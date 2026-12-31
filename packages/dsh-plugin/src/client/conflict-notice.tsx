@@ -38,7 +38,7 @@ export function ConflictNotice({ title, buffer, onResolve, onUndo }: {
   }
   if (settled === undefined || buffer.source === "agent" || (settled.keptLocal && !isHumanDraft(buffer))) return null;
   return <div className="oh-notice">
-    <span className="oh-notice-message" role="status">{t(settled.keptLocal ? "shared.conflict.keptMine" : "shared.conflict.usedTheirs")}</span>
+    <span className="oh-notice-message" role="status">{t(settled.merged === true ? "shared.conflict.merged" : settled.keptLocal ? "shared.conflict.keptMine" : "shared.conflict.usedTheirs")}</span>
     <button ref={firstAction} type="button" className="oh-notice-action" onClick={() => { answer(onUndo); }}>{t("shared.undo")}</button>
   </div>;
 }

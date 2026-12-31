@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importChaptersStarter } from "../src/client/creative-starters.js";
 import { zhI18n } from "./support/i18n.js";
@@ -9,8 +10,8 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({ DisclosureRow: () => n
 
 const realFetch = globalThis.fetch;
 let page: WorkbenchPage | undefined;
-const open = async (over: Partial<PageWorld>): Promise<WorkbenchPage> => {
-  page = await openPage(pageWorld(over), (ms) => vi.advanceTimersByTimeAsync(ms));
+const open = async (over: Partial<PageWorld>, session?: Record<string, unknown>): Promise<WorkbenchPage> => {
+  page = await openPage(pageWorld(over), (ms) => vi.advanceTimersByTimeAsync(ms), session);
   // The listing, then the document and the book's length, each a request of its own.
   for (let round = 0; round < 3; round += 1) await page.settle();
   return page;
@@ -45,6 +46,54 @@ describe("chapters outside 正文", () => {
     await shown.settle();
     expect(draft).toHaveBeenCalledWith(expect.anything(), { prompt: importChaptersStarter(zhI18n, 3), whenDraftExists: "keep" });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("are not offered again while the Agent works, and once more when it stopped without taking them over", async () => {
+    const shown = await open({ files: { "设定/人物.md": "# 人物\n" }, looseChapters: 3 });
+    expect(shown.visibleText()).toContain("让 AI 接管");
+    await shown.run(true);
+    expect(shown.visibleText()).not.toContain("章节文件");
+    await shown.run(false);
+    expect(shown.visibleText()).toContain("让 AI 接管");
+  });
+
+  it("are offered in one line where the welcome guide is switched off, unless the Agent works", async () => {
+    let state = { draft: "", phase: "plain", occurrences: [] };
+    const listeners = new Set<() => void>();
+    const type = async (draft: string): Promise<void> => { await act(async () => { state = { ...state, draft }; for (const listener of [...listeners]) listener(); }); };
+    const input = {
+      requestDraftInitialization: (_binding: unknown, { prompt }: { readonly prompt: string }) => {
+        if (state.draft !== "") return "preserved";
+        state = { ...state, draft: prompt };
+        return "applied";
+      },
+      for: () => ({ focus: () => undefined, state: { getSnapshot: () => state, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } })
+    };
+    // The page's Host delivers `welcomeGuide: false`.
+    const shown = await open({ cwd: "/books/old", looseChapters: 3, conversation: { send: vi.fn(), input } }, { blank: true });
+    const leave = await shown.hero();
+    const line = (): string | null | undefined => document.querySelector(".oh-story-welcome-offer")?.textContent;
+    const offer = "这个文件夹里有 3 个章节文件，还没收进工作台让 AI 接管";
+    expect(document.querySelector(".oh-story-welcome")).toBeNull();
+    expect(line()).toBe(offer);
+
+    await shown.click(".oh-story-welcome-offer button");
+    expect(state.draft).toBe(importChaptersStarter(zhI18n, 3));
+    await shown.settle(10_000);
+    expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
+    await type(`${state.draft}书名叫雨夜。`);
+    expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
+    await type("帮我想一个书名");
+    expect(line()).toBe(offer);
+    await type("");
+    await shown.click(".oh-story-welcome-offer button");
+    expect(line()).toBe(`${offer}已填入输入框，看过没问题再发送`);
+    await type("");
+    expect(line()).toBe(offer);
+
+    await shown.run(true);
+    expect(line()).toBeUndefined();
+    await leave();
   });
 
   it("are not mentioned once the novel has prose, and never open a workbench by themselves", async () => {
