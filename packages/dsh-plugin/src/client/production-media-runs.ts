@@ -33,7 +33,7 @@ const ENDED_EARLY: Partial<Record<MediaRun["status"], string>> = {
   failed: "这次生成没有正常完成。",
   stopped: "这次生成已在本机停止。",
   interrupted: "DSH 中途关闭，这次生成被打断了。",
-  unknown: "这次生成已经不在运行，不知道是否完成。"
+  lost: "没有这次生成结束的记录，它可能还在运行。"
 };
 
 /** What to tell the creator when this job's run ended without finishing. */

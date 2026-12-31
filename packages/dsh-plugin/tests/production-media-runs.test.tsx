@@ -44,7 +44,7 @@ describe("production jobs and the media runs that generate them", () => {
   });
 
   it("warns about the charge when a run ended without finishing, even while the Agent works on", () => {
-    for (const status of ["stopped", "interrupted", "failed", "unknown"] as const) {
+    for (const status of ["stopped", "interrupted", "failed", "lost"] as const) {
       const [ended] = reconcileProductionJobs([job("JOB-1")], [], true, [], [run("run . --job-id JOB-1", status)]);
       expect(ended).toMatchObject({ status: "dispatched_unknown", error: expect.stringMatching(/可能已经接单并计费.*不要直接重新生成/u) });
     }

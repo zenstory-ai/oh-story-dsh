@@ -4,8 +4,11 @@
  */
 import type { SessionProjectionSummaryExcluded } from "@deepseek-ai/dsh-session-projection/types";
 
-/** `interrupted`: DSH or the Session closed first, so nobody saw how the work ended. */
-export type WorkOutcome = "finished" | "failed" | "stopped" | "interrupted";
+/**
+ * `interrupted`: DSH or the Session closed first and ended the work. `lost`: the log holds no end, as
+ * after DSH was killed, so a media script may still be running on its own.
+ */
+export type WorkOutcome = "finished" | "failed" | "stopped" | "interrupted" | "lost";
 
 export interface MediaRunRecord {
   readonly jobId: string;
@@ -13,6 +16,8 @@ export interface MediaRunRecord {
   readonly label: string;
   /** Absent while the log holds no end. After a crash that lasts until the lost-run message arrives. */
   readonly outcome?: WorkOutcome;
+  /** The job belongs to the Session this one was forked from: its end is never recorded here. */
+  readonly elsewhere?: true;
 }
 
 export interface BackgroundWork {

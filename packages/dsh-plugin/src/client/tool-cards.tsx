@@ -28,7 +28,18 @@ const ROLE_STATES: Readonly<Record<RoleState, Shown>> = {
   failed: ["error", "失败"],
   stopped: ["stopped", "已停止"],
   interrupted: ["stopped", "已中断"],
-  ended: ["stopped", "已结束"]
+  ended: ["stopped", "已结束"],
+  lost: ["stopped", "已结束"]
+};
+/** What the creator can expect of a Role in these states; the others say it all in their label. */
+const ROLE_WORKING = "这个 Role 在后台工作，结果会作为新消息发到对话里。";
+const ROLE_CUT_OFF = "这个 Role 没来得及把结果送回对话就停了。需要的话，可以让 Agent 接着做或重新派出。";
+const ROLE_NOTES: Partial<Record<RoleState, string>> = {
+  started: ROLE_WORKING,
+  running: ROLE_WORKING,
+  interrupted: ROLE_CUT_OFF,
+  ended: ROLE_CUT_OFF,
+  lost: ROLE_CUT_OFF
 };
 const MEDIA_STATES: Readonly<Record<MediaRunStatus, Shown>> = {
   running: ["running", "运行中"],
@@ -37,7 +48,14 @@ const MEDIA_STATES: Readonly<Record<MediaRunStatus, Shown>> = {
   failed: ["error", "失败（可能已计费）"],
   stopped: ["stopped", "已停止（可能已计费）"],
   interrupted: ["stopped", "已中断（可能已计费）"],
-  unknown: ["stopped", "状态未知（可能已计费）"]
+  lost: ["stopped", "状态未知（可能已计费）"],
+  elsewhere: ["done", "在原来的对话里生成"]
+};
+const MEDIA_WORKING = "生成在后台进行，停止对话不会停止它；结束后会有新消息。";
+const MEDIA_NOTES: Partial<Record<MediaRunStatus, string>> = {
+  running: MEDIA_WORKING,
+  lost: "没有这次生成结束的记录，它可能还在运行，也可能已经计费。请先等一等并检查成果，不要直接重新生成。",
+  elsewhere: "这次生成是在原来的对话里开始的，这里看不到它是否完成，也不会收到消息。请回到那个对话查看，不要在这里重新生成。"
 };
 const MEDIA_SCRIPTS: Readonly<Record<string, string>> = {
   "short-drama-produce/production_tool.py": "短剧画面与音乐",
@@ -123,7 +141,7 @@ export function RoleToolView(call: ToolCallViewProps) {
     subject={argument(call, "role")}
     stages={ROLE_STAGES}
     shown={state && ROLE_STATES[state]}
-    note={state && "这个 Role 在后台工作，结果会作为新消息发到对话里。"}
+    note={state && ROLE_NOTES[state]}
   />;
 }
 
@@ -148,7 +166,7 @@ export function MediaRunToolView(call: ToolCallViewProps) {
     subject={script === undefined ? undefined : MEDIA_SCRIPTS[script] ?? script}
     stages={ROLE_STAGES}
     shown={status === undefined ? background ? ROLE_STATES.started : undefined : MEDIA_STATES[status]}
-    note={background ? "生成在后台进行，停止对话不会停止它；结束后会有新消息。" : undefined}
+    note={background ? MEDIA_NOTES[status ?? "running"] : undefined}
   />;
 }
 
