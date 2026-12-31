@@ -267,6 +267,10 @@ export function CreativeWorkbench({
     actions.setEditorMode("source");
   };
   const openDramaDocument = (path: string): void => {
+    // The drawer closes over the row that was pressed; the keyboard goes on from the button that opened it.
+    if (treeDrawer && document.activeElement?.closest(".oh-story-tree") != null) {
+      surfaceRef.current?.querySelector<HTMLButtonElement>(`.oh-${workbench}-files-toggle`)?.focus();
+    }
     if (workbenchModeForPath(path) === "drama") {
       actions.setDramaPane("documents");
       actions.setDramaEpisode(episodeDirectoryForPath(path) ?? episode.episodeDirectory);

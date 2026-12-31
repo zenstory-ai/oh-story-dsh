@@ -33,6 +33,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => undefined;
+  HTMLElement.prototype.showPopover = () => undefined;
   localStorage.clear();
   vi.useFakeTimers();
 });
@@ -42,6 +43,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
   globalThis.fetch = realFetch;
 });
 
@@ -189,5 +191,25 @@ describe("Skills that a local copy replaces", () => {
     await shown.click('[role^="menuitem"]', "游戏");
     await shown.settle();
     expect(shown.visibleText()).not.toContain("本地副本");
+  });
+});
+
+describe("the directory as a drawer", () => {
+  it("hands the keyboard to the button that opened it when a document is chosen", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    try {
+      const shown = await open({ files: { ...files, "正文/第002章.md": "天亮" } });
+      expect(layout().ohStoryTree).toBe("closed");
+      await shown.click(".oh-story-files-toggle");
+      expect(layout().ohStoryTree).toBe("drawer");
+      const row = shown.find('button[data-file-path="正文/第002章.md"]');
+      row.focus();
+      await shown.openFile("正文/第002章.md");
+      expect(shown.memory().selected).toBe("正文/第002章.md");
+      expect(layout().ohStoryTree).toBe("closed");
+      expect(document.activeElement).toBe(shown.find(".oh-story-files-toggle"));
+    } finally {
+      width.mockRestore();
+    }
   });
 });
