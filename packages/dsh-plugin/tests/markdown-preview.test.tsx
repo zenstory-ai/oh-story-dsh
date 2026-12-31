@@ -140,7 +140,26 @@ describe("MarkdownPreview", () => {
       expect(blocks[0].rows).toEqual([["`auto|ffmpeg|off`", "模式选项"]]);
     }
     const html = renderToStaticMarkup(<MarkdownPreview content={content} label="表格.md" />);
-    expect(html).toContain('<td data-long="true"><code>auto|ffmpeg|off</code></td><td>模式选项</td>');
+    expect(html).toContain('<td data-long="true" data-narrow="true"><code>auto|ffmpeg|off</code></td><td>模式选项</td>');
+  });
+
+  it("marks table cells by length, so a narrow pane wraps them before columns go out of sight", () => {
+    const html = renderToStaticMarkup(<MarkdownPreview label="小节大纲.md" content={[
+      "| 段 | 情绪 | 节尾停在哪 |",
+      "| --- | --- | --- |",
+      "| 免费升级 | 烦躁、羞辱、心虚 | 我点开第二条语音，听见菜市场的叫卖声 |"
+    ].join("\n")} />);
+    expect(html).toContain('<td>免费升级</td><td data-narrow="true">烦躁、羞辱、心虚</td><td data-long="true" data-narrow="true">');
+  });
+
+  it("does not narrow table cells that hold a date, range, time code or file ID, which would break after a dash", () => {
+    const values = ["2026-12-31", "9500-12000", "约9500-12000字", "00:12–00:18", "2026/12/31", "SHOT-EP01-03"];
+    const row = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
+    const html = renderToStaticMarkup(<MarkdownPreview label="分镜.md" content={[
+      row(values), row(values.map(() => "---")), row(values), row(["00:00:12-00:00:15", "第3-5节里她一直没有回家"])
+    ].join("\n")} />);
+    for (const value of values) expect(html).toContain(`<td>${value}</td>`);
+    expect(html).toContain('<td data-long="true">00:00:12-00:00:15</td><td data-long="true" data-narrow="true">第3-5节');
   });
 
   it("keeps raw HTML inert and only activates safe web links", () => {

@@ -69,7 +69,7 @@ const PRODUCE_RULES = [
   "就调用 oh_story_production cancel_job，带上同一个任务 ID",
   "消息写明生成服务还没连接时，第一句就告诉创作者：现在还不能生成",
   "不要问是否确认、不要登记任务，也不要运行 Provider",
-  "打开、搜索或用脚本读取 DSH 的 .credentials.yaml、.env",
+  "服务连没连，以工作台消息和 oh_story_media_run 的报错为准",
   "每个输出文件名必须同时包含投产对象 ID 与任务 ID",
   "图片 openai-image，视频 seedance，配乐 minimax-music；实际配置与模型以当前 DSH 运行环境为准",
   "reference_bindings 必须与该条目逐槽一致",

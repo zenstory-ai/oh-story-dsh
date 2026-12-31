@@ -828,6 +828,7 @@
 }
 
 .oh-story-markdown {
+  container: oh-markdown / inline-size;
   box-sizing: border-box;
   width: 100%;
   min-height: 0;
@@ -862,12 +863,24 @@
 .oh-story-markdown pre code { padding: 0; background: transparent; }
 .oh-story-markdown a { color: var(--os-accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .oh-story-markdown del { color: var(--os-muted); }
-/* As wide as the text column, wider only when the columns need it and the page has room. */
-.oh-story-markdown-table { width: fit-content; min-width: min(100%, 42rem); max-width: 100%; overflow-x: auto; margin: 1em auto; border: 0; border-radius: var(--dsw-radius-sm); }
+/* As wide as the text column, wider only when the columns need it and the page has room. The edge that hides
+   more columns is shaded: the two page-coloured layers move with the table and cover the shade at its ends. */
+.oh-story-markdown-table {
+  width: fit-content; min-width: min(100%, 42rem); max-width: 100%; overflow-x: auto; margin: 1em auto; border: 0;
+  background:
+    linear-gradient(to right, var(--os-bg) 50%, transparent) left / 48px 100% no-repeat local,
+    linear-gradient(to left, var(--os-bg) 50%, transparent) right / 48px 100% no-repeat local,
+    linear-gradient(to right, var(--os-border), transparent) left / 16px 100% no-repeat scroll,
+    linear-gradient(to left, var(--os-border), transparent) right / 16px 100% no-repeat scroll;
+}
 .oh-story-markdown table { width: 100%; border-collapse: collapse; font: calc(13px + var(--dsh-content-font-delta))/1.55 var(--os-font); }
 .oh-story-markdown th,
 .oh-story-markdown td { padding: 9px 8px; border: 0; border-bottom: 1px solid var(--os-border); vertical-align: top; white-space: nowrap; }
 .oh-story-markdown [data-long] { min-width: 12em; white-space: normal; }
+@container oh-markdown (max-width: 42rem) {
+  .oh-story-markdown [data-narrow] { min-width: 5em; white-space: normal; }
+  .oh-story-markdown [data-long][data-narrow] { min-width: 8em; }
+}
 .oh-story-markdown tbody tr:last-child td { border-bottom: 0; }
 .oh-story-markdown th { background: transparent; font-weight: 600; text-align: left; }
 .oh-story-markdown hr { margin: 2em 0; border: 0; border-top: 1px solid var(--os-border); }
