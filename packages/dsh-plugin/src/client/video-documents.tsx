@@ -4,7 +4,7 @@ import type { VideoArtifactSummary } from "../video-project.js";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
 import { ConflictNotice } from "./conflict-notice.js";
 import type { GameDocumentEditor } from "./game-documents.js";
-import { useI18n, type UiText } from "./i18n.js";
+import { useI18n, type I18n, type PlainKey, type UiText } from "./i18n.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import { MissingDraft } from "./missing-draft.js";
 import { SaveButton } from "./save-button.js";
@@ -40,8 +40,13 @@ function narrationRows(content: string): NarrationRow[] {
   } catch { return []; }
 }
 
-const LABELS: Readonly<Record<string, string>> = {
-  viewer_promise: "观众会看到什么", dramatic_question: "让人想看下去的疑问", pov: "从谁的视角讲", narrative_spine: "叙事主线", spine: "叙事主线", emotional_start: "开场情绪", emotional_end: "结尾情绪", ending_aftertaste: "留下的余味", director_intent: "表达意图", beats: "故事段落", title: "这一段", description: "内容", narration_job: "解说要做什么", audio_owner: "让谁来讲", change: "这一段的变化", what_changes: "这一段的变化", reason: "为什么保留", visual_choice: "画面选择", original_anchor: "原声依据"
+const LABELS: Readonly<Record<string, PlainKey>> = {
+  viewer_promise: "video.plan.viewerPromise", dramatic_question: "video.plan.dramaticQuestion", pov: "video.plan.pov",
+  narrative_spine: "video.plan.spine", spine: "video.plan.spine", emotional_start: "video.plan.emotionStart", emotional_end: "video.plan.emotionEnd",
+  ending_aftertaste: "video.plan.aftertaste", director_intent: "video.plan.intent", beats: "video.plan.beats", title: "video.plan.title",
+  description: "video.plan.description", narration_job: "video.plan.narrationJob", audio_owner: "video.plan.audioOwner",
+  change: "video.plan.change", what_changes: "video.plan.change", reason: "video.plan.reason", visual_choice: "video.plan.visualChoice",
+  original_anchor: "video.plan.originalAnchor"
 };
 export interface ReadablePlanItem {
   readonly label: string;
@@ -53,7 +58,7 @@ function isCompactPlanText(text: string): boolean {
   return text.trim().length <= 42 && !text.includes("\n");
 }
 
-export function readableJson(content: string): readonly ReadablePlanItem[] {
+export function readableJson({ t }: I18n, content: string): readonly ReadablePlanItem[] {
   const result: ReadablePlanItem[] = [];
   const walk = (value: unknown, label: string, depth: number): void => {
     if (depth > 5 || result.length >= 100) return;
@@ -71,15 +76,15 @@ export function readableJson(content: string): readonly ReadablePlanItem[] {
         if (mergeEmotionArc && key === "emotional_end") return;
         if (mergeEmotionArc && key === "emotional_start") {
           const arcText = `${rawStart.trim()} → ${rawEnd.trim()}`;
-          result.push({ label: "情绪弧线", text: arcText, compact: isCompactPlanText(arcText) });
+          result.push({ label: t("video.plan.emotionArc"), text: arcText, compact: isCompactPlanText(arcText) });
           return;
         }
         const title = LABELS[key];
-        if (title !== undefined) walk(item, title, depth + 1);
+        if (title !== undefined) walk(item, t(title), depth + 1);
       });
     }
   };
-  try { walk(JSON.parse(content) as unknown, "创作内容", 0); } catch { /* The source editor retains malformed and in-progress documents. */ }
+  try { walk(JSON.parse(content) as unknown, t("video.plan.content"), 0); } catch { /* The source editor retains malformed and in-progress documents. */ }
   return result;
 }
 
@@ -250,7 +255,8 @@ export function VideoDocuments({
   /** The Agent is changing files of this project. */
   readonly running?: boolean | undefined;
 }) {
-  const { text } = useI18n();
+  const i18n = useI18n();
+  const { t, text } = i18n;
   const creative: VideoArtifactSummary[] = [...videoCreativeDocuments(project)];
   const records: VideoArtifactSummary[] = [...videoProductionRecords(project)];
   const files: VideoArtifactSummary[] = [...creative, ...records];
@@ -272,8 +278,8 @@ export function VideoDocuments({
     }
   }
   const artifactLabel = (file: VideoArtifactSummary): string => {
-    const base = videoDocumentTitle(file, project);
-    return missingPaths.has(file.path) ? `${base}（已删除草稿）` : base;
+    const title = videoDocumentTitle(i18n, file, project);
+    return missingPaths.has(file.path) ? t("video.document.deletedDraft", { title }) : title;
   };
   const selected = files.find((file) => file.path === editor.selected) ?? files[0];
   const path = selected?.path;
@@ -349,10 +355,16 @@ export function VideoDocuments({
     box?.scrollIntoView({ block: "center" });
     box?.focus({ preventScroll: true });
   }, [buffer, dirty, editRow, editor.textareaRef, narration, path, raw, readError, rows, selected?.version, source, streaming]);
-  const title = selected === undefined ? "创作文稿" : videoDocumentTitle(selected, project);
-  const structured = buffer === undefined || narration ? [] : readableJson(buffer.content);
+  const title = selected === undefined ? t("shared.documents.creative") : videoDocumentTitle(i18n, selected, project);
+  const structured = buffer === undefined || narration ? [] : readableJson(i18n, buffer.content);
   const isCodeArtifact = path !== undefined && (path.endsWith(".srt") || path.endsWith(".ass") || path.endsWith(".json"));
   const pick = editor.onPick ?? editor.onSelect;
+  /** A time says which video it belongs to, unless that is the final cut. */
+  const rowTime = (row: NarrationRow): string => {
+    const range = row.end === undefined ? videoTime(row.start) : videoRange({ start: row.start, end: row.end });
+    const clock = project.narrative?.authoredClock;
+    return timeline || clock === "output" ? range : t(clock === "source" ? "video.time.source.row" : "video.time.unconfirmed", { range });
+  };
   const navButton = (file: VideoArtifactSummary) => <button
     type="button"
     key={file.path}
@@ -361,56 +373,56 @@ export function VideoDocuments({
     onClick={() => { pick(file.path); }}
   >
     <span>{artifactLabel(file)}</span>
-    {isHumanDraft(editor.buffers[file.path]) && <><i /><span className="oh-hidden-text">未保存</span></>}
+    {isHumanDraft(editor.buffers[file.path]) && <><i /><span className="oh-hidden-text">{t("shared.unsaved")}</span></>}
   </button>;
   return <div className="oh-video-documents oh-game-documents">
-    <nav aria-label="视频创作文稿">
+    <nav aria-label={t("video.documents.label")}>
       {creative.map(navButton)}
       {records.length > 0 && <details open={records.some((file) => file.path === path)}>
-        <summary>高级制作记录（JSON）</summary>
+        <summary>{t("video.details.records")}</summary>
         {records.map(navButton)}
       </details>}
     </nav>
     <div className="oh-game-doc-picker"><WorkbenchSelect
-      ariaLabel="选择视频创作文稿"
+      ariaLabel={t("video.documents.choose")}
       value={path ?? ""}
-      placeholder="创作文稿"
+      placeholder={t("shared.documents.creative")}
       options={creative.map((file) => ({ value: file.path, label: artifactLabel(file) }))}
-      groups={records.length === 0 ? [] : [{ label: "高级制作记录（JSON）", options: records.map((file) => ({ value: file.path, label: artifactLabel(file) })) }]}
+      groups={records.length === 0 ? [] : [{ label: t("video.details.records"), options: records.map((file) => ({ value: file.path, label: artifactLabel(file) })) }]}
       onChange={pick}
     /></div>
     <section className="oh-game-document-body">
       <header>
         <div className="oh-video-doc-title-group">
           <h2 title={path}>{title}</h2>
-          {dirty && <span className="oh-game-draft-label oh-video-doc-dirty-pill" role="status">改稿草稿 · 尚未保存</span>}
-          {!streaming && !dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />已保存</span>}
+          {dirty && <span className="oh-game-draft-label oh-video-doc-dirty-pill" role="status">{t("video.documents.dirty")}</span>}
+          {!streaming && !dirty && buffer?.saving !== true && justSaved === true && <span className="oh-story-saved-pill" role="status"><CheckIcon size={13} />{t("shared.saved")}</span>}
         </div>
         <div className="oh-video-doc-actions">
           {buffer !== undefined && buffer.missing !== true && <>
-            <button type="button" onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{source ? "阅读文稿" : rows.length > 0 ? "编辑解说" : "编辑原文"}</button>
-            {timelineLines !== undefined && timelineLines.rows.length > 0 && <button type="button" aria-pressed={raw} onClick={() => { setRawPath(raw ? undefined : path); }}>{raw ? "回到解说稿" : "高级：JSON"}</button>}
+            <button type="button" onClick={() => { editor.onMode(source ? "preview" : "source"); }}>{t(source ? "shared.document.read" : rows.length > 0 ? "video.documents.editNarration" : "video.documents.editSource")}</button>
+            {timelineLines !== undefined && timelineLines.rows.length > 0 && <button type="button" aria-pressed={raw} onClick={() => { setRawPath(raw ? undefined : path); }}>{t(raw ? "video.documents.backToScript" : "video.documents.json")}</button>}
             {(dirty || buffer.saving === true) && <SaveButton saving={buffer.saving === true} editorRef={editorRef} onSave={() => { if (path !== undefined) void editor.onSave(path); }} />}
           </>}
-          <button type="button" onClick={() => { if (path === undefined) onChat(`我想继续讨论《${project.title}》的「${title}」。请先讨论表达与修改思路。`); else editor.onDiscuss(path, `我想继续讨论《${project.title}》的「${title}」。文稿：${path}。请先讨论表达与修改思路。`); }}>讨论</button>
+          <button type="button" onClick={() => { if (path === undefined) onChat(t("video.draft.document", { title: project.title, document: title })); else editor.onDiscuss(path, t("video.draft.documentFile", { title: project.title, document: title, path })); }}>{t("shared.discuss")}</button>
         </div>
       </header>
-      {path === undefined ? <div className="oh-game-design-empty"><strong>先想清楚，怎么讲</strong><p>一起讨论观众最想知道什么、哪些画面和原声值得留下。已有文稿会出现在这里。</p><button type="button" onClick={() => { onChat(`我想讨论《${project.title}》的解说方向，先明确故事主线和想保留的原声。`); }}>聊聊解说方向</button></div>
+      {path === undefined ? <div className="oh-game-design-empty"><strong>{t("video.documents.empty.title")}</strong><p>{t("video.documents.empty")}</p><button type="button" onClick={() => { onChat(t("video.draft.direction", { title: project.title })); }}>{t("video.script.discussDirection")}</button></div>
         : buffer === undefined ? <DocumentPending error={readError} onRetry={retryRead} />
           : <>
-            {unmatchedPath === path && <div className="oh-video-notice" role="status">{running ? "AI 正在修改这份稿子，稍后再试。" : "这一段在稿子里已经变了，请在下面找到它再改。"}</div>}
+            {unmatchedPath === path && <div className="oh-video-notice" role="status">{t(running ? "video.notice.scriptInWork" : "video.documents.unmatched")}</div>}
             {unvoiced.length > 0 || (timeline && justSaved === true && project.previews.some((asset) => asset.role === "final"))
-              ? <div className="oh-video-action-notice" role="status"><div><strong>文字已改，配音还是旧的</strong><span>成片里的声音和字幕要请 AI 重做，发送前你可以再改改这段话。</span></div><button type="button" disabled={running} onClick={() => { onChat(videoRevoicePrompt(project, unvoiced.map((row) => ({ index: row.index, text: row.narration, reading: row.reading })))); }}>请 AI 重配这几段</button></div>
-              : timeline && source && !raw && <p className="oh-video-notice">这里只改文字，画面和时间不会动。配音要在保存后请 AI 重做。</p>}
+              ? <div className="oh-video-action-notice" role="status"><div><strong>{t("video.documents.oldVoice")}</strong><span>{t("video.documents.oldVoice.detail")}</span></div><button type="button" disabled={running} onClick={() => { onChat(videoRevoicePrompt(i18n, project, unvoiced.map((row) => ({ index: row.index, text: row.narration, reading: row.reading })))); }}>{t("video.documents.revoice")}</button></div>
+              : timeline && source && !raw && <p className="oh-video-notice">{t("video.documents.textOnly")}</p>}
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
             <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
             {buffer.missing === true ? <MissingDraft key={path} title={title} buffer={buffer} onRecreate={editor.onRecreate === undefined ? undefined : () => { editor.onRecreate?.(path); }} onDiscard={() => { editor.onDiscard(path); }} />
-              : rows.length > 0 ? <div ref={rowList} className="oh-video-script-document" onFocus={(event) => { if (event.target.dataset.row !== undefined) setLastRow(Number(event.target.dataset.row)); }}>{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{timeline || project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{row.end === undefined ? videoTime(row.start) : videoRange({ start: row.start, end: row.end })}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} data-document={row.index === lastRow ? path : undefined} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editLine(row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
+              : rows.length > 0 ? <div ref={rowList} className="oh-video-script-document" onFocus={(event) => { if (event.target.dataset.row !== undefined) setLastRow(Number(event.target.dataset.row)); }}>{rows.map((row) => <section key={row.index}><header><strong>{t("video.documents.segment", { number: row.index + 1 })}</strong><span>{rowTime(row)}</span></header>{source ? <textarea readOnly={streaming} aria-label={t("video.documents.segment.narration", { number: row.index + 1 })} data-row={row.index} data-document={row.index === lastRow ? path : undefined} rows={2} placeholder={t("video.documents.segment.empty")} value={row.narration} onChange={(event) => { const updated = editLine(row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>{t("video.documents.segment.empty")}</small> : row.narration}</p>}</section>)}</div>
                 : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={path} value={editorText(buffer.content)} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
                   : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} />
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>
-                      : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={`${title} 源码`}>{buffer.content}</pre>
-                        : <div className="oh-game-design-empty"><p>这份文稿尚没有可整理的创作段落，可以查看原文，或在对话里讨论。</p><button type="button" onClick={() => { editor.onMode("source"); }}>查看原文</button></div>}
+                      : isCodeArtifact && buffer.content.trim() !== "" ? <pre className="oh-game-source" aria-label={t("shared.document.source", { title })}>{buffer.content}</pre>
+                        : <div className="oh-game-design-empty"><p>{t("video.documents.unstructured")}</p><button type="button" onClick={() => { editor.onMode("source"); }}>{t("shared.document.viewSource")}</button></div>}
           </>}
     </section>
   </div>;

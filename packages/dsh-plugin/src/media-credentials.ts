@@ -75,7 +75,7 @@ async function readCredential<T>(read: () => T | Promise<T>): Promise<T> {
   try {
     return await read();
   } catch {
-    throw new MediaSettingError(500, "media-setting-read-failed", "无法读取 DSH 媒体配置，请检查凭据服务。");
+    throw new MediaSettingError(500, "media-setting-read-failed", { en: "Could not read DSH's media settings. Check the credential service.", zh: "无法读取 DSH 媒体配置，请检查凭据服务。" });
   }
 }
 
@@ -157,7 +157,7 @@ export async function readMediaSettings(
   const readOnly: string[] = [];
   const sources = new Map<string, string | undefined>();
   const resolve = async (name: string) => {
-    if (!names.includes(name)) throw new MediaSettingError(400, "media-setting-unknown", "该配置项不在本次检查范围内。");
+    if (!names.includes(name)) throw new MediaSettingError(400, "media-setting-unknown", { en: "This setting is not part of this check.", zh: "该配置项不在本次检查范围内。" });
     return present((await resolveOne(service, name, env))?.value);
   };
   await Promise.all(names.map(async (name) => {
@@ -202,7 +202,7 @@ export async function resolveMediaSettings(
     const value = present(entry?.value);
     if (value !== undefined) {
       if (!ENDPOINT_KEYS[name] && !validValue(value)) {
-        throw new MediaSettingError(400, "media-setting-invalid", `请检查 ${name} 的长度或控制字符。`);
+        throw new MediaSettingError(400, "media-setting-invalid", { en: `Check ${name}: it is too long or contains control characters.`, zh: `请检查 ${name} 的长度或控制字符。` });
       }
       values[name] = value;
       sources.set(name, entry?.source ?? await launchSource(ctx, name));
@@ -230,22 +230,22 @@ export async function resolveMediaSettings(
       continue;
     }
     if (untrusted) {
-      throw new MediaSettingError(409, "media-setting-untrusted", `请在工作台保存可信的 ${name}，不能将宿主 Key 发往项目 .env 指定的地址。`);
+      throw new MediaSettingError(409, "media-setting-untrusted", { en: `Save a trusted ${name} in the workbench. The host's key cannot be sent to an address set in the project's .env.`, zh: `请在工作台保存可信的 ${name}，不能将宿主 Key 发往项目 .env 指定的地址。` });
     }
-    throw new MediaSettingError(400, "media-setting-invalid", `请检查 ${name} 的服务地址。`);
+    throw new MediaSettingError(400, "media-setting-invalid", { en: `Check the service address in ${name}.`, zh: `请检查 ${name} 的服务地址。` });
   }
   return values;
 }
 
 export class MediaSettingError extends Error {
-  constructor(readonly status: 400 | 409 | 500, readonly code: string, readonly text: string | HostText) {
-    super(typeof text === "string" ? text : text.zh);
+  constructor(readonly status: 400 | 409 | 500, readonly code: string, readonly text: HostText) {
+    super(text.zh);
   }
 }
 
 function checkedName(name: unknown): CredentialRef {
   if (typeof name !== "string" || !MEDIA_SETTING_NAMES.includes(name)) {
-    throw new MediaSettingError(400, "media-setting-unknown", "只能设置工作台列出的媒体配置项。");
+    throw new MediaSettingError(400, "media-setting-unknown", { en: "Only the media settings listed in the workbench can be set.", zh: "只能设置工作台列出的媒体配置项。" });
   }
   return name as CredentialRef;
 }
@@ -253,10 +253,10 @@ function checkedName(name: unknown): CredentialRef {
 async function requireService(ctx: Context | undefined, ref: CredentialRef): Promise<CredentialProvider> {
   const service = await readCredential(() => ctx?.get("credentials"));
   if (service === undefined) {
-    throw new MediaSettingError(409, "credentials-unavailable", "当前 DSH 没有加载凭据存储，无法在工作台保存；请在启动 DSH 前设置环境变量。");
+    throw new MediaSettingError(409, "credentials-unavailable", { en: "This DSH has no credential store, so nothing can be saved in the workbench. Set environment variables before starting DSH.", zh: "当前 DSH 没有加载凭据存储，无法在工作台保存；请在启动 DSH 前设置环境变量。" });
   }
   if (!(await readCredential(() => service.describe(ref))).writable) {
-    throw new MediaSettingError(409, "media-setting-read-only", "当前 DSH 凭据服务不允许修改此项。");
+    throw new MediaSettingError(409, "media-setting-read-only", { en: "This DSH's credential service does not allow changing this setting.", zh: "当前 DSH 凭据服务不允许修改此项。" });
   }
   return service;
 }
@@ -264,14 +264,14 @@ async function requireService(ctx: Context | undefined, ref: CredentialRef): Pro
 /** Save one allowlisted value in DSH's credential store. */
 export async function saveMediaSetting(ctx: Context | undefined, name: unknown, value: unknown): Promise<void> {
   const ref = checkedName(name);
-  if (typeof value !== "string") throw new MediaSettingError(400, "media-setting-invalid", "值必须是字符串。");
+  if (typeof value !== "string") throw new MediaSettingError(400, "media-setting-invalid", { en: "The value must be a string.", zh: "值必须是字符串。" });
   const trimmed = value.trim();
-  if (trimmed === "") throw new MediaSettingError(400, "media-setting-invalid", "值不能为空；要清除请用「移除」。");
+  if (trimmed === "") throw new MediaSettingError(400, "media-setting-invalid", { en: "The value cannot be empty. To clear it, use \"Remove\".", zh: "值不能为空；要清除请用「移除」。" });
   if (!validValue(value)) {
-    throw new MediaSettingError(400, "media-setting-invalid", "值包含换行或控制字符，或长度超过 4096。");
+    throw new MediaSettingError(400, "media-setting-invalid", { en: "The value contains line breaks or control characters, or is longer than 4096 characters.", zh: "值包含换行或控制字符，或长度超过 4096。" });
   }
   if (ENDPOINT_KEYS[ref] && !validEndpoint(ref, trimmed)) {
-    throw new MediaSettingError(400, "media-setting-invalid", "请输入不含用户名和密码的有效服务地址，短剧接口须使用不带查询参数或片段的 HTTPS 地址。");
+    throw new MediaSettingError(400, "media-setting-invalid", { en: "Enter a valid service address without a user name or password. Short drama services need an HTTPS address without query parameters or a fragment.", zh: "请输入不含用户名和密码的有效服务地址，短剧接口须使用不带查询参数或片段的 HTTPS 地址。" });
   }
   const service = await requireService(ctx, ref);
   await service.set(ref, trimmed);

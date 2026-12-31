@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmButton } from "./confirm-button.js";
-import { useI18n } from "./i18n.js";
+import { message, useI18n, type UiText } from "./i18n.js";
 import type { MediaPreflightSettings, MediaService, MediaServiceField } from "./media-service-catalog.js";
 import { isConfigured } from "./media-service-catalog.js";
 import { ohStoryEndpointUrl } from "./workbench-ui.js";
@@ -57,11 +57,11 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
   readonly preflight: MediaPreflightSettings;
   readonly onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, text } = useI18n();
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<UiText>();
   const canWrite = (name: string): boolean => writable && readOnly?.includes(name) !== true;
   const inputOf = (field: MediaServiceField): HTMLInputElement | null => form.current?.querySelector(`[data-media-setting="${field.names[0]}"] input`) ?? null;
   useEffect(() => { form.current?.querySelector("input")?.focus(); }, []);
@@ -70,7 +70,7 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
     if (pending) return;
     const filled = service.fields.filter((field) => (inputOf(field)?.value.trim() ?? "") !== "");
     if (filled.length === 0) {
-      setError("还没有填写内容。");
+      setError(message("media.edit.empty"));
       return;
     }
     setError(undefined);
@@ -97,10 +97,9 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
     }
     const [name] = failed.names;
     // The Host's own rules (`validEndpoint` in media-credentials.ts).
-    const advice = name.endsWith("_BASE_URL") ? "请填写 https:// 开头的地址，不要带用户名、密码和 ? 后面的参数。"
-      : /_(?:URL|ENDPOINT)$/u.test(name) ? "请填写 http:// 或 https:// 开头的地址，不要带用户名和密码。"
-        : "请检查内容后重试。";
-    setError(`${t(failed.label)}没有保存。${advice}`);
+    const reason = name.endsWith("_BASE_URL") ? "media.edit.notSaved.https"
+      : /_(?:URL|ENDPOINT)$/u.test(name) ? "media.edit.notSaved.http" : "media.edit.notSaved";
+    setError(message(reason, { field: message(failed.label) }));
     inputOf(failed)?.focus();
   };
 
@@ -115,7 +114,7 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
         removed.push(name);
       }
     } catch {
-      setError(`${t(field.label)}没有移除，请重试。`);
+      setError(message("media.edit.notRemoved", { field: message(field.label) }));
     } finally {
       setPending(false);
       notifyMediaSettingsChanged(removed);
@@ -130,38 +129,38 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
     if (state === undefined) return null;
     const configured = isConfigured(field, settings);
     const stored = field.names.filter((item) => settings[item]?.source === "stored");
-    const source = stored.length > 0 ? "已保存" : configured ? "来自环境变量" : undefined;
+    const source = stored.length > 0 ? t("shared.saved") : configured ? t("media.edit.fromEnvironment") : undefined;
     const noteId = `${id}-${name}`;
     return <div key={name} className="oh-media-field" data-media-setting={name} role="group" aria-label={t(field.label)}>
       <div className="oh-media-field-head">
         <label htmlFor={`${id}-${name}-input`} title={field.names.join(" / ")}>{t(field.label)}</label>
         {source !== undefined && <output>{source}</output>}
-        {stored.length > 0 && stored.every(canWrite) && <ConfirmButton label="移除" confirmLabel="确认移除" disabled={pending} onConfirm={() => { void remove(field, stored); }} />}
+        {stored.length > 0 && stored.every(canWrite) && <ConfirmButton label={t("media.edit.remove")} confirmLabel={t("media.edit.remove.confirm")} disabled={pending} onConfirm={() => { void remove(field, stored); }} />}
       </div>
       {canWrite(name)
         ? <input
           id={`${id}-${name}-input`} type={state.secret ? "password" : "text"}
           autoComplete={state.secret ? "new-password" : "off"} spellCheck={false} maxLength={4096} readOnly={pending}
-          placeholder={configured ? "已填写，输入新内容可替换" : field.example === undefined ? undefined : `例如 ${field.example}`}
+          placeholder={configured ? t("media.edit.replace") : field.example === undefined ? undefined : t("media.edit.example", { example: field.example })}
           aria-describedby={field.note === undefined ? undefined : noteId}
         />
-        : <small>由 DSH 管理，不能在这里修改。</small>}
+        : <small>{t("media.edit.managed")}</small>}
       {field.note !== undefined && <small id={noteId}>{t(field.note)}</small>}
       {field.pages !== undefined && <small className="oh-media-field-pages">{field.pages.map(({ label, url }) => <a key={url} href={url} target="_blank" rel="noreferrer">{t(label)}</a>)}</small>}
     </div>;
   };
 
   const advanced = service.fields.filter((field) => field.advanced === true && settings[field.names[0]] !== undefined);
-  return <form ref={form} className="oh-media-editor" aria-label={`${t(service.name)}设置`} noValidate onSubmit={(event) => {
+  return <form ref={form} className="oh-media-editor" aria-label={t("media.edit.form", { name: t(service.name) })} noValidate onSubmit={(event) => {
     event.preventDefault();
     void save();
   }}>
     {service.fields.filter((field) => field.advanced !== true).map(row)}
-    {advanced.length > 0 && <details className="oh-media-settings"><summary>更多选项</summary><div className="oh-media-editor-more">{advanced.map(row)}</div></details>}
-    {error !== undefined && <p className="oh-media-error" role="alert">{error}</p>}
+    {advanced.length > 0 && <details className="oh-media-settings"><summary>{t("media.edit.more")}</summary><div className="oh-media-editor-more">{advanced.map(row)}</div></details>}
+    {error !== undefined && <p className="oh-media-error" role="alert">{text(error)}</p>}
     <footer>
-      <button type="button" className="oh-media-button" disabled={pending} onClick={onClose}>取消</button>
-      <button type="submit" className="oh-media-button" data-primary="" disabled={pending}>{pending ? "保存中…" : "保存"}</button>
+      <button type="button" className="oh-media-button" disabled={pending} onClick={onClose}>{t("shared.cancel")}</button>
+      <button type="submit" className="oh-media-button" data-primary="" disabled={pending}>{t(pending ? "shared.saving" : "shared.save")}</button>
     </footer>
   </form>;
 }

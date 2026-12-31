@@ -45,7 +45,7 @@ interface WorkspaceListing {
   readonly files: readonly { readonly path: string }[];
   readonly looseChapters: number;
   readonly videos: readonly {
-    readonly stageLabel: string;
+    readonly stageLabel: { readonly en: string; readonly zh: string };
     readonly timelinePath?: string;
     readonly previews: readonly { readonly role: string; readonly path: string }[];
     readonly subtitle?: { readonly path: string; readonly from: string };

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import { readableJson, VideoDocuments } from "../src/client/video-documents.js";
 import type { VideoProject } from "../src/client/video-workspace-model.js";
+import { zhI18n } from "./support/i18n.js";
 
 const project: VideoProject = {
   id: "ep1",
@@ -277,7 +278,7 @@ describe("VideoDocuments", () => {
       emotional_end: "确认",
       ending_aftertaste: "选择留下回响"
     });
-    expect(readableJson(planJson)).toEqual([
+    expect(readableJson(zhI18n, planJson)).toEqual([
       { label: "观众会看到什么", text: "两秒看懂一次选择为什么改变结局", compact: true },
       { label: "从谁的视角讲", text: "跟随做出选择的人", compact: true },
       { label: "让人想看下去的疑问", text: "他会为这个决定付出什么？", compact: true },
@@ -285,15 +286,15 @@ describe("VideoDocuments", () => {
       { label: "留下的余味", text: "选择留下回响", compact: true }
     ]);
 
-    expect(readableJson(JSON.stringify({ emotional_start: "紧张" }))).toEqual([
+    expect(readableJson(zhI18n, JSON.stringify({ emotional_start: "紧张" }))).toEqual([
       { label: "开场情绪", text: "紧张", compact: true }
     ]);
-    expect(readableJson(JSON.stringify({ emotional_end: "释然" }))).toEqual([
+    expect(readableJson(zhI18n, JSON.stringify({ emotional_end: "释然" }))).toEqual([
       { label: "结尾情绪", text: "释然", compact: true }
     ]);
 
     const longSpine = "主人公在雨夜收到一封未署名的旧信，顺着信中线索回溯十年前的抉择，最终在天亮前完成了与过去的和解。";
-    expect(readableJson(JSON.stringify({ narrative_spine: longSpine }))).toEqual([
+    expect(readableJson(zhI18n, JSON.stringify({ narrative_spine: longSpine }))).toEqual([
       { label: "叙事主线", text: longSpine, compact: false }
     ]);
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoWorkspaceFile } from "../src/video-project.js";
+import { zhI18n } from "./support/i18n.js";
 
 function file(path: string, kind: "text" | "media" = "text", mimeType?: string): VideoWorkspaceFile {
   return { path, kind, mimeType, bytes: 42, version: `v:${path}` };
@@ -32,7 +33,7 @@ describe("video recap project projection", () => {
     });
     expect(summary.title).toBe("Demo Recap");
     expect(summary.state).toBe("ready");
-    expect(summary.stageLabel).toBe("成片已就绪");
+    expect(summary.stageLabel).toEqual({ en: "Final cut ready", zh: "成片已就绪" });
     expect(summary.previews.map((item) => item.role)).toEqual(["source", "edited", "final"]);
   });
 
@@ -50,7 +51,7 @@ describe("video recap project projection", () => {
     for (const entry of files) expect(visibleVideoPath(entry.path)).toBe(true);
     const summary = summarizeVideoProject(root, files);
     expect(summary).toMatchObject({ state: "not-started", stage: "source", nextArtifact: undefined });
-    expect(summary.artifacts.map((artifact) => artifact.label).sort()).toEqual(["制作参考", "参考拆解", "参考测量", "原声字幕", "宣发文案", "解说词校验", "音效方案"].sort());
+    expect(summary.artifacts.map((artifact) => zhI18n.text(artifact.label)).sort()).toEqual(["制作参考", "参考拆解", "参考测量", "原声字幕", "宣发文案", "解说词校验", "音效方案"].sort());
     expect(visibleVideoPath(`${root}/work/golden_eval.json`)).toBe(false);
     expect(visibleVideoPath(`${root}/work/mimo_qc.json`)).toBe(false);
   });
@@ -120,14 +121,14 @@ describe("video recap project projection", () => {
     for (const entry of files) expect(visibleVideoPath(entry.path), entry.path).toBe(true);
     const summary = summarizeVideoProject(root, files);
     expect(summary.state).toBe("ready");
-    expect(summary.stageLabel).toBe("成片已就绪");
+    expect(summary.stageLabel).toEqual({ en: "Final cut ready", zh: "成片已就绪" });
     expect(summary.editedKind).toBe("preview");
-    expect(summary.previews.map((item) => [item.role, item.label, item.editedKind])).toEqual([
+    expect(summary.previews.map((item) => [item.role, zhI18n.text(item.label), item.editedKind])).toEqual([
       ["source", "原片", undefined],
       ["edited", "粗剪预览", "preview"],
       ["final", "最终成片", undefined]
     ]);
-    expect(summary.artifacts.map((artifact) => artifact.label)).toEqual(expect.arrayContaining([
+    expect(summary.artifacts.map((artifact) => zhI18n.text(artifact.label))).toEqual(expect.arrayContaining([
       "需求与画幅", "素材笔记", "剪辑与旁白方案", "宣发文案", "成片时间线", "成片体检"
     ]));
   });
@@ -186,8 +187,8 @@ describe("video recap project projection", () => {
       path: `${root}/work/check.json`
     });
     expect(summary.qualityCheck?.reviewHints).toEqual([
-      expect.objectContaining({ code: "black_span", label: "黑屏片段", severity: "warn", timestamp: 2.5, endTimestamp: 3.2 }),
-      expect.objectContaining({ code: "edge_speech_truncation", label: "切点人声截断", severity: "warn", timestamp: 10 })
+      expect.objectContaining({ code: "black_span", label: { en: "Black screen", zh: "黑屏片段" }, severity: "warn", timestamp: 2.5, endTimestamp: 3.2 }),
+      expect.objectContaining({ code: "edge_speech_truncation", label: { en: "Speech cut off at an edit", zh: "切点人声截断" }, severity: "warn", timestamp: 10 })
     ]);
   });
 
@@ -199,7 +200,7 @@ describe("video recap project projection", () => {
       file(`${root}/work/out/阿青与灯塔.srt`),
       file(`${root}/work/out/burned.ass`)
     ];
-    const labels = summarizeVideoProject(root, files).artifacts.filter((item) => item.kind === "subtitle").map((item) => item.label);
+    const labels = summarizeVideoProject(root, files).artifacts.filter((item) => item.kind === "subtitle").map((item) => zhI18n.text(item.label));
     expect(labels).toHaveLength(3);
     expect(labels).toEqual(expect.arrayContaining(["SRT 字幕（sources/阿青与灯塔.srt）", "SRT 字幕（out/阿青与灯塔.srt）", "ASS 字幕（burned.ass）"]));
     expect(new Set(labels).size).toBe(labels.length);
@@ -212,7 +213,7 @@ describe("video recap project projection", () => {
       file(`${root}/b/out/x.srt`),
       file(`${root}/c/x.srt`)
     ];
-    const labels = summarizeVideoProject(root, files).artifacts.filter((item) => item.kind === "subtitle").map((item) => item.label);
+    const labels = summarizeVideoProject(root, files).artifacts.filter((item) => item.kind === "subtitle").map((item) => zhI18n.text(item.label));
     expect(labels).toEqual(expect.arrayContaining(["SRT 字幕（a/out/x.srt）", "SRT 字幕（b/out/x.srt）", "SRT 字幕（c/x.srt）"]));
     expect(new Set(labels).size).toBe(3);
   });
@@ -300,13 +301,13 @@ describe("video recap project projection", () => {
     const summary = summarizeVideoProject(root, files, metadata);
     expect(finalOf(summary)).toBe("老收音机_解说预览_v2.mp4");
     expect(summary).toMatchObject({
-      stageLabel: "成片已就绪",
+      stageLabel: { zh: "成片已就绪" },
       timelinePath: `${root}/work/timeline_v2.json`,
       subtitle: { path: `${root}/work/out/老收音机_解说预览_v2.srt`, from: "file" },
       qualityCheck: { path: `${root}/work/check_v2.json`, mediaRole: "final", stale: false }
     });
     expect(summary.narrative?.segments.map((segment) => segment.text)).toEqual(["新的一句"]);
-    expect(summary.artifacts.map((item) => item.label)).toEqual(expect.arrayContaining(["成片时间线", "成片时间线 v2", "成片体检 v2", "解说稿", "项目说明"]));
+    expect(summary.artifacts.map((item) => zhI18n.text(item.label))).toEqual(expect.arrayContaining(["成片时间线", "成片时间线 v2", "成片体检 v2", "解说稿", "项目说明"]));
   });
 
   it("shows a film that was made after the last check, and says it is not checked yet", () => {
@@ -314,7 +315,7 @@ describe("video recap project projection", () => {
     const summary = summarizeVideoProject(root, files, metadata);
     expect(finalOf(summary)).toBe("老收音机_解说预览_v2.mp4");
     expect(summary.timelinePath).toBe(`${root}/work/timeline_v2.json`);
-    expect(summary).toMatchObject({ state: "waiting", stageLabel: "成片待体检", qualityCheck: { path: `${root}/work/check.json`, stale: true } });
+    expect(summary).toMatchObject({ state: "waiting", stageLabel: { zh: "成片待体检" }, qualityCheck: { path: `${root}/work/check.json`, stale: true } });
   });
 
   it("never lets a backup or a copy win, however new it is", () => {
@@ -380,7 +381,7 @@ describe("video recap project projection", () => {
       qualityChecks: [report("work/check.json", "work/out/final.mp4", 500, "work/timeline.json")]
     });
     expect(finalOf(summary)).toBe("final.mp4");
-    expect(summary).toMatchObject({ stageLabel: "成片已就绪", qualityCheck: { stale: false } });
+    expect(summary).toMatchObject({ stageLabel: { zh: "成片已就绪" }, qualityCheck: { stale: false } });
   });
 
   it("keeps a film with its timeline when a line is edited after the render and no report names it", () => {
@@ -419,7 +420,7 @@ describe("video recap project projection", () => {
       timelines: [lines("work/timeline.json", "一句")], qualityChecks: [report("work/check.json", "outputs/老收音机.mp4", 500, "work/timeline.json")]
     });
     expect(finalOf(summary)).toBe("final.mp4");
-    expect(summary).toMatchObject({ stageLabel: "成片已就绪", qualityCheck: { stale: false, mediaRole: "final" } });
+    expect(summary).toMatchObject({ stageLabel: { zh: "成片已就绪" }, qualityCheck: { stale: false, mediaRole: "final" } });
   });
 
   it("names the lines rewritten after the film, until it is made again", () => {
@@ -446,13 +447,13 @@ describe("video recap project projection", () => {
         { check: "audio_health", code: "audio_qa_ready", detail: "已导出 16kHz 单声道听审音频" }
       ] } }]
     });
-    expect(summary.qualityCheck?.checks.map((item) => item.detail)).toEqual([
+    expect(summary.qualityCheck?.checks.map((item) => zhI18n.text(item.detail))).toEqual([
       "文件完整，可以播放", "片头和片尾都能正常播放", "画面 1280×720，每秒 25 帧", "有几处声音需要听一下"
     ]);
     expect(summary.qualityCheck?.checks[1]?.technical).toBe("head+tail decoded with -xerror");
     expect(summary.qualityCheck?.reviewHints).toEqual([
-      expect.objectContaining({ code: "dead_air", message: "有 1 处没有声音，长约 3 秒，报告没有写是第几秒", technical: "1 dead-air span(s) >= 3s" }),
-      expect.objectContaining({ code: "luma_jump", message: "12.5 秒 前后画面亮度突变", timestamp: 12.5 })
+      expect.objectContaining({ code: "dead_air", message: { en: "1 place has no sound, for about 3 s. The report does not say at which second", zh: "有 1 处没有声音，长约 3 秒，报告没有写是第几秒" }, technical: "1 dead-air span(s) >= 3s" }),
+      expect.objectContaining({ code: "luma_jump", message: { en: "12.5 s: Sudden change in brightness", zh: "12.5 秒 前后画面亮度突变" }, timestamp: 12.5 })
     ]);
   });
 

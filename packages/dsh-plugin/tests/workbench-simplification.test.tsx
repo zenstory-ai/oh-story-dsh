@@ -6,6 +6,7 @@ import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
 import { videoCanvasModel } from "../src/client/video-workspace-model.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
 import { gameRoot } from "../src/workspace-route.js";
+import { zhI18n } from "./support/i18n.js";
 
 const editor: GameDocumentEditor = {
   selected: undefined,
@@ -100,7 +101,7 @@ describe("video workbench default surface", () => {
   });
 
   it("keeps canvas cards for media free of copy that repeats their action", () => {
-    const { nodes } = videoCanvasModel(fullProject, fullProject.narrative);
+    const { nodes } = videoCanvasModel(zhI18n, fullProject, fullProject.narrative);
     expect(nodes.find((node) => node.id === "source")?.excerpt).toBeUndefined();
     expect(nodes.find((node) => node.id === "preview")?.excerpt).toBeUndefined();
     expect(nodes.find((node) => node.segment !== undefined)?.excerpt).toBe("第一段解说");

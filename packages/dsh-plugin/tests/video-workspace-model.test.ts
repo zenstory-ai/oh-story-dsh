@@ -17,6 +17,7 @@ import {
   timelineSubtitles,
   type VideoProject
 } from "../src/client/video-workspace-model.js";
+import { zhI18n } from "./support/i18n.js";
 
 const project: VideoProject = {
   id: "a",
@@ -146,9 +147,9 @@ describe("video workspace facts and edits", () => {
   });
 
   it("does not invent creative cards, originals or a playable final for a source-only project", () => {
-    expect(videoCanvasModel(project, undefined)).toEqual({ nodes: [], edges: [] });
+    expect(videoCanvasModel(zhI18n, project, undefined)).toEqual({ nodes: [], edges: [] });
     const source = { role: "source" as const, label: "原片", path: "video-recaps/a/sources/a.mp4", version: "v1", bytes: 1, mimeType: "video/mp4" };
-    const model = videoCanvasModel({ ...project, previews: [source] }, undefined);
+    const model = videoCanvasModel(zhI18n, { ...project, previews: [source] }, undefined);
     expect(model.nodes.map((node) => node.id)).toEqual(["source"]);
     expect(model.edges).toHaveLength(0);
   });
@@ -179,7 +180,7 @@ describe("video workspace facts and edits", () => {
         { path: "video-recaps/a/work/check.json", version: "v1", label: "成片体检", kind: "quality" }
       ]
     };
-    const model = videoCanvasModel(v08Project, narrative, [{ ...source, kind: "media" }]);
+    const model = videoCanvasModel(zhI18n, v08Project, narrative, [{ ...source, kind: "media" }]);
     const ids = model.nodes.map((node) => node.id);
     expect(ids).toContain("document:video-recaps/a/work/EDIT_PLAN.md");
     expect(ids).toContain("document:video-recaps/a/work/STORYBOARD.md");
@@ -195,7 +196,7 @@ describe("video workspace facts and edits", () => {
 
   it("projects exact narration indexes and only validated source relationships", () => {
     const narrative = projectVideoNarrative({ editMode: "cut", narration: [{ start: 0, end: 2, narration: "一句话" }] });
-    const model = videoCanvasModel({ ...project, narrationPath: "video-recaps/a/work/narration.json" }, narrative);
+    const model = videoCanvasModel(zhI18n, { ...project, narrationPath: "video-recaps/a/work/narration.json" }, narrative);
     expect(model.nodes[0]?.segment?.index).toBe(0);
     expect(model.nodes[0]?.excerpt).toBe("一句话");
     expect(model.edges).toHaveLength(0);
@@ -212,7 +213,7 @@ describe("video workspace facts and edits", () => {
     expect(videoSourceRange(current, segment, [file, { ...file, path: "video-recaps/a/sources/b.mp4" }])).toBeUndefined();
     const foreign = { ...segment, sourceRanges: [{ start: 3, end: 5, sourcePath: "sources/b.mp4" }] };
     expect(videoSourceRange(current, foreign, [file])).toBeUndefined();
-    expect(videoCanvasModel(current, { ...narrative, segments: [foreign] }, [file]).edges).toHaveLength(0);
+    expect(videoCanvasModel(zhI18n, current, { ...narrative, segments: [foreign] }, [file]).edges).toHaveLength(0);
   });
 
   it("does not use a clip map without knowing the narration clock", () => {
@@ -244,10 +245,10 @@ describe("video workspace facts and edits", () => {
       "episode.srt",
       "final_qc.json"
     ]);
-    expect(videoDocumentTitle(records[0]!)).toBe("成片时间线");
-    expect(videoDocumentTitle(records[1]!)).toBe("成片体检");
-    expect(videoDocumentTitle(records[2]!)).toBe("参考笔记");
-    expect(videoDocumentTitle(records[3]!)).toBe("参考指标");
+    expect(videoDocumentTitle(zhI18n, records[0]!)).toBe("成片时间线");
+    expect(videoDocumentTitle(zhI18n, records[1]!)).toBe("成片体检");
+    expect(videoDocumentTitle(zhI18n, records[2]!)).toBe("参考笔记");
+    expect(videoDocumentTitle(zhI18n, records[3]!)).toBe("参考指标");
     expect(videoRange({ start: 65, end: 127 })).toBe("01:05–02:07");
   });
 
@@ -259,7 +260,7 @@ describe("video workspace facts and edits", () => {
       narrative: projectVideoNarrative({ timeline: { schema_version: 3, video: [], audio: { narration: [{ at: 0, duration: 1, text: "一句" }] } } }),
       artifacts: [at("README.md", "项目说明"), at("work/timeline.json", "成片时间线"), at("work/timeline_v2.json", "成片时间线 v2"), at("解说稿.md", "解说稿"), at("work/EDIT_PLAN.md", "剪辑与旁白方案"), at("work/check_v2.json", "成片体检 v2")]
     };
-    const titles = (files: readonly VideoProject["artifacts"][number][]) => files.map((file) => videoDocumentTitle(file, current));
+    const titles = (files: readonly VideoProject["artifacts"][number][]) => files.map((file) => videoDocumentTitle(zhI18n, file, current));
     expect(titles(videoCreativeDocuments(current))).toEqual(["剪辑与旁白方案", "成片解说稿", "解说稿", "项目说明"]);
     expect(titles(videoProductionRecords(current))).toEqual(["成片时间线", "成片体检 v2"]);
   });
@@ -273,20 +274,20 @@ describe("video workspace facts and edits", () => {
   });
 
   it("distinguishes v0.8.0 preview.mp4 from legacy edited_source.mp4", () => {
-    expect(videoPreviewLabel({ role: "edited", editedKind: "preview", label: "粗剪预览", path: "video-recaps/a/work/out/preview.mp4" })).toBe("粗剪预览");
-    expect(videoPreviewLabel({ role: "edited", editedKind: "edited", label: "剪后片", path: "video-recaps/a/work/edited_source.mp4" })).toBe("剪后片");
-    expect(videoPreviewLabel({ role: "edited", label: "剪后画面", path: "video-recaps/a/work/edited_source.mp4" })).toBe("剪后画面");
-    expect(videoPreviewLabel({ role: "final", label: "最终成片", path: "video-recaps/a/work/out/final.mp4" })).toBe("成片");
-    expect(videoPreviewLabel({ role: "source", label: "原片", path: "video-recaps/a/sources/a.mp4" })).toBe("原片");
+    expect(videoPreviewLabel(zhI18n, { role: "edited", editedKind: "preview", path: "video-recaps/a/work/out/preview.mp4" })).toBe("粗剪预览");
+    expect(videoPreviewLabel(zhI18n, { role: "edited", editedKind: "edited", path: "video-recaps/a/work/edited_source.mp4" })).toBe("剪后片");
+    expect(videoPreviewLabel(zhI18n, { role: "edited", path: "video-recaps/a/work/edited_source.mp4" })).toBe("剪后画面");
+    expect(videoPreviewLabel(zhI18n, { role: "final", path: "video-recaps/a/work/out/final.mp4" })).toBe("成片");
+    expect(videoPreviewLabel(zhI18n, { role: "source", path: "video-recaps/a/sources/a.mp4" })).toBe("原片");
   });
 
   it("writes the discussion message in the creator's words, once per sentence mark", () => {
     const [segment] = projectVideoNarrative({ editMode: "full", narration: [{ start: 2, end: 5, narration: "他终于开口。" }] }).segments;
     const base = { title: "故事", preview: "成片", time: 3.2 };
-    expect(videoDiscussPrompt(base)).toBe("我想调整《故事》成片 00:03 的画面。\n请先讨论画面、解说与声音的修改思路。");
-    expect(videoDiscussPrompt({ ...base, segment, text: segment?.text }))
+    expect(videoDiscussPrompt(zhI18n, base)).toBe("我想调整《故事》成片 00:03 的画面。\n请先讨论画面、解说与声音的修改思路。");
+    expect(videoDiscussPrompt(zhI18n, { ...base, segment, text: segment?.text }))
       .toBe("我想调整《故事》成片 00:03 的画面。\n这一段解说：他终于开口。\n请先讨论画面、解说与声音的修改思路。");
-    expect(videoDiscussPrompt({ ...base, segment, picked: true, text: segment?.text }))
+    expect(videoDiscussPrompt(zhI18n, { ...base, segment, picked: true, text: segment?.text }))
       .toBe("我想调整《故事》的解说段落（成片 00:02–00:05，原片 00:02–00:05）。\n这一段解说：他终于开口。\n请先讨论画面、解说与声音的修改思路。");
   });
 

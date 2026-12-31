@@ -1,13 +1,1 @@
-[
-  "client/media-services.tsx",
-  "client/media-setting-editor.tsx",
-  "client/video-details.tsx",
-  "client/video-documents.tsx",
-  "client/video-environment.tsx",
-  "client/video-studio.tsx",
-  "client/video-workspace-model.ts",
-  "drama-adapters.ts",
-  "media-credentials.ts",
-  "video-project.ts",
-  "workspace-route.ts"
-]
+[]

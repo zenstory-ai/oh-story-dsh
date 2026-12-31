@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { summarizeVideoProject } from "../src/video-project.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
+import { message } from "../src/client/i18n.js";
 import {
   openDialogSafely,
   resolveVideoDetailsArtifact,
@@ -30,6 +31,7 @@ import {
   type VideoProject,
   type VideoQualityCheckSummary
 } from "../src/client/video-studio.js";
+import { zhI18n } from "./support/i18n.js";
 
 const editor: GameDocumentEditor = {
   selected: undefined,
@@ -171,7 +173,7 @@ describe("VideoStudio mismatch notice survival, review hint clamping & mediaRole
 
     const oob = applyLoadedSeek(videoEl, { role: "final", time: 45 });
     expect(oob.status).toBe("out-of-range");
-    expect(oob.notice).toContain("超出当前视频范围");
+    expect(zhI18n.text(oob.notice!)).toContain("超出当前视频范围");
 
     // Tail review hint (e.g. subtitle_past_video_end at duration or edge === "out") clamps cleanly inside duration.
     const clamped = applyLoadedSeek(videoEl, {
@@ -274,7 +276,7 @@ describe("VideoStudio mismatch notice survival, review hint clamping & mediaRole
       "source",
       tailHint
     );
-    expect(sourceOnly).toEqual({ notice: "暂无成片或粗剪预览，无法按质检时间戳跳转。" });
+    expect(sourceOnly).toEqual({ notice: message("video.notice.noOutput") });
   });
 });
 
@@ -688,8 +690,8 @@ describe("VideoDetails dialog guard, self-healing selection & qualityCheck break
     expect(detailsHtml).toContain('class="oh-video-qc-hint-copy"');
     expect(detailsHtml).toContain('class="oh-video-qc-hint-badge" data-severity="warn"');
 
-    expect(qcMarkerPositions(sampleQualityCheck.reviewHints, 0)).toEqual([]);
-    const markers = qcMarkerPositions([
+    expect(qcMarkerPositions(zhI18n, sampleQualityCheck.reviewHints, 0)).toEqual([]);
+    const markers = qcMarkerPositions(zhI18n, [
       ...sampleQualityCheck.reviewHints,
       { check: "av_sync", code: "no_ts", label: "全局音画", message: "无时间戳", severity: "fail" },
       { check: "subtitle", code: "tail", label: "片尾超长", message: "超出片尾", severity: "fail", timestamp: 45, endTimestamp: 50 }
@@ -850,7 +852,7 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
   });
 
   it("computes proportional narration/original blocks, falls back to max segment end when duration=0, marks tight blocks, and tracks playhead", () => {
-    const modelBeforeMetadata = videoTimelineRailModel({
+    const modelBeforeMetadata = videoTimelineRailModel(zhI18n, {
       segments: timelineNarrative.segments,
       role: "final",
       duration: 0,
@@ -893,7 +895,7 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
   });
 
   it("maps source spans when source preview is loaded and omits the rail when no mapped spans exist", () => {
-    const sourceModel = videoTimelineRailModel({
+    const sourceModel = videoTimelineRailModel(zhI18n, {
       segments: timelineNarrative.segments,
       role: "source",
       duration: 40,
