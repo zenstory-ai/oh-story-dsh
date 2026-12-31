@@ -3,15 +3,14 @@ import type {} from "@deepseek-ai/dsh-api-remote-access/client";
 import type { ISessions } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-files/remote";
 import type {} from "@deepseek-ai/dsh-client-connection/client";
-import { defineStore } from "@deepseek-ai/dsh-client-store";
 import type { IConversation, RunningToolCall } from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-chat/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
-import type { PropsRenderSlots, PropsRuntime, PropsStore } from "@deepseek-ai/dsh-client-ui-slots";
-import { Component, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type UIEvent } from "react";
+import type { PropsRenderSlots, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type UIEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   adjacentStoryChapters,
@@ -29,7 +28,6 @@ import {
   runningToolCalls,
   sameFileMutations,
   sameRunningCalls,
-  SHORT_STORY_FILES,
   streamingAssistant,
   undispatchedCalls,
   workbenchLabel,
@@ -37,7 +35,7 @@ import {
   type FileMutationActivity,
   type WorkbenchMode
 } from "./file-activity.js";
-import { buildFileTree, displayFileName, type FileTreeNode } from "./file-tree.js";
+import { buildFileTree, displayFileName, groupForPath, type FileTreeNode } from "./file-tree.js";
 import { FileTreeNodes, usePathSet } from "./file-tree-view.js";
 import { ConfirmButton } from "./confirm-button.js";
 import { JsonlPreview } from "./jsonl-preview.js";
@@ -53,8 +51,7 @@ import {
   productionKnownTargets,
   resolveMediaTargetIds,
   targetDisplayName,
-  type DramaDocumentTarget,
-  type DramaProductionSection
+  type DramaDocumentTarget
 } from "./drama-production.js";
 import { DramaProductionView } from "./drama-production-view.js";
 import type { CanvasViewport } from "./canvas-viewport.js";
@@ -69,7 +66,7 @@ import { createPendingJob, type
 } from "./production-runtime.js";
 import type { ClientConfig } from "../config.js";
 import { OH_STORY_PRODUCTION_TOOL_NAME, type ProductionIntentEntry } from "../production-intent.js";
-import { VideoStudio, type VideoProject, type VideoWorkspaceTab } from "./video-studio.js";
+import { VideoStudio } from "./video-studio.js";
 import {
   hasCreativeProject,
   readWorkbenchPreference,
@@ -80,26 +77,30 @@ import {
 } from "./workbench-presence.js";
 import { OhStoryPluginConfig } from "./welcome-guide.js";
 import { gameCreativeDocuments } from "./game-canvas-model.js";
-import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
-import { editedContent, editorText, isHumanDraft, keptDraft, type GameDocumentBuffer as FileBuffer, type GameCanvasState, type GameProject, type GameWorkspaceTab } from "./game-workspace-types.js";
+import type { GameDocumentEditor } from "./game-documents.js";
+import { editedContent, editorText, isHumanDraft, keptDraft, type GameDocumentBuffer as FileBuffer } from "./game-workspace-types.js";
 import { videoCreativeDocuments } from "./video-workspace-model.js";
-import { appendRuntimeError, formatRuntimeErrorsPrompt, gamePreviewStatus, normalizeRuntimeError, previewUrls } from "./game-preview-state.js";
 import { focusChatContext } from "./chat-context.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
-import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ClapperIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
+import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ClapperIcon, CloseIcon, PanelRightIcon, RefreshIcon, SidebarIcon } from "./workbench-icons.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { positionAfterPreviewScroll, scrollRatio, scrollTopForRatio, textWidth, type ReadingPosition } from "./reading-position.js";
 import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsButton, WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { TruncatedBanner } from "./workbench-limits.js";
-import { endpoint, handleTabKey, onEscape, workspaceEndpoint } from "./workbench-ui.js";
-import { routeErrorBody, WorkspaceRequestError } from "./request-error.js";
+import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
+import { json, WorkspaceRequestError } from "./request-error.js";
 import { SkillShadowBanner, useSkillShadows } from "./skill-shadow-banner.js";
 import { HeroWelcomeFrame } from "./hero-welcome-frame.js";
 import { ClientRuntimeContext, createClientRuntime, FileReadOrder, SessionMemoryCache, useClientRuntime } from "./client-runtime.js";
 import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
 import { ProductionToolView, RoleToolView } from "./tool-cards.js";
 import { composerSeatOf, findSessionSlot, insideComposer, OWNED, topChatFlowOf } from "./dsh-dom-contract.js";
+import { GameStudio } from "./game-studio.js";
+import { useStableCallback } from "./use-stable-callback.js";
+import { ReconnectSignalContext, useWorkspace, WorkspaceReconnectSignal, type WorkspaceFile, type WorkspacePayload } from "./use-workspace.js";
+import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
+import { createWorkbenchStore, useWorkbenchMemoryCache, WorkbenchMemoryContext, type WorkbenchMemory, type WorkbenchSlotProps } from "./workbench-memory.js";
 
 
 function countCreativeWords(text: string): number {
@@ -133,256 +134,16 @@ function normalizeRelativeWorkspacePath(baseFilePath: string | undefined, rawSrc
   return resolved.length === 0 ? undefined : resolved.join("/");
 }
 
-class WorkbenchErrorBoundary extends Component<
-  { readonly children: ReactNode; readonly label?: string; readonly onCollapse?: () => void },
-  { readonly error?: Error | undefined }
-> {
-  override state: { readonly error?: Error | undefined } = {};
-  static getDerivedStateFromError(error: Error): { readonly error: Error } { return { error }; }
-  override render(): ReactNode {
-    if (this.state.error === undefined) return this.props.children;
-    return <div className="oh-story-error-boundary" role="alert">
-      <strong>{this.props.label ?? "创作工作台"}渲染遇到问题</strong>
-      <p>{this.state.error.message || "发生了意外的界面错误。"}</p>
-      <div>
-        <button type="button" onClick={() => { this.setState({ error: undefined }); }}>重新加载视图</button>
-        {this.props.onCollapse !== undefined && <button type="button" onClick={() => { this.setState({ error: undefined }); this.props.onCollapse?.(); }}>收起工作台</button>}
-      </div>
-    </div>;
-  }
-}
-
 export const name = "oh-story";
 export const inject = ["slots", "sessions", "conversation", "remoteAccess"];
 
-declare module "@deepseek-ai/dsh-client-ui-slots" {
-  interface SlotMap {
-    "oh-story.workspace": { kind: "single"; scope: "session" };
-  }
-}
-
-interface WorkspaceFile {
-  readonly path: string;
-  readonly bytes: number;
-  readonly version: string;
-  readonly kind: "text" | "media";
-  readonly mimeType?: string | undefined;
-}
-interface WorkspacePayload {
-  readonly cwd: string;
-  readonly files: readonly WorkspaceFile[];
-  readonly truncated?: boolean | undefined;
-  readonly fileLimit?: number | undefined;
-  readonly games: readonly GameProject[];
-  readonly videos: readonly VideoProject[];
-  readonly metadataErrors: readonly string[];
-}
 interface FilePayload {
   readonly path: string;
   readonly content: string;
   readonly bytes: number;
   readonly version: string;
 }
-interface WorkbenchMemory {
-  buffers: Record<string, FileBuffer>;
-  workbenchPreference: WorkbenchPreference | undefined;
-  editorMode: "preview" | "source" | "production";
-  dramaPane: "canvas" | "documents";
-  dramaFilesOpen: boolean;
-  dramaChatOpen: boolean;
-  dramaEpisode: string | undefined;
-  storyPane: "studio" | "chat";
-  storyChatOpen: boolean;
-  storyFilesOpen: boolean;
-  storySidebarCollapsed: boolean;
-  expanded: Record<string, boolean>;
-  selected: string | undefined;
-  workbench: WorkbenchMode;
-  gameTab: GameWorkspaceTab;
-  gameChatOpen: boolean;
-  gameCanvas: Record<string, GameCanvasState>;
-  gameProjectId: string | undefined;
-  gamePane: "studio" | "chat";
-  videoTab: VideoWorkspaceTab;
-  videoChatOpen: boolean;
-  videoCanvas: Record<string, GameCanvasState>;
-  videoProjectId: string | undefined;
-  videoPane: "studio" | "chat";
-  productionSection: DramaProductionSection;
-  productionSelectedIds: Record<string, string | undefined>;
-  productionJobs: Record<string, ProductionJob[]>;
-  productionSelections: Record<string, Record<string, string>>;
-  productionReferences: Record<string, Record<string, string[]>>;
-  productionSequence: Record<string, ProductionSequenceItem[]>;
-  productionCanvas: Record<string, Record<string, CanvasPoint>>;
-  productionViewport: Record<string, CanvasViewport>;
-  /** Session event of the latest production intent this workbench has applied; -1 before the first. */
-  productionIntentSeq: number;
-  /** Latest settled Agent write the workbench has already followed or taken as history. */
-  settledMutation: string | undefined;
-  /** False only in a Store instance the plugin has not restored this Session's memory into yet. */
-  hydrated: boolean;
-}
-
-type Update<T> = T | ((current: T) => T);
-
-function applyUpdate<T>(current: T, update: Update<T>): T {
-  return typeof update === "function" ? (update as (value: T) => T)(current) : update;
-}
-
-/** Unsaved drafts, production jobs and layout survive a fresh Store instance through this cache; see {@link SessionMemoryCache}. */
 const MAX_SESSION_MEMORY = 32;
-const WorkbenchMemoryContext = createContext<SessionMemoryCache<WorkbenchMemory> | undefined>(undefined);
-
-/** Apply-scoped pub/sub fan-out triggered on DSH `connection/reset` so mounted workbenches silently re-sync. */
-class WorkspaceReconnectSignal {
-  private readonly listeners = new Set<() => void>();
-
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  }
-
-  emit(): void {
-    for (const listener of [...this.listeners]) listener();
-  }
-}
-
-const ReconnectSignalContext = createContext<WorkspaceReconnectSignal | undefined>(undefined);
-
-function useWorkbenchMemoryCache(): SessionMemoryCache<WorkbenchMemory> {
-  const cache = useContext(WorkbenchMemoryContext);
-  if (cache === undefined) throw new Error("oh-story workbench rendered outside its plugin runtime.");
-  return cache;
-}
-
-function createWorkbenchStore() {
-  return defineStore({
-    init: (): WorkbenchMemory => ({
-      buffers: {},
-      workbenchPreference: undefined,
-      editorMode: "preview",
-      dramaPane: "canvas",
-      dramaFilesOpen: false,
-      dramaChatOpen: false,
-      dramaEpisode: undefined,
-      storyPane: "studio",
-      storyChatOpen: true,
-      storyFilesOpen: false,
-      storySidebarCollapsed: false,
-      expanded: {},
-      selected: undefined,
-      workbench: "story",
-      gameTab: "preview",
-      gameChatOpen: true,
-      gameCanvas: {},
-      gameProjectId: undefined,
-      gamePane: "studio",
-      videoTab: "preview",
-      videoChatOpen: false,
-      videoCanvas: {},
-      videoProjectId: undefined,
-      videoPane: "studio",
-      productionSection: "overview",
-      productionSelectedIds: {},
-      productionJobs: {},
-      productionSelections: {},
-      productionReferences: {},
-      productionSequence: {},
-      productionCanvas: {},
-      productionViewport: {},
-      productionIntentSeq: -1,
-      settledMutation: undefined,
-      hydrated: false
-    }),
-    actions: {
-      restore: (draft, memory: WorkbenchMemory | undefined) => {
-        if (memory !== undefined) {
-          Object.assign(draft, memory);
-          // A save in flight belonged to the dropped instance; its completion never lands here.
-          draft.buffers = Object.fromEntries(Object.entries(memory.buffers).map(([path, buffer]) => [path, { ...buffer, saving: undefined }]));
-        }
-        draft.hydrated = true;
-      },
-      setSettledMutation: (draft, value: string | undefined) => {
-        draft.settledMutation = value;
-      },
-      setBuffers: (draft, update: Update<Record<string, FileBuffer>>) => {
-        draft.buffers = applyUpdate(draft.buffers, update);
-      },
-      setWorkbenchPreference: (draft, update: Update<WorkbenchPreference | undefined>) => {
-        draft.workbenchPreference = applyUpdate(draft.workbenchPreference, update);
-      },
-      setEditorMode: (draft, update: Update<WorkbenchMemory["editorMode"]>) => {
-        draft.editorMode = applyUpdate(draft.editorMode, update);
-      },
-      setDramaPane: (draft, pane: WorkbenchMemory["dramaPane"]) => { draft.dramaPane = pane; },
-      setDramaFilesOpen: (draft, open: boolean) => { draft.dramaFilesOpen = open; },
-      setDramaChatOpen: (draft, open: boolean) => { draft.dramaChatOpen = open; },
-      setDramaEpisode: (draft, episode: string | undefined) => { draft.dramaEpisode = episode; },
-      setStoryPane: (draft, pane: WorkbenchMemory["storyPane"]) => { draft.storyPane = pane; },
-      setStoryChatOpen: (draft, open: boolean) => { draft.storyChatOpen = open; },
-      setStoryFilesOpen: (draft, open: boolean) => { draft.storyFilesOpen = open; },
-      setStorySidebarCollapsed: (draft, collapsed: boolean) => { draft.storySidebarCollapsed = collapsed; },
-      setExpanded: (draft, update: Update<Record<string, boolean>>) => {
-        draft.expanded = applyUpdate(draft.expanded, update);
-      },
-      setSelected: (draft, update: Update<string | undefined>) => {
-        draft.selected = applyUpdate(draft.selected, update);
-      },
-      setWorkbench: (draft, update: Update<WorkbenchMode>) => {
-        draft.workbench = applyUpdate(draft.workbench, update);
-      },
-      setGameTab: (draft, update: Update<WorkbenchMemory["gameTab"]>) => {
-        draft.gameTab = applyUpdate(draft.gameTab, update);
-      },
-      setGameChatOpen: (draft, open: boolean) => { draft.gameChatOpen = open; },
-      setGameCanvas: (draft, update: Update<WorkbenchMemory["gameCanvas"]>) => { draft.gameCanvas = applyUpdate(draft.gameCanvas, update); },
-      setGameProjectId: (draft, update: Update<string | undefined>) => {
-        draft.gameProjectId = applyUpdate(draft.gameProjectId, update);
-      },
-      setGamePane: (draft, update: Update<WorkbenchMemory["gamePane"]>) => {
-        draft.gamePane = applyUpdate(draft.gamePane, update);
-      },
-      setVideoTab: (draft, update: Update<WorkbenchMemory["videoTab"]>) => {
-        draft.videoTab = applyUpdate(draft.videoTab, update);
-      },
-      setVideoChatOpen: (draft, open: boolean) => { draft.videoChatOpen = open; },
-      setVideoCanvas: (draft, update: Update<WorkbenchMemory["videoCanvas"]>) => { draft.videoCanvas = applyUpdate(draft.videoCanvas, update); },
-      setVideoProjectId: (draft, update: Update<string | undefined>) => {
-        draft.videoProjectId = applyUpdate(draft.videoProjectId, update);
-      },
-      setVideoPane: (draft, update: Update<WorkbenchMemory["videoPane"]>) => {
-        draft.videoPane = applyUpdate(draft.videoPane, update);
-      },
-      setProductionSection: (draft, update: Update<DramaProductionSection>) => {
-        draft.productionSection = applyUpdate(draft.productionSection, update);
-      },
-      setProductionSelectedIds: (draft, update: Update<Record<string, string | undefined>>) => {
-        draft.productionSelectedIds = applyUpdate(draft.productionSelectedIds, update);
-      },
-      setProductionJobs: (draft, update: Update<Record<string, ProductionJob[]>>) => {
-        draft.productionJobs = applyUpdate(draft.productionJobs, update);
-      },
-      setProductionSelections: (draft, update: Update<Record<string, Record<string, string>>>) => {
-        draft.productionSelections = applyUpdate(draft.productionSelections, update);
-      },
-      setProductionReferences: (draft, update: Update<Record<string, Record<string, string[]>>>) => {
-        draft.productionReferences = applyUpdate(draft.productionReferences, update);
-      },
-      setProductionSequence: (draft, update: Update<Record<string, ProductionSequenceItem[]>>) => {
-        draft.productionSequence = applyUpdate(draft.productionSequence, update);
-      },
-      setProductionCanvas: (draft, update: Update<Record<string, Record<string, CanvasPoint>>>) => {
-        draft.productionCanvas = applyUpdate(draft.productionCanvas, update);
-      },
-      setProductionViewport: (draft, update: Update<Record<string, CanvasViewport>>) => {
-        draft.productionViewport = applyUpdate(draft.productionViewport, update);
-      },
-      setProductionIntentSeq: (draft, seq: number) => { draft.productionIntentSeq = seq; }
-    }
-  });
-}
 
 const STORY_AUXILIARY_GROUPS = new Set(["拆文库", "扫榜", "封面", "发布资料", "对标", "参考资料"]);
 
@@ -395,42 +156,8 @@ const GROUP_ORDER: Readonly<Record<WorkbenchMode, readonly string[]>> = {
 
 const EDITOR_MODES = ["preview", "source", "production"] as const;
 
-function groupForPath(path: string): string {
-  if (path === "short-drama.json") return "项目";
-  if (SHORT_STORY_FILES.has(path)) return "短篇";
-  if (/^发布资料(?:-[^/]+)?\.md$/u.test(path)) return "发布资料";
-  return path.split("/", 1)[0] ?? "其他";
-}
-
 function isTrackingPath(path: string | undefined): boolean {
   return path !== undefined && (path.startsWith("追踪/") || path.includes("/追踪/"));
-}
-
-async function json<T>(response: Response): Promise<T> {
-  const contentType = response.headers.get("content-type") ?? "";
-  const isJson = contentType.toLocaleLowerCase().includes("application/json");
-  if (!response.ok) {
-    if (isJson) {
-      const body = routeErrorBody(await response.json().catch(() => undefined));
-      if (body !== undefined) throw new WorkspaceRequestError(response.status, body.message, body.code);
-    }
-    throw new WorkspaceRequestError(response.status, `请求失败（HTTP ${String(response.status)}）`);
-  }
-  if (!isJson) {
-    throw new WorkspaceRequestError(response.status, `响应不是有效的 JSON（${contentType || "unknown"}）`);
-  }
-  try {
-    return await response.json() as T;
-  } catch {
-    throw new WorkspaceRequestError(response.status, "无法解析服务端返回的 JSON 数据。");
-  }
-}
-
-/** A callback whose identity never changes but which always runs the latest render's closure. */
-function useStableCallback<Args extends unknown[], Result>(callback: (...args: Args) => Result): (...args: Args) => Result {
-  const latest = useRef(callback);
-  useLayoutEffect(() => { latest.current = callback; });
-  return useCallback((...args: Args) => latest.current(...args), []);
 }
 
 const SAVE_FAILED_MESSAGE = "没保存成功，你的改动还在，请再按一次保存。";
@@ -439,399 +166,6 @@ const conflictMessage = (path: string): string => `${path} 刚在别处改过，
 
 const EMPTY_FILE_TREE: readonly FileTreeNode[] = [];
 const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
-
-/** How often the workspace is re-listed while the Session runs; see {@link useWorkspace}. */
-const LIVE_WORKSPACE_REFRESH_MS = 4_000;
-
-function useWorkspace(sessionId: string, live: boolean): {
-  readonly workspace: WorkspacePayload | undefined;
-  readonly error: string | undefined;
-  readonly loading: boolean;
-  readonly reload: () => void;
-} {
-  const reconnect = useContext(ReconnectSignalContext);
-  const [version, setVersion] = useState(0);
-  const [workspace, setWorkspace] = useState<WorkspacePayload>();
-  const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState(true);
-  const listed = useRef<string | undefined>(undefined);
-  const inFlight = useRef<AbortController | undefined>(undefined);
-  const reload = useCallback(() => {
-    setLoading(true);
-    setVersion((value) => value + 1);
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    inFlight.current = controller;
-    void fetch(workspaceEndpoint(sessionId), { signal: controller.signal })
-      .then((response) => json<WorkspacePayload>(response))
-      .then((payload) => {
-        // Cleared only on success: a quiet refresh that fails again must not blink the error away.
-        setError(undefined);
-        // An unchanged listing keeps the same object, so a quiet refresh re-renders nothing.
-        const text = JSON.stringify(payload);
-        if (text === listed.current) return;
-        listed.current = text;
-        setWorkspace(payload);
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => {
-        // An aborted request settles after its successor started; only the owner clears the flag.
-        if (inFlight.current === controller) inFlight.current = undefined;
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => { controller.abort(); };
-  }, [sessionId, version]);
-  // Writes by Role subagents, background jobs and scripts happen outside this Session's own tool
-  // calls, so nothing here settles until the whole run ends (a Role can write for ten minutes).
-  // While the Session runs, re-list the workspace quietly so new files reach the tree.
-  useEffect(() => {
-    if (!live) return;
-    const timer = globalThis.setInterval(() => {
-      if (inFlight.current !== undefined || globalThis.document.visibilityState === "hidden") return;
-      setVersion((value) => value + 1);
-    }, LIVE_WORKSPACE_REFRESH_MS);
-    return () => { globalThis.clearInterval(timer); };
-  }, [live]);
-  useEffect(() => {
-    let lastFocusRefresh = 0;
-    const refreshQuietly = (): void => {
-      if (globalThis.document?.visibilityState === "hidden" || inFlight.current !== undefined) return;
-      const now = Date.now();
-      if (now - lastFocusRefresh < 500) return;
-      lastFocusRefresh = now;
-      setVersion((value) => value + 1);
-    };
-    const onVisibilityChange = (): void => {
-      if (globalThis.document?.visibilityState === "visible") refreshQuietly();
-    };
-    globalThis.document?.addEventListener("visibilitychange", onVisibilityChange);
-    globalThis.addEventListener?.("focus", refreshQuietly);
-    return () => {
-      globalThis.document?.removeEventListener("visibilitychange", onVisibilityChange);
-      globalThis.removeEventListener?.("focus", refreshQuietly);
-    };
-  }, []);
-  useEffect(() => {
-    if (reconnect === undefined) return;
-    return reconnect.subscribe(() => {
-      setVersion((value) => value + 1);
-    });
-  }, [reconnect]);
-  return { workspace, error, loading, reload };
-}
-
-/**
- * An iframe fires `load`, not `error`, when a navigation commits an HTTP error response, so the
- * frame's own events cannot tell a working preview from the route's JSON error body. Probe the
- * same build out of band (on the page's own origin, see previewUrls) and report a non-OK or
- * non-HTML answer as a real failure.
- */
-function PreviewProbe({ href, onResult }: { readonly href: string; readonly onResult: (href: string, result: "ok" | "failed") => void }) {
-  // Hold the callback in a ref so an inline arrow from the caller cannot re-trigger the probe.
-  const resultRef = useRef(onResult);
-  useEffect(() => { resultRef.current = onResult; }, [onResult]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetch(href, { signal: controller.signal })
-      .then((response) => {
-        if (controller.signal.aborted) return;
-        const type = response.headers.get("content-type") ?? "";
-        resultRef.current(href, response.ok && type.includes("text/html") ? "ok" : "failed");
-      })
-      .catch(() => { if (!controller.signal.aborted) resultRef.current(href, "failed"); });
-    return () => { controller.abort(); };
-  }, [href]);
-  return null;
-}
-
-function GamePreview({ project, building, onDiscuss }: {
-  readonly project: GameProject;
-  readonly building: boolean;
-  readonly onDiscuss: (prompt: string) => void;
-}) {
-  const shellRef = useRef<HTMLDivElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-  const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
-  const restoreFullscreenFocus = useRef(false);
-  const [focused, setFocused] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState(false);
-  const [runtimeErrors, setRuntimeErrors] = useState<readonly string[]>([]);
-  const [errorsExpanded, setErrorsExpanded] = useState(false);
-  const [probe, setProbe] = useState<{ readonly href: string; readonly result: "ok" | "failed" }>();
-  const [revision, setRevision] = useState(0);
-  const lastPlayable = useRef<GameProject>(project);
-  if (project.previewReady) lastPlayable.current = project;
-  const [acceptedVersion, setLoadedVersion] = useState<string | undefined>(project.previewReady ? project.previewVersion : undefined);
-  const [acceptedPreviewUrl, setAcceptedPreviewUrl] = useState<string | undefined>(project.previewReady ? project.previewUrl : undefined);
-  const loadedVersion = acceptedVersion ?? project.previewVersion;
-  useEffect(() => {
-    if (project.previewReady && acceptedVersion === undefined) {
-      setLoadedVersion(project.previewVersion);
-      setAcceptedPreviewUrl(project.previewUrl);
-    }
-  }, [acceptedVersion, project.previewReady, project.previewUrl, project.previewVersion]);
-  const [device, setDevice] = useState<"desktop" | "phone">("desktop");
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [fullscreenNotice, setFullscreenNotice] = useState<string>();
-  useEffect(() => {
-    const document = shellRef.current?.ownerDocument;
-    if (document === undefined) return;
-    const sync = (): void => {
-      const active = shellRef.current !== null && document.fullscreenElement === shellRef.current;
-      setIsFullscreen(active);
-      if (document.fullscreenElement !== null || !restoreFullscreenFocus.current) return;
-      restoreFullscreenFocus.current = false;
-      fullscreenButtonRef.current?.focus();
-    };
-    document.addEventListener("fullscreenchange", sync);
-    return () => { document.removeEventListener("fullscreenchange", sync); };
-  }, []);
-  useEffect(() => {
-    // Clicks inside the frame never reach the iframe element's own focus events; only this window's do.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const sync = (): void => {
-      globalThis.clearTimeout(timer);
-      timer = globalThis.setTimeout(() => { setFocused(iframeRef.current !== null && document.activeElement === iframeRef.current); }, 0);
-    };
-    globalThis.addEventListener("blur", sync);
-    globalThis.addEventListener("focus", sync);
-    return () => {
-      globalThis.clearTimeout(timer);
-      globalThis.removeEventListener("blur", sync);
-      globalThis.removeEventListener("focus", sync);
-    };
-  }, []);
-  useEffect(() => {
-    const onMessage = (event: MessageEvent): void => {
-      if (iframeRef.current === null || event.source !== iframeRef.current.contentWindow) return;
-      const data = event.data as { readonly type?: unknown } | null | undefined;
-      if (typeof data !== "object" || data === null || data.type !== "oh-story:game-preview-error") return;
-      const normalized = normalizeRuntimeError(data);
-      if (normalized !== null) setRuntimeErrors((current) => appendRuntimeError(current, normalized, 10));
-    };
-    globalThis.addEventListener("message", onMessage);
-    return () => { globalThis.removeEventListener("message", onMessage); };
-  }, []);
-  const playable = lastPlayable.current;
-  const effectivePreviewUrl = acceptedPreviewUrl ?? playable.previewUrl;
-  if (!playable.previewReady || effectivePreviewUrl === undefined) return <div className="oh-game-create-empty">
-    <span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span>
-    <h2>还没有可试玩版本</h2>
-    <p>先基于现有故事做一小段能玩的体验。</p>
-    <button type="button" className="oh-game-primary" onClick={() => { onDiscuss(`先把「${project.title}」做成一小段可以玩的体验，请先和我核对故事、玩法和范围。`); }}>和 AI 做一段试玩</button>
-  </div>;
-  const previewBase = typeof globalThis.document === "object"
-    && typeof globalThis.document.baseURI === "string"
-    && /^https?:\/\//iu.test(globalThis.document.baseURI)
-    ? globalThis.document.baseURI
-    : globalThis.location.origin;
-  const previewPath = effectivePreviewUrl.startsWith("/") ? effectivePreviewUrl.slice(1) : effectivePreviewUrl;
-  const preview = previewUrls(previewPath, loadedVersion, revision, previewBase);
-  const pending = project.previewReady && project.previewVersion !== loadedVersion;
-  const latestRuntimeError = runtimeErrors.at(-1) ?? null;
-  /** Accept the newer build the creator just chose. */
-  const reload = (): void => {
-    setLoaded(false);
-    setLoadError(false);
-    setRuntimeErrors([]);
-    setErrorsExpanded(false);
-    setLoadedVersion(project.previewVersion);
-    setAcceptedPreviewUrl(project.previewUrl);
-    setRevision((value) => value + 1);
-  };
-  /** Re-run the build the creator already accepted; never silently adopt a newer one. */
-  const refresh = (): void => {
-    setLoaded(false);
-    setLoadError(false);
-    setRuntimeErrors([]);
-    setErrorsExpanded(false);
-    if (project.previewUrl !== undefined && !pending) setAcceptedPreviewUrl(project.previewUrl);
-    setRevision((value) => value + 1);
-  };
-  const status = gamePreviewStatus({
-    frameLoaded: loaded,
-    frameError: loadError,
-    // A result for an earlier URL describes a build the frame no longer shows.
-    probe: probe?.href === preview.probeHref ? probe.result : "pending",
-    building,
-    pending,
-    isolated: preview.isolated,
-    runtimeError: latestRuntimeError
-  });
-  const runtimeState = status.label;
-  const fullscreen = (): void => {
-    const shell = shellRef.current;
-    if (shell === null) return;
-    const doc = shell.ownerDocument;
-    if (doc.fullscreenElement === shell) {
-      void doc.exitFullscreen().catch(() => { setFullscreenNotice("暂时无法退出全屏，请按 Esc 键退出。"); });
-      return;
-    }
-    setFullscreenNotice(undefined);
-    restoreFullscreenFocus.current = true;
-    void shell.requestFullscreen().catch(() => {
-      restoreFullscreenFocus.current = false;
-      setFullscreenNotice("当前环境暂不支持全屏试玩。");
-    });
-  };
-  /** 对话 is behind a fullscreen game, so leave fullscreen first and let the Composer take the focus. */
-  const toChat = (prompt: string): void => {
-    const doc = shellRef.current?.ownerDocument;
-    const discuss = (): void => { onDiscuss(prompt); };
-    if (doc === undefined || doc.fullscreenElement !== shellRef.current) { discuss(); return; }
-    restoreFullscreenFocus.current = false;
-    void doc.exitFullscreen().then(discuss, discuss);
-  };
-  return <div ref={shellRef} className="oh-game-preview-shell" data-state={status.tone} data-device={device} data-update={pending && !building ? "pending" : undefined} data-runtime-error={latestRuntimeError !== null || undefined}>
-    {fullscreenNotice !== undefined && <div className="oh-story-production-notice" role="status"><span>{fullscreenNotice}</span><button type="button" aria-label="关闭提示" onClick={() => { setFullscreenNotice(undefined); }}><CloseIcon size={14} /></button></div>}
-    {pending && !building && latestRuntimeError === null && <div className="oh-game-new-version" role="status"><p><strong>新的试玩版本已准备好</strong><span>可以玩完这一局再载入。</span></p><button type="button" onClick={reload}>载入新版本</button></div>}
-    {latestRuntimeError !== null && <div className="oh-game-runtime-error" role="alert">
-      <div className="oh-game-runtime-error-copy">
-        <strong>游戏出错了</strong>
-        {runtimeErrors.length > 1 && errorsExpanded
-          ? <ol className="oh-game-runtime-error-list">{runtimeErrors.map((item) => <li key={item}>{item}</li>)}</ol>
-          : <span title={runtimeErrors[0]}>{runtimeErrors[0]}</span>}
-      </div>
-      <div className="oh-game-runtime-error-actions">
-        {/* A build loaded while the Agent was still writing it reports errors from half-written files;
-            the finished build is one press away here instead of in a second banner. */}
-        {pending && !building && <button type="button" onClick={reload}>载入新版本</button>}
-        {runtimeErrors.length > 1 && <button type="button" aria-expanded={errorsExpanded} onClick={() => { setErrorsExpanded((current) => !current); }}>
-          {errorsExpanded ? "收起" : `查看全部 ${String(runtimeErrors.length)} 条`}
-        </button>}
-        <button type="button" onClick={() => { toChat(formatRuntimeErrorsPrompt(project.title, runtimeErrors)); }}>让 AI 修复</button>
-        <button type="button" className="oh-workbench-icon-btn" aria-label="忽略这次出错" title="忽略" onClick={() => { setRuntimeErrors([]); setErrorsExpanded(false); }}><CloseIcon size={14} /></button>
-      </div>
-    </div>}
-    <div className="oh-game-preview-status">
-      <span className="oh-game-runtime-state" role="status" aria-live="polite" title={runtimeState}><i aria-hidden /><em>{runtimeState}</em></span>
-      {/* In the status bar, not over the stage: a game's own corner controls stay visible. */}
-      {!focused && status.tone === "ready" && <span className="oh-game-focus-hint">点一下画面即可操作</span>}
-      <div>
-        <button type="button" className="oh-game-device" title="桌面端预览" aria-label="桌面预览" aria-pressed={device === "desktop"} onClick={() => { setDevice("desktop"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="2" y="3" width="16" height="11" rx="1" /><path d="M10 14v3M6 17h8" /></svg></button>
-        <button type="button" className="oh-game-device" title="手机端预览 (9:19.5)" aria-label="手机预览" aria-pressed={device === "phone"} onClick={() => { setDevice("phone"); }}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><rect x="6" y="2" width="8" height="16" rx="1" /><path d="M9 15h2" /></svg></button>
-        <button className="oh-game-reload" type="button" disabled={pending || building || !project.previewReady} title={pending ? "请先载入新版本" : "从头重新载入这一版"} onClick={refresh} aria-label="重新载入游戏"><RefreshIcon size={14} /><b>重玩</b></button>
-        <button type="button" className="oh-game-discuss" title="和 AI 聊聊手感和想调整的地方" onClick={() => { toChat(`我刚试玩了《${project.title}》，想一起聊聊当前手感、节奏和接下来想调整的地方。`); }}>讨论试玩</button>
-        <button ref={fullscreenButtonRef} type="button" aria-pressed={isFullscreen} onClick={fullscreen}>{isFullscreen ? "退出全屏" : "全屏试玩"}</button>
-      </div>
-    </div>
-    <PreviewProbe href={preview.probeHref} onResult={(href, result) => { setProbe({ href, result }); }} />
-    <div className="oh-game-iframe-stage">
-      {/* Behind the frame, so the game covers it with its first painted screen. */}
-      {!loaded && status.tone !== "error" && <p aria-hidden="true">正在载入试玩…</p>}
-      <iframe
-        ref={iframeRef}
-        key={`${project.id}:${loadedVersion}:${String(revision)}`}
-        src={preview.href}
-        title={`《${project.title}》可试玩预览`}
-        sandbox={preview.isolated
-          ? "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
-          : "allow-scripts allow-forms allow-modals allow-downloads"}
-        allow="autoplay; fullscreen; gamepad"
-        referrerPolicy="no-referrer"
-        onLoad={() => { setLoaded(true); }}
-        onError={() => { setLoaded(false); setLoadError(true); }}
-      />
-      {status.tone === "error" && latestRuntimeError === null && <div className="oh-game-error-overlay" role="alert">
-        <strong>预览暂时无法载入</strong>
-        <p>{status.label}</p>
-        <div>
-          <button type="button" onClick={refresh}>重试载入</button>
-          <button type="button" onClick={() => { toChat(`《${project.title}》的网页试玩预览无法载入（${status.label}），请帮我检查构建产物并修复。`); }}>让 AI 排查</button>
-        </div>
-      </div>}
-    </div>
-  </div>;
-}
-
-function GameStudio({ workspace, workspaceError, building, gameTab, gameProjectId, hidden, onGameTab, onGameProject, paneId, onWorkbench, workbenchModes, onWorkbenchSettings, onCollapse, onRefresh, fileReadError, onRetryRead, resolveImageSrc, justSaved, editor, chatOpen, onChatOpen, onContinueInChat }: {
-  readonly workspace: WorkspacePayload;
-  readonly workspaceError?: string | undefined;
-  readonly building: boolean;
-  readonly gameTab: GameWorkspaceTab;
-  readonly gameProjectId: string | undefined;
-  readonly hidden: boolean;
-  readonly onGameTab: (tab: GameWorkspaceTab) => void;
-  readonly onGameProject: (id: string) => void;
-  readonly paneId: string;
-  readonly onWorkbench: (mode: WorkbenchMode) => void;
-  readonly workbenchModes: readonly WorkbenchMode[];
-  readonly onWorkbenchSettings: () => void;
-  readonly onCollapse: () => void;
-  readonly onRefresh: () => void;
-  readonly fileReadError?: string | null | undefined;
-  readonly onRetryRead?: (() => void) | undefined;
-  readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
-  readonly justSaved?: boolean | undefined;
-  readonly editor: GameDocumentEditor;
-  readonly chatOpen: boolean;
-  readonly onChatOpen: (open: boolean) => void;
-  readonly onContinueInChat: (prompt: string) => void;
-}) {
-  const project = gameProjectId === "" ? undefined : workspace.games.find((item) => item.id === gameProjectId) ?? workspace.games[0];
-  const knownGameIds = useRef<ReadonlySet<string>>(new Set(workspace.games.map((item) => item.id)));
-  const studioRef = useRef<HTMLElement>(null);
-  const tabsId = useId();
-  const effectiveTab: "preview" | "design" = gameTab === "design" ? "design" : "preview";
-  useLayoutEffect(() => {
-    const studio = studioRef.current;
-    if (studio === null) return;
-    const measure = () => {
-      // The document list no longer fits beside the text.
-      studio.toggleAttribute("data-oh-game-compact", studio.clientWidth <= 580);
-      // The workbench tabs no longer fit beside the 制作/对话 switch.
-      studio.toggleAttribute("data-oh-game-narrow", studio.clientWidth <= 340);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(studio);
-    return () => { observer.disconnect(); };
-  }, []);
-  useEffect(() => {
-    const currentIds = new Set(workspace.games.map((item) => item.id));
-    if (gameProjectId === "") {
-      const created = workspace.games.find((item) => !knownGameIds.current.has(item.id));
-      if (created !== undefined) onGameProject(created.id);
-    }
-    knownGameIds.current = currentIds;
-  }, [gameProjectId, onGameProject, workspace.games]);
-  useEffect(() => { if (project !== undefined && project.id !== gameProjectId) onGameProject(project.id); }, [gameProjectId, onGameProject, project]);
-  useEffect(() => {
-    if (hidden || project === undefined || effectiveTab !== "design" || editor.selected?.startsWith(`${project.root}/`) === true) return;
-    const first = gameCreativeDocuments(project, workspace.files)[0]?.path;
-    if (first !== undefined) editor.onSelect(first);
-  }, [editor.selected, effectiveTab, hidden, project?.id, workspace.files]);
-  const selectTab = (tab: "preview" | "design") => {
-    onGameTab(tab);
-    if (tab === "design" && project !== undefined && editor.selected?.startsWith(`${project.root}/`) !== true) {
-      const first = gameCreativeDocuments(project, workspace.files)[0]?.path;
-      if (first !== undefined) editor.onSelect(first);
-    }
-  };
-  const tabLabels = { preview: "试玩", design: "文稿" } as const;
-  const tabs = ["preview", "design"] as const;
-  return <main ref={studioRef} id={paneId} className="oh-game-studio" hidden={hidden}>
-    <header className="oh-game-toolbar">
-      <div className="oh-workbench-cluster"><WorkbenchModeTabs className="oh-game-mode-tabs" current="game" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onWorkbenchSettings} /></div>
-      {workspace.games.length > 0 && <div className="oh-game-project" title="切换项目将重新载入试玩"><span>游戏项目</span><WorkbenchSelect ariaLabel="游戏项目；切换将重新载入试玩" title="切换项目将重新载入试玩" value={project?.id ?? ""} placeholder="新建游戏想法" options={[{ value: "", label: "新建游戏想法" }]} groups={[{ label: "我的项目", options: workspace.games.map((item) => ({ value: item.id, label: item.title })) }]} onChange={onGameProject} /></div>}
-      {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label="游戏工作台">{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={effectiveTab === tab ? 0 : -1} aria-selected={effectiveTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, selectTab); }} onClick={() => { selectTab(tab); }}>{tabLabels[tab]}</button>)}</div>}
-      <div className="oh-game-toolbar-actions"><button type="button" className="oh-game-chat-toggle" aria-label={chatOpen ? "收起原生 Chat" : "展开原生 Chat"} title={chatOpen ? "收起对话栏" : "展开对话栏"} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button><button type="button" className="oh-workbench-icon-btn" aria-label="刷新游戏项目" title="刷新游戏项目" onClick={onRefresh}><RefreshIcon /></button><button className="oh-workbench-collapse oh-workbench-icon-btn" type="button" title="收起创作工作台" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></div>
-    </header>
-    {workspaceError !== undefined && workspaceError !== "" && <div className="oh-story-error oh-game-workspace-error" role="alert"><span>{workspaceError}</span><button type="button" onClick={onRefresh}>重试</button></div>}
-    {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
-    {project === undefined ? <div className="oh-game-create-empty"><span className="oh-game-create-icon" aria-hidden="true"><GameSparkIcon size={22} /></span><h2>把故事做成可玩的世界</h2><p>聊聊题材或想法，直接开始做试玩。</p><button type="button" className="oh-game-primary" onClick={() => { onContinueInChat("我有一个游戏想法，想先聊聊故事和玩家的体验。"); }}>和 AI 讨论游戏想法</button></div>
-      : <div className="oh-game-panels">
-        <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
-          <GamePreview key={project.id} project={project} building={building} onDiscuss={onContinueInChat} />
-        </div>
-        <div className="oh-game-panel" role="tabpanel" id={`${tabsId}-design-panel`} aria-labelledby={`${tabsId}-design-tab`} hidden={effectiveTab !== "design"}>{!hidden && effectiveTab === "design" && <GameDocuments project={project} files={workspace.files} editor={editor} onChat={onContinueInChat} fileReadError={fileReadError} onRetryRead={onRetryRead} resolveImageSrc={resolveImageSrc} justSaved={justSaved} />}</div>
-      </div>}
-  </main>;
-}
 
 function CreativeWorkbench({
   sessionId,
@@ -2307,15 +1641,6 @@ function CreativeWorkbench({
     </>}
   </div>;
 }
-
-interface ProductionConversationFace {
-  readonly sendProductionPrompt: (prompt: string) => Promise<void>;
-  readonly focusProductionChat: (context?: string) => boolean;
-  readonly cancelProduction: () => Promise<void>;
-  readonly removeQueuedProduction: (itemId: string) => Promise<void>;
-}
-
-type WorkbenchSlotProps = PropsRuntime<"oh-story.workspace"> & PropsStore<ReturnType<typeof createWorkbenchStore>> & ProductionConversationFace;
 
 /**
  * DSH 0.1.7's SessionProvider stopped keying its subtree by Session, so switching Sessions

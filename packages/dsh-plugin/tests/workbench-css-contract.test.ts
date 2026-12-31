@@ -65,7 +65,7 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, ".oh-game-studio[data-oh-game-compact] .oh-game-documents > nav")).toContain("display: none");
     expect(declarations(sheet, ".oh-game-studio[data-oh-game-compact] .oh-game-doc-picker")).toContain("display: flex");
     expect(declarations(sheet, ".oh-game-document-body > header")).toContain("position: sticky");
-    expect(source("index.tsx")).toMatch(/"data-oh-game-compact", studio\.clientWidth <= 580/u);
+    expect(source("game-studio.tsx")).toMatch(/"data-oh-game-compact", studio\.clientWidth <= 580/u);
   });
 
   it("keeps the document article at full height above its source footer", () => {
@@ -123,8 +123,8 @@ describe("workbench stylesheet contracts", () => {
   });
 
   it("grants preview fullscreen through allow alone", () => {
-    expect(source("index.tsx")).toContain('allow="autoplay; fullscreen; gamepad"');
-    expect(source("index.tsx")).not.toMatch(/\ballowFullScreen\b/u);
+    expect(source("game-preview.tsx")).toContain('allow="autoplay; fullscreen; gamepad"');
+    expect(source("game-preview.tsx")).not.toMatch(/\ballowFullScreen\b/u);
   });
 
   it("keeps canvas control separators 1px wide without legacy span min-width overrides", () => {
