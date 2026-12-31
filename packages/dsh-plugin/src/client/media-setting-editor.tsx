@@ -78,6 +78,9 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
   const form = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<UiText>();
+  const problem = useRef<HTMLParagraphElement>(null);
+  // It stands at the end of a form that may be taller than its panel.
+  useEffect(() => { problem.current?.scrollIntoView({ block: "nearest" }); }, [error]);
   const canWrite = (name: string): boolean => writable && readOnly?.includes(name) !== true;
   const inputOf = (field: MediaServiceField): HTMLInputElement | null => form.current?.querySelector(`[data-media-setting="${field.names[0]}"] input`) ?? null;
   useEffect(() => {
@@ -179,7 +182,7 @@ export function MediaServiceEditor({ service, preflight: { settings, writable, r
   }}>
     {service.fields.filter((field) => field.advanced !== true).map(row)}
     {advanced.length > 0 && <details className="oh-media-settings"><summary>{t("media.edit.more")}</summary><div className="oh-media-editor-more">{advanced.map(row)}</div></details>}
-    {error !== undefined && <p className="oh-media-error" role="alert">{text(error)}</p>}
+    {error !== undefined && <p ref={problem} className="oh-media-error" role="alert">{text(error)}</p>}
     <footer>
       <button type="button" className="oh-media-button" disabled={pending} onClick={onClose}>{t("shared.cancel")}</button>
       <button type="submit" className="oh-media-button" data-primary="" disabled={pending}>{t(pending ? "shared.saving" : "shared.save")}</button>

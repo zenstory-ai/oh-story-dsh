@@ -70,6 +70,7 @@ let root: Root;
 let host: HTMLElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Element.prototype.scrollIntoView = () => undefined;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -77,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount(); });
   host.remove();
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   vi.unstubAllGlobals();
 });
 

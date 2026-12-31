@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { creativeWorkbenchKey } from "../src/client/workbench-presence.js";
 import { DRAMA_ADAPTERS } from "../src/drama-adapters.js";
@@ -110,6 +111,22 @@ describe("an episode document that the Agent adds while the production view is o
     await page.click('.oh-workbench-toolbar [role="tab"]', "文稿");
     expect(box.isConnected).toBe(false);
     expect(page.memory().dramaPane).toBe("documents");
+  });
+
+  it("stays open under the button in DSH's header too, and brings the reason into view", async () => {
+    await open({ 分镜: storyboard });
+    const header = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => { header.render(page.headerButton()); await vi.advanceTimersByTimeAsync(0); });
+    const box = await typeKey();
+    const seen: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this); };
+    await page.click(".oh-workbench-header-toggle");
+    expect(box.isConnected).toBe(true);
+    expect(seen).toContain(page.find('.oh-media-editor [role="alert"]'));
+    await page.click(".oh-media-editor button", "取消");
+    await page.click(".oh-workbench-header-toggle");
+    expect(page.find(".oh-workbench-header-toggle").getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { header.unmount(); await vi.advanceTimersByTimeAsync(0); });
   });
 
   it("never looks as if it did not exist while it is being read", async () => {
