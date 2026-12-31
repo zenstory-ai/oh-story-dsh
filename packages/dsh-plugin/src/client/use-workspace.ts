@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import type { HostText } from "../host-text.js";
 import { useLiveRefresh } from "./background-work.js";
 import type { GameProject } from "./game-workspace-types.js";
+import type { UiText } from "./i18n.js";
 import { failureDetail, json, WorkspaceRequestError } from "./request-error.js";
 import type { VideoProject } from "./video-studio.js";
 import { workspaceEndpoint } from "./workbench-ui.js";
@@ -19,14 +21,14 @@ export interface WorkspacePayload {
   readonly fileLimit?: number | undefined;
   readonly games: readonly GameProject[];
   readonly videos: readonly VideoProject[];
-  readonly metadataErrors: readonly string[];
+  readonly metadataErrors: readonly HostText[];
 }
 
 export interface WorkspaceFailure {
   /** The technical reason, shown behind 详情. */
-  readonly detail: string;
+  readonly detail: UiText;
   /** Why this Session cannot have a workbench; asking again changes nothing. */
-  readonly unavailable?: string | undefined;
+  readonly unavailable?: UiText | undefined;
 }
 
 /** Route answers about the Session itself, not about reading its files. */
@@ -34,7 +36,7 @@ const NO_WORKBENCH_CODES = new Set(["oh-story/child-session", "oh-story/session-
 
 function workspaceFailure(reason: unknown): WorkspaceFailure {
   const unavailable = reason instanceof WorkspaceRequestError && reason.code !== undefined && NO_WORKBENCH_CODES.has(reason.code);
-  return { detail: failureDetail(reason), unavailable: unavailable ? reason.message : undefined };
+  return { detail: failureDetail(reason), unavailable: unavailable ? reason.text : undefined };
 }
 
 /** Apply-scoped pub/sub fan-out triggered on DSH `connection/reset` so mounted workbenches silently re-sync. */

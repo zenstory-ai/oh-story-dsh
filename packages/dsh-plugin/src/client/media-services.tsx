@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DramaPreflightSummary, VideoPreflightStatus } from "../workspace-route.js";
+import { useI18n } from "./i18n.js";
 import {
   DRAMA_MEDIA_SERVICES,
   mediaServiceState,
@@ -105,13 +106,14 @@ export function MediaPreflightNotice({ request: { preflight, stale, refresh } }:
 }
 
 function AllMediaServices() {
+  const { t } = useI18n();
   const drama = useMediaPreflight<DramaPreflightSummary>("drama-preflight");
   const video = useMediaPreflight<VideoPreflightStatus>("video-preflight");
   const loaded = [drama.preflight, video.preflight].filter((item) => typeof item === "object");
   return <div className="oh-media-all">
     <h4>短剧：图片、视频、音乐与配音</h4>
     <MediaPreflightNotice request={drama} />
-    {typeof drama.preflight === "object" && <MediaServiceList label="短剧的媒体服务" services={DRAMA_MEDIA_SERVICES} preflight={drama.preflight} />}
+    {typeof drama.preflight === "object" && <MediaServiceList label={t("media.services.drama")} services={DRAMA_MEDIA_SERVICES} preflight={drama.preflight} />}
     <h4>视频解说：配音与转文字</h4>
     <MediaPreflightNotice request={video} />
     {typeof video.preflight === "object" && <>

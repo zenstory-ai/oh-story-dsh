@@ -23,6 +23,13 @@ function declarations(sheet: string, selector: string): string {
 }
 
 describe("workbench stylesheet contracts", () => {
+  it("spins the refresh buttons while a refresh runs, whatever language their label is in", () => {
+    expect(declarations(css("plugin.css"), "[data-refreshing] [data-oh-refresh] svg")).toContain("animation: oh-spin");
+    for (const [name, buttons] of [["game-studio.tsx", 1], ["video-studio.tsx", 1], ["workbench-states.tsx", 1], ["workbench-toolbars.tsx", 2]] as const) {
+      expect(source(name).match(/<button[^\n]*?data-oh-refresh onClick=\{(?:props\.)?onRefresh\}/gu), name).toHaveLength(buttons);
+    }
+  });
+
   it("cancels DSH's Session-panel end reserve on the open workbench scrollport", () => {
     const rule = declarations(css("plugin.css"), "[data-oh-story-scroller][data-oh-story-open]");
     expect(rule).toContain("padding-inline-end: 0");

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { HostText } from "../host-text.js";
+import { useI18n, type UiText } from "./i18n.js";
 import type { WorkspaceFailure } from "./use-workspace.js";
 import { BookSparkIcon, ClapperIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
@@ -8,8 +10,9 @@ import type { WorkbenchToolbarActions } from "./workbench-toolbars.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 /** Project files the plugin could not parse, above whatever still shows. */
-export function MetadataWarnings({ messages }: { readonly messages: readonly string[] | undefined }) {
-  return messages?.map((message) => <div className="oh-story-warning" key={message} role="status">{message}</div>);
+export function MetadataWarnings({ messages }: { readonly messages: readonly HostText[] | undefined }) {
+  const { text } = useI18n();
+  return messages?.map((message) => <div className="oh-story-warning" key={message.zh} role="status">{text(message)}</div>);
 }
 
 /** A workspace request that failed. `stale`: the last listing is still on screen. */
@@ -19,11 +22,12 @@ export function WorkspaceFailureNotice({ failure, stale, busy, onRetry }: {
   readonly busy: boolean;
   readonly onRetry: () => void;
 }) {
-  if (failure.unavailable !== undefined) return <WorkbenchNotice message={failure.unavailable} />;
+  const { t, text } = useI18n();
+  if (failure.unavailable !== undefined) return <WorkbenchNotice message={text(failure.unavailable)} />;
   return <WorkbenchNotice
     message={stale ? "作品没能刷新，先显示上次读到的内容" : "暂时读不到作品，文件还在你的文件夹里"}
-    action={{ label: "重试", onAction: onRetry, busy }}
-    details={failure.detail}
+    action={{ label: t("shared.retry"), onAction: onRetry, busy }}
+    details={text(failure.detail)}
   />;
 }
 
@@ -61,14 +65,15 @@ export function StudioPending({ workbench, id, workbenchModes, onWorkbench, onSe
   readonly children: ReactNode;
 }) {
   const classes = STUDIO_CLASSES[workbench];
-  const refreshLabel = workbench === "game" ? "刷新游戏项目" : "刷新视频项目";
+  const { t } = useI18n();
+  const refreshLabel = t(workbench === "game" ? "game.refresh" : "video.refresh");
   return <main id={id} className={classes.studio} data-oh-chat-open={chatOpen}>
     <header className={`oh-workbench-toolbar ${classes.toolbar}`}>
       <div className="oh-workbench-cluster oh-toolbar-lead"><WorkbenchModeTabs className={classes.tabs} current={workbench} modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
       <div className={`oh-toolbar-actions ${classes.actions}`}>
-        <WorkbenchTooltip label={chatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className={`oh-toolbar-fold ${classes.chat}`} aria-label="对话" aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip>
-        <WorkbenchTooltip label={refreshLabel}><button type="button" className="oh-workbench-icon-btn" aria-label={refreshLabel} onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip>
-        <WorkbenchTooltip label="收起创作工作台"><button type="button" className="oh-workbench-collapse oh-workbench-icon-btn" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t(chatOpen ? "shared.chat.collapse" : "shared.chat.expand")}><button type="button" className={`oh-toolbar-fold ${classes.chat}`} aria-label={t("shared.chat")} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>{t("shared.chat")}</span></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={refreshLabel}><button type="button" className="oh-workbench-icon-btn" aria-label={refreshLabel} data-oh-refresh onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shared.workbench.collapse")}><button type="button" className="oh-workbench-collapse oh-workbench-icon-btn" aria-label={t("shared.workbench.collapse")} onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip>
       </div>
     </header>
     {children}
@@ -76,16 +81,18 @@ export function StudioPending({ workbench, id, workbenchModes, onWorkbench, onSe
 }
 
 /** An episode whose documents are still being read, or cannot be. */
-export function EpisodePending({ error, onRefresh }: { readonly error: string | undefined; readonly onRefresh: () => void }) {
+export function EpisodePending({ error, onRefresh }: { readonly error: UiText | undefined; readonly onRefresh: () => void }) {
+  const { t, text } = useI18n();
   return error !== undefined
-    ? <div className="oh-workbench-failed"><WorkbenchNotice message="暂时读不到本集文稿" action={{ label: "重新读取", onAction: onRefresh }} details={error} /></div>
+    ? <div className="oh-workbench-failed"><WorkbenchNotice message="暂时读不到本集文稿" action={{ label: t("shared.reread"), onAction: onRefresh }} details={text(error)} /></div>
     : <div className="oh-story-empty oh-loading-state" role="status">正在整理本集概况…</div>;
 }
 
 /** A selected document that is still being read, or cannot be. `error` is the technical reason. */
-export function DocumentPending({ error, onRetry }: { readonly error: string | undefined; readonly onRetry: () => void }) {
+export function DocumentPending({ error, onRetry }: { readonly error: UiText | undefined; readonly onRetry: () => void }) {
+  const { t, text } = useI18n();
   return error !== undefined
-    ? <div className="oh-workbench-failed"><WorkbenchNotice message="这个文件暂时打不开" action={{ label: "重新读取", onAction: onRetry }} details={error} /></div>
+    ? <div className="oh-workbench-failed"><WorkbenchNotice message="这个文件暂时打不开" action={{ label: t("shared.reread"), onAction: onRetry }} details={text(error)} /></div>
     : <div className="oh-story-empty oh-loading-state" role="status">正在打开…</div>;
 }
 

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { diffParagraphs } from "./document-conflict.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
+import { useI18n } from "./i18n.js";
 
 /** Asks which version of a document to keep when it changed under an unsaved draft, and offers to take the answer back. Key it by document. */
 export function ConflictNotice({ title, buffer, onResolve, onUndo }: {
@@ -10,6 +11,7 @@ export function ConflictNotice({ title, buffer, onResolve, onUndo }: {
   readonly onResolve: (keepLocal: boolean) => void;
   readonly onUndo: () => void;
 }) {
+  const { t } = useI18n();
   const { conflict, settled } = buffer;
   const [comparing, setComparing] = useState(false);
   const firstAction = useRef<HTMLButtonElement>(null);
@@ -23,30 +25,31 @@ export function ConflictNotice({ title, buffer, onResolve, onUndo }: {
   const answer = (act: () => void): void => { keepFocus.current = true; setComparing(false); act(); };
 
   if (conflict !== undefined) {
-    if (conflict.theirs === undefined) return <div className="oh-notice"><span className="oh-notice-message" role="alert">AI 正在改「{title}」，你没保存的改动不会被覆盖。</span></div>;
+    if (conflict.theirs === undefined) return <div className="oh-notice"><span className="oh-notice-message" role="alert">{t("shared.conflict.agentWriting", { title })}</span></div>;
     return <div className="oh-notice">
-      <span className="oh-notice-message" role="alert">「{title}」刚被改过，可能是 AI 写的。用哪一版？</span>
+      <span className="oh-notice-message" role="alert">{t("shared.conflict.ask", { title })}</span>
       <div className="oh-conflict-actions">
-        <button ref={firstAction} type="button" className="oh-notice-action" onClick={() => { answer(() => { onResolve(false); }); }}>用新版本</button>
-        <button type="button" className="oh-notice-action" onClick={() => { answer(() => { onResolve(true); }); }}>留我的版本</button>
-        <button type="button" className="oh-notice-action" aria-expanded={comparing} onClick={() => { setComparing((value) => !value); }}>对比两版</button>
+        <button ref={firstAction} type="button" className="oh-notice-action" onClick={() => { answer(() => { onResolve(false); }); }}>{t("shared.conflict.useTheirs")}</button>
+        <button type="button" className="oh-notice-action" onClick={() => { answer(() => { onResolve(true); }); }}>{t("shared.conflict.keepMine")}</button>
+        <button type="button" className="oh-notice-action" aria-expanded={comparing} onClick={() => { setComparing((value) => !value); }}>{t("shared.conflict.compare")}</button>
       </div>
       {comparing && <VersionComparison mine={buffer.content} theirs={conflict.theirs} />}
     </div>;
   }
   if (settled === undefined || buffer.source === "agent" || (settled.keptLocal && !isHumanDraft(buffer))) return null;
   return <div className="oh-notice">
-    <span className="oh-notice-message" role="status">{settled.keptLocal ? "按保存后会替换新版本" : "已换成新版本"}</span>
-    <button ref={firstAction} type="button" className="oh-notice-action" onClick={() => { answer(onUndo); }}>撤销</button>
+    <span className="oh-notice-message" role="status">{t(settled.keptLocal ? "shared.conflict.keptMine" : "shared.conflict.usedTheirs")}</span>
+    <button ref={firstAction} type="button" className="oh-notice-action" onClick={() => { answer(onUndo); }}>{t("shared.undo")}</button>
   </div>;
 }
 
 function VersionComparison({ mine, theirs }: { readonly mine: string; readonly theirs: string }) {
+  const { t, plural } = useI18n();
   const rows = useMemo(() => diffParagraphs(mine, theirs), [mine, theirs]);
-  return <div className="oh-conflict-compare" role="region" aria-label="两版对比" tabIndex={0}>
-    {rows.every((row) => row.side === "same") ? <p data-side="same">两版的文字一样，只有空行或换行不同。</p>
+  return <div className="oh-conflict-compare" role="region" aria-label={t("shared.conflict.comparison")} tabIndex={0}>
+    {rows.every((row) => row.side === "same") ? <p data-side="same">{t("shared.conflict.sameText")}</p>
       : rows.map((row, index) => row.side === "same"
-        ? <p key={index} data-side="same">{row.count} 段相同</p>
-        : <p key={index} data-side={row.side}><b>{row.side === "mine" ? "我的" : "新版"}</b><span>{row.text}</span></p>)}
+        ? <p key={index} data-side="same">{plural("shared.conflict.sameParagraphs", row.count)}</p>
+        : <p key={index} data-side={row.side}><b>{t(row.side === "mine" ? "shared.conflict.mine" : "shared.conflict.theirs")}</b><span>{row.text}</span></p>)}
   </div>;
 }

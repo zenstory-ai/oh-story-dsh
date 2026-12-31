@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // Type-only: erased from the browser bundle, but a modality added to the host registry
 // without a label below becomes a type error instead of an unlabelled chip.
-import type { DramaAdapterStatus } from "../drama-adapters.js";
+import type { DramaAdapterOptionalEnvStatus, DramaAdapterStatus } from "../drama-adapters.js";
 import {
   deduplicateEpisodeAssets,
   parseCutList,
@@ -20,6 +20,7 @@ import {
 import type { MediaSettingState } from "../media-credentials.js";
 import type { MediaRun } from "./background-work.js";
 import { ConfirmButton } from "./confirm-button.js";
+import { errorText, useI18n, type UiText } from "./i18n.js";
 import { generationServiceMissing, ServiceNote, type ServiceNoteFor } from "./drama-service-note.js";
 import { documentTitle } from "./file-tree.js";
 import { DRAMA_MEDIA_SERVICES, readyServices } from "./media-service-catalog.js";
@@ -38,13 +39,6 @@ import { activeProductionJobId, cancelJob, compositionInFlight, createPendingJob
 import { useStableCallback } from "./use-stable-callback.js";
 
 export type { DramaMediaVersion };
-
-export interface DramaAdapterOptionalEnvStatus {
-  readonly name: string;
-  readonly label: string;
-  readonly configured: boolean;
-  readonly note: string;
-}
 
 export type DramaAdapterPreflightStatus = DramaAdapterStatus & {
   readonly optionalEnv?: readonly DramaAdapterOptionalEnvStatus[] | undefined;
@@ -69,8 +63,8 @@ interface Props {
   readonly unsaved?: Readonly<Record<string, string>> | undefined;
   /** Saves one document; the text that is on disk by then, or undefined when it did not get there. */
   readonly onSaveDocument?: ((path: string) => Promise<string | undefined>) | undefined;
-  readonly cutListError?: string | undefined;
-  readonly documentError?: string | undefined;
+  readonly cutListError?: UiText | undefined;
+  readonly documentError?: UiText | undefined;
   readonly sessionRunning: boolean;
   readonly queue: readonly ProductionQueueEntry[];
   readonly section: DramaProductionSection;
@@ -639,6 +633,7 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
   /** Counts the requests to open the panel from elsewhere, such as 去连接 beside a generate button. */
   readonly openRequest?: number | undefined;
 }) {
+  const { t, text } = useI18n();
   const [preflight, setPreflight] = useState<DramaPreflight | "failed" | undefined>(initialPreflight);
   const [attempt, setAttempt] = useState(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
@@ -740,17 +735,17 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
     ? preflight.adapters.flatMap((adapter) => {
       const hints: string[] = [];
       if (!adapter.configured && adapter.missing.length > 0) {
-        hints.push(`${adapter.label}：缺少 ${adapter.missing.join("、")}`);
+        hints.push(`${text(adapter.label)}：缺少 ${adapter.missing.join("、")}`);
       }
       const missingModels = missingModelEnvVars(adapter);
       if (adapter.configured && missingModels.length > 0) {
-        hints.push(`${adapter.label}：需指定模型或设置 ${missingModels.map((item) => item.name).join("、")}`);
+        hints.push(`${text(adapter.label)}：需指定模型或设置 ${missingModels.map((item) => item.name).join("、")}`);
       }
       if (adapter.configured && adapter.hostOnly.length > 0) {
-        hints.push(`${adapter.label}：本机已配置 · Agent 的 shell 看不到 ${adapter.hostOnly.join("、")}，生成时由 oh_story_media_run 传入`);
+        hints.push(`${text(adapter.label)}：本机已配置 · Agent 的 shell 看不到 ${adapter.hostOnly.join("、")}，生成时由 oh_story_media_run 传入`);
       }
       for (const opt of adapter.optionalEnv ?? []) {
-        if (opt.note.includes("parameters.model")) hints.push(`${adapter.label}（${opt.name}）：${opt.note}`);
+        if (text(opt.note).includes("parameters.model")) hints.push(`${text(adapter.label)}（${opt.name}）：${text(opt.note)}`);
       }
       return hints;
     })
@@ -791,7 +786,7 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
         {typeof preflight === "object" && <section className="oh-story-status-panel" id="oh-story-production-environment" aria-label="媒体生成环境详情">
           {refreshFailed && <button type="button" onClick={refresh}>媒体配置状态刷新失败 · 重试</button>}
           <p className="oh-story-details-intro">{hasGeneratedMedia ? "本集已有生成的画面或视频素材。如需重新生成或更换服务，可编辑下方对应的服务。" : "用到哪种就填哪种，填好后可以在分镜、设定和画布里直接发起生成。"}</p>
-          <MediaServiceList label="短剧的媒体服务" services={DRAMA_MEDIA_SERVICES} preflight={preflight} />
+          <MediaServiceList label={t("media.services.drama")} services={DRAMA_MEDIA_SERVICES} preflight={preflight} />
           <MediaServicesHelp services={DRAMA_MEDIA_SERVICES} writable={preflight.writable} />
           <details className="oh-story-dev-diagnostics">
             <summary>环境与开发诊断</summary>
@@ -856,6 +851,7 @@ export function batchProductionCandidates(
 }
 
 export function DramaProductionView(props: Props) {
+  const { text } = useI18n();
   const [notice, setNotice] = useState<string>();
   const [asked, setAsked] = useState<AskedOrder>();
   const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -1018,7 +1014,7 @@ export function DramaProductionView(props: Props) {
     try {
       await send(nativeProductionPrompt(props.production, job, references, unseen), `正在准备「${targetDisplayName(props.production, job.targetId)}」的参数。在对话里看过参数和费用，确认后才会开始生成。`);
     } catch (error) {
-      commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: error instanceof Error ? error.message : String(error) } : item));
+      commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: errorText(error) } : item));
     }
   };
 
@@ -1054,7 +1050,7 @@ export function DramaProductionView(props: Props) {
       try {
         await send(nativeVisualImagePromptRequest(props.production, visual), `已带「${visual.title}」到对话里编写图片提示词。`);
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : String(error));
+        setNotice(text(errorText(error)));
       }
     });
   };
@@ -1069,7 +1065,7 @@ export function DramaProductionView(props: Props) {
       try {
         await send(nativeMusicProductionPrompt(props.production, music), `正在准备配乐「${music.title}」的参数。在对话里看过参数和费用，确认后才会开始生成。`);
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : String(error));
+        setNotice(text(errorText(error)));
       }
     });
   };
@@ -1105,7 +1101,7 @@ export function DramaProductionView(props: Props) {
       const job = createPendingJob({ id: crypto.randomUUID(), targetId: batchId, orderedIds: candidates.map((item) => item.id), kind, prompt: candidates.map((item) => `${item.id}\n${item.prompt}`).join("\n\n"), expectedOutputs: candidates.length });
       commitJobs([...jobsRef.current, { ...job, status: "preparing" }]); props.onSectionChange("tasks");
       try { await send(nativeBatchPrompt(props.production, job, candidates, unseen), `${skipped}正在准备这一批的参数，共 ${String(candidates.length)} 个。在对话里看过参数和费用，确认后才会开始生成。`); }
-      catch (error) { commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: error instanceof Error ? error.message : String(error) } : item)); }
+      catch (error) { commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: errorText(error) } : item)); }
     });
   };
 
@@ -1113,12 +1109,12 @@ export function DramaProductionView(props: Props) {
     const ordered = compositionSources(props.production, props.sequence, visualVersions);
     commitJobs([...jobsRef.current, job]); props.onSectionChange("tasks");
     try { await send(nativeCompositionPrompt(props.production, job, ordered), "成片任务已提交；涉及文件、渲染和写入的操作仍会按右侧对话中的确认流程执行。"); }
-    catch (error) { commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: error instanceof Error ? error.message : String(error) } : item)); }
+    catch (error) { commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "failed", error: errorText(error) } : item)); }
   };
 
   const cancelTurn = async (job: ProductionJob) => {
     try { await props.onCancelTurn(); commitJobs(cancelJob(jobsRef.current, job.id, mediaRunsRef.current)); setNotice("已请求停止当前生成；队列中的其他任务会保留。"); }
-    catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+    catch (error) { setNotice(text(errorText(error))); }
   };
   const stopMediaRun = async (runId: string) => {
     try {
@@ -1126,11 +1122,11 @@ export function DramaProductionView(props: Props) {
       setNotice(requested === true
         ? "已请求停止本机任务。供应商已接的单不能撤回，仍可能完成并计费；之后可以在对话里检查并取回成果。"
         : "这次生成已经结束，不需要停止。");
-    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { setNotice(text(errorText(error))); }
   };
   const removeQueuedJob = async (job: ProductionJob, itemId: string) => {
     try { await props.onRemoveQueued(itemId); commitJobs(jobsRef.current.map((item) => item.id === job.id ? { ...item, status: "canceled", progress: 0 } : item)); setNotice(`「${targetDisplayName(props.production, job.targetId)}」已从排队中取出。`); }
-    catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+    catch (error) { setNotice(text(errorText(error))); }
   };
   const composeSequence = (answers: OrderAnswers = {}, { section, trigger }: Placed = placedNow()) => {
     if (isLocked("composition")) return;
@@ -1210,12 +1206,12 @@ export function DramaProductionView(props: Props) {
       正在更新《{path.split("/").at(-1)}》，请等更新完成后再跳转到这份文稿。
     </div>)}
     {props.documentError !== undefined && <div className="oh-story-production-notice" role="alert">
-      <span title={props.documentError}>部分文稿读取失败，暂时显示上次的内容。</span>
+      <span title={text(props.documentError)}>部分文稿读取失败，暂时显示上次的内容。</span>
       <button type="button" onClick={props.onRefresh}>重新读取文稿</button>
     </div>}
     {props.cutListError !== undefined && (props.section === "overview" || props.section === "sequence") &&
       <div className="oh-story-production-notice" role="alert">
-        <span title={props.cutListError}>剪辑单读取失败，暂按分镜显示时间轴。</span>
+        <span title={text(props.cutListError)}>剪辑单读取失败，暂按分镜显示时间轴。</span>
         <button type="button" onClick={props.onRefresh}>重新读取剪辑单</button>
       </div>}
     {props.section === "overview" && <OverviewBoard {...props} />}
@@ -1701,6 +1697,7 @@ function TaskBoard({ production, jobs, queue, sessionRunning, mediaRuns, onStopM
   readonly onContinueInChat?: ((targetId?: string, prompt?: string) => void) | undefined;
   readonly onSectionChange: (section: DramaProductionSection) => void;
 }) {
+  const { text } = useI18n();
   const activeJobId = activeProductionJobId(jobs, queue, sessionRunning);
   if (jobs.length === 0) return <section className="oh-story-create-empty">
     <span className="oh-story-create-icon" aria-hidden="true"><ClapperIcon size={22} /></span>
@@ -1716,11 +1713,11 @@ function TaskBoard({ production, jobs, queue, sessionRunning, mediaRuns, onStopM
       const targetName = targetDisplayName(production, job.targetId);
       const needsRecovery = job.status === "failed" || job.status === "dispatched_unknown";
       const run = job.status === "running" ? generatingRun(job, jobs, mediaRuns) : undefined;
-      return <article key={job.id} data-job-id={job.id} data-status={job.status}><header><strong>{targetName}</strong><span>{JOB_KIND_LABEL[job.kind]}</span><span>{displayStatus}</span></header><div className="oh-story-task-progress"><i style={{ width: `${String(job.progress)}%` }} /></div><details><summary>提示词与原文</summary><p>{job.targetId}</p><p>任务：{job.id}</p><p>{job.prompt}</p></details>{job.expectedOutputs > 1 && <small>{job.completedOutputs}/{job.expectedOutputs} 个结果</small>}{job.error !== undefined && <div className="oh-story-error">{job.error}</div>}{job.output !== undefined && <MediaPreview version={job.output} />}<footer>{queued !== undefined && jobUnfinished(job) && <button type="button" onClick={() => { void onRemoveQueued(job, queued.id); }}>从排队中取出</button>}{run !== undefined
+      return <article key={job.id} data-job-id={job.id} data-status={job.status}><header><strong>{targetName}</strong><span>{JOB_KIND_LABEL[job.kind]}</span><span>{displayStatus}</span></header><div className="oh-story-task-progress"><i style={{ width: `${String(job.progress)}%` }} /></div><details><summary>提示词与原文</summary><p>{job.targetId}</p><p>任务：{job.id}</p><p>{job.prompt}</p></details>{job.expectedOutputs > 1 && <small>{job.completedOutputs}/{job.expectedOutputs} 个结果</small>}{job.error !== undefined && <div className="oh-story-error">{text(job.error)}</div>}{job.output !== undefined && <MediaPreview version={job.output} />}<footer>{queued !== undefined && jobUnfinished(job) && <button type="button" onClick={() => { void onRemoveQueued(job, queued.id); }}>从排队中取出</button>}{run !== undefined
         ? namesJob(run, job.id)
           ? <ConfirmButton label={run.status === "stopping" ? "正在停止…" : "停止本机任务"} confirmLabel="确认停止（可能已计费）" disabled={run.status === "stopping"} hint="本机不再提交和等待；供应商已接的单不能撤回，仍可能计费" onConfirm={() => { void onStopMediaRun(run.jobId); }} />
           : <small>后台有生成任务在运行，工作台认不出是不是这一项。要停止，请先在对话区的后台任务里核对。</small>
-        : activeJobId === job.id && <button type="button" onClick={() => { void onCancel(job); }}>停止当前生成</button>}{needsRecovery && <button type="button" onClick={onRefresh}>刷新核对</button>}{needsRecovery && onContinueInChat !== undefined && <button type="button" onClick={() => { onContinueInChat(undefined, `请帮我检查「${targetName}」（任务 ${job.id}）的生成状态或失败原因${job.error === undefined ? "" : `：${job.error}`}。`); }}>去对话查看</button>}</footer></article>;
+        : activeJobId === job.id && <button type="button" onClick={() => { void onCancel(job); }}>停止当前生成</button>}{needsRecovery && <button type="button" onClick={onRefresh}>刷新核对</button>}{needsRecovery && onContinueInChat !== undefined && <button type="button" onClick={() => { onContinueInChat(undefined, `请帮我检查「${targetName}」（任务 ${job.id}）的生成状态或失败原因${job.error === undefined ? "" : `：${text(job.error)}`}。`); }}>去对话查看</button>}</footer></article>;
     })}
   </section>;
 }

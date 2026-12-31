@@ -26,7 +26,7 @@ Status: implemented
 - **工作台模式标签的焦点**：改由插件自有的 `data-oh-story-mode-tabs` 定位，不再匹配 `aria-label="创作工作台"` 文本。
 - **样式表随注册下发（M2）**：
   - alpha.4 与 rc.1 的 `ui-renderer/src/client/styles/document-styles.ts` 在模块物化时读取注册的 `meta().stylesheets`，同步插入 `<style data-plugin data-path>`（README 第 63 行）；包默认不开启样式隔离，CSS 不会被加 `@scope`。rc.5 的 `client-modules/src/client/system.ts` `register()` 只读 `id`、`chunk`、`factory`，忽略 `meta`。
-  - 构建把压缩后的 `workbench.css` 写进入口注册的 `meta: () => ({ stylesheets: { "workbench.css": { text } } })`。`evaluateClientRegistration` 按 DSH 的方式产出样式文本，构建确认它与 `lib/workbench.css` 一致。脚本预算 400 KB 与样式预算 200 KB 分开计算。
+  - 构建把压缩后的 `workbench.css` 写进入口注册的 `meta: () => ({ stylesheets: { "workbench.css": { text } } })`。`evaluateClientRegistration` 按 DSH 的方式产出样式文本，构建确认它与 `lib/workbench.css` 一致。脚本预算 580 KB 与样式预算 200 KB 分开计算。
   - 客户端看到 `style[data-plugin="@oh-story/dsh"][data-path="workbench.css"]` 时移除 index-inject 的 `<link>` 且不再补链。按本笔记最初的实现，index-inject 仍在三条线上都输出 `<link>`，alpha.4 与 rc.1 的页面在客户端移除它之前已经下载了一遍样式表；服务端随后改为只在 rc.5 输出，见 [按宿主能力决定是否注入工作台样式表](2026-12-13-index-inject-gated-by-host-capability.md)。
   - 退出条件：放弃 0.2.2 线时删除 `lib/workbench.css`、该路由、index-inject 与补链代码。
 - **H4 中期（end-reserve）经核实不可行，不改代码**：

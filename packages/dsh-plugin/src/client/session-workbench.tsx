@@ -22,7 +22,7 @@ const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
  * one-mount-per-Session contract the workbench was written against.
  */
 export function CreativeSplitBridge(props: WorkbenchSlotProps) {
-  return <WorkbenchErrorBoundary label="创作工作台"><SessionWorkbenchMemory key={props.sessionId} {...props} /></WorkbenchErrorBoundary>;
+  return <WorkbenchErrorBoundary><SessionWorkbenchMemory key={props.sessionId} {...props} /></WorkbenchErrorBoundary>;
 }
 
 /** Restore this Session's workbench memory into a fresh Store before anything reads it. */

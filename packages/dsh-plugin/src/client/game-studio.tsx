@@ -5,6 +5,7 @@ import { gameCreativeDocuments } from "./game-canvas-model.js";
 import { GameDocuments, type GameDocumentEditor } from "./game-documents.js";
 import { GamePreview } from "./game-preview.js";
 import type { GameWorkspaceTab } from "./game-workspace-types.js";
+import { useI18n, type UiText } from "./i18n.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import { CloseIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
 import { TruncatedBanner } from "./workbench-limits.js";
@@ -30,7 +31,7 @@ export function GameStudio({ workspace, notices, building, gameTab, gameProjectI
   readonly onWorkbenchSettings: () => void;
   readonly onCollapse: () => void;
   readonly onRefresh: () => void;
-  readonly fileReadError?: string | null | undefined;
+  readonly fileReadError?: UiText | undefined;
   readonly onRetryRead?: (() => void) | undefined;
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
   readonly justSaved?: boolean | undefined;
@@ -39,6 +40,7 @@ export function GameStudio({ workspace, notices, building, gameTab, gameProjectI
   readonly onChatOpen: (open: boolean) => void;
   readonly onContinueInChat: (prompt: string) => void;
 }) {
+  const { t } = useI18n();
   const project = gameProjectId === "" ? undefined : workspace.games.find((item) => item.id === gameProjectId) ?? workspace.games[0];
   const knownGameIds = useRef<ReadonlySet<string>>(new Set(workspace.games.map((item) => item.id)));
   const studioRef = useRef<HTMLElement>(null);
@@ -86,11 +88,11 @@ export function GameStudio({ workspace, notices, building, gameTab, gameProjectI
       <div className="oh-workbench-cluster oh-toolbar-lead"><WorkbenchModeTabs className="oh-game-mode-tabs" current="game" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onWorkbenchSettings} /></div>
       {workspace.games.length > 0 && <div className="oh-game-project oh-toolbar-picker"><span>游戏项目</span><WorkbenchSelect ariaLabel="游戏项目；切换将重新载入试玩" value={project?.id ?? ""} placeholder="新建游戏想法" options={[{ value: "", label: "新建游戏想法" }]} groups={[{ label: "我的项目", options: workspace.games.map((item) => ({ value: item.id, label: item.title })) }]} onChange={onGameProject} /></div>}
       {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label="游戏工作台">{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={effectiveTab === tab ? 0 : -1} aria-selected={effectiveTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, selectTab); }} onClick={() => { selectTab(tab); }}>{tabLabels[tab]}</button>)}</div>}
-      <div className="oh-toolbar-actions oh-game-toolbar-actions"><WorkbenchTooltip label={chatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className="oh-toolbar-fold oh-game-chat-toggle" aria-label="对话" aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip><WorkbenchTooltip label="刷新游戏项目"><button type="button" className="oh-workbench-icon-btn" aria-label="刷新游戏项目" onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip><WorkbenchTooltip label="收起创作工作台"><button className="oh-workbench-collapse oh-workbench-icon-btn" type="button" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip></div>
+      <div className="oh-toolbar-actions oh-game-toolbar-actions"><WorkbenchTooltip label={t(chatOpen ? "shared.chat.collapse" : "shared.chat.expand")}><button type="button" className="oh-toolbar-fold oh-game-chat-toggle" aria-label={t("shared.chat")} aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>{t("shared.chat")}</span></button></WorkbenchTooltip><WorkbenchTooltip label={t("game.refresh")}><button type="button" className="oh-workbench-icon-btn" aria-label={t("game.refresh")} data-oh-refresh onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip><WorkbenchTooltip label={t("shared.workbench.collapse")}><button className="oh-workbench-collapse oh-workbench-icon-btn" type="button" aria-label={t("shared.workbench.collapse")} onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip></div>
     </header>
     {notices}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
-    {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(CREATIVE_STARTERS.game); }} />
+    {project === undefined ? <GameCreateEmpty onStart={() => { onContinueInChat(t(CREATIVE_STARTERS.game)); }} />
       : <div className="oh-game-panels">
         <div className="oh-game-panel oh-game-play-panel" role="tabpanel" id={`${tabsId}-preview-panel`} aria-labelledby={`${tabsId}-preview-tab`} hidden={effectiveTab !== "preview"}>
           <GamePreview key={project.id} project={project} building={building} onDiscuss={onContinueInChat} />

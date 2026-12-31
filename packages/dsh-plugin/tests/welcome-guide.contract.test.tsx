@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Config } from "../src/config.js";
 import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
+import { CHINESE } from "../src/client/i18n.js";
 import {
   OhStoryPluginConfig,
   WELCOME_STARTERS,
@@ -81,11 +82,11 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(busyMarkup).toContain('role="alert"');
     expect(busyMarkup).toContain("保存失败，请重试");
 
-    const compactMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} compact compactPrompt={CREATIVE_STARTERS.story} onToggleCompact={vi.fn()} />);
+    const compactMarkup = renderToStaticMarkup(<WelcomeGuide onDismiss={onDismiss} compact compactPrompt={CHINESE.t(CREATIVE_STARTERS.story)} onToggleCompact={vi.fn()} />);
     expect(compactMarkup).toContain('data-compact="true"');
     expect(compactMarkup).toContain("展开引导");
     expect(compactMarkup).toContain("已填入输入框，接着写完这句话再发送");
-    expect(compactMarkup).not.toContain(CREATIVE_STARTERS.story);
+    expect(compactMarkup).not.toContain(CHINESE.t(CREATIVE_STARTERS.story));
     expect(compactMarkup).not.toContain('class="oh-story-welcome-starters"');
   });
 

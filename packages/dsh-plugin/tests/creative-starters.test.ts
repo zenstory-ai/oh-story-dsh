@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
 import type { WorkbenchMode } from "../src/client/file-activity.js";
+import { CHINESE } from "../src/client/i18n.js";
 import {
   createDramaSkillProvider,
   createNovelToGameSkillProvider,
@@ -35,7 +36,7 @@ describe("starter sentences", () => {
     }));
     const catalog = new Map(lists.flat().map((skill) => [skill.name, skill.description.slice(0, CATALOG_DESCRIPTION)]));
     for (const [mode, { skill, words }] of Object.entries(EXPECTED)) {
-      const sentence = CREATIVE_STARTERS[mode as WorkbenchMode];
+      const sentence = CHINESE.t(CREATIVE_STARTERS[mode as WorkbenchMode]);
       // A leading slash opens DSH's command menu; the open end is where the creator goes on.
       expect(sentence).toMatch(/^我想[^/]+：$/u);
       expect(sentence).not.toMatch(/cover|contain|路径/u);

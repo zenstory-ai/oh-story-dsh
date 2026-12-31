@@ -13,6 +13,7 @@ import {
 import { latestSeq, waitForCompletedTurn } from "../api.js";
 import {
   CHAT_FLOW_ROW_SELECTOR,
+  TURN_FAILED,
   WORKBENCH_SCROLLER,
   WORKBENCH_SESSION_SLOT,
   captureDemoFrame,
@@ -163,7 +164,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await documentPreview(page, "剧集/EP001/剧本.md").waitFor({ state: "visible", timeout: 10_000 });
   await page.getByText(dramaPrompt, { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
   if (!world.useRealDeepSeek) await page.getByText(dramaReply, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  if (await page.getByText("This turn failed", { exact: false }).isVisible()) throw new Error("Drama Chat contains a failed turn.");
+  if (await page.getByText(TURN_FAILED).isVisible()) throw new Error("Drama Chat contains a failed turn.");
   if (!world.useRealDeepSeek) {
     const scroller = page.locator(WORKBENCH_SCROLLER);
     await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });

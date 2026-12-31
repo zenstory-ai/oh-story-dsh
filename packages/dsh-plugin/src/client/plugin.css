@@ -940,7 +940,7 @@
 @keyframes oh-story-pulse { to { opacity: .62; } }
 @keyframes oh-spin { to { transform: rotate(1turn); } }
 /* One attribute on the workbench surface spins every workbench's project refresh button (刷新项目文件, 刷新游戏项目, 刷新视频项目). */
-[data-refreshing] [aria-label^="刷新"] svg { animation: oh-spin .7s linear infinite; }
+[data-refreshing] [data-oh-refresh] svg { animation: oh-spin .7s linear infinite; }
 @keyframes oh-skeleton-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 /* The one reduced-motion rule for every workbench sheet; tool cards sit in Chat and keep their own. */
 @media (prefers-reduced-motion: reduce) {

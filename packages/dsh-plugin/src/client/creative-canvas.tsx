@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import type { CanvasViewport } from "./canvas-viewport.js";
+import { useI18n } from "./i18n.js";
 import type { CanvasPoint } from "./production-runtime.js";
 import { useInfiniteCanvas } from "./use-infinite-canvas.js";
 import { CloseIcon, MinusIcon, PlayIcon, PlusIcon } from "./workbench-icons.js";
@@ -53,6 +54,7 @@ export interface CreativeCanvasProps<Node extends CreativeCanvasNode = CreativeC
 
 /** Shared interaction engine for creator-facing relationship canvases. */
 export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeCanvasProps<Node>) {
+  const { t } = useI18n();
   const helpId = useId();
   const canvas = useInfiniteCanvas({
     nodes: props.nodes,
@@ -77,21 +79,21 @@ export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeC
     <div className="oh-game-canvas-toolbar">
       <div className="oh-game-canvas-help" id={helpId}>{props.helpText}</div>
       <div className="oh-game-canvas-controls">
-        <WorkbenchTooltip label="缩小" keys={["-"]}><button type="button" className="oh-canvas-icon-button" aria-label="缩小画布" onClick={canvas.zoomOut}><MinusIcon /></button></WorkbenchTooltip>
-        <WorkbenchTooltip label="缩放回到 100%"><button type="button" className="oh-canvas-zoom-readout" aria-label="重置缩放到 100%" aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button></WorkbenchTooltip>
-        <WorkbenchTooltip label="放大" keys={["+"]}><button type="button" className="oh-canvas-icon-button" aria-label="放大画布" onClick={canvas.zoomIn}><PlusIcon /></button></WorkbenchTooltip>
-        <WorkbenchTooltip label="适应全部" keys={["0"]}><button type="button" onClick={canvas.fitAll}>适应</button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shared.canvas.zoomOut")} keys={["-"]}><button type="button" className="oh-canvas-icon-button" aria-label={t("shared.canvas.zoomOut.canvas")} onClick={canvas.zoomOut}><MinusIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shared.canvas.zoomReset.hint")}><button type="button" className="oh-canvas-zoom-readout" aria-label={t("shared.canvas.zoomReset")} aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shared.canvas.zoomIn")} keys={["+"]}><button type="button" className="oh-canvas-icon-button" aria-label={t("shared.canvas.zoomIn.canvas")} onClick={canvas.zoomIn}><PlusIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label={t("shared.canvas.fit.hint")} keys={["0"]}><button type="button" onClick={canvas.fitAll}>{t("shared.canvas.fit")}</button></WorkbenchTooltip>
         <span className="oh-canvas-controls-sep" aria-hidden="true" />
-        <WorkbenchTooltip label="重置所有节点位置"><button type="button" onClick={canvas.resetLayout}>复位</button></WorkbenchTooltip>
-        {canvas.canUndoReset && <WorkbenchTooltip label="恢复复位前的画布排布"><button type="button" onClick={canvas.undoResetLayout}>撤销复位</button></WorkbenchTooltip>}
+        <WorkbenchTooltip label={t("shared.canvas.reset.hint")}><button type="button" onClick={canvas.resetLayout}>{t("shared.canvas.reset")}</button></WorkbenchTooltip>
+        {canvas.canUndoReset && <WorkbenchTooltip label={t("shared.canvas.undoReset.hint")}><button type="button" onClick={canvas.undoResetLayout}>{t("shared.canvas.undoReset")}</button></WorkbenchTooltip>}
       </div>
     </div>
     <div
       ref={canvas.viewportRef}
       className="oh-game-canvas-viewport"
       role="application"
-      aria-roledescription="无限画布"
-      aria-label={`${props.ariaLabel}视野`}
+      aria-roledescription={t("shared.canvas.surface")}
+      aria-label={t("shared.canvas.viewport", { label: props.ariaLabel })}
       aria-describedby={helpId}
       tabIndex={0}
       data-panning={canvas.panning || undefined}
@@ -126,7 +128,7 @@ export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeC
           role="button"
           tabIndex={0}
           aria-pressed={node.id === props.state.selectedId}
-          aria-label={`${node.eyebrow}：${node.title}`}
+          aria-label={t("shared.canvas.node", { kind: node.eyebrow, title: node.title })}
           style={{ left: canvas.positions[node.id]?.x ?? node.initial.x, top: canvas.positions[node.id]?.y ?? node.initial.y, width: node.width, height: node.height }}
           onPointerDown={(event) => { canvas.startDrag(event, node.id); }}
           onDoubleClick={() => { props.onOpen(node); }}
@@ -139,6 +141,6 @@ export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeC
         </article>)}
       </div>
     </div>
-    {selectedNode !== undefined && <div className="oh-game-canvas-context" aria-live="polite"><span><small>已选中</small><strong>{selectedNode.title}</strong></span>{props.renderContextActions(selectedNode)}<button type="button" onClick={() => { props.onContinueInChat(selectedNode); }}>在 Chat 中继续</button><WorkbenchTooltip label="取消选中" keys={["Esc"]}><button type="button" className="oh-canvas-icon-button" aria-label="取消选中" onClick={() => { props.onChange({ ...props.state, selectedId: undefined }); }}><CloseIcon /></button></WorkbenchTooltip></div>}
+    {selectedNode !== undefined && <div className="oh-game-canvas-context" aria-live="polite"><span><small>{t("shared.canvas.selected")}</small><strong>{selectedNode.title}</strong></span>{props.renderContextActions(selectedNode)}<button type="button" onClick={() => { props.onContinueInChat(selectedNode); }}>{t("shared.chat.continue")}</button><WorkbenchTooltip label={t("shared.canvas.deselect")} keys={["Esc"]}><button type="button" className="oh-canvas-icon-button" aria-label={t("shared.canvas.deselect")} onClick={() => { props.onChange({ ...props.state, selectedId: undefined }); }}><CloseIcon /></button></WorkbenchTooltip></div>}
   </section>;
 }

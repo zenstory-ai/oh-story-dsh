@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useI18n } from "./i18n.js";
 import { saveKeys } from "./workbench-shortcuts.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
@@ -12,6 +13,7 @@ export function SaveButton({ saving, editorRef, onSave }: {
   readonly editorRef: RefObject<HTMLTextAreaElement | null>;
   readonly onSave: () => void;
 }) {
+  const { t } = useI18n();
   const button = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const element = button.current;
@@ -23,7 +25,7 @@ export function SaveButton({ saving, editorRef, onSave }: {
       next?.focus({ preventScroll: true });
     };
   }, [editorRef]);
-  return <WorkbenchTooltip label="保存" keys={saveKeys()}>
-    <button ref={button} className="oh-story-save" type="button" aria-disabled={saving || undefined} onClick={() => { if (!saving) onSave(); }}>{saving ? "保存中…" : "保存"}</button>
+  return <WorkbenchTooltip label={t("shared.save")} keys={saveKeys()}>
+    <button ref={button} className="oh-story-save" type="button" aria-disabled={saving || undefined} onClick={() => { if (!saving) onSave(); }}>{t(saving ? "shared.saving" : "shared.save")}</button>
   </WorkbenchTooltip>;
 }

@@ -6,6 +6,7 @@ import type { WorkbenchMode } from "./file-activity.js";
 import type { CreativeCanvasState } from "./creative-canvas.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import type { GameWorkspaceFile } from "./game-workspace-types.js";
+import { errorText, useI18n, type UiText } from "./i18n.js";
 import { VideoDetails } from "./video-details.js";
 import { VideoDocuments, type VideoEditTarget } from "./video-documents.js";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, InfoIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
@@ -655,7 +656,8 @@ function sameAsset(a: VideoPreviewAsset | undefined, b: VideoPreviewAsset | unde
 }
 
 function EmptyVideo({ project, onChat }: { readonly project?: VideoProject | undefined; readonly onChat: (prompt: string) => void }) {
-  return <div className="oh-video-preview-empty"><span aria-hidden="true"><PlayStageIcon /></span><strong>{project === undefined ? "把这段故事，讲给更多人听" : "先看看原片，想想怎么讲"}</strong><p>提供原片，一起梳理主线、解说与保留原声。</p><button type="button" onClick={() => { onChat(project === undefined ? CREATIVE_STARTERS.video : `我想讨论《${project.title}》怎么讲，先看看已有素材和解说想法。`); }}>聊聊解说想法</button></div>;
+  const { t } = useI18n();
+  return <div className="oh-video-preview-empty"><span aria-hidden="true"><PlayStageIcon /></span><strong>{project === undefined ? "把这段故事，讲给更多人听" : "先看看原片，想想怎么讲"}</strong><p>提供原片，一起梳理主线、解说与保留原声。</p><button type="button" onClick={() => { onChat(project === undefined ? t(CREATIVE_STARTERS.video) : `我想讨论《${project.title}》怎么讲，先看看已有素材和解说想法。`); }}>聊聊解说想法</button></div>;
 }
 
 export interface VideoStudioProps {
@@ -681,7 +683,7 @@ export interface VideoStudioProps {
   readonly onCanvasChange?: ((id: string, value: CreativeCanvasState) => void) | undefined;
   readonly onRefresh?: (() => void) | undefined;
   readonly onCreateProject?: (() => void) | undefined;
-  readonly fileReadError?: string | null | undefined;
+  readonly fileReadError?: UiText | undefined;
   readonly onRetryRead?: (() => void) | undefined;
   readonly notices?: ReactNode;
   readonly truncated?: boolean | undefined;
@@ -691,6 +693,7 @@ export interface VideoStudioProps {
 }
 
 export function VideoStudio(props: VideoStudioProps) {
+  const { t } = useI18n();
   const creating = props.projectId === "";
   const project = creating
     ? undefined
@@ -742,16 +745,16 @@ export function VideoStudio(props: VideoStudioProps) {
         />}
         {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state}>{project.stageLabel}</span>}
       </div>
-      {project !== undefined && <div className="oh-video-tabs" role="tablist" aria-label="视频工作台">{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={effectiveTab === item} tabIndex={effectiveTab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, props.onTab); }} onClick={() => { props.onTab(item); }}>{labels[item]}</button>)}</div>}
+      {project !== undefined && <div className="oh-video-tabs" role="tablist" aria-label={t("shared.workbench.video")}>{tabs.map((item) => <button type="button" role="tab" key={item} id={`${tabsId}-${item}-tab`} aria-controls={`${tabsId}-${item}-panel`} aria-selected={effectiveTab === item} tabIndex={effectiveTab === item ? 0 : -1} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, props.onTab); }} onClick={() => { props.onTab(item); }}>{labels[item]}</button>)}</div>}
       <div className="oh-toolbar-actions oh-video-workspace-actions">
         <WorkbenchTooltip label="制作详情">
           <button className="oh-toolbar-fold oh-video-details-trigger" type="button" aria-label="制作详情" onClick={() => { setDetails(true); }}><InfoIcon /><span>制作详情</span>{project?.qualityCheck !== undefined && project.qualityCheck.status !== "pass" && <i className="oh-video-details-dot" data-status={project.qualityCheck.status} aria-hidden />}</button>
         </WorkbenchTooltip>
-        <WorkbenchTooltip label={props.chatOpen ? "收起对话栏" : "展开对话栏"}>
-          <button className="oh-toolbar-fold oh-video-chat-toggle" type="button" aria-label="对话" aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}><PanelRightIcon /><span>对话</span></button>
+        <WorkbenchTooltip label={t(props.chatOpen ? "shared.chat.collapse" : "shared.chat.expand")}>
+          <button className="oh-toolbar-fold oh-video-chat-toggle" type="button" aria-label={t("shared.chat")} aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}><PanelRightIcon /><span>{t("shared.chat")}</span></button>
         </WorkbenchTooltip>
-        {props.onRefresh !== undefined && <WorkbenchTooltip label="刷新视频项目"><button className="oh-video-refresh" type="button" aria-label="刷新视频项目" onClick={props.onRefresh}><RefreshIcon /></button></WorkbenchTooltip>}
-        <WorkbenchTooltip label="收起创作工作台"><button className="oh-workbench-collapse" type="button" aria-label="收起创作工作台" onClick={props.onCollapse}><CloseIcon /></button></WorkbenchTooltip>
+        {props.onRefresh !== undefined && <WorkbenchTooltip label={t("video.refresh")}><button className="oh-video-refresh" type="button" aria-label={t("video.refresh")} data-oh-refresh onClick={props.onRefresh}><RefreshIcon /></button></WorkbenchTooltip>}
+        <WorkbenchTooltip label={t("shared.workbench.collapse")}><button className="oh-workbench-collapse" type="button" aria-label={t("shared.workbench.collapse")} onClick={props.onCollapse}><CloseIcon /></button></WorkbenchTooltip>
       </div>
     </header>
     {props.notices}
@@ -815,6 +818,7 @@ function VideoWorkspace(props: VideoStudioProps & {
 }) {
   const { project, sessionId, narrow } = props;
   const initial = preferredPreview(project);
+  const { text } = useI18n();
   const [loaded, setLoaded] = useState<LoadedPreview | undefined>(() => initial === undefined ? undefined : snapshot(project, initial));
   const [revision, setRevision] = useState(0);
   const [ready, setReady] = useState(false);
@@ -1045,7 +1049,7 @@ function VideoWorkspace(props: VideoStudioProps & {
       const { content } = await json<{ readonly content: string }>(await fetch(endpoint("file", sessionId, subtitleArtifact.path)));
       const url = URL.createObjectURL(new Blob([content], { type: "application/x-subrip;charset=utf-8" }));
       const link = document.createElement("a"); link.href = url; link.download = `${project.title}.srt`; link.click(); globalThis.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
-    } catch (reason) { setNotice(reason instanceof WorkspaceRequestError ? reason.message : "字幕暂时无法导出"); }
+    } catch (reason) { setNotice(reason instanceof WorkspaceRequestError ? text(errorText(reason)) : "字幕暂时无法导出"); }
     finally { setExporting(false); }
   };
 

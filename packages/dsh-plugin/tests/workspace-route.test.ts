@@ -12,6 +12,7 @@ import {
   mintPreviewToken,
   probeVideoPreflight,
   registerWorkspaceRoute,
+  WorkspaceHttpError,
   type WorkspacePayload,
   type WorkspaceRouteOptions
 } from "../src/workspace-route.js";
@@ -423,6 +424,23 @@ describe("workspace route security, media, scanning, and preflight", () => {
     expect(game?.previewUrl).toBeUndefined();
   });
 
+  it("answers a failure it did not foresee in both languages, and logs what it was", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oh-story-route-internal-"));
+    tempDirs.push(root);
+    const failure = new Error("disk gone");
+    const harness = createHarness(root, { ...makeLocalFs(root), resolve: () => Promise.reject(failure) } as unknown as FileSystem);
+    const response = await harness.invokeApi("GET", "/api/oh-story/workspace?sessionId=sess-1");
+    expect(response.status).toBe(500);
+    expect(JSON.parse(response.body.toString("utf8"))).toEqual({
+      code: "oh-story/internal",
+      message: { en: "The Oh Story workspace operation failed.", zh: "Oh Story 工作区操作失败。" }
+    });
+    expect(harness.logError).toHaveBeenCalledWith("workspace route failed", failure);
+    const refusal = new WorkspaceHttpError(400, "bad-request", { en: "The file path is missing.", zh: "缺少文件路径。" });
+    expect(refusal.message).toBe("缺少文件路径。");
+    await harness.dispose();
+  });
+
   it("answers every error as { code: 'oh-story/<reason>', message } and maps DSH lookup failures to their HTTP meaning", async () => {
     const root = await mkdtemp(join(tmpdir(), "oh-story-route-errors-"));
     tempDirs.push(root);
@@ -770,7 +788,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
       "发布资料.md",
       "系列/第一部/追踪/_tracking-state.json"
     ]));
-    expect(wsPayload.metadataErrors).toContain("系列/第一部/追踪/_tracking-state.json 不是有效的 JSON。");
+    expect(wsPayload.metadataErrors).toContainEqual({ en: "系列/第一部/追踪/_tracking-state.json is not valid JSON.", zh: "系列/第一部/追踪/_tracking-state.json 不是有效的 JSON。" });
 
     // Game preview token minted for `studio.example.com` works on that host without oh-story.trustedHosts,
     // and rejects DNS rebinding to `evil.example` and third-party Origins!

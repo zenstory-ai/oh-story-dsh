@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileReadOrder } from "./client-runtime.js";
 import { isHumanDraft, type GameDocumentBuffer as FileBuffer } from "./game-workspace-types.js";
+import { message, type UiText } from "./i18n.js";
 import { failureDetail, json } from "./request-error.js";
 import { useStableCallback } from "./use-stable-callback.js";
 import type { WorkspaceFile, WorkspacePayload } from "./use-workspace.js";
@@ -14,7 +15,7 @@ export interface FilePayload {
   readonly version: string;
 }
 
-const READ_FAILED_MESSAGE = "没能读到最新内容，请点刷新再试。";
+const READ_FAILED_MESSAGE = message("shell.document.readFailed");
 
 /** The Session's open documents: their text, and which reads and saves are under way. */
 export function useDocumentBuffers(useStore: WorkbenchStore, actions: WorkbenchActions) {
@@ -22,8 +23,8 @@ export function useDocumentBuffers(useStore: WorkbenchStore, actions: WorkbenchA
   const buffersRef = useRef<Record<string, FileBuffer>>({});
   const [creativeLoadAttempt, setCreativeLoadAttempt] = useState(0);
   const [fileReadAttempts, setFileReadAttempts] = useState<Readonly<Record<string, number>>>({});
-  /** Why each document could not be read, in the technical words shown behind 详情. */
-  const [fileReadErrors, setFileReadErrors] = useState<Readonly<Record<string, string>>>({});
+  /** Why each document could not be read, with the technical words, shown behind 详情. */
+  const [fileReadErrors, setFileReadErrors] = useState<Readonly<Record<string, UiText>>>({});
   const retryReadFile = useCallback((path: string): void => {
     setFileReadErrors((current) => {
       if (!(path in current)) return current;
@@ -84,7 +85,7 @@ export function useDocumentLoading({ buffersRef, setBuffers, fileReadErrors, set
         if (value.source === "agent" && sessionRunning && path === settledPath) continue;
         if (isHumanDraft(value)) {
           if (value.missing !== true) {
-            next[path] = { ...value, missing: true, error: "文件已从工作区移除。本地草稿仍保留，可复制后放弃草稿。" };
+            next[path] = { ...value, missing: true, error: message("shell.document.removed") };
             changed = true;
           }
         } else {

@@ -6,6 +6,7 @@ import type { IJobs } from "@deepseek-ai/dsh-api-job-controller/client";
 import type { SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { outcomeOf, type BackgroundWork, type MediaRunRecord, type WorkOutcome } from "../background-work.js";
+import { message, UiError } from "./i18n.js";
 
 type SessionId = Parameters<IJobs["watchRows"]>[0];
 type JobId = Parameters<IJobs["kill"]>[1];
@@ -31,7 +32,7 @@ export class JobsLink {
   /** Ask DSH to stop one job. False when it had already ended. */
   async stop(sessionId: string, jobId: string): Promise<boolean> {
     const result = await this.service?.kill(sessionId as SessionId, jobId as JobId);
-    if (result?.ok !== true) throw new Error("没有停止成功：暂时联系不上 DSH 的后台任务，请稍后再试。");
+    if (result?.ok !== true) throw new UiError(message("shell.jobs.stopFailed"));
     return result.value.outcome === "requested";
   }
 

@@ -4,6 +4,7 @@ import type { DocumentFormat } from "./document-content.js";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
+import { useI18n } from "./i18n.js";
 import { SaveButton } from "./save-button.js";
 import { CheckIcon } from "./workbench-icons.js";
 import type { WorkbenchMemory } from "./workbench-memory.js";
@@ -76,9 +77,10 @@ export function DocumentNotices({ selected, buffer, onResolveConflict, onUndoCon
   readonly onResolveConflict: (keepLocal: boolean) => void;
   readonly onUndoConflict: () => void;
 }) {
+  const { text } = useI18n();
   if (selected === undefined || buffer === undefined) return null;
   return <>
     <ConflictNotice key={selected} title={documentTitle(selected)} buffer={buffer} onResolve={onResolveConflict} onUndo={onUndoConflict} />
-    {buffer.error !== undefined && buffer.missing !== true && <div className="oh-story-error" role="alert" title={buffer.errorDetail}>{buffer.error}</div>}
+    {buffer.error !== undefined && buffer.missing !== true && <div className="oh-story-error" role="alert" title={buffer.errorDetail === undefined ? undefined : text(buffer.errorDetail)}>{text(buffer.error)}</div>}
   </>;
 }

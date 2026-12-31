@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ClientConfig } from "../config.js";
 import { CREATIVE_STARTERS } from "./creative-starters.js";
 import type { WorkbenchMode } from "./file-activity.js";
+import { useI18n } from "./i18n.js";
 import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon } from "./workbench-icons.js";
 import { WorkbenchLimits } from "./workbench-limits.js";
@@ -127,6 +128,7 @@ export const WELCOME_STARTERS: readonly WelcomeStarterCard[] = [
 ];
 
 function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prompt: string) => boolean) | undefined }) {
+  const { t } = useI18n();
   const [feedback, setFeedback] = useState<{ readonly id: WelcomeStarterCard["id"]; readonly text: string }>();
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => { clearTimeout(timerRef.current); }, []);
@@ -138,7 +140,7 @@ function WelcomeStarterGrid({ onStartPrompt }: { readonly onStartPrompt?: ((prom
   };
 
   const handleSelect = (card: WelcomeStarterCard): void => {
-    const prompt = CREATIVE_STARTERS[card.id];
+    const prompt = t(CREATIVE_STARTERS[card.id]);
     if (onStartPrompt !== undefined) {
       const filled = onStartPrompt(prompt);
       if (filled) {

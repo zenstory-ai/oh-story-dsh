@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { rpc } from "../../native-dsh-helpers.js";
 import { CREATIVE_STARTERS } from "../../../packages/dsh-plugin/src/client/creative-starters.js";
+import { CHINESE } from "../../../packages/dsh-plugin/src/client/i18n.js";
 import {
   COMPOSER_SEAT,
   CONVERSATION_CONTENT,
@@ -107,7 +108,7 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
     const composer = firstRunPage.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
     await welcome.getByRole("button", { name: /^编短剧/u }).click();
     await waitForValue(() => composer.evaluate((element) => element instanceof HTMLTextAreaElement ? element.value : element.textContent),
-      (text) => text.trim() === CREATIVE_STARTERS.drama, "The 编短剧 starter did not reach the Composer");
+      (text) => text.trim() === CHINESE.t(CREATIVE_STARTERS.drama), "The 编短剧 starter did not reach the Composer");
     if (await firstRunPage.getByRole("listbox").count() !== 0) throw new Error("The 编短剧 starter opened DSH's command menu.");
     await composer.fill("");
 

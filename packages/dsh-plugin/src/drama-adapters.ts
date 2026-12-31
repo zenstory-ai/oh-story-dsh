@@ -3,6 +3,7 @@ import { access, lstat, mkdir, rename, unlink, writeFile } from "node:fs/promise
 import { dirname, join, resolve } from "node:path";
 import { dshPath } from "@deepseek-ai/dsh-home-paths";
 import { presentOnHost, visibleToAgentShell } from "./credential-env.js";
+import type { HostText } from "./host-text.js";
 import type { MediaSettingState } from "./media-credentials.js";
 
 /**
@@ -22,7 +23,7 @@ export type DramaAdapterModality = "image" | "video" | "tts" | "music";
 export interface DramaAdapterSpec {
   /** Adapter id used both in the config file and in a job's `adapter` field. */
   readonly name: string;
-  readonly label: string;
+  readonly label: string | HostText;
   readonly modality: DramaAdapterModality;
   /** Host environment variables the bundled adapter refuses to run without. */
   readonly requiredEnv: readonly string[];
@@ -36,14 +37,14 @@ export interface DramaAdapterSpec {
 
 export interface DramaAdapterOptionalEnvStatus {
   readonly name: string;
-  readonly label: string;
+  readonly label: string | HostText;
   readonly configured: boolean;
-  readonly note: string;
+  readonly note: string | HostText;
 }
 
 export interface DramaAdapterStatus {
   readonly name: string;
-  readonly label: string;
+  readonly label: string | HostText;
   readonly modality: DramaAdapterModality;
   /** The variables the adapter refuses to run without, in display order. */
   readonly requiredEnv: readonly string[];
@@ -60,8 +61,8 @@ export interface DramaAdapterStatus {
 
 interface OptionalEnvDescriptor {
   readonly name: string;
-  readonly label: string;
-  readonly note: string;
+  readonly label: string | HostText;
+  readonly note: string | HostText;
 }
 
 const ADAPTER_OPTIONAL_ENV_NOTES: Readonly<Record<string, readonly OptionalEnvDescriptor[]>> = {

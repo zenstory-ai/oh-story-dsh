@@ -261,11 +261,12 @@ export interface PlaywrightScopeOptions {
  * Real browser scopes: a 1440×900 context per scenario with tracing, every page tripwired, and
  * `open()` signing in through the DSH entry URL. DSH keeps onboarding progress in Host settings,
  * so once the first-run scenario has accepted its notice every later page loads straight into the
- * workspace; `open()` waits for that instead of probing for steps that will not come.
+ * workspace; `open()` waits for that instead of probing for steps that will not come. The browser is
+ * Chinese because the scenarios find the workbench's controls by their Chinese labels.
  */
 export function playwrightScopes(options: PlaywrightScopeOptions): ScopeFactory {
   return async (scenario) => {
-    const context = await options.browser.newContext({ viewport: { width: 1_440, height: 900 } });
+    const context = await options.browser.newContext({ viewport: { width: 1_440, height: 900 }, locale: "zh-CN" });
     await context.tracing.start({ name: scenario, screenshots: true, snapshots: true });
     const tripwire = createConsoleTripwire(scenario);
     const consoleLog: string[] = [];

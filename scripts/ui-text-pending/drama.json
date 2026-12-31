@@ -1,0 +1,10 @@
+[
+  "client/drama-episode-pane.tsx",
+  "client/drama-production-view.tsx",
+  "client/drama-production.ts",
+  "client/drama-service-note.tsx",
+  "client/production-canvas-model.ts",
+  "client/production-canvas.tsx",
+  "client/production-media-runs.ts",
+  "client/production-runtime.ts"
+]

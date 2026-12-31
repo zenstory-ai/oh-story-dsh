@@ -3,6 +3,7 @@ import { ConfirmButton } from "./confirm-button.js";
 import { adjacentStoryChapters } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { editedContent, editorText, type GameDocumentBuffer } from "./game-workspace-types.js";
+import type { UiText } from "./i18n.js";
 import { JsonlPreview } from "./jsonl-preview.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import type { ReadingPositionControls } from "./use-reading-position.js";
@@ -63,7 +64,7 @@ export function DocumentContent({ sessionId, selected, file, buffer, format: { m
   readonly buffer: GameDocumentBuffer | undefined;
   readonly format: DocumentFormat;
   readonly editorMode: WorkbenchMemory["editorMode"];
-  readonly readError: string | undefined;
+  readonly readError: UiText | undefined;
   readonly onRetryRead: () => void;
   readonly state: DocumentPaneState;
   readonly reading: ReadingPositionControls;

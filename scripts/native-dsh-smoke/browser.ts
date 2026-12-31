@@ -17,6 +17,9 @@ import {
 } from "../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { documentTitle } from "../../packages/dsh-plugin/src/client/file-tree.js";
 
+/** DSH's notice on a failed turn, in the two languages a scenario may run in. */
+export const TURN_FAILED = /This turn failed|本轮运行失败/u;
+
 /** ChatFlow may wrap rows in its slot; nested process rows do not belong to the main tail. */
 export const CHAT_FLOW_ROW_SELECTOR = `:is(${CHAT_FLOW_KEY}, ${CHAT_RUNNING}):not(${STEP_PROCESS_CONTENT} *)`;
 /** The scrollport, Composer seat, session slot and transcript column as the workbench bridge tags them. */

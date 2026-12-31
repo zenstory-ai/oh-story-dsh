@@ -5,6 +5,7 @@ import { editorText, isHumanDraft } from "./game-workspace-types.js";
 import { ConfirmButton } from "./confirm-button.js";
 import { ConflictNotice } from "./conflict-notice.js";
 import type { GameDocumentEditor } from "./game-documents.js";
+import { useI18n, type UiText } from "./i18n.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import { SaveButton } from "./save-button.js";
 import { CheckIcon } from "./workbench-icons.js";
@@ -164,11 +165,12 @@ export function VideoDocuments({
   /** Narration row 改稿 was pressed on; focused once its text box is on screen, then cleared. */
   readonly editRow?: RefObject<VideoEditTarget | undefined> | undefined;
   readonly onChat: (prompt: string) => void;
-  readonly fileReadError?: string | null | undefined;
+  readonly fileReadError?: UiText | undefined;
   readonly onRetryRead?: (() => void) | undefined;
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
   readonly justSaved?: boolean | undefined;
 }) {
+  const { text } = useI18n();
   const creative: VideoArtifactSummary[] = [...videoCreativeDocuments(project)];
   const records: VideoArtifactSummary[] = [...videoProductionRecords(project)];
   const files: VideoArtifactSummary[] = [...creative, ...records];
@@ -198,7 +200,7 @@ export function VideoDocuments({
   useEffect(() => { if (path !== undefined && path !== editor.selected) editor.onSelect(path); }, [path, editor.selected, editor.onSelect]);
   const buffer = path === undefined ? undefined : editor.buffers[path];
   const readError = (path === undefined ? undefined : editor.errors[path])
-    ?? (fileReadError !== null && fileReadError !== undefined && fileReadError !== "" && (editor.selected === undefined || editor.selected === path) ? fileReadError : undefined);
+    ?? ((editor.selected === undefined || editor.selected === path) ? fileReadError : undefined);
   const retryRead = onRetryRead ?? editor.onRetry;
   const dirty = isHumanDraft(buffer);
   const streaming = buffer?.source === "agent";
@@ -303,7 +305,7 @@ export function VideoDocuments({
         : buffer === undefined ? <DocumentPending error={readError} onRetry={retryRead} />
           : <>
             {unmatchedPath === path && <div className="oh-video-notice" role="status">文稿版本或段落已变化，请核对原文后再改稿。</div>}
-            {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
+            {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
             <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
             {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${title} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
               : narration && rows.length > 0 ? <div ref={rowList} className="oh-video-script-document" onFocus={(event) => { lastRow.current = event.target.dataset.row ?? lastRow.current; }}>{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{videoRange(row)}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editVideoNarration(buffer.content, row.index, event.target.value, buffer.saved); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>

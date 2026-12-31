@@ -7,6 +7,7 @@ import { MarkdownPreview } from "./markdown-preview.js";
 import type { GameDocumentBuffer, GameProject, GameWorkspaceFile } from "./game-workspace-types.js";
 import { SaveButton } from "./save-button.js";
 import { CheckIcon } from "./workbench-icons.js";
+import { useI18n, type UiText } from "./i18n.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { DocumentPending } from "./workbench-states.js";
 
@@ -15,7 +16,7 @@ export interface GameDocumentEditor {
   readonly buffers: Readonly<Record<string, GameDocumentBuffer>>;
   readonly mode: "preview" | "source" | "production";
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
-  readonly errors: Readonly<Record<string, string>>;
+  readonly errors: Readonly<Record<string, UiText>>;
   readonly onSelect: (path: string) => void;
   /** The creator's own choice of a document; the studio opens the first one by itself with `onSelect`. */
   readonly onPick?: ((path: string) => void) | undefined;
@@ -41,11 +42,12 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
   readonly files: readonly GameWorkspaceFile[];
   readonly editor: GameDocumentEditor;
   readonly onChat: (prompt: string) => void;
-  readonly fileReadError?: string | null | undefined;
+  readonly fileReadError?: UiText | undefined;
   readonly onRetryRead?: (() => void) | undefined;
   readonly resolveImageSrc?: ((src: string, basePath?: string) => string | undefined) | undefined;
   readonly justSaved?: boolean | undefined;
 }) {
+  const { text } = useI18n();
   const available = files.filter((file) => file.kind === "text" && file.path.startsWith(`${project.root}/`));
   const availablePaths = new Set(available.map((file) => file.path));
   const missingDrafts: GameWorkspaceFile[] = Object.entries(editor.buffers)
@@ -83,8 +85,7 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
     if (selected !== undefined && selected !== editor.selected) editor.onSelect(selected);
   }, [selected, editor.selected, editor.onSelect]);
   const buffer = selected === undefined ? undefined : editor.buffers[selected];
-  const readError = (selected === undefined ? undefined : editor.errors[selected])
-    ?? (fileReadError !== null && fileReadError !== undefined && fileReadError !== "" ? fileReadError : undefined);
+  const readError = (selected === undefined ? undefined : editor.errors[selected]) ?? fileReadError;
   const retryRead = onRetryRead ?? editor.onRetry;
   const title = creative.find((file) => file.path === selected)?.title ?? selected?.split("/").at(-1) ?? "创作文稿";
   const dirty = isHumanDraft(buffer);
@@ -106,7 +107,7 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
       {selected === undefined ? <div className="oh-game-design-empty"><strong>把想法留在文稿里</strong><p>先和 AI 讨论故事、玩法和美术方向，已有的创作内容会出现在这里。</p><button type="button" onClick={() => { onChat("我想先梳理这个游戏的故事、核心玩法和美术方向，请和我讨论思路。"); }}>和 AI 讨论创作设定</button></div>
         : buffer === undefined ? <DocumentPending error={readError} onRetry={retryRead} />
           : <>
-            {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
+            {buffer.error !== undefined && <div className="oh-story-error" role="alert">{text(buffer.error)}</div>}
             <ConflictNotice key={selected} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
             {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已从项目移除，你的草稿仍保留在当前会话中。可先复制需要的内容，再放弃草稿。</p><textarea aria-label={`${title} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions"><button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(selected); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
               : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={selected} value={editorText(buffer.content)} spellCheck={selected.endsWith(".md")} onChange={(event) => { editor.onEdit(selected, event.target.value); }} onBlur={editor.onRememberPosition} onScroll={editor.onRememberPosition} onSelect={editor.onRememberPosition} />

@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { JobsLink } from "./background-work.js";
+import { I18nStore } from "./i18n.js";
 import { WelcomeGuideController } from "./welcome-guide.js";
 import { WorkbenchColumns } from "./workbench-columns.js";
 import { workbenchPreferenceStorage, type WorkbenchPreference } from "./workbench-presence.js";
@@ -154,6 +155,7 @@ export class NotificationsLink {
 
 /** Every piece of client state that outlives one render, created once per `apply`. */
 export interface ClientRuntime {
+  readonly i18n: I18nStore;
   readonly workbenchModes: ReturnType<typeof createWorkbenchModesStore>;
   readonly welcome: WelcomeGuideController;
   readonly heroWelcome: HeroWelcomeRegistry;
@@ -169,6 +171,7 @@ export interface ClientRuntime {
 
 export function createClientRuntime(): ClientRuntime {
   return {
+    i18n: new I18nStore(),
     workbenchModes: createWorkbenchModesStore(workbenchPreferenceStorage()),
     welcome: new WelcomeGuideController(),
     heroWelcome: new HeroWelcomeRegistry(),

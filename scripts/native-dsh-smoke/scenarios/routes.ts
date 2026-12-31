@@ -188,9 +188,9 @@ export const routesScenario = apiScenario<SmokeWorld>("routes", async (world) =>
   const invalidTracking = await invalidTrackingResponse.json() as { readonly version?: string };
   if (!invalidTrackingResponse.ok || invalidTracking.version === undefined) throw new Error("Could not stage invalid tracking JSON.");
   const degradedWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(s.storySession)}`);
-  const degradedWorkspace = await degradedWorkspaceResponse.json() as { readonly files?: readonly unknown[]; readonly metadataErrors?: readonly string[] };
+  const degradedWorkspace = await degradedWorkspaceResponse.json() as { readonly files?: readonly unknown[]; readonly metadataErrors?: readonly { readonly zh: string }[] };
   if (!degradedWorkspaceResponse.ok || degradedWorkspace.files === undefined
-    || !degradedWorkspace.metadataErrors?.some((message) => message.includes(trackingPath))) {
+    || !degradedWorkspace.metadataErrors?.some((message) => message.zh.includes(trackingPath))) {
     throw new Error(`Invalid metadata still broke the workspace: ${JSON.stringify(degradedWorkspace)}`);
   }
   const restoreTracking = await dshFetch(trackingUrl, {

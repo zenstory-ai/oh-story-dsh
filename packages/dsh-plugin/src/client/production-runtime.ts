@@ -1,5 +1,6 @@
 import type { PreparationEnded, ValidatedProductionIntent } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
+import type { UiText } from "./i18n.js";
 import { endedEarly, generatingRun, listedTargets, mayBeComplete, mediaVersionMatchesJob, namesJob } from "./production-media-runs.js";
 
 export type ProductionJobKind = "image" | "video" | "composition";
@@ -44,7 +45,7 @@ export interface ProductionJob {
   readonly status: ProductionJobStatus;
   readonly progress: number;
   readonly prompt: string;
-  readonly error?: string | undefined;
+  readonly error?: UiText | undefined;
   readonly output?: ProductionMediaVersion | undefined;
   readonly expectedOutputs: number;
   /** The Agent registered the job without saying how many files it makes, so `expectedOutputs` is a guess. */

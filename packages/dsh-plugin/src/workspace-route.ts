@@ -31,6 +31,7 @@ import {
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, dramaAdapterStatuses, ensureDramaAdapterConfig, type DramaAdapterStatus } from "./drama-adapters.js";
 import { replaceIfVersion, type VersionedTextWriter } from "./dsh-compat.js";
 import { isChildSessionHeader } from "./session-origin.js";
+import type { HostText } from "./host-text.js";
 import { DRAMA_PYTHON, hostCommandLookup, hostCommandProbe, hostPython, mediaPython, VIDEO_PYTHON, type CommandLookup, type CommandProbe, type PythonProbe } from "./host-python.js";
 import {
   MEDIA_SETTING_NAMES, MediaSettingError, projectAdapterConfig, readMediaSettings, removeMediaSetting, saveMediaSetting,
@@ -135,7 +136,7 @@ export interface WorkspacePayload {
   readonly fileLimit: number;
   readonly games: readonly GameProjectSummary[];
   readonly videos: readonly VideoProjectSummary[];
-  readonly metadataErrors: readonly string[];
+  readonly metadataErrors: readonly HostText[];
 }
 
 export interface PreviewTokenPayload {
@@ -179,12 +180,13 @@ interface ReadFileResult {
 
 /**
  * A refusal the workbench can act on. Every JSON error body is `{ code: "oh-story/<reason>", message }`:
- * `code` is stable for programs, `message` is Chinese text the workbench may show as is.
+ * `code` is stable for programs, `message` is what the workbench shows. The thrown error's own message is
+ * the Chinese text, for logs.
  */
 export class WorkspaceHttpError extends Error {
   readonly code: string;
-  constructor(readonly status: number, reason: string, message: string) {
-    super(message);
+  constructor(readonly status: number, reason: string, readonly text: string | HostText) {
+    super(typeof text === "string" ? text : text.zh);
     this.code = `oh-story/${reason}`;
   }
 }
@@ -192,13 +194,13 @@ export class WorkspaceHttpError extends Error {
 /** The JSON body of every error response of the plugin's routes. */
 export interface WorkspaceErrorBody {
   readonly code: string;
-  readonly message: string;
+  readonly message: string | HostText;
 }
 
 function errorBody(error: WorkspaceHttpError | undefined): WorkspaceErrorBody {
   return error === undefined
-    ? { code: "oh-story/internal", message: "Oh Story 工作区操作失败。" }
-    : { code: error.code, message: error.message };
+    ? { code: "oh-story/internal", message: { en: "The Oh Story workspace operation failed.", zh: "Oh Story 工作区操作失败。" } }
+    : { code: error.code, message: error.text };
 }
 
 export function createPreviewTokenSecret(): Buffer {
@@ -986,14 +988,16 @@ async function listFiles(realm: WorkspaceRealm, limit: number, signal?: AbortSig
   };
 }
 
-async function metadataError(realm: WorkspaceRealm, files: readonly WorkspaceFile[], path: string, maxBytes: number, signal?: AbortSignal): Promise<string | undefined> {
+async function metadataError(realm: WorkspaceRealm, files: readonly WorkspaceFile[], path: string, maxBytes: number, signal?: AbortSignal): Promise<HostText | undefined> {
   if (!files.some((file) => file.path === path)) return undefined;
   try {
     const target = await creativeTarget(realm, path, "text", signal);
     JSON.parse((await readVersionedFile(realm.fs, target, maxBytes, signal)).content);
     return undefined;
   } catch (error) {
-    return error instanceof SyntaxError ? `${path} 不是有效的 JSON。` : `${path} 暂时无法读取。`;
+    return error instanceof SyntaxError
+      ? { en: `${path} is not valid JSON.`, zh: `${path} 不是有效的 JSON。` }
+      : { en: `${path} cannot be read right now.`, zh: `${path} 暂时无法读取。` };
   }
 }
 
@@ -1401,7 +1405,7 @@ function mapFsError(error: unknown): WorkspaceHttpError | undefined {
 }
 
 function errorToFetchResponse(context: Context, error: unknown): Response {
-  const mapped = error instanceof MediaSettingError ? new WorkspaceHttpError(error.status, error.code, error.message)
+  const mapped = error instanceof MediaSettingError ? new WorkspaceHttpError(error.status, error.code, error.text)
     : error instanceof WorkspaceHttpError ? error : mapFsError(error);
   if (mapped === undefined) context.logger("oh-story").error("workspace route failed", error);
   return jsonResponse(mapped?.status ?? 500, errorBody(mapped));
@@ -1433,7 +1437,7 @@ async function handleApiFetch(
         workspaceGameProjects(realm, files, maxBytes, previewSecret, requestHost, url.searchParams.get("base") ?? undefined, signal),
         workspaceVideoProjects(realm, files, maxBytes, signal)
       ]);
-      const metadataErrors = [...trackingErrors, dramaError].filter((value): value is string => value !== undefined);
+      const metadataErrors = [...trackingErrors, dramaError].filter((value) => value !== undefined);
       const payload: WorkspacePayload = {
         cwd: realm.cwd,
         files,

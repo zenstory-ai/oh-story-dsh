@@ -17,6 +17,7 @@ import {
   widthHandlesOf
 } from "../src/client/dsh-dom-contract.js";
 import { CREATIVE_STARTERS } from "../src/client/creative-starters.js";
+import { CHINESE } from "../src/client/i18n.js";
 import { DramaProductionView, SequenceBoard } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
@@ -146,7 +147,7 @@ describe("DSH DOM ledger helpers", () => {
   it("enforces symmetrical 目录/对话 panel toggles and minimal single-CTA Novel & Game empty states", () => {
     const client = resolve(dirname(fileURLToPath(import.meta.url)), "../src/client");
     const indexSource = ["creative-workbench.tsx", "game-preview.tsx", "game-studio.tsx", "workbench-states.tsx", "workbench-toolbars.tsx"].map((file) => readFileSync(resolve(client, file), "utf8")).join("\n");
-    expect(indexSource).toContain('<PanelRightIcon size={15} /><span>对话</span>');
+    expect(indexSource).toContain('<PanelRightIcon size={15} /><span>{t("shared.chat")}</span>');
     expect(indexSource).toContain('<SidebarIcon size={15} /><span>目录</span>');
     expect(indexSource).not.toContain(">Chat</button>");
     expect(indexSource).not.toContain(">文稿目录</button>");
@@ -284,7 +285,7 @@ describe("audit regression behaviors in DOM", () => {
     const starter = content.querySelector<HTMLButtonElement>(".oh-story-welcome-starter[data-mode='story']");
     expect(starter).not.toBeNull();
     act(() => { starter!.click(); });
-    expect(focusChat).toHaveBeenCalledWith(CREATIVE_STARTERS.story);
+    expect(focusChat).toHaveBeenCalledWith(CHINESE.t(CREATIVE_STARTERS.story));
     const compactWelcome = content.querySelector<HTMLElement>(".oh-story-welcome");
     expect(compactWelcome?.getAttribute("data-compact")).toBe("true");
     expect(compactWelcome?.textContent).toContain("已填入输入框");

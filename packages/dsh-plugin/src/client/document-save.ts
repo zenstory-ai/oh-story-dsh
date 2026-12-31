@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DocumentBuffers, FilePayload } from "./document-buffers.js";
 import { reopenConflict, settleConflict } from "./document-conflict.js";
 import { isHumanDraft, type GameDocumentBuffer } from "./game-workspace-types.js";
+import { message } from "./i18n.js";
 import { failureDetail, json, WorkspaceRequestError } from "./request-error.js";
 import { endpoint } from "./workbench-ui.js";
 
-const SAVE_FAILED_MESSAGE = "没保存成功，你的改动还在，请再按一次保存。";
+const SAVE_FAILED_MESSAGE = message("shell.document.saveFailed");
 
 /** Saving a draft, and settling it when the file changed underneath. */
 export function useDocumentSave({ buffersRef, setBuffers, saveLocks, readOrder }: DocumentBuffers, { sessionId, selected, reload, rememberEditorPosition }: {

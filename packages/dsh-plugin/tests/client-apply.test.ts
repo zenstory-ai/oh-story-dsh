@@ -3,6 +3,8 @@ import type { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, vi } from "vitest";
 import type { ClientConfig } from "../src/config.js";
 import { apply, inject } from "../src/client/index.js";
+import { en, zh } from "../src/client/locales/index.js";
+import { localeService } from "./support/i18n.js";
 
 // DSH's shell provides these modules in the browser; neither package root works in Node.
 vi.mock("@deepseek-ai/dsh-client-store", () => ({ defineStore: (definition: unknown) => definition }));
@@ -72,6 +74,23 @@ describe("browser entry", () => {
       "conversation.hero.frame", "conversation.session.header.utilities", "oh-story.workspace", "plugins.bundle.config:@oh-story/dsh", "shell.overlay", ...toolCards
     ]);
     page.answer(false);
+    expect(page.registered()).toEqual(toolCards);
+  });
+
+  it("offers its texts to DSH's locale service when there is one, and loads without it", () => {
+    const page = clientContext();
+    apply(page.context, config);
+    expect(inject).not.toContain("locale");
+    // The surfaces are already there: a service that comes later must not mount them again.
+    expect(page.registered()).toEqual(toolCards);
+    const { service, listeners } = localeService("en");
+    const register = vi.fn(() => () => undefined);
+    const connected: Dispose[] = [];
+    page.optional.get("locale")!({ locale: { ...service, register }, effect: (callback: () => Dispose) => { connected.push(callback()); } } as unknown as Context);
+    expect(register).toHaveBeenCalledExactlyOnceWith("ohStory", { zh, en });
+    expect(listeners.size).toBe(1);
+    for (const dispose of connected.reverse()) dispose();
+    expect(listeners.size).toBe(0);
     expect(page.registered()).toEqual(toolCards);
   });
 

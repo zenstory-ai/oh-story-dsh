@@ -4,6 +4,7 @@ import { endpoint } from "./workbench-ui.js";
 import { createDialogBackdropGuard } from "./workbench-settings-panel.js";
 import { VideoEnvironment } from "./video-environment.js";
 import { CloseIcon } from "./workbench-icons.js";
+import { useI18n, type UiText } from "./i18n.js";
 import { failureDetail, json } from "./request-error.js";
 import { WorkbenchNotice } from "./workbench-notice.js";
 import { videoDocumentTitle, videoPreviewLabel, videoRange, videoTime, type VideoProject } from "./video-workspace-model.js";
@@ -37,29 +38,25 @@ export function resolveVideoDetailsArtifact(
  * or leak onto an artifact whose path differs from `fileReadErrorPath`.
  */
 export function resolveVideoDetailsError(input: {
-  readonly fetchError: string | undefined;
+  readonly fetchError: UiText | undefined;
   readonly content: string | undefined;
   readonly artifactPath: string | undefined;
-  readonly fileReadError?: string | null | undefined;
+  readonly fileReadError?: UiText | undefined;
   readonly fileReadErrorPath?: string | undefined;
-}): string | undefined {
+}): UiText | undefined {
   if (input.fetchError !== undefined) return input.fetchError;
   if (input.content !== undefined) return undefined;
-  const external = input.fileReadError !== null && input.fileReadError !== undefined && input.fileReadError !== ""
-    ? input.fileReadError
-    : undefined;
-  if (external === undefined) return undefined;
   if (input.fileReadErrorPath !== undefined && input.artifactPath !== input.fileReadErrorPath) {
     return undefined;
   }
-  return external;
+  return input.fileReadError;
 }
 
 export interface VideoDetailsProps {
   readonly project?: VideoProject | undefined;
   readonly sessionId: string;
   readonly onClose: () => void;
-  readonly fileReadError?: string | null | undefined;
+  readonly fileReadError?: UiText | undefined;
   readonly fileReadErrorPath?: string | undefined;
   readonly onRetryRead?: (() => void) | undefined;
   readonly onSeekHint?: ((hint: VideoQualityReviewHint) => void) | undefined;
@@ -76,13 +73,14 @@ export function VideoDetails({
   onSeekHint,
   onDiscussHint
 }: VideoDetailsProps) {
+  const { text } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const backdropGuard = useRef(createDialogBackdropGuard());
   const closed = useRef(false);
   const [selected, setSelected] = useState<string | undefined>(() => project?.artifacts[0]?.path);
   const [attempt, setAttempt] = useState(0);
   const [content, setContent] = useState<string>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<UiText>();
 
   const artifacts = project?.artifacts ?? [];
   const artifact = resolveVideoDetailsArtifact(artifacts, selected);
@@ -233,7 +231,7 @@ export function VideoDetails({
           {artifact !== undefined && <>
             <small className="oh-video-details-record-path">{artifact.path}</small>
             {displayError !== undefined
-              ? <WorkbenchNotice message="这份制作记录暂时读不到" action={{ label: "重新读取", onAction: retryFetch }} details={displayError} />
+              ? <WorkbenchNotice message="这份制作记录暂时读不到" action={{ label: "重新读取", onAction: retryFetch }} details={text(displayError)} />
               : <pre className={content === undefined ? "oh-loading-state" : undefined}>{content ?? "正在读取制作记录…"}</pre>}
           </>}
         </div>

@@ -18,6 +18,7 @@ import type { CredentialProvider, CredentialRef } from "@deepseek-ai/dsh-credent
 import type { LaunchEnvironmentSnapshot, LaunchEnvironmentSource } from "@deepseek-ai/dsh-launch-environment";
 import { visibleToAgentShell } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, DRAMA_ADAPTER_CONFIG_ENV } from "./drama-adapters.js";
+import type { HostText } from "./host-text.js";
 
 /** Video Recap variables the workbench reports: cloud TTS (`tts.py`) and remote ASR (`transcribe.py`). */
 export const TTS_SETTINGS = [
@@ -237,8 +238,8 @@ export async function resolveMediaSettings(
 }
 
 export class MediaSettingError extends Error {
-  constructor(readonly status: 400 | 409 | 500, readonly code: string, message: string) {
-    super(message);
+  constructor(readonly status: 400 | 409 | 500, readonly code: string, readonly text: string | HostText) {
+    super(typeof text === "string" ? text : text.zh);
   }
 }
 

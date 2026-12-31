@@ -8,6 +8,7 @@ import { COMPOSER_SEAT, SESSION_SLOT } from "../../../packages/dsh-plugin/src/cl
 import { documentTitle } from "../../../packages/dsh-plugin/src/client/file-tree.js";
 import { latestSeq, promptSession, waitForCompletedTurn } from "../api.js";
 import {
+  TURN_FAILED,
   assertElementFocused,
   assertTabFocused,
   captureDemoFrame,
@@ -78,7 +79,7 @@ export const storyScenario = browserScenario<SmokeWorld>("story", async (world, 
     throw new Error(`Story Session selection did not render its Chat; selected=${JSON.stringify(selectedRows)}; url=${page.url()}; historyTail=${JSON.stringify(history.slice(-8).map((event) => event.type))}; body=${JSON.stringify(body)}`, { cause: error });
   }
   if (!world.useRealDeepSeek) await page.getByText(`已读取《${storyProjectName}》工程。`, { exact: false }).waitFor({ state: "visible", timeout: 10_000 });
-  if (await page.getByText("This turn failed", { exact: false }).isVisible()) throw new Error("Story Chat contains a failed turn.");
+  if (await page.getByText(TURN_FAILED).isVisible()) throw new Error("Story Chat contains a failed turn.");
 
   if (!world.useRealDeepSeek) {
     const mock = fixtureModel(world);
