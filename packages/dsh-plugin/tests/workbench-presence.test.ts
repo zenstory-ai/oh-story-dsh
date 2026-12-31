@@ -8,6 +8,7 @@ import {
   WELCOME_GUIDE_STORAGE_KEY,
   workbenchPreferenceKey,
   writeWelcomeGuidePreference,
+  type WelcomeGuideResolutionInput,
   writeWorkbenchPreference,
   type WorkbenchPreferenceStorage
 } from "../src/client/workbench-presence.js";
@@ -74,85 +75,31 @@ describe("workbench preference storage", () => {
 });
 
 describe("welcome guide preference and resolution", () => {
-  it("stays hidden while Host settings are still loading so disabled configs never flash", () => {
-    expect(resolveWelcomeGuideEnabled({
-      formStatus: "loading",
-      hostValue: true,
-      writable: true,
-      optimisticValue: undefined,
-      localPreference: "open",
-      workspaceWelcomeGuide: true
-    })).toBe(false);
-    expect(resolveWelcomeGuideEnabled({
-      formStatus: "absent",
-      hostValue: undefined,
-      writable: false,
-      optimisticValue: undefined,
-      localPreference: undefined,
-      workspaceWelcomeGuide: undefined
-    })).toBe(false);
+  const resolve = (input: Partial<WelcomeGuideResolutionInput>): boolean => resolveWelcomeGuideEnabled({
+    hostValue: undefined, writable: false, optimisticValue: undefined, localPreference: undefined, ...input
   });
 
-  it("treats writable Host profile settings as authoritative over stale browser storage", () => {
-    expect(resolveWelcomeGuideEnabled({
-      formStatus: "ready",
-      hostValue: false,
-      writable: true,
-      optimisticValue: undefined,
-      localPreference: "open",
-      workspaceWelcomeGuide: true
-    })).toBe(false);
-    expect(resolveWelcomeGuideEnabled({
-      formStatus: "ready",
-      hostValue: true,
-      writable: true,
-      optimisticValue: undefined,
-      localPreference: "closed",
-      workspaceWelcomeGuide: false
-    })).toBe(true);
-    expect(resolveWelcomeGuideEnabled({
-      formStatus: "ready",
-      hostValue: undefined,
-      writable: true,
-      optimisticValue: undefined,
-      localPreference: undefined
-    })).toBe(true);
+  it("stays hidden until DSH has delivered the Host value, so a disabled guide never flashes", () => {
+    expect(resolve({})).toBe(false);
+    expect(resolve({ writable: true, localPreference: "open" })).toBe(false);
+    expect(resolve({ hostValue: true })).toBe(true);
   });
 
-  it("honors read-only Host disables and persists browser fallback choices on profileless hosts", () => {
+  it("treats a writable Host setting as authoritative over stale browser storage", () => {
+    expect(resolve({ hostValue: false, writable: true, localPreference: "open" })).toBe(false);
+    expect(resolve({ hostValue: true, writable: true, localPreference: "closed" })).toBe(true);
+    expect(resolve({ hostValue: true, writable: true, optimisticValue: false })).toBe(false);
+  });
+
+  it("keeps the browser's own choice on read-only hosts, and never overrides a Host disable", () => {
     const store = storage();
     expect(readWelcomeGuidePreference(store)).toBeUndefined();
     writeWelcomeGuidePreference(store, false);
     expect(store.entries[WELCOME_GUIDE_STORAGE_KEY]).toBe("closed");
-    expect(readWelcomeGuidePreference(store)).toBe("closed");
-
-    expect(resolveWelcomeGuideEnabled({
-      formStatus: "unavailable",
-      hostValue: undefined,
-      writable: false,
-      optimisticValue: undefined,
-      localPreference: readWelcomeGuidePreference(store),
-      workspaceWelcomeGuide: true
-    })).toBe(false);
-
+    expect(resolve({ hostValue: true, localPreference: readWelcomeGuidePreference(store) })).toBe(false);
     writeWelcomeGuidePreference(store, true);
-    expect(resolveWelcomeGuideEnabled({
-      formStatus: "unavailable",
-      hostValue: undefined,
-      writable: false,
-      optimisticValue: undefined,
-      localPreference: readWelcomeGuidePreference(store),
-      workspaceWelcomeGuide: true
-    })).toBe(true);
-
-    expect(resolveWelcomeGuideEnabled({
-      formStatus: "ready",
-      hostValue: false,
-      writable: false,
-      optimisticValue: undefined,
-      localPreference: "open",
-      workspaceWelcomeGuide: true
-    })).toBe(false);
+    expect(resolve({ hostValue: true, localPreference: readWelcomeGuidePreference(store) })).toBe(true);
+    expect(resolve({ hostValue: false, localPreference: "open" })).toBe(false);
   });
 
   it("never affects workbench presence for workspaces that already contain creative files", () => {

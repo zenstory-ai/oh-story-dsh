@@ -31,18 +31,7 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
   const heroWelcome = runtime.heroWelcome;
   const getSessionHero = useCallback(() => heroWelcome.get(sessionId), [heroWelcome, sessionId]);
   const sessionHero = useSyncExternalStore(heroWelcome.subscribe, getSessionHero, getSessionHero);
-  useEffect(() => {
-    if (hero) welcomeController.ensureFallbackHostConfig();
-  }, [hero, welcomeController]);
-  const welcomeEnabled = resolveWelcomeGuideEnabled({
-    formStatus: welcomeSnapshot.formStatus,
-    hostValue: welcomeSnapshot.hostValue,
-    writable: welcomeSnapshot.writable,
-    optimisticValue: welcomeSnapshot.optimisticValue,
-    localPreference: welcomeSnapshot.localPreference,
-    workspaceWelcomeGuide: sessionHero.workspaceWelcomeGuide ?? welcomeSnapshot.fallbackHostValue
-  });
-  const showWelcome = hero && !sessionHero.suppress && welcomeEnabled;
+  const showWelcome = hero && !sessionHero.suppress && resolveWelcomeGuideEnabled(welcomeSnapshot);
   const [compact, setCompact] = useState(false);
   const [compactPrompt, setCompactPrompt] = useState<string>();
   useEffect(() => {
@@ -86,7 +75,8 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
       compact={compact}
       compactPrompt={compactPrompt}
       onToggleCompact={setCompact}
-      onDismiss={() => { void welcomeController.setEnabled(false); }}
+      // Until the settings form has loaded, where the choice would be stored is unknown.
+      onDismiss={welcomeSnapshot.formLoading ? undefined : () => { void welcomeController.setEnabled(false); }}
       onStartPrompt={sessionHero.focusChat === undefined ? undefined : handleStartPrompt}
     />}
     <span ref={marker} className="oh-story-bridge-marker" hidden aria-hidden />

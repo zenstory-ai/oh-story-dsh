@@ -1,4 +1,5 @@
 import type { Volatile } from "@deepseek-ai/cordis";
+import type { SyncedConfig } from "@deepseek-ai/dsh-client-config/types";
 import z from "@deepseek-ai/schemastery";
 
 /** DSH owns models, providers, presets, permissions, roots, runs, and sessions. */
@@ -6,6 +7,9 @@ export interface Config {
   readonly editorMaxBytes: number;
   readonly welcomeGuide: Volatile<boolean>;
 }
+
+/** The volatile fields as DSH delivers them to the browser entry's `apply`; each may read undefined. */
+export type ClientConfig = SyncedConfig<Config>;
 
 /** What a profile patch may write; omitted fields take the schema defaults. */
 export interface ConfigInput {

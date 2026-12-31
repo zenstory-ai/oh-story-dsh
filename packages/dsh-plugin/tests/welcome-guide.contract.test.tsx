@@ -21,43 +21,30 @@ function memoryStorage(entries: Record<string, string> = {}): WorkbenchPreferenc
   };
 }
 
-function createMockConfigForm(initial: {
-  status?: "loading" | "ready" | "unavailable";
-  welcomeGuide?: boolean | undefined;
-  writable?: boolean;
-  acceptWrites?: boolean;
-} = {}) {
+/** `welcomeGuide` as DSH delivers it to the browser entry. */
+function hostConfig(initial: boolean | undefined) {
   const listeners = new Set<() => void>();
-  let snapshot = {
-    status: initial.status ?? "ready",
-    value: initial.welcomeGuide === undefined ? {} : { welcomeGuide: initial.welcomeGuide },
-    writable: initial.writable ?? true
-  };
-  const setCalls: boolean[] = [];
-  const form: WelcomeConfigForm & {
-    readonly setCalls: readonly boolean[];
-    updateSnapshot: (next: typeof snapshot) => void;
-  } = {
-    setCalls,
-    getSnapshot: () => snapshot,
-    subscribe: (listener) => {
+  let value = initial;
+  return {
+    get: () => value,
+    subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    set: vi.fn(async (_field: "welcomeGuide", value: boolean) => {
-      setCalls.push(value);
-      if (initial.acceptWrites === false) return false;
-      snapshot = { ...snapshot, value: { welcomeGuide: value } };
-      for (const listener of [...listeners]) listener();
-      return true;
-    }),
-    updateSnapshot: (next) => {
-      snapshot = next;
+    deliver: (next: boolean) => {
+      value = next;
       for (const listener of [...listeners]) listener();
     }
   };
-  return form;
 }
+
+function configForm(options: { status?: "loading" | "ready" | "unavailable"; writable?: boolean; set?: (value: unknown) => Promise<boolean> } = {}) {
+  const set = vi.fn((_field: string, value: unknown) => options.set?.(value) ?? Promise.resolve(true));
+  const snapshot = { status: options.status ?? "ready", value: {}, base: {}, user: {}, revision: 1, writable: options.writable ?? true };
+  return { getSnapshot: () => snapshot, subscribe: () => () => undefined, set } satisfies WelcomeConfigForm;
+}
+
+const pageOf = (controller: WelcomeGuideController): string => renderToStaticMarkup(<OhStoryPluginConfig controller={controller} />);
 
 describe("welcomeGuide Host Config contract", () => {
   it("declares a volatile boolean defaulting to true and reads live volatile refs", () => {
@@ -168,63 +155,71 @@ describe("WelcomeGuide and OhStoryPluginConfig UI contract", () => {
     expect(compactMarkup).not.toContain('class="oh-story-welcome-starters"');
   });
 
-  it("toggles and persists welcomeGuide through DSH ConfigForm when writable", async () => {
-    const store = memoryStorage();
-    const controller = new WelcomeGuideController(() => store);
-    const form = createMockConfigForm({ welcomeGuide: true, writable: true });
-    controller.connectForm(form);
+  it("shows the value DSH delivers and writes through the settings form, without a request of its own", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const host = hostConfig(true);
+      const store = memoryStorage();
+      const controller = new WelcomeGuideController(() => store);
+      expect(pageOf(controller)).toContain('aria-checked="false"');
+      controller.connectHost(host);
+      const form = configForm();
+      controller.connectForm(form);
+      expect(pageOf(controller)).toContain('role="switch"');
+      expect(pageOf(controller)).toContain('aria-label="空白会话欢迎引导"');
+      expect(pageOf(controller)).toContain('aria-checked="true"');
 
-    const enabledMarkup = renderToStaticMarkup(<OhStoryPluginConfig controller={controller} />);
-    expect(enabledMarkup).toContain('role="switch"');
-    expect(enabledMarkup).toContain('aria-label="空白会话欢迎引导"');
-    expect(enabledMarkup).toContain('aria-checked="true"');
+      // DSH accepts the write before it delivers the new value; the switch must not flip back between.
+      expect(await controller.setEnabled(false)).toBe(true);
+      expect(form.set).toHaveBeenCalledWith("welcomeGuide", false);
+      expect(pageOf(controller)).toContain('aria-checked="false"');
+      host.deliver(false);
+      expect(controller.getSnapshot()).toMatchObject({ hostValue: false, optimisticValue: undefined, saving: false });
+      expect(renderToStaticMarkup(<OhStoryPluginConfig view="summary" controller={controller} />)).toContain("空白会话欢迎引导：已关闭");
 
-    expect(await controller.setEnabled(false)).toBe(true);
-    expect(form.setCalls).toEqual([false]);
-    const disabledMarkup = renderToStaticMarkup(<OhStoryPluginConfig controller={controller} />);
-    expect(disabledMarkup).toContain('aria-checked="false"');
-    expect(renderToStaticMarkup(<OhStoryPluginConfig view="summary" controller={controller} />)).toContain("空白会话欢迎引导：已关闭");
-
-    expect(await controller.setEnabled(true)).toBe(true);
-    expect(form.setCalls).toEqual([false, true]);
-    expect(renderToStaticMarkup(<OhStoryPluginConfig controller={controller} />)).toContain('aria-checked="true"');
+      // An edit elsewhere, such as in cordis.yml, reaches the open page.
+      host.deliver(true);
+      expect(pageOf(controller)).toContain('aria-checked="true"');
+      expect(store.entries).toEqual({});
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("surfaces an alert when a Host write fails and locks read-only Host disables", async () => {
-    const controller = new WelcomeGuideController(() => memoryStorage());
-    const rejectingForm = createMockConfigForm({ welcomeGuide: true, writable: true, acceptWrites: false });
-    controller.connectForm(rejectingForm);
+    for (const set of [() => Promise.resolve(false), () => Promise.reject(new Error("连接已断开"))]) {
+      const controller = new WelcomeGuideController(() => memoryStorage());
+      controller.connectHost(hostConfig(true));
+      controller.connectForm(configForm({ set }));
+      expect(await controller.setEnabled(false)).toBe(false);
+      expect(pageOf(controller)).toContain('role="alert"');
+      expect(pageOf(controller)).toContain('aria-checked="true"');
+    }
 
-    expect(await controller.setEnabled(false)).toBe(false);
-    const failedMarkup = renderToStaticMarkup(<OhStoryPluginConfig controller={controller} />);
-    expect(failedMarkup).toContain('role="alert"');
-    expect(failedMarkup).toContain('aria-checked="true"');
-
-    const lockedController = new WelcomeGuideController(() => memoryStorage());
-    lockedController.connectForm(createMockConfigForm({ welcomeGuide: false, writable: false }));
-    const lockedMarkup = renderToStaticMarkup(<OhStoryPluginConfig controller={lockedController} />);
-    expect(lockedMarkup).toContain('aria-checked="false"');
-    expect(lockedMarkup).toContain("disabled");
-    expect(lockedMarkup).toContain("welcomeGuide: false");
+    const locked = new WelcomeGuideController(() => memoryStorage());
+    locked.connectHost(hostConfig(false));
+    locked.connectForm(configForm({ writable: false }));
+    expect(pageOf(locked)).toContain('aria-checked="false"');
+    expect(pageOf(locked)).toContain("disabled");
+    expect(pageOf(locked)).toContain("welcomeGuide: false");
+    expect(await locked.setEnabled(true)).toBe(false);
   });
 
-  it("persists fallback toggle in browser storage on profileless hosts", async () => {
+  it("persists the choice in browser storage on profileless hosts", async () => {
     const store = memoryStorage();
-    const first = new WelcomeGuideController(() => store);
-    first.connectForm(createMockConfigForm({ status: "unavailable", writable: false }));
-    first.ensureFallbackHostConfig(() => Promise.resolve(true));
-    await Promise.resolve();
-
-    expect(renderToStaticMarkup(<OhStoryPluginConfig controller={first} />)).toContain('aria-checked="true"');
+    const open = (): WelcomeGuideController => {
+      const controller = new WelcomeGuideController(() => store);
+      controller.connectHost(hostConfig(true));
+      controller.connectForm(configForm({ status: "unavailable", writable: false }));
+      return controller;
+    };
+    const first = open();
+    expect(pageOf(first)).toContain('aria-checked="true"');
     expect(await first.setEnabled(false)).toBe(true);
-    expect(renderToStaticMarkup(<OhStoryPluginConfig controller={first} />)).toContain('aria-checked="false"');
-
-    const reloaded = new WelcomeGuideController(() => store);
-    reloaded.connectForm(createMockConfigForm({ status: "unavailable", writable: false }));
-    reloaded.ensureFallbackHostConfig(() => Promise.resolve(true));
-    await Promise.resolve();
-    expect(renderToStaticMarkup(<OhStoryPluginConfig controller={reloaded} />)).toContain('aria-checked="false"');
-    expect(renderToStaticMarkup(<OhStoryPluginConfig controller={reloaded} />)).not.toContain("<style>");
+    expect(pageOf(first)).toContain('aria-checked="false"');
+    expect(pageOf(open())).toContain('aria-checked="false"');
   });
 
   it("resolves api/oh-story URLs document-relatively under HTTP mount prefixes and falls back cleanly in non-HTTP environments", () => {
