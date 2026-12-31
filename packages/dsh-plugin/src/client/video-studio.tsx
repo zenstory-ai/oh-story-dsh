@@ -8,7 +8,8 @@ import type { GameDocumentEditor } from "./game-documents.js";
 import type { GameWorkspaceFile } from "./game-workspace-types.js";
 import { VideoCheckTechnical, VideoDetails } from "./video-details.js";
 import { VideoDocuments, type VideoEditTarget } from "./video-documents.js";
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, InfoIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
+import { ToolbarButtons } from "./toolbar-buttons.js";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, EmblemBase, ExitFullscreenIcon, FullscreenIcon, InfoIcon } from "./workbench-icons.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSelect } from "./workbench-select.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
@@ -59,11 +60,7 @@ const CHECK_STATUS_LABEL: Readonly<Record<VideoCheckItemStatus, string>> = {
 };
 
 function PlayStageIcon() {
-  return (
-    <svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polygon points="7 5 19 12 7 19 7 5" />
-    </svg>
-  );
+  return <EmblemBase size={26}><polygon points="7 5 19 12 7 19 7 5" /></EmblemBase>;
 }
 
 /** Observe a studio container width via ResizeObserver and emit `narrow` (`<= 800px`). */
@@ -773,11 +770,7 @@ export function VideoStudio(props: VideoStudioProps) {
         <WorkbenchTooltip label="制作详情">
           <button className="oh-toolbar-fold oh-video-details-trigger" type="button" aria-label="制作详情" onClick={() => { setDetails(true); }}><InfoIcon /><span>制作详情</span>{project?.qualityCheck !== undefined && project.qualityCheck.status !== "pass" && <i className="oh-video-details-dot" data-status={project.qualityCheck.status} aria-hidden />}</button>
         </WorkbenchTooltip>
-        <WorkbenchTooltip label={props.chatOpen ? "收起对话栏" : "展开对话栏"}>
-          <button className="oh-toolbar-fold oh-video-chat-toggle" type="button" aria-label="对话" aria-expanded={props.chatOpen} onClick={() => { props.onChatOpen(!props.chatOpen); }}><PanelRightIcon /><span>对话</span></button>
-        </WorkbenchTooltip>
-        {props.onRefresh !== undefined && <WorkbenchTooltip label="刷新视频项目"><button className="oh-video-refresh" type="button" aria-label="刷新视频项目" onClick={props.onRefresh}><RefreshIcon /></button></WorkbenchTooltip>}
-        <WorkbenchTooltip label="收起创作工作台"><button className="oh-workbench-collapse" type="button" aria-label="收起创作工作台" onClick={props.onCollapse}><CloseIcon /></button></WorkbenchTooltip>
+        <ToolbarButtons chatClass="oh-video-chat-toggle" chatOpen={props.chatOpen} onChatOpen={props.onChatOpen} refreshLabel="刷新视频项目" onRefresh={props.onRefresh} onCollapse={props.onCollapse} />
       </div>
     </header>
     {props.notices}

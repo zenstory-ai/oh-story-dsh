@@ -27,6 +27,11 @@ function IconBase({ size = 16, stroke = MEDIUM_STROKE, className, children }: Wo
   </svg>;
 }
 
+/** The 24px, 1.5px drawings of the empty states. */
+export function EmblemBase({ size = 24, className, children }: WorkbenchIconProps & { readonly children: ReactNode }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>{children}</svg>;
+}
+
 /** Circular reload arrow. */
 export function RefreshIcon(props: WorkbenchIconProps) {
   return <IconBase {...props}>
@@ -83,45 +88,23 @@ export function PanelRightIcon(props: WorkbenchIconProps) {
 }
 
 /** Minimal 24px 1.5px linear open-book & spark emblem for the Novel empty hero. */
-export function BookSparkIcon({ size = 24, className }: WorkbenchIconProps) {
-  return <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.5}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className={className}
-  >
+export function BookSparkIcon(props: WorkbenchIconProps) {
+  return <EmblemBase {...props}>
     <path d="M2.75 7.5a1 1 0 0 1 1-1H8a3 3 0 0 1 3 3v10.25a2.25 2.25 0 0 0-2.25-2.25h-5a1 1 0 0 1-1-1V7.5Z" />
     <path d="M11 9.5a3 3 0 0 1 3-3h.75" />
     <path d="M19.25 11.5v5a1 1 0 0 1-1 1h-5A2.25 2.25 0 0 0 11 19.75" />
     <path d="M18.75 2.75l.65 2.35 2.35.65-2.35.65-.65 2.35-.65-2.35-2.35-.65 2.35-.65.65-2.35Z" />
-  </svg>;
+  </EmblemBase>;
 }
 
 /** Minimal 24px 1.5px linear controller emblem for the Game empty state. */
-export function GameSparkIcon({ size = 24, className }: WorkbenchIconProps) {
-  return <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.5}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className={className}
-  >
+export function GameSparkIcon(props: WorkbenchIconProps) {
+  return <EmblemBase {...props}>
     <rect x="3" y="6.5" width="18" height="11" rx="4.5" />
     <path d="M8.5 10v4M6.5 12h4" />
     <circle cx="15.25" cy="11" r=".9" fill="currentColor" stroke="none" />
     <circle cx="17.5" cy="13" r=".9" fill="currentColor" stroke="none" />
-  </svg>;
+  </EmblemBase>;
 }
 
 /** Subtle downward chevron for dropdown triggers. */
@@ -210,23 +193,12 @@ export function ExitFullscreenIcon(props: WorkbenchIconProps) {
 }
 
 /** Minimal 24px 1.5px linear clapperboard emblem for the Drama empty states. */
-export function ClapperIcon({ size = 24, className }: WorkbenchIconProps) {
-  return <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.5}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className={className}
-  >
+export function ClapperIcon(props: WorkbenchIconProps) {
+  return <EmblemBase {...props}>
     <path d="M3.75 10.5h16.5v7.25a2 2 0 0 1-2 2H5.75a2 2 0 0 1-2-2V10.5Z" />
     <path d="M3.75 10.5l-.7-2.7a1.5 1.5 0 0 1 1.07-1.84l12.6-3.37a1.5 1.5 0 0 1 1.84 1.06l.52 1.93L3.75 10.5Z" />
     <path d="M7.5 5.05l2.6 3.75M12.35 3.75l2.6 3.75" />
-  </svg>;
+  </EmblemBase>;
 }
 
 /** Clean checkmark for active menu and listbox options. */

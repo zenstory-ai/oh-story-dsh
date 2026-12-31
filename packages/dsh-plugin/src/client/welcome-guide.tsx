@@ -1,6 +1,7 @@
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ClientConfig } from "../config.js";
+import { copyText } from "./copy-text.js";
 import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "./creative-starters.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import { MediaServicesEntry } from "./media-services.js";
@@ -150,14 +151,7 @@ function WelcomeStarters({ onStartPrompt, looseChapters }: { readonly onStartPro
       flash(id, "输入框已有内容，清空后再点一次");
       return;
     }
-    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
-    if (clipboard !== undefined && typeof clipboard.writeText === "function") {
-      void clipboard.writeText(prompt)
-        .then(() => { flash(id, "已复制，粘贴到输入框即可"); })
-        .catch(() => { flash(id, `请输入：${prompt}`); });
-      return;
-    }
-    flash(id, `请输入：${prompt}`);
+    void copyText(prompt).then((copied) => { flash(id, copied ? "已复制，粘贴到输入框即可" : `请输入：${prompt}`); });
   };
 
   const hint = onStartPrompt === undefined ? "复制到剪贴板" : "填入输入框";

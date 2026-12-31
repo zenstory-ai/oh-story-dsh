@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { isDeliveryDocument } from "../creative-paths.js";
 import { useClientRuntime } from "./client-runtime.js";
-import { ConfirmButton } from "./confirm-button.js";
-import { copyText } from "./copy-text.js";
 import { adjacentStoryChapters } from "./file-activity.js";
 import { documentTitle } from "./file-tree.js";
 import { editedContent, editorText, type GameDocumentBuffer } from "./game-workspace-types.js";
 import { JsonlPreview } from "./jsonl-preview.js";
 import { MarkdownPreview } from "./markdown-preview.js";
+import { MissingDraftActions } from "./missing-draft.js";
 import { TextPreview } from "./text-preview.js";
 import type { ReadingPositionControls } from "./use-reading-position.js";
 import type { WorkspaceFile } from "./use-workspace.js";
@@ -38,13 +37,9 @@ function isTrackingPath(path: string | undefined): boolean {
 
 /** What the creator did to the selected document that is not its text. It outlives a closed workbench. */
 export function useDocumentPaneState(selected: string | undefined) {
-  const [missingCopyStatus, setMissingCopyStatus] = useState<string>();
   const [unlockedTracking, setUnlockedTracking] = useState<Readonly<Record<string, boolean>>>({});
-  useEffect(() => { setMissingCopyStatus(undefined); }, [selected]);
   const trackingFile = selected !== undefined && isTrackingPath(selected);
   return {
-    missingCopyStatus,
-    setMissingCopyStatus,
     trackingFile,
     trackingLocked: trackingFile && unlockedTracking[selected] !== true,
     toggleTrackingLock: (): void => {
@@ -74,7 +69,7 @@ function DeliveryDocument({ sessionId, cwd, path }: { readonly sessionId: string
 }
 
 /** The text, media or remaining draft of the story and drama workbenches' selected document. */
-export function DocumentContent({ sessionId, cwd, selected, file, buffer, format: { markdown, text, structured, previewable }, editorMode, readError, onRetryRead, state: { missingCopyStatus, setMissingCopyStatus, trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onRecreate, onDiscard }: {
+export function DocumentContent({ sessionId, cwd, selected, file, buffer, format: { markdown, text, structured, previewable }, editorMode, readError, onRetryRead, state: { trackingLocked }, reading: { textareaRef, attachPreview, rememberEditorPosition, rememberPreviewPosition }, resolveImageSrc, setBuffers, onRecreate, onDiscard }: {
   readonly sessionId: string;
   readonly cwd: string | undefined;
   readonly selected: string;
@@ -107,21 +102,7 @@ export function DocumentContent({ sessionId, cwd, selected, file, buffer, format
     return <div className="oh-story-missing-draft-panel">
       <div className="oh-story-warning" role="alert">
         <span>文件已从工作区移除，本地草稿仍保留。「重新创建」会按原来的位置写回去。</span>
-        <div className="oh-story-missing-draft-actions">
-          <button type="button" disabled={buffer.saving === true} onClick={onRecreate}>重新创建</button>
-          <button type="button" onClick={() => {
-            void copyText(buffer.content).then((copied) => { setMissingCopyStatus(copied ? "已复制本地草稿。" : "复制暂不可用，请在下方文本框全选复制。"); });
-          }}>复制草稿</button>
-          <ConfirmButton
-            label="放弃本地草稿"
-            confirmLabel="确认放弃"
-            onConfirm={() => {
-              setMissingCopyStatus(undefined);
-              onDiscard();
-            }}
-          />
-        </div>
-        {missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}
+        <MissingDraftActions key={selected} buffer={buffer} onRecreate={onRecreate} onDiscard={onDiscard} />
       </div>
       <textarea className="oh-story-missing-draft" aria-label={`${title} 本地草稿`} value={buffer.content} readOnly />
     </div>;

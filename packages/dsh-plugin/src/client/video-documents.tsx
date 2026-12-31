@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { MAX_SEGMENTS, type VideoNarrativeSegment } from "../video-narrative.js";
 import type { VideoArtifactSummary } from "../video-project.js";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
-import { ConfirmButton } from "./confirm-button.js";
 import { ConflictNotice } from "./conflict-notice.js";
 import type { GameDocumentEditor } from "./game-documents.js";
 import { MarkdownPreview } from "./markdown-preview.js";
+import { MissingDraft } from "./missing-draft.js";
 import { SaveButton } from "./save-button.js";
 import { CheckIcon } from "./workbench-icons.js";
 import { WorkbenchSelect } from "./workbench-select.js";
@@ -283,8 +283,6 @@ export function VideoDocuments({
   const dirty = isHumanDraft(buffer);
   const streaming = buffer?.source === "agent";
   const source = editor.mode === "source";
-  const [missingCopyStatus, setMissingCopyStatus] = useState<string>();
-  useEffect(() => { setMissingCopyStatus(undefined); }, [path]);
   const narration = path?.endsWith("/narration.json") === true;
   const timeline = isTimelineScript(project, path);
   const [rawPath, setRawPath] = useState<string>();
@@ -404,7 +402,7 @@ export function VideoDocuments({
               : timeline && source && !raw && <p className="oh-video-notice">这里只改文字，画面和时间不会动。配音要在保存后请 AI 重做。</p>}
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
             <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
-            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已移除，你的草稿仍保留在当前会话。「重新创建」会按原来的位置写回去。</p><textarea aria-label={`${title} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions">{editor.onRecreate !== undefined && <button type="button" disabled={buffer.saving === true} onClick={() => { editor.onRecreate?.(path); }}>重新创建</button>}<button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(path); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
+            {buffer.missing === true ? <MissingDraft key={path} title={title} buffer={buffer} onRecreate={editor.onRecreate === undefined ? undefined : () => { editor.onRecreate?.(path); }} onDiscard={() => { editor.onDiscard(path); }} />
               : rows.length > 0 ? <div ref={rowList} className="oh-video-script-document" onFocus={(event) => { if (event.target.dataset.row !== undefined) setLastRow(Number(event.target.dataset.row)); }}>{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{timeline || project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{row.end === undefined ? videoTime(row.start) : videoRange({ start: row.start, end: row.end })}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} data-document={row.index === lastRow ? path : undefined} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editLine(row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
                 : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={path} value={editorText(buffer.content)} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
                   : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} />

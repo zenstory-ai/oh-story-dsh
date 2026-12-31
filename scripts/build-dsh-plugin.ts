@@ -104,15 +104,24 @@ function jsStringLiteral(value: string): string {
   return JSON.stringify(value).replace(/[<>/\u2028\u2029]/gu, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+/** What the workbench takes from the React that DSH shares. esbuild fails the build when a name is missing here. */
+const sharedReactNames: Readonly<Record<string, readonly string[]>> = {
+  "react": ["cloneElement", "Component", "createContext", "isValidElement", "memo", "useCallback", "useContext", "useDeferredValue", "useEffect", "useId", "useLayoutEffect", "useMemo", "useRef", "useState", "useSyncExternalStore"],
+  "react/jsx-runtime": ["Fragment", "jsx", "jsxs"]
+};
 /**
- * In a CommonJS bundle esbuild writes each element as `(0,g.jsx)(…)`, a property read per call.
- * Reading DSH's shared runtime once turns that into `e(…)`, some 12 KB less over the workbench.
+ * In a CommonJS bundle esbuild writes each element as `(0,g.jsx)(…)` and each hook as
+ * `(0,g.useState)(…)`, a property read per call, and requires React once per file. Reading the
+ * shared module once turns that into `e(…)`, some 20 KB less over the workbench.
  */
-const jsxRuntimeOnce: Plugin = {
-  name: "jsx-runtime-once",
+const reactOnce: Plugin = {
+  name: "react-once",
   setup: ({ onLoad, onResolve }) => {
-    onResolve({ filter: /^react\/jsx-runtime$/ }, ({ path, namespace }) => namespace === "jsx-runtime-once" ? { path, external: true } : { path, namespace: "jsx-runtime-once" });
-    onLoad({ filter: /.*/, namespace: "jsx-runtime-once" }, () => ({ contents: 'import { jsx as one, jsxs as many, Fragment as group } from "react/jsx-runtime"; export const jsx = one, jsxs = many, Fragment = group;' }));
+    onResolve({ filter: /^react(?:\/jsx-runtime)?$/ }, ({ path, namespace }) => namespace === "react-once" ? { path, external: true } : { path, namespace: "react-once" });
+    onLoad({ filter: /.*/, namespace: "react-once" }, ({ path }) => {
+      const names = sharedReactNames[path] ?? [];
+      return { contents: `import { ${names.map((name) => `${name} as shared_${name}`).join(", ")} } from "${path}"; export const ${names.map((name) => `${name} = shared_${name}`).join(", ")};` };
+    });
   }
 };
 
@@ -128,8 +137,8 @@ await build({
   treeShaking: true,
   define: { "process.env.NODE_ENV": '"production"' },
   minify: true,
-  external: ["@deepseek-ai/*", "react", "react-dom", "react-dom/client"],
-  plugins: [jsxRuntimeOnce],
+  external: ["@deepseek-ai/*", "react-dom", "react-dom/client"],
+  plugins: [reactOnce],
   banner: { js: `window.__ModuleLoader__.load({id:"@oh-story/dsh",meta:()=>({stylesheets:{"workbench.css":{text:()=>${jsStringLiteral(minifiedWorkbenchCss.code)}}}}),factory:(require)=>{var module={exports:{}};var exports=module.exports;` },
   footer: { js: ";return module.exports;}});" }
 });
@@ -216,7 +225,7 @@ for (const forbidden of ["react-dom.development", "react.development", "process.
   }
 }
 // The budget is for the script: the stylesheet the registration carries is budgeted on its own.
-const stylesheetBytes = Buffer.byteLength(JSON.stringify(minifiedWorkbenchCss.code));
+const stylesheetBytes = Buffer.byteLength(jsStringLiteral(minifiedWorkbenchCss.code));
 const clientBytes = Buffer.byteLength(clientBundle) - stylesheetBytes;
 if (clientBytes > 400_000) {
   throw new Error(`Browser bundle exceeds the 400 KB release budget: ${String(clientBytes)} bytes of script`);

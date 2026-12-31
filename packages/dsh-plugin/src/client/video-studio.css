@@ -17,7 +17,7 @@
 .oh-video-version-notice button:hover,.oh-video-action-notice button:hover,.oh-video-preview-empty button:hover,.oh-video-document-export button:hover,.oh-video-details button:hover,.oh-video-qc-hint-actions button:hover { background:var(--vhov); }
 .oh-video-workspace-actions button { box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;min-height:28px;border:1px solid transparent;border-radius:var(--vr-s);padding:0 9px;color:var(--vfg2);background:transparent;cursor:pointer;white-space:nowrap;font:500 13px/1 var(--dsw-font-family);transition:background-color .12s ease,color .12s ease; }
 .oh-video-workspace-actions button:hover { color:var(--vfg);background:var(--vhov); }
-.oh-video-workspace-actions button.oh-video-refresh,.oh-video-workspace-actions button.oh-workbench-collapse { width:28px;height:28px;min-width:28px;min-height:28px;padding:0; }
+.oh-video-workspace-actions button.oh-workbench-icon-btn { width:28px;height:28px;min-width:28px;min-height:28px;padding:0; }
 .oh-video-workspace-actions svg,.oh-video-preview-actions svg,.oh-video-script-panel header>button svg,.oh-video-notice-row button svg { display:block;flex:none; }
 .oh-video-studio button:focus-visible,.oh-video-details button:focus-visible,.oh-video-details select:focus-visible,.oh-video-studio a:focus-visible { outline:2px solid var(--video-accent);outline-offset:2px; }
 .oh-video-studio button:disabled { cursor:default;opacity:.4; }

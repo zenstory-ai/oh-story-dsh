@@ -20,6 +20,7 @@ import {
 import type { MediaSettingState } from "../media-credentials.js";
 import type { MediaRun } from "./background-work.js";
 import { ConfirmButton } from "./confirm-button.js";
+import { copyText } from "./copy-text.js";
 import { generationServiceMissing, ServiceNote, type OrderNoteFor } from "./drama-service-note.js";
 import { documentTitle } from "./file-tree.js";
 import { DRAMA_MEDIA_SERVICES, readyServices } from "./media-service-catalog.js";
@@ -638,21 +639,10 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
 
   const copyAdapterPath = (path: string) => {
     clearTimeout(copyTimerRef.current);
-    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
-    if (clipboard === undefined) {
-      setCopyState("failed");
+    void copyText(path).then((copied) => {
+      setCopyState(copied ? "copied" : "failed");
       copyTimerRef.current = setTimeout(() => { setCopyState("idle"); }, 2000);
-      return;
-    }
-    void clipboard.writeText(path)
-      .then(() => {
-        setCopyState("copied");
-        copyTimerRef.current = setTimeout(() => { setCopyState("idle"); }, 1500);
-      })
-      .catch(() => {
-        setCopyState("failed");
-        copyTimerRef.current = setTimeout(() => { setCopyState("idle"); }, 2000);
-      });
+    });
   };
 
   const configured = typeof preflight === "object" ? readyServices(DRAMA_MEDIA_SERVICES, preflight.settings) : 0;
@@ -1547,8 +1537,8 @@ function AssetBoard(props: Props & {
       const selected = selectedVersionForTarget(asset.id, visualAssetVersions, props.selections, "image") ?? visualAssetVersions.at(-1);
       const order = `${unresolvedVisual ? "prompt" : "image"}:${asset.id}`;
       return <AssetCard
-        {...props}
         key={asset.id}
+        {...props}
         entry={asset}
         label={`素材 ${asset.title}`}
         kind={asset.kind}
@@ -1567,8 +1557,8 @@ function AssetBoard(props: Props & {
       const selected = versions.find((version) => version.id === props.selections[music.id]) ?? versions.at(-1);
       const order = `music:${music.id}`;
       return <AssetCard
-        {...props}
         key={music.id}
+        {...props}
         entry={music}
         label={`配乐 ${music.title}`}
         kind="music"

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { editorText, isHumanDraft } from "./game-workspace-types.js";
-import { ConfirmButton } from "./confirm-button.js";
 import { ConflictNotice } from "./conflict-notice.js";
 import { KNOWN_CREATIVE_DOCUMENTS } from "./game-canvas-model.js";
 import { MarkdownPreview } from "./markdown-preview.js";
 import type { GameDocumentBuffer, GameProject, GameWorkspaceFile } from "./game-workspace-types.js";
+import { MissingDraft } from "./missing-draft.js";
 import { SaveButton } from "./save-button.js";
 import { CheckIcon } from "./workbench-icons.js";
 import { WorkbenchSelect } from "./workbench-select.js";
@@ -92,10 +92,8 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
   const dirty = isHumanDraft(buffer);
   const streaming = buffer?.source === "agent";
   const source = editor.mode === "source";
-  const [missingCopyStatus, setMissingCopyStatus] = useState<string>();
   const bodyRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    setMissingCopyStatus(undefined);
     if (bodyRef.current !== null) bodyRef.current.scrollTop = 0;
   }, [selected]);
   const pick = editor.onPick ?? editor.onSelect;
@@ -110,7 +108,7 @@ export function GameDocuments({ project, files, editor, onChat, fileReadError, o
           : <>
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
             <ConflictNotice key={selected} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
-            {buffer.missing === true ? <div className="oh-game-design-empty"><p>文稿已从项目移除，你的草稿仍保留在当前会话中。「重新创建」会按原来的位置写回去。</p><textarea aria-label={`${title} 本地草稿`} value={buffer.content} readOnly /><div className="oh-story-missing-draft-actions">{editor.onRecreate !== undefined && <button type="button" disabled={buffer.saving === true} onClick={() => { editor.onRecreate?.(selected); }}>重新创建</button>}<button type="button" onClick={() => { void navigator.clipboard.writeText(buffer.content).then(() => { setMissingCopyStatus("已复制本地草稿。"); }).catch(() => { setMissingCopyStatus("复制暂不可用，请在上方文本框全选复制。"); }); }}>复制草稿</button><ConfirmButton label="放弃本地草稿" confirmLabel="确认放弃" onConfirm={() => { setMissingCopyStatus(undefined); editor.onDiscard(selected); }} /></div>{missingCopyStatus !== undefined && <p role="status">{missingCopyStatus}</p>}</div>
+            {buffer.missing === true ? <MissingDraft key={selected} title={title} buffer={buffer} onRecreate={editor.onRecreate === undefined ? undefined : () => { editor.onRecreate?.(selected); }} onDiscard={() => { editor.onDiscard(selected); }} />
               : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={selected} value={editorText(buffer.content)} spellCheck={selected.endsWith(".md")} onChange={(event) => { editor.onEdit(selected, event.target.value); }} onBlur={editor.onRememberPosition} onScroll={editor.onRememberPosition} onSelect={editor.onRememberPosition} />
                 : selected.toLocaleLowerCase().endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} /> : <pre className="oh-game-source" aria-label={`${title} 源码`}>{buffer.content}</pre>}
           </>}

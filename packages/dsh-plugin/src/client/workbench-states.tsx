@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { isManuscriptPath } from "../manuscript.js";
 import { importChaptersStarter } from "./creative-starters.js";
 import type { WorkspaceFailure, WorkspacePayload } from "./use-workspace.js";
-import { BookSparkIcon, ClapperIcon, CloseIcon, GameSparkIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
+import { ToolbarButtons } from "./toolbar-buttons.js";
+import { BookSparkIcon, ClapperIcon, GameSparkIcon } from "./workbench-icons.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchNotice } from "./workbench-notice.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import type { WorkbenchToolbarActions } from "./workbench-toolbars.js";
-import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 /** Project files the plugin could not parse, above whatever still shows. */
 export function MetadataWarnings({ messages }: { readonly messages: readonly string[] | undefined }) {
@@ -63,14 +63,11 @@ export function StudioPending({ workbench, id, workbenchModes, onWorkbench, onSe
   readonly children: ReactNode;
 }) {
   const classes = STUDIO_CLASSES[workbench];
-  const refreshLabel = workbench === "game" ? "刷新游戏项目" : "刷新视频项目";
   return <main id={id} className={classes.studio} data-oh-chat-open={chatOpen}>
     <header className={`oh-workbench-toolbar ${classes.toolbar}`}>
       <div className="oh-workbench-cluster oh-toolbar-lead"><WorkbenchModeTabs className={classes.tabs} current={workbench} modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onSettings} /></div>
       <div className={`oh-toolbar-actions ${classes.actions}`}>
-        <WorkbenchTooltip label={chatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className={`oh-toolbar-fold ${classes.chat}`} aria-label="对话" aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip>
-        <WorkbenchTooltip label={refreshLabel}><button type="button" className="oh-workbench-icon-btn" aria-label={refreshLabel} onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip>
-        <WorkbenchTooltip label="收起创作工作台"><button type="button" className="oh-workbench-collapse oh-workbench-icon-btn" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip>
+        <ToolbarButtons chatClass={classes.chat} chatOpen={chatOpen} onChatOpen={onChatOpen} refreshLabel={workbench === "game" ? "刷新游戏项目" : "刷新视频项目"} onRefresh={onRefresh} onCollapse={onCollapse} />
       </div>
     </header>
     {children}

@@ -7,11 +7,10 @@ import { GamePreview } from "./game-preview.js";
 import type { GameWorkspaceTab } from "./game-workspace-types.js";
 import { useProjectInWork } from "./use-project-in-work.js";
 import type { WorkspacePayload } from "./use-workspace.js";
-import { CloseIcon, PanelRightIcon, RefreshIcon } from "./workbench-icons.js";
+import { ToolbarButtons } from "./toolbar-buttons.js";
 import { TruncatedBanner } from "./workbench-limits.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import { WorkbenchSelect } from "./workbench-select.js";
-import { WorkbenchTooltip } from "./workbench-tooltip.js";
 import { WorkbenchSettingsButton } from "./workbench-settings-panel.js";
 import { GameCreateEmpty } from "./workbench-states.js";
 import { handleTabKey } from "./workbench-ui.js";
@@ -96,7 +95,7 @@ export function GameStudio({ workspace, notices, building, sessionRunning = fals
       <div className="oh-workbench-cluster oh-toolbar-lead"><WorkbenchModeTabs className="oh-game-mode-tabs" current="game" modes={workbenchModes} onSelect={onWorkbench} /><WorkbenchSettingsButton onClick={onWorkbenchSettings} /></div>
       {workspace.games.length > 0 && <div className="oh-game-project oh-toolbar-picker"><span>游戏项目</span><WorkbenchSelect ariaLabel="游戏项目；切换将重新载入试玩" value={project?.id ?? ""} placeholder="新建游戏想法" options={[{ value: "", label: "新建游戏想法" }]} groups={[{ label: "我的项目", options: workspace.games.map((item) => ({ value: item.id, label: item.title })) }]} onChange={onGameProject} /></div>}
       {project !== undefined && <div className="oh-game-tabs" role="tablist" aria-label="游戏工作台">{tabs.map((tab) => <button key={tab} type="button" role="tab" tabIndex={effectiveTab === tab ? 0 : -1} aria-selected={effectiveTab === tab} id={`${tabsId}-${tab}-tab`} aria-controls={`${tabsId}-${tab}-panel`} onKeyDown={(event) => { handleTabKey(event, tabs, effectiveTab, selectTab); }} onClick={() => { selectTab(tab); }}>{tabLabels[tab]}</button>)}</div>}
-      <div className="oh-toolbar-actions oh-game-toolbar-actions"><WorkbenchTooltip label={chatOpen ? "收起对话栏" : "展开对话栏"}><button type="button" className="oh-toolbar-fold oh-game-chat-toggle" aria-label="对话" aria-expanded={chatOpen} onClick={() => { onChatOpen(!chatOpen); }}><PanelRightIcon size={15} /><span>对话</span></button></WorkbenchTooltip><WorkbenchTooltip label="刷新游戏项目"><button type="button" className="oh-workbench-icon-btn" aria-label="刷新游戏项目" onClick={onRefresh}><RefreshIcon /></button></WorkbenchTooltip><WorkbenchTooltip label="收起创作工作台"><button className="oh-workbench-collapse oh-workbench-icon-btn" type="button" aria-label="收起创作工作台" onClick={onCollapse}><CloseIcon /></button></WorkbenchTooltip></div>
+      <div className="oh-toolbar-actions oh-game-toolbar-actions"><ToolbarButtons chatClass="oh-game-chat-toggle" chatOpen={chatOpen} onChatOpen={onChatOpen} refreshLabel="刷新游戏项目" onRefresh={onRefresh} onCollapse={onCollapse} /></div>
     </header>
     {notices}
     {workspace.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
