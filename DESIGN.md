@@ -25,22 +25,23 @@ Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿
 ### 1. Radius scale（与 DSH `0.3.0-rc.4` 宿主对齐）
 
 - **小控件、按钮、下拉框与 `28×28` 图标按钮**：`var(--dsw-radius-sm, 8px)`（统一 `8px`，避免混用 `5px`/`6px`）。
-- **卡片、弹层、面板、媒体容器**：`var(--dsw-radius-md, 12px)`（统一 `12px`，避免混用 `8px`/`10px`）。
+- **卡片、面板、媒体容器、文件树与菜单行**：`var(--dsw-radius-md, 12px)`（统一 `12px`，避免混用 `8px`/`10px`）。
+- **菜单与下拉浮层**：`var(--dsw-radius-lg, 16px)`；**模态 `<dialog>`**：`var(--dsw-radius-panel, 28px)`，无边框，底色 `--dsw-alias-bg-layer-2`，投影 `--dsw-elevation-prominent`，遮罩 `--dsw-alias-bg-mask-1`。
 - **分段切换容器（segmented tray）**：外框 `10px` 无描边浅底，内部选中胶囊 `7px`（配 `var(--dsw-shadow-lv1, 0 1px 2px rgb(0 0 0 / 8%))`）。
-- **全圆角 `999px`**：仅用于紧凑状态徽章（高度 `22px`，如阶段状态 pill、就绪/进行中标签）。
+- **全圆角 `999px`**：仅用于紧凑状态徽章（高度 `22px`，如阶段状态 pill、就绪/进行中标签）。写 `999px` 或 `50%` 的规则必须同时写 `corner-shape: round`：DSH 给所有元素设了超椭圆圆角，不写就不是正圆。
 
 ### 2. Borderless-first chrome（去重边框化）
 
 - 顶栏与次级工具栏操作（`目录`、`对话`、`生成记录`、`制作详情`、`打开文件`、图标按钮）统一采用**无边框幽灵按钮**：默认 `border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); height: 28px;`，悬停呈现 `var(--dsw-alias-interactive-bg-hover)` 与主文字色，展开/激活态（`aria-expanded="true"` / `aria-pressed="true"`）呈现 `var(--dsw-alias-button-ghost-active-fill)`，绝不在顶栏堆叠方框套方框。
-- 左右面板开关统一对称设计：左侧文件目录开关使用 `[SidebarIcon] 目录`，右侧原生对话开关统一使用 `[PanelRightIcon] 对话`（保留无障碍 `aria-label` 与中文 `title`），替代中英混排的 `Chat` 与过长的 `文稿目录`。
+- 左右面板开关统一对称设计：左侧文件目录开关使用 `[SidebarIcon] 目录`，右侧原生对话开关统一使用 `[PanelRightIcon] 对话`（保留无障碍 `aria-label` 与中文悬停提示），替代中英混排的 `Chat` 与过长的 `文稿目录`。
 - 图标按钮（`.oh-workbench-icon-btn`、`.oh-workbench-settings-toggle`）统一为 `28px × 28px`、`border: 0`、`background: transparent`、`border-radius: var(--dsw-radius-sm, 8px)`。
 - 分段切换（`.oh-drama-workspace-views`、`.oh-video-tabs`、`.oh-game-tabs`、`.oh-story-editor-tabs`）使用无边框软底托盘（`background: var(--os-surface-subtle)`）+ 抬升激活态胶囊。所有选中胶囊共用 `--os-segment-active`，不要给单个工作台另设选中色。
 - 卡片内部次要操作优先使用柔和底色（`--dsw-alias-bg-layer-1` / `var(--dsw-radius-sm, 8px)`）而非厚重边框矩形。
 
 ### 3. Unified linear SVG iconography
 
-- 所有界面控件图标统一从 [`packages/dsh-plugin/src/client/workbench-icons.tsx`](packages/dsh-plugin/src/client/workbench-icons.tsx) 导出（或采用同规格内联 SVG）：`15–16px`（下拉箭头 `14px`）、`viewBox="0 0 16 16"`、`stroke="currentColor"`、`strokeWidth={1.5}`、`strokeLinecap="round"`、`strokeLinejoin="round"`、`fill="none"`、`aria-hidden="true"`。
-- 禁止使用原始 Unicode 字符充当界面 chrome 图标（禁用 `↻`、`×`、`⚙`、`⛶`、`◧`、`☰`、`✓`、`›`、`+`、`−` 与各种箭头字符等），`<details>` 折叠行统一用共享的小箭头，不出现浏览器默认黑三角；每个纯图标按钮必须保留清晰中文 `aria-label` 与 `title`。
+- 所有界面控件图标统一从 [`packages/dsh-plugin/src/client/workbench-icons.tsx`](packages/dsh-plugin/src/client/workbench-icons.tsx) 导出（或采用同规格内联 SVG）：默认 `16px`（下拉箭头 `14px`）、`viewBox="0 0 16 16"`、`class="oh-icon"`、`stroke="currentColor"`、`strokeWidth={1.3}`（关闭、小箭头与对勾为 `1`；`.oh-icon` 让线宽不随图标尺寸缩放）、`strokeLinecap="round"`、`strokeLinejoin="round"`、`fill="none"`、`aria-hidden="true"`。
+- 禁止使用原始 Unicode 字符充当界面 chrome 图标（禁用 `↻`、`×`、`⚙`、`⛶`、`◧`、`☰`、`✓`、`›`、`+`、`−` 与各种箭头字符等），`<details>` 折叠行统一用共享的小箭头，不出现浏览器默认黑三角；每个纯图标按钮必须有清晰的中文 `aria-label`，悬停说明用共享的 `WorkbenchTooltip`（悬停 500ms 或键盘聚焦立即出现，可带快捷键），新代码不写原生 `title`。
 
 ### 4. Theme-adaptive surfaces, selects & WCAG AA contrast
 
@@ -51,8 +52,11 @@ Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿
   确保在浅色与深色两种主题下都能自动呈现柔和、清晰的层次感。
 - **语义状态文字对比度（全主题 WCAG AA `>= 4.6:1`）**：
   - 浅色模式下的成功/警告/错误状态文字（如 `● 已生成`、`● 待写提示词`、阶段胶囊、保留原声标签）不可直接使用亮绿/亮黄原色导致白底发灰，统一经 `color-mix` 与 `--dsw-alias-label-primary` 调和（成功 60%、警告 55%、错误 88%），保证浅/深主题均达到 `>= 4.6:1`。
-  - 深色模式下亮蓝强调色（如 `#7AAAFF`）不可直接承载纯白文字；白字实心主按钮、激活时间轴块与未保存强调态必须使用深调安全色变量（`--os-accent-solid`、`--video-accent-fill`、`--video-success-fill`），保证对比度 `>= 4.5:1`。
-- **`WorkbenchSelect` 原生风格弹层选择器**：顶栏剧集/视频项目/游戏项目切换统一采用 [`packages/dsh-plugin/src/client/workbench-select.tsx`](packages/dsh-plugin/src/client/workbench-select.tsx) 替代浏览器原生 `<select>`：`30px` 高度 / `8px` 圆角 `role="combobox"` 触发器（含 `ChevronDownIcon`）、`12px` 圆角浮动 `role="listbox"` 菜单（`var(--dsw-shadow-lv2)` + 轻边框）、选中态 `CheckIcon` 对勾、支持分组与尾部动作项（如 `+ 新建视频项目`）、完整键盘导航（`ArrowUp/Down/Home/End/Escape`）与点外关闭；外层统一用 `<div>` 包裹（避免 `<label>` 转发点击导致弹层二次触发）。
+  - 深色模式下亮蓝强调色（如 `#7AAAFF`）不可直接承载纯白文字；激活时间轴块等白字实心块必须使用深调安全色变量（`--os-timeline-active`、`--video-timeline-active`、`--video-success-fill`），保证对比度 `>= 4.5:1`。
+- **主按钮与 DSH 相同**：底色 `--dsw-alias-button-primary-fill`（经 `--os-accent-solid`、`--video-accent-fill`），文字 `--dsw-alias-label-primary-foreground`，字重 `400`，禁用时不透明度 `.4`。蓝色只留给未保存圆点、AI 正在写作的标记、激活时间轴块、链接、下划线页卡与焦点环。
+- **选中的文件行与 DSH 文件树相同**：主文字色加 `--dsw-alias-interactive-bg-active` 底色，不用蓝色文字。
+- **共享反馈控件**：失败与状态用 `WorkbenchNotice`（一句话、一个操作、折叠的「详情」）；破坏性操作用 `ConfirmButton` 就地二次确认，确认状态不会自动取消，焦点先落在「取消」。
+- **`WorkbenchSelect` 原生风格弹层选择器**：顶栏剧集/视频项目/游戏项目切换统一采用 [`packages/dsh-plugin/src/client/workbench-select.tsx`](packages/dsh-plugin/src/client/workbench-select.tsx) 替代浏览器原生 `<select>`：`30px` 高度 / `8px` 圆角 `role="combobox"` 触发器（含 `ChevronDownIcon`）、`16px` 圆角半透明浮动 `role="listbox"` 菜单（`--dsw-elevation-prominent`，无边框，`34px` 行高，与 DSH 设置页下拉一致）、选中项只加 `CheckIcon` 对勾，不变色也不加粗、支持分组与尾部动作项（如 `+ 新建视频项目`）、完整键盘导航（`ArrowUp/Down/Home/End/Escape`）与点外关闭；外层统一用 `<div>` 包裹（避免 `<label>` 转发点击导致弹层二次触发）。
 - **骨架加载与桌面端窗口避让**：加载态（`.oh-loading-state`）基于 `--os-surface-subtle` 提供柔和骨架闪烁反馈，并遵循 `prefers-reduced-motion: reduce`；macOS 桌面端（`html[data-platform="darwin"]`）感知 `--dsh-frame-leading-clearance` / `--dsh-frame-top-clearance`，防止折叠态顶栏元素与红绿灯控制按钮碰撞。
 
 ### 5. Unified 4-workbench `46px` horizontal toolbar contract
@@ -71,7 +75,7 @@ Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿
 | **游戏 (`game`)** | 游戏项目下拉（空态隐藏） | `试玩 \| 文稿` | — | 默认展开（`PanelRightIcon` + `对话`，可一键收起） |
 
 - **极简空状态与零开发者黑话**：四个工作台空态统一采用极简四元素构图（48px 无边框软底线性图标 + 一句标题 + 一行短副标题 + 唯一主操作按钮），不堆砌多行说明或多排模板按钮；空目录栏、空编辑器顶栏与单选项下拉框自动隐藏，绝不向创作者暴露 `/story` 等斜杠命令（欢迎引导同样如此）；环境路径、Python/CLI 版本与原始 JSON 诊断统一默认折叠在「环境与开发诊断 / 高级制作记录」内，不干扰日常创作主流程。
-- **界面用词**：面向创作者的可见文字里，地点叫「对话」，动作叫「讨论」，不出现 `Chat`、内部 ID、版本指纹或文件路径；技术原因放进 `title`。每项信息只在一处出现。无障碍名称 `展开/收起原生 Chat` 与 `带到 Chat 的讨论内容` 保留。
+- **界面用词**：面向创作者的可见文字里，地点叫「对话」，动作叫「讨论」，不出现 `Chat`、内部 ID、版本指纹或文件路径；技术原因放进折叠的「详情」或悬停提示。每项信息只在一处出现。无障碍名称 `展开/收起原生 Chat` 与 `带到 Chat 的讨论内容` 保留。
 - **提示不挡内容**：讨论内容无法自动填入时，提示卡放在对话列里、紧贴输入框上方，对话收起时一并隐藏，任何宽度都不盖住工作台。
 - **工作台显隐设置**：模式切换器旁的设置图标打开原生模态 `<dialog>`，通过复选框控制四个工作台页卡的显示与隐藏（至少保留一项，支持「显示全部」，按浏览器内工作区路径持久化）；隐藏页卡不删文件、不停用 Skills、不丢草稿。
 
@@ -99,7 +103,7 @@ Status: Active。围绕 `剧集/<EP>/` 与 `交付/` 提供按集隔离的短剧
 - **顶栏与二级制片栏**：顶栏提供 `[短剧 ▾ + 设置]`、剧集选择、`制作 | 文稿` 切换与 `[目录] [对话] [刷新] [收起]`；`制作` 视图内嵌 `36px` 二级栏，提供 **`概况 / 设定 / 分镜 / 成片 / 画布`** 五个核心视图，右侧常驻 `生成记录` 计数徽章与内联 `制作详情` 弹层（底层环境诊断默认折叠）。
 - **概况（Overview）**：展示最新成片/首图舞台（徽章固定左上角，不遮挡原生 `<video>` 进度条）、剧集主信息、五阶段进度跳转列表（完成 / 进行中 / 未开始三态，只有该阶段清点的内容全部存在才打勾，数量始终可见）、分镜缩略网格、场次脉络与视觉设定卡片，并通过容器查询（`@container`）在 Chat 展开时自适应重排。
 - **设定（Assets）与分镜（Shots）**：设定、分镜与画布里的静帧一律 `object-fit: contain` 居中，衬中性软底，横竖屏都完整不裁切（视频保留深色画框，媒体库与小缩略图仍裁切铺满）；清理原始 Markdown 语法噪声；空镜头写「还没有画面」，状态徽章只标已有的素材；分镜卡与 `VersionStrip` 选中态实时同步；已有素材的次要动作采用柔和 `重新生成` 样式。
-- **成片（Sequence）**：居中 16:9 成片播放器 + 多轨时间轴（镜头 / 字幕 / 音频，`26px` 轨道高度、`20px` 标尺与下方起始的 `2px` 播放头），点击时间轴块可联动定位 `<video>` 与下方镜头序列，排序按钮使用 `1.5px` SVG 箭头图标。
+- **成片（Sequence）**：居中 16:9 成片播放器 + 多轨时间轴（镜头 / 字幕 / 音频，`26px` 轨道高度、`20px` 标尺与下方起始的 `2px` 播放头），点击时间轴块可联动定位 `<video>` 与下方镜头序列，排序按钮使用共享 SVG 箭头图标。
 - **无限画布（Canvas）**：浅色点阵画布展示故事、视觉设定与分镜节点连线，节点坐标与缩放视野按集保存在会话状态中；支持键盘选中、回车跳原文与按需滤镜。
 - **剧集切换**：切换剧集保持当前视图；在 `文稿` 里打开新一集的同名文稿，项目级文稿保持打开，未保存草稿留在各自文件。窄屏展开对话时，点 `制作`、`文稿` 或 `目录` 会先离开对话。
 - **文稿模式**：点击顶栏 `文稿` 进入纯 Markdown / JSONL 阅读与源码编辑，编辑器内不再重复显示多余的 `生产` 页卡。
@@ -108,7 +112,7 @@ Status: Active。围绕 `剧集/<EP>/` 与 `交付/` 提供按集隔离的短剧
 
 Status: Active。正式 `VideoStudio` 围绕 `video-recaps/<project>/` 提供 **`预览 / 文稿`** 两视图与原生 Chat 联动。
 
-- **统一 `46px` 顶栏**：左侧 `[视频 ▾ + 设置]` + 项目下拉（无项目时隐藏）与紧贴其旁的阶段胶囊（如 `成片已就绪`），右侧 `预览 | 文稿` 分段页卡、`制作详情`、`对话`、刷新与收起按钮（全部对齐 `28–30px` 无边框幽灵控件与 `1.5px` SVG 图标）。
+- **统一 `46px` 顶栏**：左侧 `[视频 ▾ + 设置]` + 项目下拉（无项目时隐藏）与紧贴其旁的阶段胶囊（如 `成片已就绪`），右侧 `预览 | 文稿` 分段页卡、`制作详情`、`对话`、刷新与收起按钮（全部对齐 `28–30px` 无边框幽灵控件与共享 SVG 图标）。
 - **预览舞台与互动时间轴**：支持 `成片 / 剪后画面 / 原片` 切换；舞台栏提供 `解说稿`、`讨论当前画面`、`导出视频`（看原片时不提供）与 SVG 全屏切换；底部内置互动时间轴（`VideoTimelineRail`，`26px` 轨道、独立无裁切播放头轨道层、自动隐藏零计数图例、深色模式 WCAG AA 高对比度激活块），与右侧分段解说稿卡片联动跳转。
 - **原片时间轴换算与原地同步**：剪辑模式下依据已校验映射（如 `clip_plan_validated.json`）换算原片时间点，缺失或跨多段时如实禁用跳转；`narration.json` 更新时原地同步解说侧栏而不重挂载 `<video>`，仅当视频文件本身更新时提示手动「载入新版本」。
 - **文稿区与响应式**：文稿区支持逐段改写解说词与结构化阅读计划网格；窄屏（`<= 580px`）自动切为三行紧凑顶栏与 `制作 / 对话` 切换，保持零横向溢出。
