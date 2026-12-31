@@ -1,4 +1,5 @@
 import { targetDisplayName, type DramaEpisodeProduction } from "./drama-production.js";
+import type { UnseenJob } from "./production-media-runs.js";
 import type { ProductionJob, ProductionMediaVersion } from "./production-runtime.js";
 
 const authorityBoundary = "只使用当前 DSH Preset 可见的工具；所有文件、网络、生成和命令操作继续遵守 DSH 权限与审批。";
@@ -37,10 +38,25 @@ function resolveShotContext(production: DramaEpisodeProduction, sourceEntry: str
   return undefined;
 }
 
+/**
+ * Sends the Agent after the earlier jobs first, once the creator has confirmed an order that may repeat
+ * them. Their IDs must not follow 「任务 ID：」, by which the workbench finds a job in DSH's queue.
+ */
+function earlierJobs(unseen: readonly UnseenJob[]): string {
+  if (unseen.length === 0) return "";
+  const lines = new Map(unseen.map(({ id, run }) => [id, `- ${id}（${run.status === "elsewhere" ? "在原来的对话里开始" : "没有结束记录"}，命令：${run.label}）`]));
+  return `先核对以前的任务。下面这些任务可能已经包含这次的投产对象，也可能还在运行或已经计费：
+${[...lines.values()].join("\n")}
+准备新任务之前，先检查它们的成果文件，并在 shell 里运行 production_tool.py 的 audit；其中报告 orphaned_provider_job 的，用 collect --job-id 取回成果。已经从这些任务取回成果的投产对象不再准备。把核对结果写在预览前面，由我决定是否继续。
+
+`;
+}
+
 export function nativeProductionPrompt(
   production: DramaEpisodeProduction,
   job: ProductionJob,
-  references: readonly ProductionMediaVersion[]
+  references: readonly ProductionMediaVersion[],
+  unseen: readonly UnseenJob[] = []
 ): string {
   const sourceEntry = resolveSourceEntry(production, job.targetId, job.kind);
   const shotContext = resolveShotContext(production, sourceEntry, job.targetId);
@@ -51,7 +67,7 @@ export function nativeProductionPrompt(
 
 请为「${targetDisplayName(production, sourceEntry)}」准备一份${job.kind === "image" ? "画面" : "视频"}生成预览，先让我核对内容和成本，再决定是否开始生成。
 
-只准备当前单项生产任务，不运行 Provider。
+${earlierJobs(unseen)}只准备当前单项生产任务，不运行 Provider。
 - 任务 ID：${job.id}
 - 任务类型：${job.kind === "image" ? "图片/关键帧" : "镜头视频"}
 - 建议 adapter 契约：${job.kind === "image" ? "openai-image" : "seedance"}（实际配置与模型以当前 DSH 运行环境为准）
@@ -73,7 +89,8 @@ ${referenceParagraph(job.kind)}
 export function nativeBatchPrompt(
   production: DramaEpisodeProduction,
   job: ProductionJob,
-  candidates: readonly { readonly id: string; readonly prompt: string }[]
+  candidates: readonly { readonly id: string; readonly prompt: string }[],
+  unseen: readonly UnseenJob[] = []
 ): string {
   const seen = new Set<string>();
   const resolved: Array<{ readonly id: string; readonly prompt: string; readonly shotContext?: string | undefined }> = [];
@@ -91,7 +108,7 @@ export function nativeBatchPrompt(
 
 请为这 ${String(resolved.length)} 个镜头准备一份${job.kind === "image" ? "关键帧" : "视频"}生成预览，先让我核对内容和成本，再决定是否开始生成。
 
-只准备当前批量生产任务，不运行 Provider。
+${earlierJobs(unseen)}只准备当前批量生产任务，不运行 Provider。
 - 批次任务 ID：${job.id}
 - 任务类型：${job.kind === "image" ? "批量关键帧" : "批量镜头视频"}
 - 建议 adapter 契约：${job.kind === "image" ? "openai-image" : "seedance"}（实际配置与模型以当前 DSH 运行环境为准）

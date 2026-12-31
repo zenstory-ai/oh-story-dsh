@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { mediaVersionMatchesJob } from "../src/client/production-media-runs.js";
 import {
   activeProductionJobId,
   compositionInFlight,
   createPendingJob,
   mediaTargetFromPath,
-  mediaVersionMatchesJob,
   outputsForJob,
   productionQueueFromInbox,
   queuedItemForJob,

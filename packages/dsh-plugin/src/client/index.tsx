@@ -1289,7 +1289,7 @@ function CreativeWorkbench({
     const pending = productionIntents.filter(({ seq }) => seq > productionIntentSeq);
     const latest = pending.at(-1);
     if (latest === undefined) return;
-    for (const { intent } of pending) {
+    for (const { intent, inherited } of pending) {
       if (intent.action === "open_section" || intent.action === "focus_target") {
         const documentPath = ["分镜.md", "图片提示词.md", "视觉设定.md", "剧本.md", "视频提示词.md"]
           .map((name) => `${intent.episode}/${name}`)
@@ -1314,7 +1314,7 @@ function CreativeWorkbench({
           [intent.episode]: intent.shotIds.map((shotId) => ({ shotId }))
         }));
       } else {
-        actions.setProductionJobs((current) => ({ ...current, [intent.episode]: trackJob(current[intent.episode] ?? [], intent) }));
+        actions.setProductionJobs((current) => ({ ...current, [intent.episode]: trackJob(current[intent.episode] ?? [], intent, inherited) }));
       }
     }
     actions.setProductionIntentSeq(latest.seq);

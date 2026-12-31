@@ -1,6 +1,6 @@
 import type { ValidatedProductionIntent } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
-import { endedEarly, generatingRun, runForJob } from "./production-media-runs.js";
+import { endedEarly, generatingRun, mediaVersionMatchesJob, namesJob } from "./production-media-runs.js";
 
 export type ProductionJobKind = "image" | "video" | "composition";
 export type ProductionJobStatus = "awaiting_confirmation" | "pending" | "running" | "dispatched_unknown" | "succeeded" | "failed" | "canceled";
@@ -19,6 +19,8 @@ export interface ProductionJob {
   readonly targetId: string;
   /** Everything the creator ordered with this job in the workbench. Absent on a job the Agent registered. */
   readonly orderedIds?: readonly string[] | undefined;
+  /** Registered before this Session was forked, so a run of the original Session may be generating it. */
+  readonly inherited?: true | undefined;
   readonly kind: ProductionJobKind;
   readonly status: ProductionJobStatus;
   readonly progress: number;
@@ -110,10 +112,14 @@ export function createPendingJob(input: {
  * The jobs after the Agent registered one it is about to run. A job ordered in the workbench keeps its
  * target and kind: the Agent names a batch in its own words, which would lose track of what is in it.
  */
-export function trackJob(jobs: readonly ProductionJob[], intent: Extract<ValidatedProductionIntent, { readonly action: "track_job" }>): ProductionJob[] {
+export function trackJob(
+  jobs: readonly ProductionJob[],
+  intent: Extract<ValidatedProductionIntent, { readonly action: "track_job" }>,
+  inherited: true | undefined
+): ProductionJob[] {
   const { jobId, targetId, jobKind: kind, prompt, expectedOutputs } = intent;
   const known = jobs.find((job) => job.id === jobId);
-  if (known === undefined) return [...jobs, { ...createPendingJob({ id: jobId, targetId, kind, prompt: prompt ?? "", expectedOutputs }), status: "running", progress: 10 }];
+  if (known === undefined) return [...jobs, { ...createPendingJob({ id: jobId, targetId, kind, prompt: prompt ?? "", expectedOutputs }), inherited, status: "running", progress: 10 }];
   return jobs.map((job) => job !== known ? job : {
     ...job,
     ...job.orderedIds === undefined ? { targetId, kind } : {},
@@ -154,13 +160,6 @@ export function mediaTargetFromPath(path: string, knownTargets: readonly string[
       || filename.startsWith(`${canonical}.`)
       || filename.startsWith(`${canonical}-`);
   });
-}
-
-export function mediaVersionMatchesJob(version: ProductionMediaVersion, jobId: string): boolean {
-  if (version.path === undefined || jobId.trim() === "") return false;
-  const escaped = jobId.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const basename = version.path.split("/").at(-1) ?? "";
-  return new RegExp(`(?:^|[-_.])${escaped}(?:[-_.]|$)`, "u").test(basename);
 }
 
 export function outputsForJob(job: ProductionJob, versions: readonly ProductionMediaVersion[]): ProductionMediaVersion[] {
@@ -325,7 +324,8 @@ export function reconcileProductionJobs(
       const progress = Math.max(10, Math.round(outputs.length / job.expectedOutputs * 100));
       return { ...job, status: "running", progress, completedOutputs: outputs.length, error: undefined };
     }
-    const stoppedShort = endedEarly(runForJob(job, mediaRuns));
+    // During a turn a run that names no job may be an earlier one, and this job's own is still to come.
+    const stoppedShort = !sessionRunning || mediaRuns.some((run) => namesJob(run, job.id)) ? endedEarly(job, jobs, mediaRuns) : undefined;
     if (stoppedShort !== undefined && !queued && (job.status === "running" || job.status === "dispatched_unknown")) {
       return { ...job, status: "dispatched_unknown", completedOutputs: outputs.length, error: stoppedShort };
     }

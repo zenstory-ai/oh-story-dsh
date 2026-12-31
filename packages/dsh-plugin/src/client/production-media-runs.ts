@@ -1,68 +1,71 @@
-/** Which production jobs a media run belongs to, and what that means for ordering them again. */
+/** Which production jobs a media run and a result belong to, and what that means for ordering them again. */
 import { isLiveRun, type MediaRun } from "./background-work.js";
 import { targetDisplayName, type DramaEpisodeProduction } from "./drama-production.js";
 import { resolveSourceEntry } from "./production-prompts.js";
-import type { ProductionJob } from "./production-runtime.js";
+import type { ProductionJob, ProductionMediaVersion } from "./production-runtime.js";
 
 const PRODUCTION_SCRIPT = "production_tool.py ";
 
-function names(run: MediaRun, jobId: string): boolean {
+/** Whether the command of a run says that it generates this job. */
+export function namesJob(run: MediaRun, jobId: string): boolean {
   return run.label.startsWith(PRODUCTION_SCRIPT) && run.label.split(/[\s=]+/u).includes(jobId);
 }
 
-/**
- * The run that tells how this job stands: a live one, else the newest. An attempt here that did not
- * finish, such as a refused collect, says nothing about a run that belongs to the original Session.
- */
-export function runForJob(job: ProductionJob, runs: readonly MediaRun[]): MediaRun | undefined {
-  const own = runs.filter((run) => names(run, job.id));
-  const newest = own.at(-1);
-  return own.findLast(isLiveRun)
-    ?? (newest?.status === "finished" ? newest : own.findLast((run) => run.status === "elsewhere") ?? newest);
+export function mediaVersionMatchesJob(version: ProductionMediaVersion, jobId: string): boolean {
+  if (version.path === undefined || jobId.trim() === "") return false;
+  const escaped = jobId.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const basename = version.path.split("/").at(-1) ?? "";
+  return new RegExp(`(?:^|[-_.])${escaped}(?:[-_.]|$)`, "u").test(basename);
 }
 
 /** Leaves out the runs that belong to a job of another episode, so they are not taken for unnamed ones here. */
 export function runsForEpisode(runs: readonly MediaRun[], jobs: Readonly<Record<string, readonly ProductionJob[]>>, episode: string | undefined): readonly MediaRun[] {
   const named = (run: MediaRun, own: boolean): boolean => Object.entries(jobs)
-    .some(([directory, list]) => (directory === episode) === own && list.some((job) => names(run, job.id)));
+    .some(([directory, list]) => (directory === episode) === own && list.some((job) => namesJob(run, job.id)));
   return runs.filter((run) => named(run, true) || !named(run, false));
 }
 
 /**
- * The run that is, or may be, generating this job now. A production run whose command names none of
- * the jobs, as when the Agent chose its own batch name, may belong to any running job that has no run
- * of its own. A cut is assembled without a media run.
+ * The runs that can tell how this job stands: those that name it, or else, while it is unfinished, the
+ * production runs that name no job, as when the Agent chose its own batch name. Such a run of the
+ * original Session can only belong to a job registered there. A cut is assembled without a media run.
  */
+function runsOf(job: ProductionJob, jobs: readonly ProductionJob[], runs: readonly MediaRun[]): readonly MediaRun[] {
+  if (job.kind === "composition") return [];
+  const own = runs.filter((run) => namesJob(run, job.id));
+  if (own.length > 0 || job.status !== "running" && job.status !== "dispatched_unknown") return own;
+  return runs.filter((run) => run.label.startsWith(PRODUCTION_SCRIPT)
+    && (run.status !== "elsewhere" || job.inherited === true)
+    && !jobs.some((item) => namesJob(run, item.id)));
+}
+
+/** The run of this Session that is, or may be, generating this job now. */
 export function generatingRun(job: ProductionJob, jobs: readonly ProductionJob[], runs: readonly MediaRun[]): MediaRun | undefined {
-  if (job.kind === "composition") return undefined;
-  // The end of a run elsewhere never arrives here; only its results can tell.
-  const maybeLive = (run: MediaRun): boolean => isLiveRun(run) || run.status === "elsewhere" && job.status !== "succeeded";
-  const own = runForJob(job, runs);
-  if (own !== undefined) return maybeLive(own) ? own : undefined;
-  if (job.status !== "running") return undefined;
-  const unnamed = runs.filter((run) => run.label.startsWith(PRODUCTION_SCRIPT) && !jobs.some((item) => names(run, item.id)));
-  return unnamed.findLast(isLiveRun) ?? unnamed.findLast(maybeLive);
+  return runsOf(job, jobs, runs).findLast(isLiveRun);
 }
 
-/** Why the workbench offers no stop button for a job that this run is, or may be, generating. */
-export function backgroundNote(run: MediaRun): string {
-  return run.status === "elsewhere"
-    ? "在原来的对话里生成，这里看不到它是否完成。要查看或停止，请回到那个对话。"
-    : "后台有生成任务在运行，工作台认不出是不是这一项。要停止，请先在对话区的后台任务里核对。";
+/** The run of this job whose end this Session can never see: it may still be going on, and be charged for. */
+function unseenRun(job: ProductionJob, jobs: readonly ProductionJob[], runs: readonly MediaRun[]): MediaRun | undefined {
+  return runsOf(job, jobs, runs).findLast(({ status }) => status === "elsewhere" || status === "lost");
 }
 
-const MAY_BE_CHARGED = "供应商可能已经接单并计费，请先在对话里检查并取回成果，不要直接重新生成。";
-const ENDED_EARLY: Partial<Record<MediaRun["status"], string>> = {
+const REASONS: Partial<Record<MediaRun["status"], string>> = {
   failed: "这次生成没有正常完成。",
   stopped: "这次生成已在本机停止。",
   interrupted: "DSH 中途关闭，这次生成被打断了。",
-  lost: "没有这次生成结束的记录，它可能还在运行。"
+  lost: "有一次生成没有结束记录，它可能还在运行。",
+  elsewhere: "原来的对话里可能还在生成它，这里看不到是否完成。"
 };
 
-/** What to tell the creator when this job's run ended without finishing, or was lost sight of. */
-export function endedEarly(run: MediaRun | undefined): string | undefined {
-  const reason = run === undefined ? undefined : ENDED_EARLY[run.status];
-  return reason === undefined ? undefined : `${reason}${MAY_BE_CHARGED}`;
+/**
+ * What to tell the creator when this job's last run ended without finishing, or when one was lost sight
+ * of. The latter is said whatever happened since: a collect that was refused does not end it.
+ */
+export function endedEarly(job: ProductionJob, jobs: readonly ProductionJob[], runs: readonly MediaRun[]): string | undefined {
+  const last = runsOf(job, jobs, runs).at(-1);
+  const reasons = new Set([last, unseenRun(job, jobs, runs)].map((run) => run && REASONS[run.status]));
+  const reason = [...reasons].join("");
+  return reason === "" ? undefined : `${reason}供应商可能已经接单并计费，请先在对话里检查并取回成果，不要直接重新生成。`;
 }
 
 const TARGET_ID = /^(?:SHOT|IMG|MOTION|GROUP)(?:-[A-Z0-9]+)+$/iu;
@@ -77,28 +80,50 @@ function targetsOf(job: ProductionJob): readonly string[] | undefined {
   return listed.length >= job.expectedOutputs && listed.every((id) => TARGET_ID.test(id)) ? listed : undefined;
 }
 
-/**
- * Why this target must not be ordered now: a second order for something that is already being
- * generated would be charged again. A job that does not say what it generates may include any target
- * of its kind.
- */
-export function orderRefusal(
+/** An earlier job that may include the target, and its run that may still be going on out of sight. */
+export interface UnseenJob { readonly id: string; readonly run: MediaRun }
+
+export interface OrderCheck {
+  /** Why the target must not be ordered now: a second order for it would be charged again. */
+  readonly refusal?: string;
+  /** What the creator must know, and confirm, before it is ordered. */
+  readonly unseen: readonly UnseenJob[];
+}
+
+/** A job that does not say what it generates may include any target of its kind. */
+export function checkOrder(
   production: DramaEpisodeProduction,
   targetId: string,
-  kind: ProductionJob["kind"],
+  kind: "image" | "video",
   jobs: readonly ProductionJob[],
-  runs: readonly MediaRun[]
-): string | undefined {
+  runs: readonly MediaRun[],
+  versions: readonly ProductionMediaVersion[]
+): OrderCheck {
   const source = (id: string): string => resolveSourceEntry(production, id.toLocaleUpperCase(), kind);
+  const isTarget = (id: string): boolean => source(id) === source(targetId);
   const name = targetDisplayName(production, targetId);
+  const unseen: UnseenJob[] = [];
   for (const job of jobs) {
-    const run = job.kind === kind ? generatingRun(job, jobs, runs) : undefined;
-    if (run === undefined) continue;
     const targets = targetsOf(job);
-    if (targets !== undefined && !targets.some((id) => source(id) === source(targetId))) continue;
-    if (run.status === "elsewhere") return `「${name}」可能还在原来的对话里生成，这里看不到它是否完成。请回到那个对话查看或重新生成，避免重复计费。`;
-    if (targets === undefined) return `有一批${kind === "image" ? "图片" : "视频"}正在生成，工作台认不出里面有没有「${name}」。请等它完成，避免重复计费。`;
-    return `「${name}」正在生成，请等它完成；要重新生成，先到「生成记录」里停止它。`;
+    if (job.kind !== kind || targets?.some(isTarget) === false) continue;
+    const live = generatingRun(job, jobs, runs);
+    if (live !== undefined) {
+      const refusal = !namesJob(live, job.id) ? `后台有生成任务在运行，工作台认不出里面有没有「${name}」。请等它结束，避免重复计费。`
+        : targets === undefined ? `有一批${kind === "image" ? "图片" : "视频"}正在生成，工作台认不出里面有没有「${name}」。请等它完成，避免重复计费。`
+          : `「${name}」正在生成，请等它完成；要重新生成，先到「生成记录」里停止它。`;
+      return { refusal, unseen: [] };
+    }
+    const run = unseenRun(job, jobs, runs);
+    const delivered = job.status === "succeeded" || versions.some((version) => isTarget(version.targetId) && mediaVersionMatchesJob(version, job.id));
+    if (run !== undefined && !delivered) unseen.push({ id: job.id, run });
   }
-  return undefined;
+  return { unseen };
+}
+
+/** What the creator confirms before ordering all the same. `subject` names the shot, or counts those of a batch. */
+export function orderQuestion(subject: string, unseen: readonly UnseenJob[]): string {
+  const reason = unseen.every(({ run }) => run.status === "elsewhere")
+    ? "可能还在原来的对话里生成，这里看不到是否完成"
+    : "以前的生成没有结束记录，可能还在运行";
+  return `${subject}${reason}。现在重新生成，可能会重复计费。`;
 }

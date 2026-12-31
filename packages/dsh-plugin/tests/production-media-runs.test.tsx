@@ -6,7 +6,7 @@ import type { MediaRun, MediaRunStatus } from "../src/client/background-work.js"
 import { DramaProductionView } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { runsForEpisode } from "../src/client/production-media-runs.js";
-import { createPendingJob, reconcileProductionJobs, trackJob, type ProductionJob, type ProductionMediaVersion } from "../src/client/production-runtime.js";
+import { createPendingJob, queuedItemForJob, reconcileProductionJobs, trackJob, type ProductionJob, type ProductionMediaVersion } from "../src/client/production-runtime.js";
 
 beforeAll(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
 const roots: Root[] = [];
@@ -19,6 +19,7 @@ const episode = "剧集/EP001";
 const job = (id: string, extra: Partial<ProductionJob> = {}): ProductionJob => (
   { ...createPendingJob({ id, targetId: "SHOT-EP001-001", kind: "image", prompt: "p" }), status: "running", progress: 10, ...extra });
 const run = (args: string, status: MediaRunStatus = "running", jobId = "oh-story-media-1"): MediaRun => ({ jobId, label: `production_tool.py ${args}`, status });
+const output = (jobId: string, target = "SHOT-EP001-001"): ProductionMediaVersion => ({ id: `${jobId}-${target}`, targetId: target, kind: "image", url: "/v", path: `${episode}/制作成果/${target}-${jobId}.png` });
 /** The jobs after the Session went idle. */
 const idle = (jobs: readonly ProductionJob[], runs: readonly MediaRun[], versions: readonly ProductionMediaVersion[] = []) => reconcileProductionJobs(jobs, [], false, versions, runs);
 
@@ -59,22 +60,45 @@ describe("production jobs and the media runs that generate them", () => {
     expect(runsForEpisode([other, music], jobs, "剧集/EP002")).toEqual([other, music]);
   });
 
-  it("does not call a live run over because a later attempt to collect it was refused", () => {
-    for (const status of ["running", "elsewhere"] as const) {
-      expect(idle([job("JOB-1")], [run("run . --job-id JOB-1", status), run("collect . --job-id JOB-1", "failed")])[0]?.status).toBe("running");
+  it("does not call a run over because a later attempt to collect it was refused", () => {
+    const after = (status: MediaRunStatus) => idle([job("JOB-1")], [run("run . --job-id JOB-1", status), run("collect . --job-id JOB-1", "failed")])[0];
+    expect(after("running")?.status).toBe("running");
+    expect(after("elsewhere")?.error).toMatch(/这次生成没有正常完成。原来的对话里可能还在生成它/u);
+    expect(after("lost")?.error).toMatch(/这次生成没有正常完成。有一次生成没有结束记录，它可能还在运行/u);
+  });
+
+  it("says plainly that a run may go on where this Session cannot see it, until its results are here", () => {
+    for (const [status, text] of [["elsewhere", /^原来的对话里可能还在生成它，这里看不到是否完成。供应商可能已经接单并计费/u], ["lost", /^有一次生成没有结束记录，它可能还在运行。供应商可能已经接单并计费/u]] as const) {
+      const unseen = run("run . --job-id JOB-1", status);
+      expect(idle([job("JOB-1")], [unseen])[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringMatching(text) });
+      expect(idle([job("JOB-1")], [unseen], [output("JOB-1")])[0]).toMatchObject({ status: "succeeded", error: undefined });
     }
   });
 
-  it("never says that a run of the original Session is over, until its results are here", () => {
-    const inherited = run("run . --job-id JOB-1", "elsewhere");
-    expect(idle([job("JOB-1")], [inherited])[0]).toMatchObject({ status: "running", error: undefined });
-    expect(idle([job("JOB-1")], [run("run-batch . --batch-id mine", "elsewhere")])[0]?.status).toBe("running");
-    const output: ProductionMediaVersion = { id: "v", targetId: "SHOT-EP001-001", kind: "image", url: "/v", path: `${episode}/制作成果/SHOT-EP001-001-JOB-1.png` };
-    expect(idle([job("JOB-1")], [inherited], [output])[0]?.status).toBe("succeeded");
+  it("never takes an unnamed run of the original Session for a job registered after the fork", () => {
+    const inherited = run("run . --job-id music-theme", "elsewhere");
+    expect(idle([job("JOB-1")], [inherited])[0]?.error).toContain("这次生成已经结束，还没有发现成果");
+    expect(idle([job("JOB-1", { inherited: true })], [inherited])[0]?.error).toContain("原来的对话里可能还在生成它");
+    // What the fork's own batch did is told either way.
+    const own = run("run-batch . --batch-id mine", "failed", "oh-story-media-2");
+    expect(idle([job("JOB-1")], [inherited, own])[0]?.error).toMatch(/^这次生成没有正常完成。供应商/u);
+    expect(idle([job("JOB-1", { inherited: true })], [inherited, own])[0]?.error).toMatch(/^这次生成没有正常完成。原来的对话里可能还在生成它/u);
   });
 
-  it("says that a lost run may still be going on", () => {
-    expect(idle([job("JOB-1")], [run("run . --job-id JOB-1", "lost")])[0]?.error).toMatch(/可能还在运行。供应商可能已经接单并计费/u);
+  it("tells how the newest run that names no job ended, once the turn is over", () => {
+    for (const [status, text] of [["lost", "可能还在运行"], ["failed", "没有正常完成"], ["stopped", "已在本机停止"], ["interrupted", "被打断了"]] as const) {
+      const runs = [run("run . --job-id music-theme", "finished"), run("run-batch . --batch-id mine", status, "oh-story-media-2")];
+      expect(idle([job("JOB-1")], runs)[0]).toMatchObject({ status: "dispatched_unknown", error: expect.stringMatching(new RegExp(`${text}.*可能已经接单并计费`, "u")) });
+      // The Agent has just registered the job and is about to run it.
+      expect(reconcileProductionJobs([job("JOB-1")], [], true, [], runs)[0]?.status).toBe("running");
+    }
+  });
+
+  it("takes a job up again when a run that names no job starts after the earlier one ended", () => {
+    const first = run("run . --job-id B-SHOT-001");
+    const [ended] = idle([job("B")], [{ ...first, status: "finished" }]);
+    expect(ended?.status).toBe("dispatched_unknown");
+    expect(idle([ended!], [{ ...first, status: "finished" }, run("run . --job-id B-SHOT-002", "running", "oh-story-media-2")])[0]).toMatchObject({ status: "running", error: undefined });
   });
 
   it("warns about the charge when a run ended without finishing, even while the Agent works on", () => {
@@ -84,8 +108,7 @@ describe("production jobs and the media runs that generate them", () => {
     }
     // Collecting the result afterwards is the newer run.
     expect(idle([job("JOB-1")], [run("run . --job-id JOB-1", "stopped"), run("collect . --job-id JOB-1")])[0]?.status).toBe("running");
-    const output: ProductionMediaVersion = { id: "v", targetId: "SHOT-EP001-001", kind: "image", url: "/v", path: `${episode}/制作成果/SHOT-EP001-001-JOB-1.png` };
-    expect(idle([job("JOB-1")], [run("run . --job-id JOB-1", "stopped")], [output])[0]?.status).toBe("succeeded");
+    expect(idle([job("JOB-1")], [run("run . --job-id JOB-1", "stopped")], [output("JOB-1")])[0]?.status).toBe("succeeded");
   });
 });
 
@@ -95,13 +118,16 @@ describe("the task board", () => {
   }, episode);
 
   function board(props: Partial<ComponentProps<typeof DramaProductionView>>): HTMLElement {
+    return mount(props).host;
+  }
+  function mount(first: Partial<ComponentProps<typeof DramaProductionView>>) {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     roots.push(root);
     const nothing = (): void => undefined;
     const resolved = (): Promise<void> => Promise.resolve();
-    act(() => {
+    const render = (props: Partial<ComponentProps<typeof DramaProductionView>>): void => { act(() => {
       root.render(<DramaProductionView
         sessionId="s1" production={production} sessionRunning={false} queue={[]} section="tasks" selectedId={undefined}
         jobs={[]} versions={[]} libraryVersions={[]} selections={{}} manualReferences={{}} sequence={[]} canvas={{}} viewport={undefined}
@@ -110,8 +136,9 @@ describe("the task board", () => {
         onDispatchPrompt={resolved} onCancelTurn={resolved} onRemoveQueued={resolved} onRefresh={nothing}
         {...props}
       />);
-    });
-    return host;
+    }); };
+    render(first);
+    return { host, render };
   }
   const button = (host: HTMLElement, label: string) => [...host.querySelectorAll("button")].find((item) => item.textContent === label);
   const click = async (host: HTMLElement, label: string): Promise<void> => { await act(async () => { button(host, label)!.click(); await Promise.resolve(); }); };
@@ -146,24 +173,26 @@ describe("the task board", () => {
     const unnamed = board({ jobs: [job("JOB-1")], sessionRunning: true, mediaRuns: [run("run-batch . --batch-id mine")] });
     expect(button(unnamed, "停止当前生成")).toBeUndefined();
     expect(unnamed.textContent).toContain("认不出是不是这一项");
-    const inherited = board({ jobs: [job("JOB-1")], mediaRuns: [run("run . --job-id JOB-1", "elsewhere")] });
+    const inherited = board({ jobs: idle([job("JOB-1")], [run("run . --job-id JOB-1", "elsewhere")]), mediaRuns: [run("run . --job-id JOB-1", "elsewhere")] });
     expect(button(inherited, "停止本机任务")).toBeUndefined();
-    expect(inherited.textContent).toContain("在原来的对话里生成");
+    expect(inherited.textContent).toMatch(/状态待确认.*原来的对话里可能还在生成它/u);
     expect(button(board({ jobs: [job("JOB-1")], sessionRunning: true }), "停止当前生成")).toBeDefined();
   });
 
   const notice = (host: HTMLElement) => host.querySelector('[role="status"]')?.textContent;
-  /** Clicks on the shot board: what was ordered, and what the creator was told. */
-  async function order(label: string, jobs: readonly ProductionJob[], mediaRuns: readonly MediaRun[], card = 1) {
+  const question = (host: HTMLElement) => host.querySelector('[role="alertdialog"] > span')?.textContent;
+  /** Clicks on the shot board: what was ordered, and what the creator was told or asked. */
+  async function order(label: string, jobs: readonly ProductionJob[], mediaRuns: readonly MediaRun[], card = 1, versions: readonly ProductionMediaVersion[] = []) {
     const onDispatchPrompt = vi.fn<(prompt: string) => Promise<void>>(() => Promise.resolve());
     const onJobsChange = vi.fn<(jobs: ProductionJob[]) => void>();
-    const host = board({ section: "shots", jobs, mediaRuns, onDispatchPrompt, onJobsChange });
+    const host = board({ section: "shots", jobs, mediaRuns, versions, onDispatchPrompt, onJobsChange });
     const target = [...host.querySelectorAll("button")].filter((item) => item.textContent === label)[card - 1]!;
     await act(async () => { target.click(); await Promise.resolve(); });
-    return { prompt: onDispatchPrompt.mock.calls[0]?.[0], job: onJobsChange.mock.calls.at(-1)?.[0].at(-1), notice: notice(host) };
+    const result = () => ({ prompt: onDispatchPrompt.mock.calls[0]?.[0], job: onJobsChange.mock.calls.at(-1)?.[0].at(-1), notice: notice(host), question: question(host) });
+    return { ...result(), answer: async (choice: string) => { await click(host, choice); return result(); } };
   }
-  const track = (jobs: readonly ProductionJob[], jobId: string, targetId: string, expectedOutputs?: number) => (
-    trackJob(jobs, { action: "track_job", episode, jobId, targetId, jobKind: "image", expectedOutputs }));
+  const track = (jobs: readonly ProductionJob[], jobId: string, targetId: string, expectedOutputs?: number, inherited?: true) => (
+    trackJob(jobs, { action: "track_job", episode, jobId, targetId, jobKind: "image", expectedOutputs }, inherited));
 
   it("does not order a picture again while it is being generated, but does once that has ended", async () => {
     const again = await order("生成关键帧", [job("JOB-1")], [run("run . --job-id JOB-1")]);
@@ -211,12 +240,77 @@ describe("the task board", () => {
     expect(none.notice).toMatch(/都没有重新提交.*正在生成/u);
   });
 
-  it("does not order again what the original Session may still be generating", async () => {
-    const inherited = [run("run . --job-id JOB-1", "elsewhere")];
-    const again = await order("生成关键帧", [job("JOB-1")], inherited);
-    expect(again.prompt).toBeUndefined();
-    expect(again.notice).toMatch(/可能还在原来的对话里生成.*避免重复计费/u);
-    expect((await order("批量生成关键帧", [job("JOB-1")], inherited)).job?.orderedIds).toEqual(["SHOT-EP001-002"]);
-    expect((await order("生成关键帧", [job("JOB-1", { status: "succeeded" })], inherited)).prompt).toBeDefined();
+  it("does not order what a run without a job name may be generating, also when the job had been given up", async () => {
+    const live = [run("run . --job-id mine-SHOT-002")];
+    for (const status of ["running", "dispatched_unknown"] as const) {
+      const again = await order("生成关键帧", [job("B", { status, orderedIds: ["SHOT-EP001-001", "SHOT-EP001-002"], expectedOutputs: 2 })], live, 2);
+      expect(again.prompt).toBeUndefined();
+      expect(again.question).toBeUndefined();
+      expect(again.notice).toMatch(/认不出里面有没有「推门」。请等它结束/u);
+    }
+  });
+
+  it.each([
+    ["elsewhere", "可能还在原来的对话里生成，这里看不到是否完成", "在原来的对话里开始"],
+    ["lost", "以前的生成没有结束记录，可能还在运行", "没有结束记录"]
+  ] as const)("asks before it orders what a run that is %s may still be generating, and sends the Agent after that one first", async (status, reason, origin) => {
+    const runs = [run("run . --job-id JOB-1", status)];
+    const jobs = idle([job("JOB-1")], runs);
+    const asked = await order("生成关键帧", jobs, runs);
+    expect(asked.prompt).toBeUndefined();
+    expect(asked.question).toBe(`「门外停步」${reason}。现在重新生成，可能会重复计费。`);
+    expect(document.activeElement?.textContent).toBe("取消");
+    expect(await asked.answer("取消")).toMatchObject({ prompt: undefined, question: undefined });
+
+    const ordered = await (await order("生成关键帧", jobs, runs)).answer("仍要重新生成");
+    expect(ordered).toMatchObject({ question: undefined, job: { targetId: "SHOT-EP001-001", status: "awaiting_confirmation" } });
+    expect(ordered.prompt).toMatch(new RegExp(`先核对以前的任务。[^]*- JOB-1（${origin}，命令：production_tool.py run \\. --job-id JOB-1）[^]*audit[^]*collect --job-id[^]*只准备当前单项生产任务`, "u"));
+    // Naming the earlier job must not make the workbench take it for the queued one.
+    expect(queuedItemForJob("JOB-1", [{ id: "q", preview: ordered.prompt! }])).toBeUndefined();
+    expect(queuedItemForJob(ordered.job!.id, [{ id: "q", preview: ordered.prompt! }])).toBeDefined();
+    // The other shot is not concerned.
+    const other = await order("生成关键帧", jobs, runs, 2);
+    expect(other.question).toBeUndefined();
+    expect(other.prompt).not.toContain("以前的任务");
+  });
+
+  it("asks once for a batch, counts the shots concerned, and spares those with a result of the earlier job", async () => {
+    const runs = [run("run-batch . --batch-id B", "elsewhere")];
+    const jobs = idle(track([], "B", "BATCH-KEYFRAMES", 2, true), runs);
+    expect((await order("批量生成关键帧", jobs, runs)).question).toMatch(/^这一批里有 2 个镜头可能还在原来的对话里生成/u);
+    const versions = [output("B")];
+    expect((await order("重新生成关键帧", jobs, runs, 1, versions)).prompt).toBeDefined();
+    const asked = await order("批量生成关键帧", jobs, runs, 1, versions);
+    expect(asked.prompt).toBeUndefined();
+    expect(asked.question).toMatch(/^这一批里有 1 个镜头/u);
+    const ordered = await asked.answer("仍要重新生成");
+    expect(ordered.job?.orderedIds).toEqual(["SHOT-EP001-001", "SHOT-EP001-002"]);
+    expect(ordered.prompt?.match(/- B（在原来的对话里开始/gu)).toHaveLength(1);
+  });
+
+  it("asks nothing about an unnamed run of the original Session for a job registered after the fork", async () => {
+    const runs = [run("run . --job-id music-theme", "elsewhere")];
+    const click = (inherited?: true) => order("生成关键帧", idle(track([], "J", "SHOT-EP001-001", 1, inherited), runs), runs);
+    expect((await click()).prompt).toBeDefined();
+    expect((await click(true)).question).toBeDefined();
+  });
+
+  it("asks nothing once the job has delivered everything", async () => {
+    for (const status of ["elsewhere", "lost"] as const) {
+      expect((await order("生成关键帧", [job("JOB-1", { status: "succeeded" })], [run("run . --job-id JOB-1", status)])).prompt).toBeDefined();
+    }
+  });
+
+  it("orders nothing on an old question once the run shows up as running, or the episode has changed", async () => {
+    const onDispatchPrompt = vi.fn(() => Promise.resolve());
+    const props = { section: "shots", jobs: [job("JOB-1", { status: "dispatched_unknown" })], onDispatchPrompt } as const;
+    const { host, render } = mount({ ...props, mediaRuns: [run("run . --job-id JOB-1", "lost")] });
+    await click(host, "生成关键帧");
+    render({ ...props, production: { ...production, episodeDirectory: "剧集/EP002" }, mediaRuns: [] });
+    expect(question(host)).toBeUndefined();
+    render({ ...props, mediaRuns: [run("run . --job-id JOB-1")] });
+    await click(host, "仍要重新生成");
+    expect(onDispatchPrompt).not.toHaveBeenCalled();
+    expect(notice(host)).toContain("正在生成，请等它完成");
   });
 });
