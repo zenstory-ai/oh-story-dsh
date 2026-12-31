@@ -18,7 +18,8 @@ const PRODUCTION_ACTIONS: Readonly<Record<ProductionIntentAction, string>> = {
   open_section: "切换生产视图",
   focus_target: "聚焦目标",
   set_sequence: "调整镜头顺序",
-  track_job: "登记任务"
+  track_job: "登记任务",
+  cancel_job: "撤下任务"
 };
 
 const ROLE_STATES: Readonly<Record<RoleState, Shown>> = {
@@ -55,7 +56,7 @@ const MEDIA_WORKING = "生成在后台进行，停止对话不会停止它；结
 const MEDIA_NOTES: Partial<Record<MediaRunStatus, string>> = {
   running: MEDIA_WORKING,
   lost: "没有这次生成结束的记录，它可能还在运行，也可能已经计费。请先等一等并检查成果，不要直接重新生成。",
-  elsewhere: "这次生成是在原来的对话里开始的，这里看不到它是否完成，也不会收到消息。请先回到那个对话核对；在这里重新生成，可能会重复计费。"
+  elsewhere: "这次生成是在原来的对话里开始的，这里看不到它是否完成，也不会收到消息。请先回到那个对话核对；在这里重新生成，可能会重复扣费。"
 };
 const MEDIA_SCRIPTS: Readonly<Record<string, string>> = {
   "short-drama-produce/production_tool.py": "短剧画面与音乐",

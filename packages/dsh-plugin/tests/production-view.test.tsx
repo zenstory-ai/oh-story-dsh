@@ -5,7 +5,6 @@ import {
   buildSequenceTimeline,
   cleanAssetDescription,
   compositionSources,
-  dramaPipelineProgress,
   DramaProductionView,
   findAssembledCut,
   formatAudioTrackLabel,
@@ -373,21 +372,15 @@ describe("production sequence view", () => {
     expect(html).toContain('id="oh-story-production-details" class="oh-story-production-details" role="region"');
     expect(html).toContain('class="oh-story-details-head"');
     expect(html).toContain('class="oh-story-details-body"');
-    expect(html).toContain("已填密钥 · 需设置默认模型");
-    expect(html).toContain('<small data-host-only="">本机已配置</small>');
-    expect(html).not.toContain("<small>已配置</small>");
+    expect(html).toContain("OpenAI 图片");
+    expect(html).toContain("API 密钥已配置 · 还缺模型");
     // Raw developer internals are tucked inside collapsed-by-default developer diagnostics.
     expect(html).toContain('<details class="oh-story-dev-diagnostics"><summary>环境与开发诊断</summary>');
     expect(html).not.toContain('<details class="oh-story-dev-diagnostics" open');
     expect(html).toContain("需指定模型或设置 OPENAI_IMAGE_MODEL");
     expect(html).toContain("Agent 的 shell 看不到 ARK_API_KEY");
     expect(html).toContain("oh_story_media_run");
-    expect(html).toContain("配置 OpenAI Image");
-    expect(html).toContain('aria-label="编辑 OPENAI_API_KEY"');
-    expect(html).toContain('aria-label="设置 OPENAI_IMAGE_MODEL"');
-    expect(html).toContain("已保存到 DSH");
-    expect(html).toContain("环境变量");
-    expect(html).toContain("未设置时需在任务参数显式指定模型");
+    expect(html).toContain('aria-label="编辑 OpenAI 图片"');
     expect(html).toContain('id="oh-story-production-environment"');
     expect(html).toContain('id="oh-story-production-diagnostics"');
   });
@@ -515,18 +508,6 @@ describe("production sequence view", () => {
       [`${episode}/剪辑单.md`]: "# EP001 剪辑单\n- 成片目标时长：7.00 秒\n\n## CUT-EP001-001 · 开场\n- 来源：SHOT-EP001-001\n- 入点：0.00\n- 出点：4.00\n- 时长：4.00\n- 声音：保留原声\n- 字幕 1：0.50-3.20 有请新娘。"
     };
     const production = parseEpisodeProduction(docs, episode);
-    const steps = dramaPipelineProgress(production, docs, [
-      ...versions,
-      { id: "jc-img", targetId: "IMG-JIANGCHEN-SHEET", kind: "image", url: "/media/jc.png", path: `${episode}/制作成果/IMG-JIANGCHEN-SHEET/jc.png` }
-    ], []);
-    expect(steps.map((step) => ({ id: step.id, label: step.label, done: step.done }))).toEqual([
-      { id: "screenplay", label: "剧本", done: true },
-      { id: "assets", label: "设定 1/2", done: false },
-      { id: "keyframes", label: "关键帧 1/2", done: false },
-      { id: "videos", label: "视频 1/2", done: false },
-      { id: "cut", label: "成片", done: false }
-    ]);
-
     const finalCut = { id: "final-cut", targetId: episode, kind: "video" as const, url: "/media/final.mp4", path: `${episode}/制作成果/成片/成片.mp4` };
     const overviewHtml = renderToStaticMarkup(<DramaProductionView
       updatingPaths={[`${episode}/剧本.md`]}
@@ -959,7 +940,9 @@ describe("production sequence view", () => {
       onRefresh={() => undefined}
     />);
     expect(tasksHtml).toContain("<h2>本次会话暂无进行中的生成任务</h2>");
+    expect(tasksHtml).toContain("已生成的画面在分镜和设定里");
     expect(tasksHtml).toContain(">去分镜生成</button>");
-    expect(tasksHtml).not.toContain("还没有生成记录");
+    expect(tasksHtml).toContain(">生成任务</button>");
+    expect(tasksHtml).not.toContain("生成记录");
   });
 });

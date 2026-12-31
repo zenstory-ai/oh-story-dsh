@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { renderSkillContent } from "@deepseek-ai/dsh-skill";
 import { describe, expect, it } from "vitest";
+import { SHORT_STORY_FILES, STORY_DIRECTORIES } from "../src/creative-paths.js";
+import { DRAMA_MEDIA_SERVICES } from "../src/client/media-service-catalog.js";
 import {
   createDramaSkillProvider,
   createNovelToGameSkillProvider,
@@ -17,6 +19,116 @@ const skillRoot = resolve(import.meta.dirname, "../../knowledge/oh-story/skills"
 const dramaRoot = resolve(import.meta.dirname, "../../knowledge/drama/skills");
 const gameRoot = resolve(import.meta.dirname, "../../knowledge/novel-to-game/skills");
 const videoRoot = resolve(import.meta.dirname, "../../knowledge/video-recap/skills");
+
+type BundledProvider = ReturnType<typeof createOhStorySkillProvider>;
+
+async function publishedSkills(provider: BundledProvider): Promise<ReadonlyMap<string, string>> {
+  const listed = await provider.list({});
+  if (!Array.isArray(listed)) throw new Error("Expected a complete bundled catalog.");
+  return new Map(await Promise.all(listed.map(async (candidate) =>
+    [candidate.name, (await provider.get(candidate, {}))?.content ?? ""] as const)));
+}
+
+describe("rules the plugin adds where the pinned Skills leave a gap", () => {
+  it("asks every Skill for a plain line before a long step, and for work in parts", async () => {
+    for (const provider of [createOhStorySkillProvider(skillRoot), createDramaSkillProvider(dramaRoot), createNovelToGameSkillProvider(gameRoot), createVideoRecapSkillProvider(videoRoot)]) {
+      for (const [name, content] of await publishedSkills(provider)) {
+        expect(content, name).toContain("Before each long step, say in one plain line, in the user's language and without file or script names, what you do next.");
+        expect(content, name).toContain("Hand over the quick parts of a request first; save long work part by part");
+      }
+    }
+  });
+
+  it("keeps quoted story text readable in chat", async () => {
+    for (const provider of [createOhStorySkillProvider(skillRoot), createDramaSkillProvider(dramaRoot)]) {
+      for (const [name, content] of await publishedSkills(provider)) {
+        expect(content, name).toContain("When you quote story text in chat, leave a blank line between paragraphs");
+      }
+    }
+  });
+
+  it("has new prose compared with its sources before it is handed over, and only finished prose saved", async () => {
+    const skills = await publishedSkills(createOhStorySkillProvider(skillRoot));
+    for (const name of ["story-long-write", "story-short-write"]) {
+      for (const rule of [
+        "even one passage, open the settings and earlier lines it touches and compare world rules, kinship terms, ages and dates, places, objects, who knows what, and early spoilers",
+        "Claim only checks you really made.",
+        "never recite them in the prose; explain a fact to the reader once",
+        "正文 gets finished story text only, never notes, drafts or leftover tool text"
+      ]) expect(skills.get(name), name).toContain(rule);
+    }
+    const short = skills.get("story-short-write");
+    expect(short).toContain("Every new story, also a second one in a Session, waits after Phase 2 for the author's go-ahead, unless they said to write straight through.");
+    expect(short).toContain("In 小节大纲.md, explain each stage label (免费升级 …) in brackets.");
+    // The label is upstream's own.
+    await expect(readFile(resolve(skillRoot, "story-short-write/references/short-plan.md"), "utf8")).resolves.toContain("`免费升级`");
+  });
+
+  it("takes over a manuscript through story-import, keeps the author's names, and says what the 小说 view lists", async () => {
+    const skills = await publishedSkills(createOhStorySkillProvider(skillRoot));
+    expect(skills.get("story")).toMatch(/作者已有写好、但没放进 正文\/ 或 正文\.md 的稿子[^；]*先 story-import，不用 story-setup 代替/u);
+    // Only loose chapters go straight to an import, which builds a second project; a book in place is asked about.
+    const setup = skills.get("story-setup")!.replace(/\n +/gu, "");
+    expect(setup).toContain("没有 追踪/ 的，建议用story-import 导入。这两种只提建议，作者同意再做。短篇本来就没有 追踪/，不用导入。");
+    expect(setup.match(/[^。]*直接转 story-import[^。]*。/gu)).toEqual(["散在工作区里、没放进 正文/ 或 正文.md 的 txt、md 章节，直接转 story-import 导入，不要只建设定就结束。"]);
+    for (const name of ["story-import", "story-long-write"]) {
+      expect(skills.get(name), name).toContain("Keep the author's chapter titles and headings; ask before renaming existing chapter files.");
+    }
+    expect(skills.get("story-import")).toContain("Separate chapter files (第一章 …) are a serial: whatever their length, import them as 长篇, one file per chapter, unless the author says otherwise");
+    // Upstream takes anything under 20000 characters for a short story, chapters or not.
+    await expect(readFile(resolve(skillRoot, "story-import/SKILL.md"), "utf8")).resolves.toContain("`<20000` 字无论是否分章");
+    expect(skills.get("story-import")).toContain("Leave the author's own files unchanged, and tell the author that the 小说 view shows the copies in 正文/ (正文.md for a short story), that a long book's copies are listed as 第001章, 第002章 … while titles and headings stay as written");
+    await expect(readFile(resolve(skillRoot, "story-import/references/structure-mapping-long.md"), "utf8")).resolves.toContain("`正文/第{三位补零}章_{章名}.md`");
+    for (const [name, content] of skills) {
+      const listed = /The 小说 view lists only (.+?) in the workspace root or a book folder, and a short story's ([^ ]+), ([^ ]+) and ([^ ]+\.md), plus 发布资料-\*\.md\. New chapters belong at 正文\/第NNN章_标题\.md\. .*never read plugin code to find this out\./u.exec(content);
+      expect(listed, name).not.toBeNull();
+      expect(listed![1]!.split(/, | and /u).map((folder) => folder.replace("/", "")).sort()).toEqual([...STORY_DIRECTORIES].sort());
+      expect(listed!.slice(2)).toEqual([...SHORT_STORY_FILES]);
+    }
+  });
+
+  it("compares short-drama documents, follows a changed fact through them, and starts where the 短剧 tab looks", async () => {
+    const skills = await publishedSkills(createDramaSkillProvider(dramaRoot));
+    for (const [name, content] of skills) {
+      for (const rule of [
+        "compare facts, ages, forms of address, times, props and clues that later scenes need. Claim only checks you really made; name professional facts you could not verify.",
+        "After a plot or fact change, search the outline and other episodes for the old version and list the outdated files, exports included."
+      ]) expect(content, name).toContain(rule);
+    }
+    expect(skills.get("short-drama")).toContain("In an empty workspace run project_tool.py init . so that the 短剧 tab shows the project.");
+  });
+
+  it("keeps DSH's credential files closed", async () => {
+    const rule = "Never open or search DSH's credential files (.credentials.yaml, .env), not even for variable names or to see whether a service is connected.";
+    expect((await publishedSkills(createOhStorySkillProvider(skillRoot))).get("story-cover")).toContain(rule);
+    for (const [name, content] of await publishedSkills(createNovelToGameSkillProvider(gameRoot))) expect(content, name).toContain(rule);
+    for (const provider of [createDramaSkillProvider(dramaRoot), createVideoRecapSkillProvider(videoRoot)]) {
+      for (const [name, content] of await publishedSkills(provider)) expect(content, name).toContain(`${rule} The user sees that in 制作详情.`);
+    }
+  });
+
+  it("announces a playable game or a watchable cut first, reads every route, and asks before downloads and windows", async () => {
+    const games = await publishedSkills(createNovelToGameSkillProvider(gameRoot));
+    const videos = await publishedSkills(createVideoRecapSkillProvider(videoRoot));
+    for (const [name, content] of [...games, ...videos]) {
+      expect(content, name).toContain("Run test browsers headless. Ask before you start a program that opens a window, and before you download a model or another large file, giving its size.");
+    }
+    for (const [name, content] of games) {
+      expect(content, name).toContain("becomes playable, and before any further check, tell the user in one sentence that they can already play it in the 游戏 tab, what work remains, and that they may stop you there");
+      expect(content, name).toContain("follow each route to its ending and read its text in order: position, held objects, clock times and the price of each choice must match what the player did.");
+      expect(content, name).toContain("Text shared by several routes may state only what is true on all of them.");
+    }
+    const recap = videos.get("video-recap");
+    expect(recap).toContain("As soon as a first cut can be watched, and before any further check, tell the user in one sentence that it is in the 视频 tab, what is still wrong or unchecked, and that they may stop you there");
+    expect(recap).toContain("render each revision to the same work/out/final.mp4");
+    for (const [name, content] of videos) {
+      expect(content, name).toContain("Local Whisper (--provider whisper, or auto without subtitles) may first download a speech model");
+      expect(content, name).not.toContain("srt/embedded/whisper to stay strictly offline");
+    }
+    // These command-line programs fetch their model themselves, so "local" is not "offline".
+    await expect(readFile(resolve(videoRoot, "video-recap/scripts/transcribe.py"), "utf8")).resolves.toContain('("whisper", "faster-whisper", "mlx_whisper")');
+  });
+});
 
 describe("Oh Story bundled skill provider", () => {
   it("publishes the complete upstream capability catalog with a DSH bridge", async () => {
@@ -112,6 +224,7 @@ describe("Oh Story bundled skill provider", () => {
       expect(route?.content).toContain(phrase);
     }
     expect(route?.content).toContain("审稿与去味黄金顺序");
+    expect(route?.content).toContain("say 含标点: every character except whitespace, front matter and the title line (in a .txt, a first line such as 第一章 雨夜)");
     expect(route?.content).toContain("只诊不改");
     expect(route?.content).toContain("默认改稿");
     expect(route?.content).not.toContain("灵感库");
@@ -460,6 +573,13 @@ describe("Drama Skills bundled provider", () => {
       "read the rest of the output with job_output",
       "was killed, failed or was cut off by a closed DSH, run audit before anything else, and never run it again without a new creator confirmation"
     ]) expect(production?.content).toContain(backgroundRule);
+    // 制作详情 shows services and fields by these names; the variable names are folded away there.
+    expect(production?.content).toContain("name the service and the fields as 制作详情 shows them, and give variable names only to a creator who sets them before starting DSH");
+    for (const { name, fields } of DRAMA_MEDIA_SERVICES) {
+      const listed = new RegExp(`「${name}」 with ([^;]+?)(?:;|\\. Never)`, "u").exec(production!.content)?.[1];
+      for (const { label, names, needed } of fields) if (needed === true) expect(listed).toContain(`「${label}」 (${names[0]})`);
+    }
+    expect(production?.content).toContain("完整展示提示词原文、adapter");
     expect(production?.content).toContain("collect spends nothing and does not need the confirmation gate");
     // oh_story_production's jobKind is image | video | composition: speech and music keep the gate but never reach the task board.
     expect(production?.content).toContain("from this Skill it registers image and video jobs only");
@@ -529,6 +649,8 @@ describe("NovelToGame bundled provider", () => {
       expect(skill?.content).toContain("run it as a DSH subagent visible in this preset, giving it only the playable entry, the run instructions game-qa allows, and normal player input");
       expect(skill?.content).toContain("game-build's graybox playtest or game-qa's first-round blind playtest");
       expect(skill?.content).toContain("tell the user in one sentence that they can already play it in the 游戏 tab");
+      expect(skill?.content).toContain("Write index.html after the styles and scripts it loads");
+      expect(skill?.content).toContain("Internal field names belong in JSON files only");
       expect(skill?.content).toContain("tell the user that the 游戏 tab cannot run that package");
       expect(skill?.resourceBase).toEqual({ kind: "directory", path: resolve(gameRoot, candidate.name) });
     }
@@ -565,6 +687,8 @@ describe("video-recap bundled provider", () => {
     // The bridge tells the Agent which of the two is safe to repeat.
     const videoScript = (script: string) => readFile(resolve(videoRoot, "video-recap/scripts", script), "utf8");
     expect(await videoScript("tts.py")).toContain("cached_hit");
+    for (const flag of ["--update-timeline", "--sync-subtitles", "--segments", "--measure-only", "--whole-article"]) expect(await videoScript("tts.py")).toContain(`"${flag}"`);
+    expect(await videoScript("render.py")).toContain('"--out-srt"');
     expect(await videoScript("transcribe.py")).not.toMatch(/cache/iu);
     for (const candidate of listed) {
       const skill = await provider.get(candidate, {});
@@ -582,8 +706,28 @@ describe("video-recap bundled provider", () => {
       expect(skill?.content).toContain("video-recap 1.x ships no dashboard or resource library");
       expect(skill?.content).toContain("ASR_API_KEY, FISH_API_KEY, FISH_AUDIO_API_KEY, OPENAI_API_KEY");
       expect(skill?.content).toContain("meta.voice.consent");
-      expect(skill?.content).toContain("repeating tts.py with the same arguments reuses the segments already in its cache, but repeating a remote transcribe.py is charged again");
+      expect(skill?.content).toContain("repeating tts.py with the same arguments reuses the segments already in its cache, but a cut-off tts.py --whole-article and a remote transcribe.py are charged again in full");
       expect(skill?.resourceBase).toEqual({ kind: "directory", path: resolve(videoRoot, candidate.name) });
+      if (candidate.name === "video-reference") {
+        expect(skill?.content).not.toContain("work/out/final.mp4");
+        continue;
+      }
+      // What the Studio goes by: one film with its own subtitles, timeline and report (src/video-project.ts).
+      expect(skill?.content).toContain("--out-srt work/out/final.srt");
+      expect(skill?.content).toContain("trial renders go under work/tmp/");
+      expect(skill?.content).toContain("on the effects track as text on that audio.sfx item");
+      // Redoing edited lines must not record, and charge for, the lines that did not change.
+      expect(skill?.content).not.toContain("tts.py again with its earlier arguments");
+      expect(skill?.content).toContain("Copy only those rows, id included, into work/tmp/revoice.json");
+      expect(skill?.content).toContain("--measure-only --update-timeline in the shell, which records nothing");
+      // --sync-subtitles would join the clause cues plan.py cut, on every line of the film.
+      expect(skill?.content).toContain("With a recap section, plan.py build (with its --probe) then lays out picture and subtitles again");
+      expect(skill?.content).toContain("plan.py voice and build do not notice an edited line that still has its old recording");
+      expect(skill?.content).toContain("So before every plan.py build, whatever it is for, look for lines, other than those just voiced, whose text differs from the subtitles in their time span");
+      expect(skill?.content).toContain("the same in both places");
+      expect(skill?.content).toContain("Give a row without an id n<its position from 1> in the timeline");
+      expect(skill?.content).toContain("a fresh take of them needs a new --cache-dir");
+      expect(skill?.content).toContain("first tell the user how many lines that is and wait for consent");
     }
   });
 });

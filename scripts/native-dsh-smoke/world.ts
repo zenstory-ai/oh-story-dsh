@@ -16,7 +16,7 @@ import {
   startDshWeb,
   stopDshProcess
 } from "../native-dsh-helpers.js";
-import { prepareSession, turnTimeout } from "./api.js";
+import { createWorkspace, prepareSession, turnTimeout } from "./api.js";
 import {
   dramaProjectName,
   dramaPrompt,
@@ -149,13 +149,11 @@ export async function createWorld(dshVersion: string, mockOptions: MockDeepSeekO
     const timeout = turnTimeout(useRealDeepSeek);
     let sessions: Promise<FixtureSessions> | undefined;
     const createSessions = async (): Promise<FixtureSessions> => {
-      const createWorkspace = async (path: string): Promise<Workspace> =>
-        (await rpc<{ readonly workspace: Workspace }>(origin, "workspace/create", { request: { path } })).workspace;
       const createSession = async (workspace: Workspace): Promise<string> =>
         (await rpc<{ readonly sessionId: string }>(origin, "session/create", { request: { workspaceId: workspace.workspaceId } })).sessionId;
-      const storyWorkspace = await createWorkspace(storyRoot);
-      const dramaWorkspace = await createWorkspace(dramaRoot);
-      const plainWorkspace = await createWorkspace(plainRoot);
+      const storyWorkspace = await createWorkspace(origin, storyRoot);
+      const dramaWorkspace = await createWorkspace(origin, dramaRoot);
+      const plainWorkspace = await createWorkspace(origin, plainRoot);
       const storySession = await createSession(storyWorkspace);
       const gameSession = await createSession(storyWorkspace);
       // The Video Studio demo needs its own conversation beside the preview. The correctness pass

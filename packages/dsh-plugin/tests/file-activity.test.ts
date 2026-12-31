@@ -14,6 +14,7 @@ import {
   latestSettledMutationTurn,
   mutatingCallIds,
   openTurn,
+  isAgentRecord,
   preferredWorkbenchFile,
   previewMutation,
   runningToolCalls,
@@ -444,6 +445,7 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
     expect(fileActivityLabel("video-recaps/ep1/work/EDIT_PLAN.md")).toBe("剪辑与旁白方案");
     expect(fileActivityLabel("video-recaps/ep1/work/timeline.json")).toBe("成片时间线");
     expect(fileActivityLabel("video-recaps/ep1/work/check.json")).toBe("成片体检");
+    expect(fileActivityLabel("video-recaps/ep1/work/timeline_v2.json")).toBe("成片时间线");
     expect(fileActivityLabel("video-recaps/ep1/work/REFERENCE_NOTES.md")).toBe("参考笔记");
     expect(fileActivityLabel("video-recaps/ep1/work/reference_metrics.json")).toBe("参考指标");
     expect(fileActivityLabel("video-recaps/ep1/work/out/preview.mp4")).toBe("粗剪预览");
@@ -460,6 +462,17 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
       { path: "video-recaps/ep1/work/recap_story_plan.json" },
       { path: "video-recaps/ep1/work/narration.json" }
     ], "video")).toBe("video-recaps/ep1/work/narration.json");
+  });
+
+  it("takes the creator's own file with a leading underscore for a document", () => {
+    expect(isAgentRecord("设定/角色/_备用人物.md")).toBe(false);
+    expect(isAgentRecord("拆文库/雨夜/_progress.md")).toBe(true);
+  });
+
+  it("never picks what the Skills keep for themselves, however deep in _analysis_cache/ it lies", () => {
+    const records = ["拆文库/雨夜/_meta.json", "拆文库/雨夜/_analysis_cache/legacy/拆文报告.md", "拆文库/雨夜/_analysis_cache/legacy/旧章号/第1章.md"];
+    expect(preferredWorkbenchFile(records.map((path) => ({ path })), "story")).toBeUndefined();
+    expect(preferredWorkbenchFile([...records, "拆文库/雨夜/拆文报告.md"].map((path) => ({ path })), "story")).toBe("拆文库/雨夜/拆文报告.md");
   });
 
   it("recognizes Oh Story v0.11.0 directories, publish files and multi-book paths", () => {
@@ -521,7 +534,8 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
       { path: "正文/第10章.md" },
       { path: "正文/第2章.md" },
       { path: "正文/第1章.md" },
-      { path: "正文/notes.txt" },
+      { path: "正文/第3章.txt" },
+      { path: "正文/封面.png" },
       { path: "大纲/卷纲.md" },
       { path: "霜雪录/正文/第1章.md" },
       { path: "霜雪录/正文/第2章.md" },
@@ -530,18 +544,18 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
     expect(adjacentStoryChapters(rootFiles, "正文/第1章.md")).toEqual({
       next: "正文/第2章.md",
       index: 0,
-      total: 3
+      total: 4
     });
     expect(adjacentStoryChapters(rootFiles, "正文/第2章.md")).toEqual({
       prev: "正文/第1章.md",
-      next: "正文/第10章.md",
+      next: "正文/第3章.txt",
       index: 1,
-      total: 3
+      total: 4
     });
     expect(adjacentStoryChapters(rootFiles, "正文/第10章.md")).toEqual({
-      prev: "正文/第2章.md",
-      index: 2,
-      total: 3
+      prev: "正文/第3章.txt",
+      index: 3,
+      total: 4
     });
     expect(adjacentStoryChapters(rootFiles, "霜雪录/正文/第1章.md")).toEqual({
       next: "霜雪录/正文/第2章.md",
@@ -553,8 +567,14 @@ describe("v0.8.0 video, v0.11.0 story and v0.13.0 drama activity recognition", (
       total: 1
     });
     expect(adjacentStoryChapters(rootFiles, "大纲/卷纲.md")).toEqual({});
-    expect(adjacentStoryChapters(rootFiles, "正文/notes.txt")).toEqual({});
+    expect(adjacentStoryChapters(rootFiles, "正文/封面.png")).toEqual({});
     expect(adjacentStoryChapters(rootFiles, "剧集/正文/第1章.md")).toEqual({});
     expect(adjacentStoryChapters(rootFiles, undefined)).toEqual({});
+  });
+
+  it("walks chapters numbered in Chinese from 第一章 on, in books of any depth", () => {
+    const files = ["一", "二", "三", "十", "十一"].map((numeral) => ({ path: `系列/雨夜/正文/第${numeral}章.md` })).reverse();
+    expect(adjacentStoryChapters(files, "系列/雨夜/正文/第一章.md")).toEqual({ next: "系列/雨夜/正文/第二章.md", index: 0, total: 5 });
+    expect(adjacentStoryChapters(files, "系列/雨夜/正文/第十章.md")).toEqual({ prev: "系列/雨夜/正文/第三章.md", next: "系列/雨夜/正文/第十一章.md", index: 3, total: 5 });
   });
 });

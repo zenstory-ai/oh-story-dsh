@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  creativeWorkbenchKey,
   hasCreativeProject,
+  readCreativeWorkbench,
   readWelcomeGuidePreference,
   readWorkbenchPreference,
   resolveWelcomeGuideEnabled,
   resolveWorkbenchOpen,
   WELCOME_GUIDE_STORAGE_KEY,
   workbenchPreferenceKey,
+  writeCreativeWorkbench,
   writeWelcomeGuidePreference,
   type WelcomeGuideResolutionInput,
   writeWorkbenchPreference,
@@ -71,6 +74,29 @@ describe("workbench preference storage", () => {
     expect(readWorkbenchPreference(undefined, "/work/novel")).toBeUndefined();
     expect(readWorkbenchPreference(storage(), undefined)).toBeUndefined();
     expect(readWorkbenchPreference(storage({ [workbenchPreferenceKey("/work/novel")]: "maybe" }), "/work/novel")).toBeUndefined();
+  });
+});
+
+describe("creative workspaces seen before", () => {
+  it("keeps the last workbench per workspace and writes nothing for the others", () => {
+    const store = storage();
+    writeCreativeWorkbench(store, "/work/code", undefined);
+    expect(store.entries).toEqual({});
+    writeCreativeWorkbench(store, "/work/drama", "drama");
+    expect(readCreativeWorkbench(store, "/work/drama")).toBe("drama");
+    expect(readCreativeWorkbench(store, "/work/code")).toBeUndefined();
+    writeCreativeWorkbench(store, "/work/drama", undefined);
+    expect(readCreativeWorkbench(store, "/work/drama")).toBeUndefined();
+  });
+
+  it("ignores an unusable storage and foreign values", () => {
+    const refusing: WorkbenchPreferenceStorage = {
+      getItem: () => null,
+      setItem: () => { throw new Error("site data is blocked"); }
+    };
+    expect(() => { writeCreativeWorkbench(refusing, "/work/novel", "story"); }).not.toThrow();
+    expect(readCreativeWorkbench(undefined, "/work/novel")).toBeUndefined();
+    expect(readCreativeWorkbench(storage({ [creativeWorkbenchKey("/work/novel")]: "comic" }), "/work/novel")).toBeUndefined();
   });
 });
 

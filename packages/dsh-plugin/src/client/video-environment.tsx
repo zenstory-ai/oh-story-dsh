@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
 import type { VideoPreflightStatus } from "../workspace-route.js";
-import { MediaSettingEditor, MediaSettingsHelp, useMediaSettingsRefresh } from "./media-setting-editor.js";
-import { endpoint } from "./workbench-ui.js";
+import { readyServices, VIDEO_MEDIA_SERVICES } from "./media-service-catalog.js";
+import { MediaPreflightNotice, MediaServiceList, MediaServicesHelp, useMediaPreflight, VoiceChoice } from "./media-services.js";
 
 export type VideoPreflight = VideoPreflightStatus;
 
-function VideoDiagnosticsRows({ preflight }: { readonly preflight: VideoPreflight }) {
+/** The host-process readiness rows; values never leave the process, only whether each is set. */
+export function VideoDiagnosticsRows({ preflight }: { readonly preflight: VideoPreflight }) {
   // DSH scrubs *KEY* variables from the Agent's shell, so a key set on the DSH process reaches the
   // scripts only through oh_story_media_run; never call it plainly "configured".
   const hidden = (...names: readonly string[]): string => names.some((name) => preflight.hostOnlyKeys.includes(name))
@@ -18,8 +18,9 @@ function VideoDiagnosticsRows({ preflight }: { readonly preflight: VideoPrefligh
       Python {preflight.python.version ?? "未找到"}{preflight.python.ok ? "" : ` · 需要 ${preflight.python.minimum}+`}
     </span>
     <span data-ready={(preflight.ffmpeg.ok && preflight.ffmpeg.subtitles) || undefined}>
-      ffmpeg {!preflight.ffmpeg.ok ? "未找到" : preflight.ffmpeg.subtitles ? "可用 · 含字幕滤镜" : "缺字幕滤镜（subtitles / libass）"}
+      ffmpeg {!preflight.ffmpeg.ok ? "未找到" : preflight.ffmpeg.subtitles ? "可用 · 含字幕滤镜" : "可用 · 字幕可能无法直接烧进画面"}
     </span>
+    {preflight.ffmpeg.ok && !preflight.ffmpeg.subtitles && <em>可以先让 AI 出无字幕的成片并另存字幕文件，或请它说明怎样换成带 libass 的 ffmpeg，装之前会先问你。</em>}
     <span data-ready={preflight.ffprobe.ok || undefined}>
       ffprobe {preflight.ffprobe.ok ? "可用" : "未找到"}
     </span>
@@ -55,108 +56,39 @@ function VideoDiagnosticsRows({ preflight }: { readonly preflight: VideoPrefligh
   </>;
 }
 
-/** The host-process readiness rows; values never leave the process, only whether each is set. */
-export function VideoEnvironmentReport({ preflight }: { readonly preflight: VideoPreflight }) {
+/** The voice and transcription services, and the folded check of the machine DSH runs on. The route caches the check for 30 s. */
+export function VideoEnvironment({ calmDiagnostics = false }: { readonly calmDiagnostics?: boolean | undefined }) {
+  const request = useMediaPreflight<VideoPreflight>("video-preflight");
+  const { preflight } = request;
+  const connected = typeof preflight === "object"
+    ? readyServices(VIDEO_MEDIA_SERVICES, preflight.settings)
+    : 0;
   return <>
-    <VideoDiagnosticsRows preflight={preflight} />
-    <details className="oh-media-settings">
-      <summary>配置语音合成与转写</summary>
-      {Object.entries(preflight.settings).map(([name, state]) =>
-        <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} />
-      )}
+    <details className="oh-video-details-card oh-media-settings oh-video-details-settings">
+      <summary>
+        <span>语音与转写设置</span>
+        <small className="oh-video-details-meta">{preflight === "failed" ? "读取失败"
+          : preflight === undefined ? "读取中…"
+            : connected > 0 ? `已配置 ${String(connected)} 个服务` : "可选"}</small>
+      </summary>
+      <div className="oh-video-details-card-body">
+        <MediaPreflightNotice request={request} />
+        {typeof preflight === "object" && <>
+          <VoiceChoice preflight={preflight} />
+          <MediaServiceList label="视频解说的媒体服务" services={VIDEO_MEDIA_SERVICES} preflight={preflight} />
+          <MediaServicesHelp services={VIDEO_MEDIA_SERVICES} writable={preflight.writable} />
+        </>}
+      </div>
     </details>
-    <MediaSettingsHelp writable={preflight.writable} />
+    <details className="oh-video-details-card oh-video-details-diagnostics">
+      <summary>
+        <span>环境诊断（高级）</span>
+        <small className="oh-video-details-meta">{calmDiagnostics ? "技术详情" : "Python / ffmpeg / 语音"}</small>
+      </summary>
+      <div className="oh-video-environment" role="group" aria-label="视频运行环境" data-calm={calmDiagnostics ? "true" : undefined}>
+        <MediaPreflightNotice request={request} />
+        {typeof preflight === "object" && <VideoDiagnosticsRows preflight={preflight} />}
+      </div>
+    </details>
   </>;
-}
-
-export interface VideoEnvironmentProps {
-  readonly sessionId: string;
-  readonly layout?: "inline" | "details" | undefined;
-  readonly calmDiagnostics?: boolean | undefined;
-  readonly diagnosticsDefaultOpen?: boolean | undefined;
-}
-
-/**
- * Runs the check on mount: the Studio itself mounts only once the creator opens 视频, so the
- * probe never runs for a Session that never looks at video. The route caches it for 30 s.
- */
-export function VideoEnvironment({
-  sessionId,
-  layout = "inline",
-  calmDiagnostics = false,
-  diagnosticsDefaultOpen = true
-}: VideoEnvironmentProps) {
-  const [preflight, setPreflight] = useState<VideoPreflight | "failed">();
-  const [attempt, setAttempt] = useState(0);
-  const [refreshFailed, setRefreshFailed] = useState(false);
-  const refresh = useCallback(() => { setAttempt((value) => value + 1); }, []);
-  useMediaSettingsRefresh(refresh, typeof preflight === "object" ? preflight.settings : undefined);
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetch(endpoint("video-preflight", sessionId), { signal: controller.signal }).then(async (response) => {
-      if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
-      const summary = await response.json() as VideoPreflight;
-      if (!controller.signal.aborted) {
-        setPreflight(summary);
-        setRefreshFailed(false);
-      }
-    }).catch(() => {
-      if (controller.signal.aborted) return;
-      setPreflight((current) => current ?? "failed");
-      setRefreshFailed(true);
-    });
-    return () => { controller.abort(); };
-  }, [attempt, sessionId]);
-
-  if (layout === "details") {
-    const configuredCount = typeof preflight === "object"
-      ? Object.values(preflight.settings).filter((item) => item.configured).length
-      : 0;
-    const settingsMeta = typeof preflight === "object"
-      ? configuredCount > 0 ? `已配置 ${String(configuredCount)} 项` : "可选 · 默认本机"
-      : preflight === "failed" ? "读取失败" : "读取中…";
-    return <>
-      <details className="oh-video-details-card oh-media-settings oh-video-details-settings">
-        <summary>
-          <span>语音与转写设置</span>
-          <small className="oh-video-details-meta">{settingsMeta}</small>
-        </summary>
-        <div className="oh-video-details-card-body">
-          {typeof preflight === "object" ? <>
-            {refreshFailed && <button type="button" onClick={refresh}>媒体配置状态刷新失败 · 重试</button>}
-            {Object.entries(preflight.settings).map(([name, state]) =>
-              <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} />
-            )}
-            <MediaSettingsHelp writable={preflight.writable} />
-          </>
-            : preflight === "failed" ? <button type="button" onClick={() => { setPreflight(undefined); refresh(); }}>语音与转写设置读取失败 · 重试</button>
-              : <p className="oh-video-details-muted oh-loading-state">正在读取语音与转写设置…</p>}
-        </div>
-      </details>
-      <details className="oh-video-details-card oh-video-details-diagnostics" open={diagnosticsDefaultOpen}>
-        <summary>
-          <span>环境诊断（高级）</span>
-          <small className="oh-video-details-meta">{calmDiagnostics ? "技术详情" : "Python / ffmpeg / 语音"}</small>
-        </summary>
-        <div className="oh-video-environment" role="group" aria-label="视频运行环境" data-calm={calmDiagnostics ? "true" : undefined}>
-          {typeof preflight === "object" ? <>
-            {refreshFailed && <button type="button" onClick={refresh}>媒体配置状态刷新失败 · 重试</button>}
-            <VideoDiagnosticsRows preflight={preflight} />
-          </>
-            : preflight === "failed" ? <button type="button" onClick={() => { setPreflight(undefined); refresh(); }}>环境检查失败 · 重试</button>
-              : <em>正在检查 Python、ffmpeg、TTS 与 ASR 运行环境…</em>}
-        </div>
-      </details>
-    </>;
-  }
-
-  return <div className="oh-video-environment" role="group" aria-label="视频运行环境">
-    <strong>运行环境</strong>
-    {typeof preflight === "object" ? <>
-      {refreshFailed && <button type="button" onClick={refresh}>媒体配置状态刷新失败 · 重试</button>}
-      <VideoEnvironmentReport preflight={preflight} />
-    </>
-      : preflight === "failed" ? <button type="button" onClick={() => { setPreflight(undefined); refresh(); }}>环境检查失败 · 重试</button>
-        : <em>正在检查 Python、ffmpeg、TTS 与 ASR 运行环境…</em>}
-  </div>;
 }

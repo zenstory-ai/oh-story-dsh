@@ -6,7 +6,7 @@ import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ClientRuntimeContext, createClientRuntime, type ClientRuntime } from "../src/client/client-runtime.js";
+import { ClientRuntimeContext, createClientRuntime, type ClientRuntime, type DshNotifications } from "../src/client/client-runtime.js";
 import {
   COMPOSER_SEAT,
   CONVERSATION_CONTENT,
@@ -16,14 +16,16 @@ import {
   moduleStylesheet,
   widthHandlesOf
 } from "../src/client/dsh-dom-contract.js";
+import { CREATIVE_STARTERS, IMPORT_STARTER, importChaptersStarter } from "../src/client/creative-starters.js";
 import { DramaProductionView, SequenceBoard } from "../src/client/drama-production-view.js";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { HeroWelcomeFrame } from "../src/client/hero-welcome-frame.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
-import { parseSkillShadowReport, SkillShadowBanner } from "../src/client/skill-shadow-banner.js";
-import { timelineNarrationRange, VideoDocuments, type VideoEditTarget } from "../src/client/video-documents.js";
+import { parseSkillShadowReport, SkillShadowNotice } from "../src/client/skill-shadow-banner.js";
+import { timelineNarrationRange } from "../src/client/timeline-lines.js";
+import { VideoDocuments, type VideoEditTarget } from "../src/client/video-documents.js";
 import { VideoStudio, type VideoProject } from "../src/client/video-studio.js";
-import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ClapperIcon, CloseIcon, MinusIcon, PanelRightIcon, PlusIcon, RefreshIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
+import { ArrowLeftIcon, ArrowRightIcon, BookSparkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon, ExitFullscreenIcon, FullscreenIcon, MinusIcon, PanelRightIcon, PlayIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon, SidebarIcon } from "../src/client/workbench-icons.js";
 import { WorkbenchModeTabs } from "../src/client/workbench-mode-tabs.js";
 import { WorkbenchSelect } from "../src/client/workbench-select.js";
 import { projectVideoNarrative } from "../src/video-narrative.js";
@@ -121,31 +123,19 @@ describe("DSH DOM ledger helpers", () => {
     expect(html).toContain("data-oh-story-mode-tabs");
   });
 
-  it("renders crisp 1.5px stroke currentColor SVG chrome icons without raw Unicode glyphs", () => {
-    for (const icon of [
-      <RefreshIcon key="refresh" />,
-      <CloseIcon key="close" />,
-      <SettingsIcon key="settings" />,
-      <SidebarIcon key="sidebar" />,
-      <PanelRightIcon key="panel-right" />,
-      <BookSparkIcon key="book-spark" />,
-      <ClapperIcon key="clapper" />,
-      <ChevronDownIcon key="chevron" />,
-      <ChevronRightIcon key="chevron-right" />,
-      <ArrowLeftIcon key="arrow-left" />,
-      <ArrowRightIcon key="arrow-right" />,
-      <PlusIcon key="plus" />,
-      <MinusIcon key="minus" />,
-      <CheckIcon key="check" />
-    ]) {
-      const html = renderToStaticMarkup(icon);
-      expect(html).toContain("<svg");
-      expect(html).toContain('stroke="currentColor"');
-      expect(html).toContain('stroke-width="1.5"');
-      expect(html).toContain('stroke-linecap="round"');
-      expect(html).toContain('stroke-linejoin="round"');
-      expect(html).toContain('fill="none"');
-      expect(html).toContain('aria-hidden="true"');
+  it("draws 16px chrome icons in DSH's two stroke weights, never as raw Unicode glyphs", () => {
+    const strokes: readonly (readonly [string, readonly React.ReactElement[]])[] = [
+      ["1.3", [<RefreshIcon key="refresh" />, <SettingsIcon key="settings" />, <SidebarIcon key="sidebar" />, <PanelRightIcon key="panel-right" />, <ArrowLeftIcon key="arrow-left" />, <ArrowRightIcon key="arrow-right" />, <PlusIcon key="plus" />, <MinusIcon key="minus" />, <PlayIcon key="play" />, <SearchIcon key="search" />, <FullscreenIcon key="fullscreen" />, <ExitFullscreenIcon key="exit-fullscreen" />]],
+      ["1", [<CloseIcon key="close" />, <ChevronDownIcon key="chevron-down" size={16} />, <ChevronUpIcon key="chevron-up" size={16} />, <ChevronRightIcon key="chevron-right" size={16} />, <CheckIcon key="check" size={16} />]]
+    ];
+    for (const [stroke, icons] of strokes) {
+      for (const icon of icons) {
+        const html = renderToStaticMarkup(icon);
+        expect(html).toContain(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="oh-icon"`);
+      }
+    }
+    for (const emblem of [<BookSparkIcon key="book-spark" />, <ClapperIcon key="clapper" />]) {
+      expect(renderToStaticMarkup(emblem)).toMatch(/^<svg[^>]*stroke="currentColor"[^>]*aria-hidden="true"/u);
     }
     const panelRightHtml = renderToStaticMarkup(<PanelRightIcon />);
     expect(panelRightHtml).toContain('d="M9.75 2.75v10.5"');
@@ -155,7 +145,8 @@ describe("DSH DOM ledger helpers", () => {
   });
 
   it("enforces symmetrical 目录/对话 panel toggles and minimal single-CTA Novel & Game empty states", () => {
-    const indexSource = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/client/index.tsx"), "utf8");
+    const client = resolve(dirname(fileURLToPath(import.meta.url)), "../src/client");
+    const indexSource = ["creative-workbench.tsx", "game-preview.tsx", "game-studio.tsx", "toolbar-buttons.tsx", "workbench-states.tsx", "workbench-toolbars.tsx"].map((file) => readFileSync(resolve(client, file), "utf8")).join("\n");
     expect(indexSource).toContain('<PanelRightIcon size={15} /><span>对话</span>');
     expect(indexSource).toContain('<SidebarIcon size={15} /><span>目录</span>');
     expect(indexSource).not.toContain(">Chat</button>");
@@ -167,8 +158,7 @@ describe("DSH DOM ledger helpers", () => {
     expect(indexSource).not.toContain("oh-story-create-starters");
     expect(indexSource).toContain('className="oh-game-create-icon"');
     expect(indexSource).not.toContain(">◫<");
-    expect(indexSource).toContain('hidden={dramaCanvasActive || selected === undefined}');
-    expect(indexSource).toContain('data-empty-story={storyEmpty ? "true" : undefined}');
+    expect(indexSource).toContain('const headerHidden = dramaCanvasActive || selected === undefined || pending;');
   });
 
   it("renders WorkbenchSelect as an accessible popover combobox with groups, trailing action, keyboard nav, and Escape dismissal", () => {
@@ -243,7 +233,7 @@ describe("workbench stylesheet delivery", () => {
   });
 });
 
-describe("shadowed-Skill banner", () => {
+describe("shadowed-Skill notice", () => {
   const report = {
     shadows: [
       { name: "story", provider: "filesystem", source: "project-agents", path: "/book/.agents/skills/story/SKILL.md", target: "/book/.agents/skills/story" },
@@ -259,13 +249,12 @@ describe("shadowed-Skill banner", () => {
   });
 
   it("names the winning copy and what to rename, and flags partial discovery", () => {
-    const html = renderToStaticMarkup(<SkillShadowBanner report={report} />);
+    const html = renderToStaticMarkup(<SkillShadowNotice advice={{ ...report, dismiss: vi.fn() }} />);
     expect(html).toContain("<code>story</code> 将加载 <code>/book/.agents/skills/story/SKILL.md</code> 处的副本");
     expect(html).toContain("请重命名或删除 <code>/book/.agents/skills/story</code>");
     expect(html).toContain("<code>user-agents</code>");
     expect(html).toContain("结果可能不全");
-    expect(renderToStaticMarkup(<SkillShadowBanner report={{ shadows: [], complete: true }} />)).toBe("");
-    expect(renderToStaticMarkup(<SkillShadowBanner report={undefined} />)).toBe("");
+    expect(html).toContain("Skill「story」等 2 个用的是本地副本，不是为 DSH 改造的版本");
   });
 });
 
@@ -296,7 +285,7 @@ describe("audit regression behaviors in DOM", () => {
     const starter = content.querySelector<HTMLButtonElement>(".oh-story-welcome-starter[data-mode='story']");
     expect(starter).not.toBeNull();
     act(() => { starter!.click(); });
-    expect(focusChat).toHaveBeenCalledWith("/story");
+    expect(focusChat).toHaveBeenCalledWith(CREATIVE_STARTERS.story);
     const compactWelcome = content.querySelector<HTMLElement>(".oh-story-welcome");
     expect(compactWelcome?.getAttribute("data-compact")).toBe("true");
     expect(compactWelcome?.textContent).toContain("已填入输入框");
@@ -309,6 +298,187 @@ describe("audit regression behaviors in DOM", () => {
     composer.value = "/";
     act(() => { composer.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(content.querySelector(".oh-story-welcome")?.getAttribute("data-compact")).toBe("true");
+  });
+
+  it("says on the welcome card how many chapters lie in the folder, and fills the Composer to have them taken over", () => {
+    const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
+    const focusChat = vi.fn(() => false);
+    runtime.heroWelcome.set("s", { suppress: false, focusChat, looseChapters: 3 });
+    const content = conversation("s", runtime);
+    const row = (): HTMLElement => content.querySelector<HTMLElement>(".oh-story-welcome-import")!;
+    expect(row().textContent).toContain("这个文件夹里有 3 个章节文件");
+    act(() => { row().querySelector("button")!.click(); });
+    expect(focusChat).toHaveBeenCalledWith(importChaptersStarter(3));
+    expect(row().textContent).toContain("输入框已有内容，清空后再点一次");
+    act(() => { runtime.heroWelcome.set("s", { suppress: false, focusChat, looseChapters: 0 }); });
+    act(() => { row().querySelector("button")!.click(); });
+    expect(focusChat).toHaveBeenLastCalledWith(IMPORT_STARTER);
+  });
+
+  /** The Composer's side of the welcome frame: `empty` is the creator deleting what is in it, `replace` writing over it. */
+  function draftWatch() {
+    const listeners = new Map<(draft: string) => void, string | undefined>();
+    const tell = (draft: string, all: boolean): void => { act(() => { for (const [listener, filled] of [...listeners]) if (all || filled !== undefined) listener(draft); }); };
+    return {
+      onDraftCleared: (cleared: (draft: string) => void, filled?: string) => { listeners.set(cleared, filled); return () => { listeners.delete(cleared); }; },
+      empty: () => { tell("", true); },
+      replace: (draft: string) => { tell(draft, false); }
+    };
+  }
+
+  it("keeps saying that the Composer is not empty until something is done about it", () => {
+    vi.useFakeTimers();
+    try {
+      const runtime = createClientRuntime();
+      runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
+      const { onDraftCleared, empty, replace } = draftWatch();
+      for (const id of ["s", "t"]) runtime.heroWelcome.set(id, { suppress: false, focusChat: () => false, onDraftCleared, looseChapters: 3 });
+      const content = conversation("s", runtime);
+      const hint = (): string | null | undefined => content.querySelector("[data-feedback]")?.textContent;
+      const press = (selector: string) => { act(() => { content.querySelector<HTMLButtonElement>(selector)!.click(); }); };
+      press(".oh-story-welcome-import button");
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(hint()).toBe("输入框已有内容，清空后再点一次");
+      press(".oh-story-welcome-starter");
+      expect(content.querySelectorAll("[data-feedback]")).toHaveLength(1);
+      expect(content.querySelector(".oh-story-welcome-import [data-feedback]")).toBeNull();
+      // Another text is still a text in the way.
+      replace("帮我想一个书名");
+      expect(hint()).toBe("输入框已有内容，清空后再点一次");
+      empty();
+      expect(hint()).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not carry that hint into another Session", async () => {
+    const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
+    for (const id of ["s", "t"]) runtime.heroWelcome.set(id, { suppress: false, focusChat: () => false, looseChapters: 3 });
+    const content = conversation("s", runtime);
+    act(() => { content.querySelector<HTMLButtonElement>(".oh-story-welcome-import button")!.click(); });
+    expect(content.querySelector("[data-feedback]")).not.toBeNull();
+    await act(async () => { content.setAttribute("data-conversation-session", "t"); });
+    expect(content.querySelector("[data-feedback]")).toBeNull();
+  });
+
+  it("unfolds the card when the filled-in request is deleted or written over, with the offer in reach", () => {
+    const runtime = createClientRuntime();
+    runtime.welcome.connectHost({ get: () => true, subscribe: () => () => undefined });
+    const { onDraftCleared, empty, replace } = draftWatch();
+    runtime.heroWelcome.set("s", { suppress: false, focusChat: () => true, onDraftCleared, looseChapters: 3 });
+    const content = conversation("s", runtime);
+    const takeOver = (): void => { act(() => { content.querySelector<HTMLButtonElement>(".oh-story-welcome-import button")!.click(); }); };
+    for (const leave of [empty, () => { replace("帮我想一个书名"); }]) {
+      takeOver();
+      expect(content.textContent).toContain("已填入输入框，看过没问题再发送");
+      expect(content.querySelector(".oh-story-welcome-import")).toBeNull();
+      leave();
+      expect(content.textContent).not.toContain("已填入输入框");
+      expect(content.querySelector(".oh-story-welcome-import button")?.textContent).toBe("让 AI 接管");
+    }
+    // A command keeps the card folded, as it does without a request.
+    takeOver();
+    replace("/");
+    expect(content.textContent).not.toContain("已填入输入框");
+    expect(content.querySelector('.oh-story-welcome[data-compact="true"]')).not.toBeNull();
+  });
+
+  describe("closing the welcome guide", () => {
+    /** A settings form whose writes DSH delivers back, as in the browser. */
+    function writableWelcome(runtime: ClientRuntime) {
+      const writes: boolean[] = [];
+      let accepts = true;
+      let value = true;
+      let changed = (): void => undefined;
+      runtime.welcome.connectHost({ get: () => value, subscribe: (listener) => { changed = listener; return () => undefined; } });
+      runtime.welcome.connectForm({
+        getSnapshot: () => ({ status: "ready", value: {}, base: {}, user: {}, revision: 1, writable: true }),
+        subscribe: () => () => undefined,
+        set: (_field: string, next: unknown) => {
+          if (!accepts) return Promise.resolve(false);
+          value = next === true;
+          writes.push(value);
+          changed();
+          return Promise.resolve(true);
+        }
+      });
+      runtime.heroWelcome.set("s", { suppress: false, focusChat: undefined });
+      return { writes, refuse: () => { accepts = false; }, accept: () => { accepts = true; } };
+    }
+    const close = (content: HTMLElement) => act(async () => { content.querySelector<HTMLButtonElement>('button[aria-label="不再显示欢迎引导"]')!.click(); });
+
+    it("offers 撤销 in DSH's notification, and leaves the setting on after it", async () => {
+      const runtime = createClientRuntime();
+      const setting = writableWelcome(runtime);
+      const notify = vi.fn<DshNotifications["notify"]>();
+      runtime.notifications.connect({ notify });
+      const content = conversation("s", runtime);
+      await close(content);
+      expect(setting.writes).toEqual([false]);
+      expect(content.querySelector(".oh-story-welcome")).toBeNull();
+      expect(content.textContent).toBe("chat");
+      const [text, success, action] = notify.mock.calls[0]!;
+      expect(text).toBe("已关闭欢迎引导，可在「插件 → Oh Story 创作工作台」重新打开。");
+      expect(success).toBe(true);
+      expect(action.label).toBe("撤销");
+      await act(() => action.run());
+      expect(setting.writes).toEqual([false, true]);
+      expect(content.querySelector(".oh-story-welcome")).not.toBeNull();
+
+      // DSH shows the action's own failure text when it rejects.
+      await close(content);
+      setting.refuse();
+      await act(async () => { await expect(notify.mock.calls[1]![2].run()).rejects.toThrow(); });
+    });
+
+    it("says it in the card's place without that service, and keeps the line until 撤销 works", async () => {
+      const runtime = createClientRuntime();
+      const setting = writableWelcome(runtime);
+      runtime.notifications.connect({ notify: () => undefined })();
+      const content = conversation("s", runtime);
+      await close(content);
+      const line = () => content.querySelector(".oh-story-welcome-closed");
+      expect(line()?.textContent).toContain("已关闭欢迎引导");
+      const undo = () => act(async () => { [...line()!.querySelectorAll("button")].find((button) => button.textContent === "撤销")!.click(); });
+      setting.refuse();
+      await undo();
+      expect(line()?.textContent).toContain("未能保存欢迎引导设置");
+      setting.accept();
+      await undo();
+      expect(line()).toBeNull();
+      expect(content.querySelector(".oh-story-welcome")).not.toBeNull();
+      expect(setting.writes).toEqual([false, true]);
+    });
+
+    it("leaves the offer for loose chapters, and nothing of it in a folder without them", async () => {
+      const runtime = createClientRuntime();
+      writableWelcome(runtime);
+      runtime.notifications.connect({ notify: () => undefined });
+      runtime.heroWelcome.set("s", { suppress: false, focusChat: undefined, looseChapters: 3 });
+      const content = conversation("s", runtime);
+      expect(content.querySelector(".oh-story-welcome-offer")).toBeNull();
+      await close(content);
+      expect(content.querySelector(".oh-story-welcome")).toBeNull();
+      expect(content.querySelector(".oh-story-welcome-offer")?.textContent).toBe("这个文件夹里有 3 个章节文件，还没收进工作台让 AI 接管");
+      act(() => { runtime.heroWelcome.set("s", { suppress: false, looseChapters: 0 }); });
+      expect(content.textContent).toBe("chat");
+    });
+
+    it("waits for DSH's setting before it decides between the card and the line", () => {
+      const runtime = createClientRuntime();
+      runtime.heroWelcome.set("s", { suppress: false, looseChapters: 3 });
+      expect(conversation("s", runtime).textContent).toBe("chat");
+    });
+
+    it("says nothing when DSH refused to close it", async () => {
+      const runtime = createClientRuntime();
+      writableWelcome(runtime).refuse();
+      const content = conversation("s", runtime);
+      await close(content);
+      expect(content.querySelector(".oh-story-welcome")?.textContent).toContain("未能保存欢迎引导设置");
+      expect(content.querySelector(".oh-story-welcome-closed")).toBeNull();
+    });
   });
 
   it("syncs VideoStudio narration sidebar in place when narrationVersion updates without remounting <video>", () => {
@@ -332,6 +502,8 @@ describe("audit regression behaviors in DOM", () => {
       onSave: vi.fn(),
       onMode: vi.fn(),
       onConflict: vi.fn(),
+      onUndoConflict: vi.fn(),
+      onDiscuss: vi.fn(),
       onDiscard: vi.fn(),
       onRememberPosition: vi.fn(),
       onRetry: vi.fn()
@@ -392,17 +564,20 @@ describe("audit regression behaviors in DOM", () => {
     // When the video asset itself also updates, keep the loaded script aligned until the user accepts the new version.
     renderProject(makeProject("nv3", [
       { start: 0, end: 2, narration: "第一段解说" },
-      { start: 2, end: 4, narration: "第二段新增解说" },
+      { start: 2, end: 4, narration: "第二段改写过了" },
       { start: 4, end: 6, narration: "第三段新版解说" }
     ], "v2"), { "video-recaps/recap/work/narration.json": {
       version: "nv3", content: '[{"start":0,"end":2,"narration":"新版第一句"}]', saved: "", source: "human"
     } });
     expect(host.querySelector(".oh-video-script-panel")?.textContent).not.toContain("新版第一句");
     expect(host.querySelector(".oh-video-script-panel h3")?.textContent).toContain("2 段");
-    const staleEdit = [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].find((button) => button.textContent === "改稿");
-    act(() => { staleEdit!.click(); });
+    const edits = [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((button) => button.textContent === "改稿");
+    act(() => { edits[1]!.click(); });
     expect(editor.onSelect).not.toHaveBeenCalled();
     expect(host.querySelector(".oh-video-notice")?.textContent).toContain("解说稿已更新");
+    // A line the new script still has opens there, without loading the new film first.
+    act(() => { edits[0]!.click(); });
+    expect(editor.onSelect).toHaveBeenCalledWith("video-recaps/recap/work/narration.json");
     const reloadButton = host.querySelector<HTMLButtonElement>(".oh-video-version-notice button");
     expect(reloadButton?.textContent).toBe("载入新版本");
     act(() => { reloadButton!.click(); });
@@ -414,7 +589,7 @@ describe("audit regression behaviors in DOM", () => {
     const content = JSON.stringify(Array.from({ length: 201 }, (_, i) => ({ start: i * 2, end: i * 2 + 2, narration: i === 200 ? "" : "解说" })));
     const editor: GameDocumentEditor = {
       selected: path, buffers: { [path]: { content, saved: content, version: "1", source: "disk" } }, mode: "source", textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
-      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
+      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onUndoConflict: vi.fn(), onDiscuss: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
     };
     const project: VideoProject = {
       id: "recap", root: "video-recaps/recap", title: "雨夜来信", state: "working", stage: "narration", stageLabel: "解说", previews: [],
@@ -445,12 +620,12 @@ describe("audit regression behaviors in DOM", () => {
       const previous = { ...editor, buffers: { [path]: { ...editor.buffers[path]!, source } } };
       act(() => { root.render(<VideoDocuments project={refreshed} editor={previous} editRow={editRow} onChat={vi.fn()} />); });
       expect(editRow.current?.version).toBe("2");
-      expect(host.textContent).not.toContain("段落已变化");
+      expect(host.textContent).not.toContain("已经变了");
     }
     const rawEditor = { ...editor, buffers: { [path]: { content: oversized, saved: oversized, version: "2", source: "disk" as const } } };
     act(() => { root.render(<VideoDocuments project={refreshed} editor={rawEditor} editRow={editRow} onChat={vi.fn()} />); });
     const raw = document.activeElement as HTMLTextAreaElement;
-    expect(raw.getAttribute("aria-label")).toBe(path);
+    expect(raw.dataset.document).toBe(path);
     expect(raw.value).toBe(oversized);
     expect(raw.value.slice(raw.selectionStart, raw.selectionEnd)).toBe("第 201 段");
 
@@ -462,7 +637,7 @@ describe("audit regression behaviors in DOM", () => {
     const timelineEditor = { ...editor, selected: timelinePath, buffers: { [timelinePath]: { content: timeline, saved: timeline, version: "1", source: "disk" as const } } };
     act(() => { root.render(<VideoDocuments project={{ ...project, artifacts: [{ path: timelinePath, version: "1", label: "时间线", kind: "plan" }] }} editor={timelineEditor} editRow={editRow} onChat={vi.fn()} />); });
     const source = document.activeElement as HTMLTextAreaElement;
-    expect(source.getAttribute("aria-label")).toBe(timelinePath);
+    expect(source.dataset.document).toBe(timelinePath);
     expect(source.value.slice(source.selectionStart, source.selectionEnd)).toBe("同一句");
     expect(source.selectionStart).toBe(source.value.lastIndexOf("同一句"));
     expect(editRow.current).toBeUndefined();
@@ -473,11 +648,11 @@ describe("audit regression behaviors in DOM", () => {
     };
     editRow.current = target;
     showDraft(JSON.stringify({ audio: { narration: [{ at: 2, text: "同一句" }, { at: 0, text: "另一段" }] } }));
-    expect(host.textContent).toContain("段落已变化");
+    expect(host.textContent).toContain("这一段在稿子里已经变了");
     expect(source.selectionStart).toBe(source.selectionEnd);
     editRow.current = target;
     showDraft(timeline, "2");
-    expect(source.selectionStart).toBe(source.selectionEnd);
+    expect(source.selectionStart).toBe(source.value.lastIndexOf("同一句"));
 
     const captions = { schema_version: 3, subtitles: [
       { start: 0, end: 1, style: "dialogue", text: "原声" }, null, { start: 1, end: 2, text: "字幕解说" }
@@ -530,16 +705,17 @@ describe("audit regression behaviors in DOM", () => {
     };
     const editor: GameDocumentEditor = {
       selected: undefined, buffers: {}, mode: "preview", textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
-      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
+      onSelect: vi.fn(), onEdit: vi.fn(), onSave: vi.fn(), onMode: vi.fn(), onConflict: vi.fn(), onUndoConflict: vi.fn(), onDiscuss: vi.fn(), onDiscard: vi.fn(), onRememberPosition: vi.fn(), onRetry: vi.fn()
     };
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     roots.push(root);
+    const onContinueInChat = vi.fn();
     const render = (current: VideoProject) => act(() => { root.render(<VideoStudio sessionId="s1" projects={[current]} files={[]} running={false}
       projectId={project.id} tab="preview" hidden={false} paneId="pane" chatOpen={false}
       onProject={vi.fn()} onTab={vi.fn()} onWorkbench={vi.fn()} onCollapse={vi.fn()} onChatOpen={vi.fn()}
-      onContinueInChat={vi.fn()} editor={editor} canvasByProject={{}} onCanvasChange={vi.fn()} />); });
+      onContinueInChat={onContinueInChat} editor={editor} canvasByProject={{}} onCanvasChange={vi.fn()} />); });
     render(project);
     const metadata = () => {
       const player = host.querySelector("video")!;
@@ -559,8 +735,16 @@ describe("audit regression behaviors in DOM", () => {
     act(() => { host.querySelector<HTMLButtonElement>(".oh-video-details-trigger")!.click(); });
     expect(host.querySelector(".oh-video-details-qc")?.textContent).not.toContain("跳到");
     expect(host.querySelector(".oh-video-details-qc")?.textContent).toContain("黑屏");
-    expect(host.querySelector(".oh-video-notice")?.textContent).toContain("重新体检");
+    expect(host.querySelector(".oh-video-preview-main")?.textContent).toContain("这份体检是上一版成片的");
+    const recheck = [...host.querySelectorAll("button")].find((button) => button.textContent === "请 AI 重新体检");
+    act(() => { recheck!.click(); });
+    expect(onContinueInChat).toHaveBeenLastCalledWith(expect.stringContaining(finalPath));
     expect(host.querySelector("video")?.currentTime).toBe(0);
+    // What the Host compared on disk beats what this page saw change.
+    render({ ...updated, qualityCheck: { ...project.qualityCheck!, stale: false } });
+    expect(host.querySelector(".oh-video-qc-rail")).not.toBeNull();
+    expect(host.textContent).not.toContain("上一版");
+    render(updated);
     render({ ...updated, qualityCheck: { ...project.qualityCheck!, version: "q2" } });
     expect(host.querySelector(".oh-video-qc-rail")).not.toBeNull();
     const edited = [...host.querySelectorAll<HTMLButtonElement>(".oh-video-version-tabs button")]

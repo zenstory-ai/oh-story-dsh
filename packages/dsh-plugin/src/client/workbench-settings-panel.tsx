@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef } from "react";
 import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
+import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon, SettingsIcon } from "./workbench-icons.js";
 import { visibleWorkbenchModes, WORKBENCH_MODES } from "./workbench-settings.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 export function WorkbenchSettingsButton({ onClick }: { readonly onClick: () => void }) {
-  return <button className="oh-workbench-settings-toggle" type="button" aria-label="工作台设置" aria-haspopup="dialog" title="工作台设置" onClick={onClick}><SettingsIcon /></button>;
+  return <WorkbenchTooltip label="工作台设置"><button className="oh-workbench-settings-toggle" type="button" aria-label="工作台设置" aria-haspopup="dialog" onClick={onClick}><SettingsIcon /></button></WorkbenchTooltip>;
 }
 
 interface SettingsProps {
@@ -15,7 +17,7 @@ interface SettingsProps {
 export function WorkbenchSettingsForm({ modes, onChange }: SettingsProps) {
   return <>
     <fieldset>
-      <legend>显示的页卡</legend>
+      <legend>显示哪些工作台</legend>
       <div className="oh-workbench-settings-options">{WORKBENCH_MODES.map((mode) => <label key={mode}>
         <input type="checkbox" checked={modes.includes(mode)} disabled={modes.length === 1 && modes.includes(mode)} onChange={(event) => {
           onChange(visibleWorkbenchModes(event.target.checked ? [...modes, mode] : modes.filter((item) => item !== mode)));
@@ -27,7 +29,8 @@ export function WorkbenchSettingsForm({ modes, onChange }: SettingsProps) {
     </fieldset>
     <section aria-label="模型与 API 配置说明">
       <h3>模型与 API</h3>
-      <p>对话模型在 DSH 设置里管理；图片、视频、配音的服务在短剧或视频的「制作详情」里填写。</p>
+      <p>对话模型在 DSH 设置里管理。</p>
+      <MediaServicesEntry />
     </section>
   </>;
 }
@@ -103,7 +106,7 @@ export function WorkbenchSettingsPanel({ modes, onChange, onClose }: SettingsPro
   >
     <div className="oh-workbench-settings-body">
       <header><h2 id={titleId}>工作台设置</h2><button type="button" aria-label="关闭工作台设置" onClick={() => { dialog.current?.close(); }}><CloseIcon /></button></header>
-      <WorkbenchSettingsForm modes={modes} onChange={onChange} />
+      <div className="oh-workbench-settings-scroll"><WorkbenchSettingsForm modes={modes} onChange={onChange} /></div>
     </div>
   </dialog>;
 }

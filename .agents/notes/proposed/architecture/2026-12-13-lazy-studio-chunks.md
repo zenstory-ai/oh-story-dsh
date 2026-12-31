@@ -4,11 +4,11 @@ Status: proposed
 
 ## Problem
 
-插件客户端是一个 cjs bundle（`lib/client.js`）。不论用户打开哪个工作台，小说、短剧、游戏、视频四个工作室的代码都会在启动时一起下载、一起执行。用 esbuild metafile 实测，压缩后的 JS 共 324 KB，其中只属于工作室的模块约 135 KB：`drama-production-view` 43 KB、`video-studio` 31 KB、`production-canvas` 13 KB、`video-documents` 10 KB、`game-documents` 7 KB、`video-workspace-model` 6.5 KB 等。`index.tsx` 里的 `GameStudio` 还没算进去。架构评审把这一项列为低优先级。
+插件客户端是一个 cjs bundle（`lib/client.js`）。不论用户打开哪个工作台，小说、短剧、游戏、视频四个工作室的代码都会在启动时一起下载、一起执行。用 esbuild metafile 实测，压缩后的 JS 共 324 KB，其中只属于工作室的模块约 135 KB：`drama-production-view` 43 KB、`video-studio` 31 KB、`production-canvas` 13 KB、`video-documents` 10 KB、`game-documents` 7 KB、`video-workspace-model` 6.5 KB 等。`GameStudio` 当时还在 `index.tsx` 里，没算进去；它现在是 `game-studio.tsx` 与 `game-preview.tsx`。架构评审把这一项列为低优先级。
 
 ## Proposal
 
-- 把短剧、视频、游戏三个工作室拆成 `client.drama.js`、`client.video.js`、`client.game.js`。入口在用户第一次切到对应模式时调用 `require.async("./client.<name>.js")`，chunk 到达之前显示加载状态。先要把 `GameStudio` 移出 `index.tsx`。
+- 把短剧、视频、游戏三个工作室拆成 `client.drama.js`、`client.video.js`、`client.game.js`。入口在用户第一次切到对应模式时调用 `require.async("./client.<name>.js")`，chunk 到达之前显示加载状态。
 - 共享模块（`file-activity`、`workbench-ui`、`production-runtime`、`creative-paths` 等）按 DSH 线分开处理：
   - 0.2.3-alpha.4 与 0.3.0-rc.1：放进 `client.shared.js`，工作室 chunk 的注册写 `deps: ["./client.shared.js"]`，代码里同步 `require("./client.shared.js")`。这两条线的 `client-modules/src/client/system.ts` 由 `requireChunk` 应答这种 require，`arriveChunks` 负责先下载 deps。
   - 0.2.2-rc.5：`register()` 只读 `id`、`chunk`、`factory`，没有 `deps`；同步 require 相对路径会 miss 模块表。可以让入口导出共享模块，chunk 用 `require("@oh-story/dsh")` 取用（rc.5 的 `makeRequire` 会从 `loadCache` 返回已物化的入口）。这条兼容路径要注明它只服务 rc.5，并写明退出条件：最低支持线升到 alpha.4 及以上时删除。

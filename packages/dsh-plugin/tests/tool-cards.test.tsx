@@ -70,7 +70,7 @@ describe("tool cards", () => {
   });
 
   it("describes every production action in Chinese, and a call whose arguments left the window", () => {
-    const labels = Object.entries({ open_section: "切换生产视图", focus_target: "聚焦目标", set_sequence: "调整镜头顺序", track_job: "登记任务" });
+    const labels = Object.entries({ open_section: "切换生产视图", focus_target: "聚焦目标", set_sequence: "调整镜头顺序", track_job: "登记任务", cancel_job: "撤下任务" });
     for (const [action, label] of labels) {
       expect(summary(card(ProductionToolView, { phase: "start" }, PartialArguments.fromObject({ action, episode: "剧集/EP001" })))).toBe(`剧集/EP001 · ${label} | 执行中`);
     }
@@ -149,7 +149,7 @@ describe("cards of work that outlives its call", () => {
     }
     work = { media: [{ ...run, elsewhere: true }], roles: {} };
     expect(shown()).toBe("短剧画面与音乐 | 在原来的对话里生成");
-    expect(note()).toMatch(/回到那个对话核对；在这里重新生成，可能会重复计费/u);
+    expect(note()).toMatch(/回到那个对话核对；在这里重新生成，可能会重复扣费/u);
   });
 
   it("reads how a run the call waited for ended, also from calls recorded before there was any meta", () => {

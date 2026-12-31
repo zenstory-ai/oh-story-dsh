@@ -1,9 +1,29 @@
-import type { ValidatedProductionIntent } from "../production-intent.js";
+import { dramaPath, inDramaProject } from "../creative-paths.js";
+import type { PreparationEnded, ValidatedProductionIntent } from "../production-intent.js";
 import type { MediaRun } from "./background-work.js";
 import { endedEarly, generatingRun, listedTargets, mayBeComplete, mediaVersionMatchesJob, namesJob } from "./production-media-runs.js";
 
 export type ProductionJobKind = "image" | "video" | "composition";
-export type ProductionJobStatus = "awaiting_confirmation" | "pending" | "running" | "dispatched_unknown" | "succeeded" | "failed" | "canceled";
+export type ProductionJobStatus = "preparing" | "awaiting_confirmation" | "pending" | "running" | "dispatched_unknown" | "succeeded" | "failed" | "canceled";
+
+/** One name per state, wherever a job is shown. */
+export const PRODUCTION_STATUS_LABELS: Readonly<Record<ProductionJobStatus, string>> = {
+  preparing: "正在准备参数",
+  awaiting_confirmation: "等你回复",
+  pending: "排队中",
+  running: "生成中",
+  dispatched_unknown: "结果待核对",
+  succeeded: "已完成",
+  failed: "失败",
+  canceled: "已取消"
+};
+
+const UNFINISHED: ReadonlySet<ProductionJobStatus> = new Set(["preparing", "awaiting_confirmation", "pending", "running"]);
+
+/** Whether the job still waits for the queue, the creator or the generation itself. */
+export function jobUnfinished(job: ProductionJob): boolean {
+  return UNFINISHED.has(job.status);
+}
 
 export interface ProductionMediaVersion {
   readonly id: string;
@@ -108,6 +128,40 @@ export function createPendingJob(input: {
     outputPath: input.outputPath,
     supersededOutputIds: input.supersededOutputIds
   };
+}
+
+/** Once the turn that prepares the job is over, the creator reads it in Chat: usually the parameters to confirm, sometimes what was still missing. */
+export function endPreparation(jobs: readonly ProductionJob[], { jobId, outcome }: PreparationEnded): ProductionJob[] {
+  return jobs.map((job): ProductionJob => {
+    if (job.id !== jobId || job.status !== "preparing") return job;
+    if (outcome === "shown") return { ...job, status: "awaiting_confirmation" };
+    return outcome === "stopped"
+      ? { ...job, status: "canceled" }
+      : { ...job, status: "failed", error: "参数还没准备好，这一轮就中断了。可以在对话里让它继续，或重新点一次生成。" };
+  });
+}
+
+/**
+ * The jobs after one was called off before the creator confirmed it, by the creator or as the Agent
+ * reports. One that was started stays: something may run for it and be charged.
+ */
+export function withdrawUnconfirmed(jobs: readonly ProductionJob[], jobId: string): ProductionJob[] {
+  return jobs.map((job): ProductionJob => (
+    job.id === jobId && (job.status === "preparing" || job.status === "awaiting_confirmation")
+      ? { ...job, status: "canceled", progress: 0 }
+      : job));
+}
+
+/**
+ * The jobs after the creator stopped one. That ends the turn, not a run which may belong to the job: when
+ * one failed or was lost sight of, the job may still be charged, so it does not count as canceled.
+ */
+export function cancelJob(jobs: readonly ProductionJob[], jobId: string, mediaRuns: readonly MediaRun[]): ProductionJob[] {
+  return jobs.map((job): ProductionJob => {
+    if (job.id !== jobId) return job;
+    const error = endedEarly(job, jobs, mediaRuns);
+    return error === undefined ? { ...job, status: "canceled", progress: 0 } : { ...job, status: "dispatched_unknown", error };
+  });
 }
 
 /**
@@ -262,8 +316,9 @@ export function referencesForTarget(
 export function mediaBelongsToEpisode(path: string | undefined, episodeDirectory: string): boolean {
   if (path === undefined) return true;
   if (path.startsWith(`${episodeDirectory}/`)) return true;
-  const episodeName = episodeDirectory.split("/").at(-1);
-  return episodeName !== undefined && path.startsWith(`交付/${episodeName}/`);
+  // `我的短剧/剧集/EP001` is delivered to `我的短剧/交付/EP001`.
+  const drama = dramaPath(episodeDirectory);
+  return drama !== undefined && path.startsWith(`${inDramaProject(drama.project, drama.inProject.replace(/^剧集\//u, "交付/"))}/`);
 }
 
 export function sequenceSourceEligible(shotId: string, version: ProductionMediaVersion): boolean {
@@ -275,12 +330,13 @@ export function sequenceSourceEligible(shotId: string, version: ProductionMediaV
 export function queuedItemForJob(jobId: string, queue: readonly ProductionQueueEntry[]): ProductionQueueEntry | undefined {
   if (jobId.trim() === "") return undefined;
   const escaped = jobId.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  // The prompts label the id as 「任务 ID：<id>」 / 「批次任务 ID：<id>」. Anchor on that label so an
-  // id merely quoted inside another job's output paths cannot mark this job as queued.
+  // The prompts label the id as 「任务 ID：<id>」. Anchor on that label so an id merely quoted inside
+  // another job's output paths cannot mark this job as queued.
   const labelled = new RegExp(`任务\\s*ID\\s*[：:]\\s*${escaped}(?:[\\s.,;、。]|$)`, "u");
   return queue.find((item) => labelled.test(item.preview));
 }
 
+/** The job the running turn works on, which stopping the turn stops. One that waits for the creator is not. */
 export function activeProductionJobId(
   jobs: readonly ProductionJob[],
   queue: readonly ProductionQueueEntry[],
@@ -288,8 +344,7 @@ export function activeProductionJobId(
 ): string | undefined {
   if (!sessionRunning) return undefined;
   return [...jobs].reverse().find((job) => (
-    (job.status === "awaiting_confirmation" || job.status === "pending" || job.status === "running")
-    && queuedItemForJob(job.id, queue) === undefined
+    jobUnfinished(job) && job.status !== "awaiting_confirmation" && queuedItemForJob(job.id, queue) === undefined
   ))?.id;
 }
 
@@ -316,13 +371,22 @@ export function reconcileProductionJobs(
   const settleCompositions = (list: readonly ProductionJob[]): ProductionJob[] => list
     .filter((job) => job.kind === "composition" && job.status === "running")
     .reduce((current, running) => settleSupersededCompositions(current, running), [...list]);
-  const reconciled = settleCompositions(jobs).map((job): ProductionJob => {
+  // The turn that prepared a job may have been cut short, and the Agent asked to go on later. A run that
+  // names the job then proves that it was started after all, also when nobody registered it or it is over
+  // by now. A cut is assembled without a media run.
+  const resumed = (job: ProductionJob): ProductionJob => (
+    (job.status === "canceled" || job.status === "failed") && job.kind !== "composition"
+    && mediaRuns.some((run) => namesJob(run, job.id))
+      ? { ...job, status: "running", error: undefined }
+      : job);
+  const reconciled = settleCompositions(jobs).map(resumed).map((job): ProductionJob => {
     const queued = queuedItemForJob(job.id, queue) !== undefined;
     // A terminal job is never revived by a result that arrived later. This matters most for
     // `outputPath`: a shared deliverable name carries no job identity, so without this guard
     // the next cut would complete a job the creator canceled, and bury the error a failed one
     // reported. A job-id correlated failure keeps its old behaviour — that output really is its own.
-    if (job.status === "canceled" || job.status === "succeeded") return job;
+    // Nobody said how much a batch holds when it is `uncounted`, so a later run can still belong to it.
+    if (job.status === "canceled" || job.status === "succeeded" && job.uncounted !== true) return job;
     if (job.status === "failed" && job.outputPath !== undefined) return job;
     const outputs = outputsForJob(job, versions);
 
@@ -337,7 +401,7 @@ export function reconcileProductionJobs(
       };
     }
     // A media run outlives the turn that started it, so while one is live the turn's end settles nothing.
-    if (job.status !== "failed" && generatingRun(job, jobs, mediaRuns) !== undefined) {
+    if (generatingRun(job, jobs, mediaRuns) !== undefined) {
       return { ...job, status: "running", progress: Math.max(10, progressOf(job, outputs.length)), completedOutputs: outputs.length, error: undefined };
     }
     // During a turn a run that names no job may be an earlier one, and this job's own is still to come.
@@ -345,8 +409,8 @@ export function reconcileProductionJobs(
     if (stoppedShort !== undefined && !queued && (job.status === "running" || job.status === "dispatched_unknown")) {
       return { ...job, status: "dispatched_unknown", completedOutputs: outputs.length, error: stoppedShort };
     }
-    if (job.status === "awaiting_confirmation" && outputs.length === 0) return job;
-    if (job.status === "running" && queued) return { ...job, status: "pending", progress: 0 };
+    if ((job.status === "preparing" || job.status === "awaiting_confirmation") && outputs.length === 0) return job;
+    if (job.status === "running" && queued && outputs.length === 0) return { ...job, status: "pending", progress: 0 };
     if (job.status === "pending" && sessionRunning && !queued && job === latestPending) {
       return { ...job, status: "running", progress: Math.max(10, job.progress), error: undefined };
     }
@@ -359,10 +423,10 @@ export function reconcileProductionJobs(
         // Assembly is local ffmpeg, so nothing was billed: a missing cut usually means edit_tool
         // check blocked the render, and those findings — not a billing warning — are what to show.
         error: outputs.length > 0
-          ? `这次生成已经结束，已发现 ${String(outputs.length)}/${String(job.expectedOutputs)} 项成果；请刷新核对剩余输出。`
+          ? `这一轮已结束，找到 ${String(outputs.length)}/${String(job.expectedOutputs)} 个生成结果。先刷新看看，避免重复扣费。`
           : job.kind === "composition"
             ? "成片还没有生成：请在对话里查看原因（未写采用镜头的理由、画幅或帧率不一致等），修正后再合成。"
-            : "这次生成已经结束，还没有发现成果。供应商可能已经接单，请先刷新核对，避免重复计费。"
+            : "这一轮已结束，还没找到生成结果。先刷新看看，避免重复扣费。"
       };
     }
     if (outputs.length > 0) {
@@ -370,7 +434,7 @@ export function reconcileProductionJobs(
       const settled = job.status === "failed" || job.status === "dispatched_unknown" && endedEarly(job, jobs, mediaRuns) !== undefined;
       return {
         ...job,
-        status: settled ? job.status : "running",
+        status: settled ? job.status : queued ? "pending" : "running",
         progress: Math.max(10, progressOf(job, outputs.length)),
         completedOutputs: outputs.length,
         error: settled ? job.error : undefined

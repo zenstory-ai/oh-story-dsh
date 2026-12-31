@@ -24,6 +24,8 @@ function makeEditor(overrides: Partial<GameDocumentEditor> = {}): GameDocumentEd
     onSave: vi.fn(),
     onMode: vi.fn(),
     onConflict: vi.fn(),
+    onUndoConflict: vi.fn(),
+    onDiscuss: vi.fn(),
     onDiscard: vi.fn(),
     onRememberPosition: vi.fn(),
     onRetry: vi.fn(),
@@ -44,7 +46,7 @@ describe("GameDocuments", () => {
     />);
     expect(html).toContain("# 正在");
     expect(html).toMatch(/<textarea[^>]*readonly/iu);
-    expect(html).not.toMatch(/尚未保存|保存文稿|已保存/u);
+    expect(html).not.toMatch(/尚未保存|>保存<|已保存/u);
   });
 
   it("shows fileReadError with alert role and retry button instead of infinite loading", () => {
@@ -60,7 +62,7 @@ describe("GameDocuments", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("文件超出读取大小限制（413）");
     expect(html).toContain(">重新读取</button>");
-    expect(html).not.toContain("正在读取创作文稿…");
+    expect(html).not.toContain("正在打开…");
   });
 
   it("falls back to non-core project files when core creative documents do not exist yet", () => {
@@ -91,13 +93,14 @@ describe("GameDocuments", () => {
     expect(notes).toContain('title="game-adaptations/snow-ferry/PLAYTEST_NOTES.md" aria-current="page"');
     expect(notes).not.toContain("main.js");
     expect(engineering).toContain("<summary>游戏工程文件</summary>");
-    expect(engineering).toContain('aria-label="game-adaptations/snow-ferry/build/app/js/main.js"');
+    expect(engineering).toMatch(/<button[^>]*title="game-adaptations\/snow-ferry\/build\/app\/js\/main\.js"[^>]*><span>build\/app\/js\/main\.js<\/span>/u);
+    expect(engineering).not.toContain("aria-label=\"game-adaptations");
     expect(html).not.toContain("<select");
     expect(html).toContain('role="combobox"');
-    expect(html).toContain('aria-label="讨论这份文稿">讨论</button>');
+    expect(html).toContain('<button type="button">讨论</button>');
   });
 
-  it("renders conflict resolution buttons in the unified disk-first order and copy", () => {
+  it("asks which version to keep by the document's title, without a path", () => {
     const path = `${project.root}/PRODUCT_BRIEF.md`;
     const html = renderToStaticMarkup(<GameDocuments
       project={project}
@@ -110,16 +113,15 @@ describe("GameDocuments", () => {
             saved: "# 旧版本",
             version: "1",
             source: "human",
-            conflict: { message: "磁盘内容已更新", theirs: "# 磁盘版本", theirsVersion: "2" }
+            conflict: { theirs: "# 磁盘版本", theirsVersion: "2" }
           }
         }
       })}
       onChat={vi.fn()}
     />);
-    const loadDisk = html.indexOf("载入磁盘版本");
-    const keepLocal = html.indexOf("保留本地草稿");
-    expect(loadDisk).toBeGreaterThan(-1);
-    expect(keepLocal).toBeGreaterThan(loadDisk);
+    const notice = /<div class="oh-notice">.*?<\/div><\/div>/u.exec(html)?.[0] ?? "";
+    expect(notice).toMatch(/^[^「]*「我们想做的游戏」刚被改过，可能是 AI 写的。用哪一版？.*用新版本.*留我的版本.*对比两版/u);
+    expect(notice).not.toMatch(/磁盘|game-adaptations/u);
   });
 
   it("keeps all missing dirty drafts reachable in nav and select, shows saved pill, dirty save button and loading state", () => {
@@ -141,8 +143,7 @@ describe("GameDocuments", () => {
     />);
     expect(html).toContain("选择与玩法（已删除草稿）");
     expect(html).toContain("notes.md（已删除草稿）");
-    expect(html).toContain('data-dirty="true"');
-    expect(html).toContain('title="保存（⌘S / Ctrl+S）"');
+    expect(html).toMatch(/class="oh-story-save"[^>]*>保存<\/button>/u);
 
     const savedHtml = renderToStaticMarkup(<GameDocuments
       project={project}

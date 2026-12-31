@@ -25,7 +25,7 @@ export function runsForEpisode(runs: readonly MediaRun[], jobs: Readonly<Record<
   return runs.filter((run) => named(run, true) || !named(run, false));
 }
 
-const isUnfinished = (job: ProductionJob): boolean => job.status === "running" || job.status === "dispatched_unknown";
+const isUnfinished = (job: ProductionJob): boolean => job.status === "running" || job.status === "dispatched_unknown" || job.status === "succeeded" && job.uncounted === true;
 
 /**
  * The runs that can tell how this job stands: those that name it, or else, while it is unfinished, the
@@ -130,13 +130,13 @@ export function checkOrder(
     if (job.kind !== kind || targets?.some(isTarget) === false) continue;
     const live = generatingRun(job, jobs, runs);
     if (live !== undefined) {
-      const refusal = !namesJob(live, job.id) ? `后台有生成任务在运行，工作台认不出里面有没有「${name}」。请等它结束，避免重复计费。`
-        : targets === undefined ? `有一批${kind === "image" ? "图片" : "视频"}正在生成，工作台认不出里面有没有「${name}」。请等它完成，避免重复计费。`
-          : `「${name}」正在生成，请等它完成；要重新生成，先到「生成记录」里停止它。`;
+      const refusal = !namesJob(live, job.id) ? `后台有生成任务在运行，工作台认不出里面有没有「${name}」。请等它结束，避免重复扣费。`
+        : targets === undefined ? `有一批${kind === "image" ? "图片" : "视频"}正在生成，工作台认不出里面有没有「${name}」。请等它完成，避免重复扣费。`
+          : `「${name}」正在生成，请等它完成；要重新生成，先到「生成任务」里停止它。`;
       return { refusal, unseen: [] };
     }
     const run = unseenRun(job, jobs, runs);
-    const delivered = job.status === "succeeded" || versions.some((version) => isTarget(version.targetId) && mediaVersionMatchesJob(version, job.id));
+    const delivered = job.status === "succeeded" && job.uncounted !== true || versions.some((version) => isTarget(version.targetId) && mediaVersionMatchesJob(version, job.id));
     if (run !== undefined && !delivered) unseen.push({ id: job.id, run });
   }
   return { unseen };
@@ -147,5 +147,5 @@ export function orderQuestion(subject: string, unseen: readonly UnseenJob[]): st
   const reason = unseen.every(({ run }) => run.status === "elsewhere")
     ? "可能还在原来的对话里生成，这里看不到是否完成"
     : "以前的生成没有结束记录，可能还在运行";
-  return `${subject}${reason}。现在重新生成，可能会重复计费。`;
+  return `${subject}${reason}。现在重新生成，可能会重复扣费。`;
 }

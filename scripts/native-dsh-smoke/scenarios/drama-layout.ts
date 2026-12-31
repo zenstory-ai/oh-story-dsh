@@ -7,13 +7,17 @@ import {
   WORKBENCH_SESSION_SLOT,
   assertChatAnchorContract,
   assertTabFocused,
+  compactWayBack,
   openFolder,
   openGroup,
   resizeTo,
   selectFile,
   selectSession,
   selectWorkbenchMode,
-  settleLayout
+  settleLayout,
+  documentEditor,
+  documentPreview,
+  panelToggle
 } from "../browser.js";
 import { dramaSessionTitle } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
@@ -27,14 +31,14 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await selectWorkbenchMode(page, "短剧");
   const dramaWorkspaceTabs = page.getByRole("tablist", { name: "短剧工作区" });
   await dramaWorkspaceTabs.waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();
+  await panelToggle(page, "目录", false).click();
   await page.getByRole("navigation", { name: "短剧项目文件" }).waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("button", { name: "展开原生 Chat", exact: true }).click();
-  await page.getByRole("button", { name: "收起原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await panelToggle(page, "对话", false).click();
+  await panelToggle(page, "对话", true).waitFor({ state: "visible", timeout: 10_000 });
   await openGroup(page, "剧集");
   await openFolder(page, "EP001");
   await selectFile(page, "剧集/EP001/视频提示词.md");
-  await page.getByRole("article", { name: "剧集/EP001/视频提示词.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/视频提示词.md").waitFor({ state: "visible", timeout: 10_000 });
   await settleLayout(page);
   const treeBox = await page.locator(".oh-story-tree").boundingBox();
   const editorBox = await page.locator(".oh-story-editor").boundingBox();
@@ -93,9 +97,9 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`Official Composer did not remain fixed while Chat scrolled: ${JSON.stringify(composerScroll)}`);
   }
   // DSH's navigation/sidebar width differs by platform and font metrics.
-  // Calibrate the browser until the conversation center itself reaches
-  // roughly its documented 640 px minimum instead of guessing a viewport.
-  let narrowViewportWidth = 842;
+  // Calibrate the browser until the conversation center itself is just wide
+  // enough for the work beside Chat (720px) instead of guessing a viewport.
+  let narrowViewportWidth = 942;
   let narrowScroller = { clientWidth: 0, scrollWidth: 0 };
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await resizeTo(page, { width: narrowViewportWidth, height: 900 });
@@ -103,9 +107,12 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth
     }));
-    if (narrowScroller.clientWidth >= 620) break;
-    narrowViewportWidth += 640 - narrowScroller.clientWidth;
+    if (narrowScroller.clientWidth >= 720 && narrowScroller.clientWidth < 860) break;
+    narrowViewportWidth += 740 - narrowScroller.clientWidth;
   }
+  // Three columns no longer fit: the tree is a drawer over the document.
+  const narrowTreeColumn = await page.locator(".oh-story-tree").boundingBox();
+  await panelToggle(page, "目录", false).click();
   const narrowTree = await page.locator(".oh-story-tree").boundingBox();
   const narrowEditor = await page.locator(".oh-story-editor").boundingBox();
   const narrowChat = await chatLocator.boundingBox();
@@ -113,20 +120,25 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     clientWidth: element.clientWidth,
     scrollWidth: element.scrollWidth
   }));
-  if (narrowTree === null || narrowEditor === null || narrowChat === null
-    || narrowScroller.clientWidth < 620
+  if (narrowTreeColumn !== null || narrowTree === null || narrowEditor === null || narrowChat === null
+    || narrowScroller.clientWidth < 720
     || await scrollerLocator.getAttribute("data-oh-story-layout") !== "medium"
     || narrowWorkbench.scrollWidth > narrowWorkbench.clientWidth + 1
-    || narrowTree.width < 100 || narrowEditor.width < 200 || narrowChat.width < 240) {
-    throw new Error(`Workbench overflowed the minimum DSH center width: ${JSON.stringify({ narrowViewportWidth, narrowScroller, narrowWorkbench, narrowTree, narrowEditor, narrowChat })}`);
+    || narrowTree.width < 180 || narrowEditor.width < 319 || narrowChat.width < 359) {
+    throw new Error(`Workbench overflowed the minimum DSH center width: ${JSON.stringify({ narrowViewportWidth, narrowScroller, narrowWorkbench, narrowTreeColumn, narrowTree, narrowEditor, narrowChat })}`);
   }
   await assertChatAnchorContract(page, chatLocator, scrollerLocator, composerLocator, "medium");
   await openGroup(page, "剧集");
   await openFolder(page, "EP001");
   const compactPath = "剧集/EP001/分镜.md";
   await selectFile(page, compactPath);
-  await page.getByRole("article", { name: `${compactPath} 渲染预览` }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, compactPath).waitFor({ state: "visible", timeout: 10_000 });
   await resizeTo(page, { width: 500, height: 900 });
+  // A narrower window keeps the document; 对话 gives Chat the whole surface. One switch holds all three panes.
+  const dramaCompactSwitch = page.getByRole("group", { name: "窄屏短剧工作台" });
+  if (await dramaWorkspaceTabs.isVisible()) throw new Error("500px drama workbench repeated 制作 in its toolbar and in the pane switch.");
+  await dramaCompactSwitch.getByRole("button", { name: "对话", exact: true }).click();
+  await composerLocator.waitFor({ state: "visible", timeout: 10_000 });
   const compactScroller = await scrollerLocator.evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }));
   const compactChatBoxes = await Promise.all([
     chatLocator.boundingBox(), composerLocator.boundingBox(),
@@ -144,8 +156,9 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
     throw new Error(`500px Chat mode did not give the native conversation the compact surface: ${JSON.stringify({ compactScroller, compactChatBoxes, compactEditorWhileChatOpen, compactTreeWhileChatOpen, pageOverflow })}`);
   }
   await assertChatAnchorContract(page, chatLocator, scrollerLocator, composerLocator, "compact");
-  await page.getByRole("button", { name: "收起原生 Chat", exact: true }).click();
+  await compactWayBack(dramaCompactSwitch).click();
   await page.locator(".oh-story-editor").waitFor({ state: "visible", timeout: 10_000 });
+  await panelToggle(page, "目录", false).click();
   const compactFileTextWidth = await page.locator(`button[data-file-path=${JSON.stringify(compactPath)}]`).evaluate((element) => {
     const style = getComputedStyle(element);
     return element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
@@ -154,8 +167,8 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   if (compactFileTextWidth < 32 || compactHeaderWidth < 40) {
     throw new Error(`500px document mode made the project tree or editor unreadable: ${JSON.stringify({ compactFileTextWidth, compactHeaderWidth })}`);
   }
-  await page.getByRole("button", { name: "收起项目文稿", exact: true }).click();
-  await dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true }).click();
+  await panelToggle(page, "目录", true).click();
+  await dramaCompactSwitch.getByRole("button", { name: "制作", exact: true }).click();
   await page.getByRole("tab", { name: "分镜", exact: true }).click();
   await page.locator(".oh-story-shot-card").first().waitFor({ state: "visible", timeout: 10_000 });
   const compactShotHeadingWidth = await page.getByRole("heading", { name: "攥紧的茶杯", exact: true }).first().evaluate((element) => element.getBoundingClientRect().width);
@@ -164,6 +177,8 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   if (compactShotHeadingWidth < 32 || compactProductionOverflow > 1 || compactProduction.scrollWidth > compactProduction.clientWidth + 1) {
     throw new Error(`500px production view overflowed or made its shot list unreadable: ${JSON.stringify({ compactShotHeadingWidth, compactProductionOverflow, compactProduction })}`);
   }
+  // The tabs of the wide toolbar answer to the arrow keys.
+  await resizeTo(page, { width: 1_440, height: 900 });
   const dramaProductionTab = dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true });
   const dramaDocumentsTab = dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true });
   await dramaProductionTab.focus();
@@ -173,21 +188,24 @@ export const dramaLayoutScenario = browserScenario<SmokeWorld>("drama-layout", a
   await assertTabFocused(dramaProductionTab, "ArrowLeft did not move the drama workspace tabs to 制作.", true);
   await dramaProductionTab.press("ArrowRight");
   await assertTabFocused(dramaDocumentsTab, "ArrowRight did not return the drama workspace tabs to 文稿.", true);
-  await page.getByRole("button", { name: "展开项目文稿", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await page.getByRole("tab", { name: "源码" }).click();
-  const compactSource = page.getByRole("textbox", { name: compactPath });
+  await resizeTo(page, { width: 500, height: 900 });
+  await panelToggle(page, "目录", false).waitFor({ state: "visible", timeout: 10_000 });
+  await page.getByRole("tab", { name: "编辑" }).click();
+  const compactSource = documentEditor(page, compactPath);
   await compactSource.press("End");
   await compactSource.type(" ");
   const compactHeaderControls = await page.locator(".oh-story-editor-actions").evaluate((element) => {
     const editor = element.closest(".oh-story-editor")?.getBoundingClientRect();
     const tabs = element.querySelector(".oh-story-editor-tabs")?.getBoundingClientRect();
     const save = element.querySelector(".oh-story-save")?.getBoundingClientRect();
-    return { editor, tabs, save };
+    const discuss = element.querySelector(".oh-document-discuss")?.getBoundingClientRect();
+    return { editor, tabs, save, discuss };
   });
-  if (compactHeaderControls.editor === undefined || compactHeaderControls.tabs === undefined || compactHeaderControls.save === undefined
+  if (compactHeaderControls.editor === undefined || compactHeaderControls.tabs === undefined || compactHeaderControls.save === undefined || compactHeaderControls.discuss === undefined
     || compactHeaderControls.save.right > compactHeaderControls.tabs.left + 1
     || compactHeaderControls.save.left < compactHeaderControls.editor.left - 1
-    || compactHeaderControls.tabs.right > compactHeaderControls.editor.right + 1) {
+    || compactHeaderControls.tabs.right > compactHeaderControls.discuss.left + 1
+    || compactHeaderControls.discuss.right > compactHeaderControls.editor.right + 1) {
     throw new Error(`500px dirty editor controls overlapped or escaped the editor: ${JSON.stringify(compactHeaderControls)}`);
   }
 });

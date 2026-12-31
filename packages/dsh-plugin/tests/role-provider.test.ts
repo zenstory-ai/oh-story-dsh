@@ -22,6 +22,17 @@ describe("bundled Oh Story roles", () => {
     }
   });
 
+  it("tells only the Role that writes prose to keep settings, notes and drafts out of it", async () => {
+    for (const name of OH_STORY_ROLE_NAMES) {
+      const persona = await loadBundledRole(name);
+      if (name === "narrative-writer") {
+        expect(persona).toContain("never recite them in the prose; explain a fact to the reader once. 正文 gets finished story text only");
+      } else {
+        expect(persona, name).not.toContain("never recite them in the prose");
+      }
+    }
+  });
+
   it("keeps the updated benchmark-book failure distinction", async () => {
     // Oh Story 0.8.2 moved the procedure out of the persona into a bundled agent reference.
     const persona = await loadBundledRole("story-explorer", resolve(import.meta.dirname, "../../knowledge/oh-story/roles"));

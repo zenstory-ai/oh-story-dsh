@@ -9,12 +9,17 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import {
   CHAT_FLOW_KEY,
   CHAT_RUNNING,
+  COMPOSER_SEAT,
+  CONVERSATION_CONTENT,
+  CONVERSATION_SESSION_ATTRIBUTE,
+  CONVERSATION_VARIANT_ATTRIBUTE,
   OWNED,
   PROGRAM_CALL,
   STEP_PROCESS,
   STEP_PROCESS_CONTENT,
   owned
 } from "../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
+import { documentTitle } from "../../packages/dsh-plugin/src/client/file-tree.js";
 
 /** ChatFlow may wrap rows in its slot; nested process rows do not belong to the main tail. */
 export const CHAT_FLOW_ROW_SELECTOR = `:is(${CHAT_FLOW_KEY}, ${CHAT_RUNNING}):not(${STEP_PROCESS_CONTENT} *)`;
@@ -108,6 +113,7 @@ export async function prepareDemoSurface(page: Page): Promise<void> {
  * The narrow-layout 制作/对话 switch is a group of two pressed-state toggles. The studio toggle
  * controls a plugin element; the conversation toggle controls nothing by id, because DSH's Chat
  * is not the plugin's to relabel — and the plugin leaves DSH's Chat root without tab semantics.
+ * Beside Chat only the way back is left (`compactWayBack`).
  */
 export async function compactSwitchContract(page: Page, studio: Locator, chat: Locator): Promise<Record<string, unknown>> {
   const controlled = await studio.getAttribute("aria-controls");
@@ -124,6 +130,11 @@ export async function compactSwitchContract(page: Page, studio: Locator, chat: L
     looks: [await look(studio), await look(chat)],
     chatRootUntouched: await page.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)[role="tabpanel"]`).count() === 0
   };
+}
+
+/** The one button of the narrow switch while Chat fills the surface: 回到文稿 or 回到制作. */
+export function compactWayBack(group: Locator): Locator {
+  return group.getByRole("button", { name: /^回到(?:文稿|制作)$/u });
 }
 
 export function compactSwitchHolds(contract: Record<string, unknown>): boolean {
@@ -195,6 +206,20 @@ export async function selectFile(page: Page, path: string): Promise<void> {
   await button.click();
 }
 
+/** A document's rendered text; like every control that opens it, named by the title the creator sees. */
+export function documentPreview(scope: Page | Locator, path: string): Locator {
+  return scope.getByRole("article", { name: `${documentTitle(path)} 渲染预览`, exact: true });
+}
+
+export function documentEditor(scope: Page | Locator, path: string): Locator {
+  return scope.getByRole("textbox", { name: documentTitle(path), exact: true });
+}
+
+/** The toolbar's 目录 or 对话 button while its panel is open or closed; the compact 对话 switch has no such state. */
+export function panelToggle(scope: Page | Locator, name: "目录" | "对话", expanded: boolean): Locator {
+  return scope.getByRole("button", { name, exact: true, expanded });
+}
+
 export async function workspaceInSidebar(page: Page, workspaceTitle: string): Promise<Locator> {
   const workspaceRow = page.getByRole("treeitem").filter({ hasText: workspaceTitle }).first();
   const open = page.getByRole("button", { name: /^(?:Open sidebar|打开侧边栏)$/u }).first();
@@ -222,6 +247,38 @@ export async function workspaceInSidebar(page: Page, workspaceTitle: string): Pr
     await workspaceRow.click();
   }
   return workspaceRow;
+}
+
+/**
+ * Wait until the main Conversation shows a Session other than `previousId` and return its id. A blank
+ * Session has no hierarchy header to read it from. Which Conversation is the main one is decided as
+ * dsh-dom-contract's isMainConversation does (inlined: this runs in the page).
+ */
+export async function waitForOtherSession(page: Page, previousId: string | null): Promise<string> {
+  const shown = await page.waitForFunction(({ previousId, contentSelector, sessionAttribute, variantAttribute }) => {
+    const content = Array.from(document.querySelectorAll<HTMLElement>(contentSelector))
+      .find((element) => element.getAttribute(variantAttribute) === "main" && element.getClientRects().length > 0);
+    const id = content?.getAttribute(sessionAttribute) ?? null;
+    return id !== null && id !== previousId ? id : false;
+  }, { previousId, contentSelector: CONVERSATION_CONTENT, sessionAttribute: CONVERSATION_SESSION_ATTRIBUTE, variantAttribute: CONVERSATION_VARIANT_ATTRIBUTE });
+  const id = await shown.jsonValue();
+  if (id === false) throw new Error("DSH showed no Session.");
+  return id;
+}
+
+/** Open a blank Session in a workspace that was added after the page loaded, so this browser has not seen it before. */
+export async function openBlankSession(page: Page, workspaceTitle: string): Promise<string> {
+  const previousId = await page.locator(CONVERSATION_CONTENT).first()
+    .getAttribute(CONVERSATION_SESSION_ATTRIBUTE, { timeout: 10_000 });
+  await (await workspaceInSidebar(page, workspaceTitle)).hover();
+  await page.getByRole("button", { name: `New session in ${workspaceTitle}`, exact: true })
+    .or(page.getByRole("button", { name: `在“${workspaceTitle}”中新建会话`, exact: true })).click();
+  return waitForOtherSession(page, previousId);
+}
+
+/** DSH's Composer, whether it renders a textarea or a contenteditable. */
+export function composerInput(page: Page): Locator {
+  return page.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
 }
 
 export async function selectSession(page: Page, workspaceTitle: string, sessionTitle: string): Promise<void> {
@@ -278,7 +335,7 @@ export async function assertChatAnchorContract(
 }
 
 export function workbenchSwitcher(scope: Page | Locator): Locator {
-  return scope.getByRole("button", { name: "创作工作台", exact: true }).first();
+  return scope.getByRole("button", { name: /^创作工作台：/u }).first();
 }
 
 export async function selectWorkbenchMode(scope: Page | Locator, label: "小说" | "短剧" | "游戏" | "视频"): Promise<void> {
@@ -331,6 +388,14 @@ export async function assertTabFocused(
  * Poll `probe` until `accept` holds and return the accepted value; on timeout fail with the last
  * value read, so a layout or projection that never converged says where it stopped.
  */
+/** Once an Agent's write ends, the document is back in its reading mode, as rendered text; then open 编辑 for the caller. */
+export async function openSourceAfterWrite(page: Page, path: string): Promise<void> {
+  await page.locator('.oh-story-editor-tabs button[aria-selected="true"]').filter({ hasText: "预览" }).waitFor({ state: "visible", timeout: 20_000 });
+  const rendered = await page.locator(".oh-story-editor .oh-story-markdown").innerText();
+  if (/^\s*#/mu.test(rendered)) throw new Error(`The finished chapter ${path} shows its Markdown source: ${JSON.stringify(rendered.slice(0, 200))}`);
+  await page.getByRole("tab", { name: "编辑", exact: true }).click();
+}
+
 export async function waitForValue<T>(probe: () => Promise<T>, accept: (value: T) => boolean, describe: string, timeout = 10_000): Promise<T> {
   let last: T | undefined;
   let read = false;

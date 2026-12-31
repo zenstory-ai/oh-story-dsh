@@ -4,15 +4,26 @@ import { endpoint } from "./workbench-ui.js";
 import { createDialogBackdropGuard } from "./workbench-settings-panel.js";
 import { VideoEnvironment } from "./video-environment.js";
 import { CloseIcon } from "./workbench-icons.js";
-import { routeErrorBody } from "./request-error.js";
+import { failureDetail, json } from "./request-error.js";
+import { WorkbenchNotice } from "./workbench-notice.js";
 import { videoDocumentTitle, videoPreviewLabel, videoRange, videoTime, type VideoProject } from "./video-workspace-model.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 const CHECK_STATUS_LABEL: Readonly<Record<VideoCheckItemStatus, string>> = {
   pass: "通过",
-  warn: "需复核",
-  fail: "失败",
-  skip: "跳过"
+  warn: "看一下",
+  fail: "没通过",
+  skip: "没检查"
 };
+
+/** What `check.py` itself wrote, folded away under the plain conclusions. */
+export function VideoCheckTechnical({ qualityCheck }: { readonly qualityCheck: NonNullable<VideoProject["qualityCheck"]> }) {
+  const lines = [
+    ...qualityCheck.checks.flatMap((check) => check.technical === undefined ? [] : [`${check.key}: ${check.technical}`]),
+    ...qualityCheck.reviewHints.flatMap((hint) => hint.technical === undefined ? [] : [`${hint.code}: ${hint.technical}`])
+  ];
+  return lines.length === 0 ? null : <details className="oh-video-qc-technical"><summary>技术详情</summary><pre>{lines.join("\n")}</pre></details>;
+}
 
 /** Safely open a native `<dialog>` without throwing `InvalidStateError` if already open. */
 export function openDialogSafely(element: { readonly open: boolean; showModal?: () => void } | null): boolean {
@@ -104,16 +115,10 @@ export function VideoDetails({
     setContent(undefined);
     setError(undefined);
     void fetch(endpoint("file", sessionId, artifact.path), { signal: controller.signal }).then(async (response) => {
-      let payload: { readonly content?: string } | undefined;
-      try {
-        payload = await response.json() as { readonly content?: string };
-      } catch {
-        payload = undefined;
-      }
-      if (!response.ok) throw new Error(routeErrorBody(payload)?.message ?? `暂时无法读取制作记录（HTTP ${String(response.status)}）`);
-      if (!controller.signal.aborted) setContent(payload?.content ?? "");
+      const payload = await json<{ readonly content?: string }>(response);
+      if (!controller.signal.aborted) setContent(payload.content ?? "");
     }).catch((reason: unknown) => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+      if (!controller.signal.aborted) setError(failureDetail(reason));
     });
     return () => { controller.abort(); };
   }, [artifact?.path, artifact?.version, attempt, sessionId]);
@@ -174,7 +179,7 @@ export function VideoDetails({
         <h2>制作详情</h2>
         {project !== undefined && project.stageLabel !== "" && <span className="oh-video-stage-pill" data-state={project.state}>{project.stageLabel}</span>}
       </div>
-      <button type="button" aria-label="关闭" title="关闭" onClick={closeDialog}><CloseIcon /></button>
+      <WorkbenchTooltip label="关闭"><button type="button" aria-label="关闭" onClick={closeDialog}><CloseIcon /></button></WorkbenchTooltip>
     </header>
     <div className="oh-video-details-body">
       {project !== undefined
@@ -194,10 +199,10 @@ export function VideoDetails({
           </dl>
         </section>
         : <p className="oh-video-details-empty-note">当前还没有视频项目。开始创作后，这里会展示制作阶段、可用预览与解说分段。</p>}
-      {qualityCheck !== undefined && <section className="oh-video-details-qc" aria-label="成片物理体检">
+      {qualityCheck !== undefined && <section className="oh-video-details-qc" aria-label="成片体检">
         <header>
-          <span className="oh-video-qc-pill" data-status={qualityCheck.status}>
-            {qualityCheck.status === "pass" ? "通过" : qualityCheck.status === "warn" ? "需复核" : "失败"}
+          <span className="oh-video-qc-pill" data-status={qualityCheck.stale === true ? undefined : qualityCheck.status}>
+            {qualityCheck.stale === true ? "上一版" : qualityCheck.status === "pass" ? "通过" : qualityCheck.status === "warn" ? "看一下" : "没通过"}
           </span>
           <strong>{qualityCheck.summary}</strong>
         </header>
@@ -211,7 +216,7 @@ export function VideoDetails({
         {qualityCheck.reviewHints.length > 0 && <ul className="oh-video-qc-hints">
           {qualityCheck.reviewHints.map((hint, index) => <li key={`${hint.check}-${hint.code}-${String(index)}`} className="oh-video-qc-hint" data-severity={hint.severity}>
             <div className="oh-video-qc-hint-copy">
-              <span className="oh-video-qc-hint-badge" data-severity={hint.severity}>{hint.severity === "fail" ? "失败" : "待复核"}</span>
+              <span className="oh-video-qc-hint-badge" data-severity={hint.severity}>{hint.severity === "fail" ? "没通过" : "看一下"}</span>
               <strong>{hint.label}</strong>
               <p>{hint.message}</p>
             </div>
@@ -223,13 +228,9 @@ export function VideoDetails({
             </div>
           </li>)}
         </ul>}
+        <VideoCheckTechnical qualityCheck={qualityCheck} />
       </section>}
-      <VideoEnvironment
-        sessionId={sessionId}
-        layout="details"
-        calmDiagnostics={hasPreviews}
-        diagnosticsDefaultOpen={project === undefined}
-      />
+      <VideoEnvironment calmDiagnostics={hasPreviews} />
       {project !== undefined && artifacts.length > 0 && <details className="oh-video-details-card oh-video-details-records">
         <summary>
           <span>高级制作记录（JSON）</span>
@@ -242,7 +243,7 @@ export function VideoDetails({
           {artifact !== undefined && <>
             <small className="oh-video-details-record-path">{artifact.path}</small>
             {displayError !== undefined
-              ? <div className="oh-video-details-error" role="alert"><p>{displayError}</p><button type="button" onClick={retryFetch}>重新读取</button></div>
+              ? <WorkbenchNotice message="这份制作记录暂时读不到" action={{ label: "重新读取", onAction: retryFetch }} details={displayError} />
               : <pre className={content === undefined ? "oh-loading-state" : undefined}>{content ?? "正在读取制作记录…"}</pre>}
           </>}
         </div>

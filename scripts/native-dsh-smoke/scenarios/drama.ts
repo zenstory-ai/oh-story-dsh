@@ -3,7 +3,7 @@ import { cp, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Locator } from "@playwright/test";
 
-import { dshFetch, rpc } from "../../native-dsh-helpers.js";
+import { dshFetch, rpc, sessionEvents } from "../../native-dsh-helpers.js";
 import {
   CHAT_FLOW,
   CHAT_FLOW_KEY,
@@ -26,7 +26,10 @@ import {
   selectWorkbenchMode,
   visibleWorkbenchModesInMenu,
   waitForValue,
-  workbenchSwitcher
+  workbenchSwitcher,
+  documentEditor,
+  documentPreview,
+  panelToggle
 } from "../browser.js";
 import {
   dramaPrompt,
@@ -90,8 +93,8 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   if (await dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true }).getAttribute("aria-selected") !== "true"
     || await episodeSelector.getAttribute("data-value") !== "剧集/EP001"
     || await dramaTreeShell.getAttribute("aria-hidden") !== "true"
-    || await page.getByRole("button", { name: "展开项目文稿", exact: true }).getAttribute("aria-expanded") !== "false"
-    || await page.getByRole("button", { name: "展开原生 Chat", exact: true }).getAttribute("aria-expanded") !== "false"
+    || !await panelToggle(page, "目录", false).isVisible()
+    || !await panelToggle(page, "对话", false).isVisible()
     || await productionTabs.getByRole("tab").allTextContents().then((labels) => JSON.stringify(labels) !== JSON.stringify(["概况", "设定", "分镜", "成片", "画布"]))
     || await productionTabs.getByRole("tab", { name: "概况", exact: true }).getAttribute("aria-selected") !== "true"
     || await page.locator(".oh-drama-overview").count() !== 1
@@ -115,7 +118,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await selectPopoverOption(episodeSelector, "剧集/EP001");
   await page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP001-001"]').waitFor({ state: "visible", timeout: 10_000 });
 
-  await page.getByRole("button", { name: "展开原生 Chat", exact: true }).click();
+  await panelToggle(page, "对话", false).click();
   const openedCanvasBox = await page.locator(".oh-story-production").boundingBox();
   if (openedCanvasBox === null || closedCanvasBox.width <= openedCanvasBox.width
     || await nativeDramaChat.getAttribute("data-native-smoke-mount") !== "persistent") {
@@ -125,13 +128,13 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await dramaComposer.waitFor({ state: "visible", timeout: 10_000 });
   const protectedChatDraft = "保留这段创作草稿，不要让画布操作覆盖";
   await dramaComposer.fill(protectedChatDraft);
-  await page.getByRole("button", { name: "收起原生 Chat", exact: true }).click();
+  await panelToggle(page, "对话", true).click();
   // The explicit Agent focus may have panned to shot 008; frame the canvas
   // before selecting its first story card rather than trying to scroll it.
   await page.getByRole("button", { name: "适应", exact: true }).click();
   await page.locator(".oh-story-canvas article").first().click();
   await page.getByRole("button", { name: "在对话中继续", exact: true }).click();
-  await page.getByRole("button", { name: "收起原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await panelToggle(page, "对话", true).waitFor({ state: "visible", timeout: 10_000 });
   const preservedChatDraft = await dramaComposer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value : element.textContent ?? "");
   if (await nativeDramaChat.getAttribute("data-native-smoke-mount") !== "persistent"
     || preservedChatDraft !== protectedChatDraft) {
@@ -140,7 +143,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await captureDramaEvidence(page, "02-chat-expanded");
   await clearComposer(dramaComposer);
 
-  await page.getByRole("button", { name: "展开项目文稿", exact: true }).click();
+  await panelToggle(page, "目录", false).click();
   const dramaTree = page.getByRole("navigation", { name: "短剧项目文件" });
   await dramaTree.waitFor({ state: "visible", timeout: 10_000 });
   await selectFile(page, "剧集/EP001/剧本.md");
@@ -157,7 +160,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   await page.locator('.oh-story-editor-path[title="剧集/EP002/剧本.md"]').waitFor({ state: "visible", timeout: 10_000 });
   await selectPopoverOption(episodeSelector, "剧集/EP001");
   await page.getByRole("tab", { name: "预览", exact: true }).click();
-  await page.getByRole("article", { name: "剧集/EP001/剧本.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/剧本.md").waitFor({ state: "visible", timeout: 10_000 });
   await page.getByText(dramaPrompt, { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
   if (!world.useRealDeepSeek) await page.getByText(dramaReply, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   if (await page.getByText("This turn failed", { exact: false }).isVisible()) throw new Error("Drama Chat contains a failed turn.");
@@ -277,15 +280,15 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   }
   await prepareDemoSurface(page);
   await selectFile(page, "剧集/EP001/剧本.md");
-  await page.getByRole("article", { name: "剧集/EP001/剧本.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/剧本.md").waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "drama", 1);
   await selectFile(page, "剧集/EP001/视觉设定.md");
-  await page.getByRole("article", { name: "剧集/EP001/视觉设定.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/视觉设定.md").waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "drama", 2);
   await selectFile(page, "剧集/EP001/图片提示词.md");
-  await page.getByRole("article", { name: "剧集/EP001/图片提示词.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/图片提示词.md").waitFor({ state: "visible", timeout: 10_000 });
   await selectFile(page, "剧集/EP001/分镜.md");
-  await page.getByRole("article", { name: "剧集/EP001/分镜.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/分镜.md").waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "drama", 3);
   const productionTab = dramaWorkspaceTabs.getByRole("tab", { name: "制作", exact: true });
   await productionTab.click();
@@ -414,21 +417,38 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   if (!framedNodes) throw new Error("Canvas fit did not frame every node after panning and zooming.");
   await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
   await page.locator(".oh-story-shot-card").first().getByRole("button", { name: "周薄森角色板", exact: true }).click();
-  await page.getByRole("textbox", { name: "剧集/EP001/图片提示词.md" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentEditor(page, "剧集/EP001/图片提示词.md").waitFor({ state: "visible", timeout: 10_000 });
   await selectFile(page, "剧集/EP001/分镜.md");
   await productionTab.click();
   await page.locator(".oh-story-shot-card").first().waitFor({ state: "visible", timeout: 10_000 });
   if (!world.useRealDeepSeek) {
     const mock = fixtureModel(world);
+    const preflight = await (await dshFetch(`${origin}/api/oh-story/drama-preflight`)).json() as {
+      readonly adapterConfig: { readonly generated: boolean };
+      readonly adapters: readonly { readonly modality: string; readonly configured: boolean }[];
+    };
+    /** Presses a paid button. Without a service, nothing may reach Chat until 发给 AI 继续准备 is chosen. */
+    const requestGeneration = async (host: Locator, name: string, modality: "image" | "video"): Promise<void> => {
+      const messages = async (): Promise<number> => (await sessionEvents(origin, s.dramaSession)).filter((event) => event.type === "user/message").length;
+      const before = await messages();
+      await host.getByRole("button", { name, exact: true }).click();
+      if (!preflight.adapterConfig.generated || preflight.adapters.some((adapter) => adapter.modality === modality && adapter.configured)) return;
+      const note = host.getByRole("group", { name: `还没连接${modality === "image" ? "图片" : "视频"}生成服务`, exact: true });
+      await note.waitFor({ state: "visible", timeout: 10_000 });
+      if (await messages() !== before) {
+        throw new Error("A generation request without a connected service reached Chat before the creator chose to go on.");
+      }
+      await note.getByRole("button", { name: "发给 AI 继续准备", exact: true }).click();
+    };
     const beforeShotOne = await latestSeq(origin, s.dramaSession);
-    await page.getByRole("button", { name: "收起原生 Chat", exact: true }).click();
+    await panelToggle(page, "对话", true).click();
     await productionTabs.getByRole("tab", { name: "画布", exact: true }).click();
     await page.getByRole("button", { name: "适应", exact: true }).click();
     const firstShotCanvasNode = page.locator('.oh-story-canvas article[title="来源条目：SHOT-EP001-001"]');
-    await firstShotCanvasNode.getByRole("button", { name: "重新生成关键帧", exact: true }).click();
-    await firstShotCanvasNode.locator(".oh-story-canvas-node-meta").getByText("等待确认", { exact: true })
+    await requestGeneration(firstShotCanvasNode, "重新生成关键帧", "image");
+    await firstShotCanvasNode.locator(".oh-story-canvas-node-meta").getByText(/^(?:正在准备参数|等你回复)$/u)
       .waitFor({ state: "visible", timeout: 10_000 });
-    await page.getByRole("button", { name: "收起原生 Chat", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    await panelToggle(page, "对话", true).waitFor({ state: "visible", timeout: 10_000 });
     // Preparing a shot selects it and pans the canvas to it over a few frames; wait for where it lands.
     await waitForValue(async () => {
       const [selected, node, viewport] = await Promise.all([
@@ -450,9 +470,10 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     await page.locator(".oh-story-task-board article").first().waitFor({ state: "visible", timeout: 10_000 });
     await page.locator(SESSION_SLOT).getByText("/short-drama-produce", { exact: false }).last()
       .waitFor({ state: "visible", timeout: 20_000 });
-    await page.getByText("等待确认", { exact: true })
-      .waitFor({ state: "visible", timeout: 10_000 });
     await waitForCompletedTurn(origin, s.dramaSession, beforeShotOne, world.turnTimeout);
+    // Only once the Turn is over is it the creator's move.
+    await page.getByText("等你回复", { exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
 
     const taskFor = (targetId: string) => page.locator(".oh-story-task-board article").filter({ hasText: targetId }).first();
     const shotCards = page.locator(".oh-story-shot-card");
@@ -462,19 +483,20 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     const beforeShotTwo = await latestSeq(origin, s.dramaSession);
     mock.hold("production");
     await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
-    await shotCards.nth(1).getByRole("button", { name: "生成关键帧", exact: true }).click();
+    await requestGeneration(shotCards.nth(1), "生成关键帧", "image");
     const runningQueueRemovalTask = taskFor("SHOT-EP001-002");
     await runningQueueRemovalTask.getByRole("button", { name: "停止当前生成", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
+    await runningQueueRemovalTask.getByText("正在准备参数", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
-    await shotCards.nth(2).getByRole("button", { name: "生成关键帧", exact: true }).click();
+    await requestGeneration(shotCards.nth(2), "生成关键帧", "image");
     const removedQueuedTask = taskFor("SHOT-EP001-003");
-    const removeQueuedButton = removedQueuedTask.getByRole("button", { name: "从生成队列移除", exact: true });
+    const removeQueuedButton = removedQueuedTask.getByRole("button", { name: "从排队中取出", exact: true });
     await removeQueuedButton.waitFor({ state: "visible", timeout: 10_000 });
     await removeQueuedButton.click();
     await removedQueuedTask.getByText("已取消", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     mock.release("production");
-    await runningQueueRemovalTask.getByText("等待确认", { exact: true })
+    await runningQueueRemovalTask.getByText("等你回复", { exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
     // Business confirmation state is not a host Turn-completion barrier.
     await waitForCompletedTurn(origin, s.dramaSession, beforeShotTwo, world.turnTimeout);
@@ -483,7 +505,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     const productionRequestsBeforeCancel = productionRequests();
     mock.hold("production");
     await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
-    await shotCards.nth(3).getByRole("button", { name: "生成关键帧", exact: true }).click();
+    await requestGeneration(shotCards.nth(3), "生成关键帧", "image");
     const canceledRunningTask = taskFor("SHOT-EP001-004");
     await canceledRunningTask.getByRole("button", { name: "停止当前生成", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
@@ -492,14 +514,14 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     await mock.waitForRequests("production", productionRequestsBeforeCancel + 1);
     await mock.waitForHeld("production");
     await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
-    await shotCards.nth(4).getByRole("button", { name: "生成关键帧", exact: true }).click();
+    await requestGeneration(shotCards.nth(4), "生成关键帧", "image");
     const preservedQueuedTask = taskFor("SHOT-EP001-005");
-    await preservedQueuedTask.getByRole("button", { name: "从生成队列移除", exact: true })
+    await preservedQueuedTask.getByRole("button", { name: "从排队中取出", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
     await canceledRunningTask.getByRole("button", { name: "停止当前生成", exact: true }).click();
     await canceledRunningTask.getByText("已取消", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-    await preservedQueuedTask.getByText("生成队列", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-    const preservedQueueRemove = preservedQueuedTask.getByRole("button", { name: "从生成队列移除", exact: true });
+    await preservedQueuedTask.getByText("排队中", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    const preservedQueueRemove = preservedQueuedTask.getByRole("button", { name: "从排队中取出", exact: true });
     await preservedQueueRemove.waitFor({ state: "visible", timeout: 10_000 });
     const productionRequestsAfterCancel = productionRequests();
     if (productionRequestsAfterCancel !== productionRequestsBeforeCancel + 1) {
@@ -513,7 +535,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
 
     const beforeBatch = await latestSeq(origin, s.dramaSession);
     await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
-    await page.getByRole("button", { name: "批量生成视频", exact: true }).click();
+    await requestGeneration(page.locator(".oh-story-production-actions"), "批量生成视频", "video");
     const batchTask = taskFor("BATCH-VIDEOS");
     await batchTask.getByRole("button", { name: "停止当前生成", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
@@ -529,7 +551,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     }
     await page.getByRole("button", { name: "刷新项目文件", exact: true }).click();
     try {
-      await batchTask.getByText("1/22 项成果", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+      await batchTask.getByText("1/22 个结果", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     } catch (error) {
       const batchTaskCount = await batchTask.count();
       const productionSummary = page.locator(".oh-story-production-summary");
@@ -552,7 +574,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     // The partial result is reconciled while the Turn still runs; the finished-Turn notice needs it ended.
     mock.release("production");
     await waitForCompletedTurn(origin, s.dramaSession, beforeBatch, world.turnTimeout);
-    await batchTask.getByText("这次生成已经结束，已发现 1/22 项成果；请刷新核对剩余输出。", { exact: true })
+    await batchTask.getByText("这一轮已结束，找到 1/22 个生成结果。先刷新看看，避免重复扣费。", { exact: true })
       .waitFor({ state: "visible", timeout: 15_000 });
 
     // Fill all videos; the explicitly selected delivery IMG must still win
@@ -577,7 +599,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
     if (new URL((await sequenceRows.first().locator("img").getAttribute("src")) ?? "", origin).searchParams.get("path") !== explicitStillPath) {
       throw new Error("A new video silently replaced the creator's explicit static IMG source.");
     }
-    await page.getByRole("button", { name: "收起原生 Chat", exact: true }).click();
+    await panelToggle(page, "对话", true).click();
     await resizeTo(page, { width: 500, height: 900 });
     const sequenceOverflow = await page.locator(".oh-story-sequence").evaluate((element) => element.scrollWidth - element.clientWidth);
     if (sequenceOverflow > 1) throw new Error(`500px sequence source controls overflowed by ${String(sequenceOverflow)}px.`);
@@ -588,7 +610,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
       throw new Error(`500px sequence source selector is not usable: ${JSON.stringify(compactSourcePickerBox)}`);
     }
     await resizeTo(page, { width: 1_440, height: 900 });
-    await page.getByRole("button", { name: "展开原生 Chat", exact: true }).click();
+    await panelToggle(page, "对话", false).click();
     const beforeComposition = await latestSeq(origin, s.dramaSession);
     mock.hold("production");
     await composeButton.click();
@@ -615,11 +637,11 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   }
   await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   await selectFile(page, "剧集/EP001/视频提示词.md");
-  await page.getByRole("article", { name: "剧集/EP001/视频提示词.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/视频提示词.md").waitFor({ state: "visible", timeout: 10_000 });
   await captureDemoFrame(page, "drama", 4);
   await openFolder(page, "EP002");
   await selectFile(page, "剧集/EP002/分镜.md");
-  await page.getByRole("article", { name: "剧集/EP002/分镜.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP002/分镜.md").waitFor({ state: "visible", timeout: 10_000 });
   await productionTab.click();
   await productionTabs.getByRole("tab", { name: "分镜", exact: true }).click();
   await page.locator(".oh-story-shot-card").first().waitFor({ state: "visible", timeout: 10_000 });
@@ -656,7 +678,7 @@ export const dramaScenario = browserScenario<SmokeWorld>("drama", async (world, 
   }
   await dramaWorkspaceTabs.getByRole("tab", { name: "文稿", exact: true }).click();
   await selectFile(page, "剧集/EP001/视频提示词.md");
-  await page.getByRole("article", { name: "剧集/EP001/视频提示词.md 渲染预览" }).waitFor({ state: "visible", timeout: 10_000 });
+  await documentPreview(page, "剧集/EP001/视频提示词.md").waitFor({ state: "visible", timeout: 10_000 });
   if (await page.getByRole("complementary", { name: "Agent 工作详情" }).count() !== 0) {
     throw new Error("Novel workspace still duplicates the official Agent activity UI.");
   }

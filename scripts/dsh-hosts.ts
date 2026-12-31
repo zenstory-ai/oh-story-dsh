@@ -315,7 +315,8 @@ const PROSE: readonly { readonly path: string; readonly installMustBeDefault: bo
   { path: "README.md", installMustBeDefault: true },
   { path: "README_EN.md", installMustBeDefault: true },
   { path: "packages/dsh-plugin/README.md", installMustBeDefault: true },
-  { path: "docs/RELEASING.md", installMustBeDefault: false }
+  { path: "docs/RELEASING.md", installMustBeDefault: false },
+  { path: "DESIGN.md", installMustBeDefault: false }
 ];
 
 /** Every drifted site and stale prose mention; `write` rewrites the generated sites first. */

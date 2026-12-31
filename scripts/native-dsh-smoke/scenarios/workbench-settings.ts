@@ -1,16 +1,12 @@
 /** Hidden workbench tabs are a per-workspace preference that survives new Sessions and reloads. */
 
 import {
-  CONVERSATION_CONTENT,
-  CONVERSATION_SESSION_ATTRIBUTE,
-  CONVERSATION_VARIANT_ATTRIBUTE
-} from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
-import {
   captureDramaEvidence,
   resizeTo,
   selectSession,
   selectWorkbenchMode,
   visibleWorkbenchModesInMenu,
+  waitForOtherSession,
   workbenchSwitcher,
   workspaceInSidebar
 } from "../browser.js";
@@ -29,7 +25,7 @@ export const workbenchSettingsScenario = browserScenario<SmokeWorld>("workbench-
   const settingsButton = page.getByRole("button", { name: "工作台设置", exact: true });
   const settings = page.getByRole("dialog", { name: "工作台设置", exact: true });
   const switcher = workbenchSwitcher(page);
-  const settingsLauncher = page.getByRole("button", { name: "打开创作工作台", exact: true });
+  const settingsLauncher = page.locator(".oh-workbench-header-toggle[aria-expanded='false']");
   await settingsButton.or(settingsLauncher).waitFor({ state: "visible", timeout: 10_000 });
   if (await settingsLauncher.isVisible()) await settingsLauncher.click();
   await settingsButton.click();
@@ -62,15 +58,7 @@ export const workbenchSettingsScenario = browserScenario<SmokeWorld>("workbench-
   await preferenceWorkspace.hover();
   await page.getByRole("button", { name: `New session in ${s.plainWorkspace.title}`, exact: true })
     .or(page.getByRole("button", { name: `在“${s.plainWorkspace.title}”中新建会话`, exact: true })).click();
-  // Blank Sessions have no Session hierarchy header. Observe the mounted
-  // conversation identity and selected sidebar row instead.
-  // The main Conversation, as dsh-dom-contract's isMainConversation decides it (inlined: this runs in the page).
-  await page.waitForFunction(({ previousId, contentSelector, sessionAttribute, variantAttribute }) => {
-    const content = Array.from(document.querySelectorAll<HTMLElement>(contentSelector))
-      .find((element) => element.getAttribute(variantAttribute) === "main" && element.getClientRects().length > 0);
-    const id = content?.getAttribute(sessionAttribute);
-    return id !== undefined && id !== null && id !== previousId;
-  }, { previousId: s.plainSession, contentSelector: CONVERSATION_CONTENT, sessionAttribute: CONVERSATION_SESSION_ATTRIBUTE, variantAttribute: CONVERSATION_VARIANT_ATTRIBUTE });
+  await waitForOtherSession(page, s.plainSession);
   await page.getByRole("treeitem", { selected: true }).filter({ hasText: /^(?:New Session|新会话)$/iu }).first()
     .waitFor({ state: "visible", timeout: 10_000 });
   await switcher.waitFor({ state: "visible", timeout: 10_000 });

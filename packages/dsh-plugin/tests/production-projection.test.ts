@@ -75,12 +75,49 @@ describe("production intents folded from the Session log", () => {
     expect(intents(nested(sequence("SHOT-A")), nested(sequence("SHOT-B"), true))).toEqual([{ seq: 0, intent: sequence("SHOT-A") }]);
   });
 
+  const asks = (text: string, kind = "user") => ({ type: "user/message", data: { role: "user", source: { kind }, content: [{ type: "text", text }] } });
+  const end = (kind: string) => ({ type: "turn/end", data: { turn: 1, reason: { kind } } });
+  const label = "/short-drama-produce\n\n准备生成：第 1 集。\n任务 ID：";
+
+  it("reports a job's preparation when the turn that was asked for it ends, not before", () => {
+    expect(intents(turn, asks(`${label}j1`))).toEqual([]);
+    expect(intents(turn, asks(`${label}j1\n镜头：\nSHOT-1`), end("completed"))).toEqual([{ seq: 2, intent: { action: "preparation_ended", jobId: "j1", outcome: "shown" } }]);
+    for (const [reason, outcome] of [["aborted", "stopped"], ["error", "failed"], ["interrupted", "failed"], ["max-tokens", "failed"]] as const) {
+      expect(intents(turn, asks(`${label}j1`), end(reason))).toEqual([{ seq: 2, intent: { action: "preparation_ended", jobId: "j1", outcome } }]);
+    }
+    // A later turn, or one that only mentions the label in a Skill, settles nothing.
+    expect(intents(turn, asks("确认"), end("completed"))).toEqual([]);
+    expect(intents(turn, asks(`${label}j1`, "skill-invocation"), end("completed"))).toEqual([]);
+  });
+
+  it("files a job under the episode it was ordered for, whatever the Agent calls that episode", () => {
+    const order = asks("准备生成：第 1 集 · 镜头 01「雨夜」的关键帧。\n对象：SHOT-EP001-001\n放到：我的 短剧/剧集/EP001/制作成果/SHOT-EP001-001\n任务 ID：j1\n文件名带上任务 ID；确认后先登记任务再生成。");
+    expect(intents(turn, order, call("a", job("j1")), result("a"))).toMatchObject([{ intent: { jobId: "j1", episode: "我的 短剧/剧集/EP001" } }]);
+    // Registered twice under two names, it is still one job.
+    expect(intents(turn, order, call("a", job("j1")), result("a"), call("b", job("j1", { episode: "我的 短剧/剧集/EP001" })), result("b"))).toHaveLength(1);
+    // A job of the Agent's own, and a path that is no episode, stay as given.
+    expect(intents(turn, order, call("a", job("j2")), result("a"))).toMatchObject([{ intent: { episode } }]);
+    expect(intents(turn, asks("放到：../剧集/EP001/制作成果\n任务 ID：j1"), call("a", job("j1")), result("a"))).toMatchObject([{ intent: { episode } }]);
+  });
+
+  it("tells the workbench which job was called off, and still which run was registered as what", () => {
+    const cancel = { action: "cancel_job", episode, jobId: "j1" };
+    const seen = intents(turn, call("a", job("j1")), result("a"), call("b", cancel), result("b"));
+    expect(seen).toMatchObject([{ intent: { action: "track_job", jobId: "j1" } }, { intent: cancel }]);
+    // Confirmed after all: the newer registration comes last and counts.
+    expect(intents(turn, call("a", cancel), result("a"), call("b", job("j1")), result("b")).map(({ intent }) => intent.action)).toEqual(["cancel_job", "track_job"]);
+    expect(intents(turn, call("a", { ...cancel, jobId: " " }), result("a"))).toEqual([]);
+  });
+
   it("does no work for unrelated events and survives a checkpoint", () => {
     const state = fold(log(call("a", job("j1")), result("a"), call("b", focus)));
-    for (const event of log(turn, call("x", {}, "read"), result("x"), { type: "session/title", data: {} })) {
+    for (const event of log(turn, asks("你好"), call("x", {}, "read"), result("x"), end("completed"), { type: "session/title", data: {} })) {
       expect(productionProjection.apply(state, event)).toBe(state);
     }
     expect(productionProjection.stateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state);
+    const prepared = fold(log(turn, asks(`${label}j1`), end("completed"), asks(`${label}j2`)));
+    expect(productionProjection.stateSchema.parse(JSON.parse(JSON.stringify(prepared)))).toEqual(prepared);
+    expect(productionProjection.wire.viewSchema.parse(productionProjection.wire.view(prepared))).toHaveLength(1);
     expect(() => productionProjection.wire.viewSchema.parse([{ seq: 0, intent: { action: "set_sequence", episode, shotIds: [] } }])).toThrow();
   });
 });

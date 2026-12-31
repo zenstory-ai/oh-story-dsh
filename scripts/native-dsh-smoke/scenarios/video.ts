@@ -6,7 +6,6 @@ import { dshFetch } from "../../native-dsh-helpers.js";
 import { COMPOSER_SEAT } from "../../../packages/dsh-plugin/src/client/dsh-dom-contract.js";
 import { latestSeq, promptSession, waitForCompletedTurn } from "../api.js";
 import {
-  CHAT_FLOW_ROW_SELECTOR,
   WORKBENCH_SCROLLER,
   WORKBENCH_SESSION_SLOT,
   assertActiveWorkbench,
@@ -14,6 +13,7 @@ import {
   clearComposer,
   compactSwitchContract,
   compactSwitchHolds,
+  compactWayBack,
   prepareDemoSurface,
   resizeTo,
   selectSession,
@@ -59,7 +59,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (await videoTabs.getByRole("tab", { name: "创作画布", exact: true }).count() !== 0) {
     throw new Error("Video Studio still rendered the removed 创作画布 tab.");
   }
-  const videoChatToggle = videoStudio.getByRole("button", { name: /^(?:展开|收起)原生 Chat$/u });
+  const videoChatToggle = videoStudio.getByRole("button", { name: "对话", exact: true });
   if (await videoChatToggle.getAttribute("aria-expanded") !== "false" || (await videoChatToggle.innerText()).trim() !== "对话") {
     throw new Error("Video Studio did not start with symmetrical 对话 toggle collapsed.");
   }
@@ -176,7 +176,7 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (documentPlayerState.marker !== "tabs-preserved" || Math.abs(documentPlayerState.time - 0.75) > 0.2) {
     throw new Error(`Preview/Documents switching remounted or reset the video element: ${JSON.stringify(documentPlayerState)}`);
   }
-  await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*尚未保存)?$/u }).click();
+  await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*未保存)?$/u }).click();
   await videoStudio.getByRole("button", { name: "编辑解说", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   await videoStudio.getByRole("button", { name: "编辑解说", exact: true }).click();
   const narrationEditor = videoStudio.getByRole("textbox", { name: "第 1 段解说", exact: true });
@@ -192,11 +192,11 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
     await selectWorkbenchMode(page, "视频");
     await assertActiveWorkbench(page, "video");
     await videoTabs.getByRole("tab", { name: "文稿", exact: true }).click();
-    await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*尚未保存)?$/u }).click();
+    await videoDocuments.getByRole("button", { name: /^解说稿(?:\s*未保存)?$/u }).click();
     if (!await narrationEditor.isVisible()) await videoStudio.getByRole("button", { name: "编辑解说", exact: true }).click();
     if (await narrationEditor.inputValue() !== "视频工作台烟测改稿") throw new Error(`Video document draft was lost after visiting ${label}.`);
   }
-  await videoStudio.getByRole("button", { name: "保存文稿", exact: true }).click();
+  await videoStudio.getByRole("button", { name: "保存", exact: true }).click();
   await videoStudio.getByText("改稿草稿 · 尚未保存", { exact: true }).waitFor({ state: "detached", timeout: 10_000 });
   const savedNarration = JSON.parse(await readFile(narrationFile, "utf8")) as readonly Record<string, unknown>[];
   if (savedNarration[0]?.narration !== "视频工作台烟测改稿"
@@ -220,11 +220,10 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   });
   const externalNarrationPayload = await externalNarrationResponse.json() as { readonly version?: string };
   if (!externalNarrationResponse.ok || externalNarrationPayload.version === undefined) throw new Error("Could not stage a concurrent video narration update.");
-  await videoStudio.getByRole("button", { name: "保存文稿", exact: true }).click();
-  const narrationConflict = videoStudio.getByRole("alert").filter({ hasText: narrationPath });
+  await videoStudio.getByRole("button", { name: "保存", exact: true }).click();
+  const narrationConflict = videoStudio.getByRole("alert").filter({ hasText: "「解说稿」刚被改过" });
   await narrationConflict.waitFor({ state: "visible", timeout: 10_000 });
-  await narrationConflict.getByRole("button", { name: "载入磁盘版本", exact: true }).click();
-  await narrationConflict.getByRole("button", { name: "确认覆盖本地草稿", exact: true }).click();
+  await videoStudio.getByRole("button", { name: "用新版本", exact: true }).click();
   if (await narrationEditor.inputValue() !== "磁盘并发视频改稿") throw new Error("Narration conflict resolution did not load the authoritative disk version.");
   const externalNarrationRow = JSON.parse(await readFile(narrationFile, "utf8")) as readonly Record<string, unknown>[];
   if (JSON.stringify({ ...externalNarrationRow[0], narration: originalNarration[0]?.narration }) !== JSON.stringify(originalNarration[0])) {
@@ -252,6 +251,13 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (retainedVideoDraft !== "先保留这段视频讨论草稿") throw new Error("Continuing a video segment in Chat overwrote the user's existing draft.");
   const retainedVideoContext = page.getByRole("complementary", { name: "带到 Chat 的讨论内容", exact: true });
   await retainedVideoContext.waitFor({ state: "visible", timeout: 10_000 });
+  if (!await retainedVideoContext.getByRole("button", { name: "复制讨论内容", exact: true }).isVisible()) throw new Error("The selected context was lost while preserving an existing Chat draft.");
+  // The card belongs to the Chat column: right above the Composer, never over the workbench.
+  const [retainedBox, videoPaneBox, composerSeatBox] = await Promise.all([retainedVideoContext, videoStudio, page.locator(COMPOSER_SEAT).first()].map((locator) => locator.boundingBox()));
+  if (retainedBox == null || videoPaneBox == null || composerSeatBox == null
+    || retainedBox.x < videoPaneBox.x + videoPaneBox.width || retainedBox.y + retainedBox.height > composerSeatBox.y) {
+    throw new Error(`The retained discussion covers the workbench or the Composer: ${JSON.stringify({ retainedBox, videoPaneBox, composerSeatBox })}`);
+  }
   await retainedVideoContext.getByRole("button", { name: "关闭讨论内容", exact: true }).click();
   await clearComposer(videoComposer);
   await videoChatToggle.click();
@@ -325,39 +331,38 @@ export const videoScenario = browserScenario<SmokeWorld>("video", async (world, 
   if (await videoChatToggle.isVisible()) throw new Error("500px Video Studio repeated the 制作/对话 switch with a Chat button.");
   const [, compactVideoToolbar, compactVideoProject, compactVideoViews, compactVideoSwitch] = compactVideoBoxes;
   if (!compactVideoToolbar || !compactVideoProject || !compactVideoViews || !compactVideoSwitch
-    || compactVideoToolbar.height > 160
+    || compactVideoToolbar.height > 100
     || compactVideoProject.width < 120
     || compactVideoProject.y < compactVideoSwitch.y + compactVideoSwitch.height - 1
-    || compactVideoViews.y < compactVideoProject.y + compactVideoProject.height - 1) {
-    throw new Error(`500px Video Studio did not keep its clean 3-row compact toolbar layout: ${JSON.stringify(compactVideoBoxes)}`);
+    || Math.abs(compactVideoViews.y + compactVideoViews.height / 2 - compactVideoProject.y - compactVideoProject.height / 2) > 4) {
+    throw new Error(`500px Video Studio took more than two toolbar rows: ${JSON.stringify(compactVideoBoxes)}`);
   }
   await compactVideoChatTab.focus();
   await compactVideoChatTab.press("Enter");
   await videoComposer.waitFor({ state: "visible", timeout: 10_000 });
   await videoComposer.fill("窄屏视频对话草稿");
-  await compactVideoStudioTab.press("Enter");
+  await compactWayBack(compactVideoTabs).press("Enter");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   await compactVideoChatTab.press("Enter");
-  // 对话 keeps the switch pinned while the transcript scrolls, and the first line starts below it.
+  // The switch is a row above DSH's scrollport: no message is ever under it, wherever 对话 is scrolled to.
   const compactVideoScroller = page.locator(WORKBENCH_SCROLLER);
   await compactVideoScroller.evaluate((element) => { element.scrollTo({ top: 0 }); });
   await settleLayout(page);
-  const firstVideoChatRow = page.locator(`${WORKBENCH_SESSION_SLOT} ${CHAT_FLOW_ROW_SELECTOR}`).first();
-  const [switchAtTop, firstRowAtTop] = await Promise.all([compactVideoTabs.boundingBox(), firstVideoChatRow.boundingBox()]);
+  const [switchAtTop, scrollerAtTop] = await Promise.all([compactVideoTabs.boundingBox(), compactVideoScroller.boundingBox()]);
   await compactVideoScroller.evaluate((element) => { element.scrollTo({ top: element.scrollHeight }); });
   await settleLayout(page);
   const [switchAtEnd, scrollerAtEnd] = await Promise.all([compactVideoTabs.boundingBox(), compactVideoScroller.boundingBox()]);
-  if (switchAtTop === null || firstRowAtTop === null || switchAtEnd === null || scrollerAtEnd === null
-    || firstRowAtTop.y < switchAtTop.y + switchAtTop.height - 1
-    || switchAtEnd.y < scrollerAtEnd.y - 1 || switchAtEnd.y + switchAtEnd.height > scrollerAtEnd.y + 80) {
-    throw new Error(`500px video 对话 hid its first line under the switch or scrolled the switch away: ${JSON.stringify({ switchAtTop, firstRowAtTop, switchAtEnd, scrollerAtEnd })}`);
+  if (switchAtTop === null || scrollerAtTop === null || switchAtEnd === null || scrollerAtEnd === null
+    || scrollerAtTop.y < switchAtTop.y + switchAtTop.height - 1
+    || Math.abs(switchAtEnd.y - switchAtTop.y) > 1 || Math.abs(scrollerAtEnd.y - scrollerAtTop.y) > 1) {
+    throw new Error(`500px video 对话 ran under the switch or scrolled the switch away: ${JSON.stringify({ switchAtTop, scrollerAtTop, switchAtEnd, scrollerAtEnd })}`);
   }
   await compactVideoScroller.evaluate((element) => { element.scrollTo({ top: 0 }); });
   if (await videoComposer.evaluate((element) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement ? element.value : element.textContent) !== "窄屏视频对话草稿") {
     throw new Error("500px 制作/对话 switching lost the video Composer draft.");
   }
   await clearComposer(videoComposer);
-  await compactVideoStudioTab.press("Enter");
+  await compactWayBack(compactVideoTabs).press("Enter");
   await videoStudio.waitFor({ state: "visible", timeout: 10_000 });
   if (await recapPlayer.getAttribute("data-video-native-smoke") !== "compact-preserved") throw new Error("Compact Video Studio/Chat switching remounted the video player.");
   await resizeTo(page, { width: 1_440, height: 900 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, centerOnRect, fitRects, initialReadableViewport, rectVisible, screenToWorld, wheelZoomFactor, zoomAt } from "../src/client/canvas-viewport.js";
+import { DEFAULT_CANVAS_VIEWPORT, MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM, READABLE_ZOOM, centerOnRect, fitRects, initialReadableViewport, rectVisible, screenToWorld, wheelZoomFactor, zoomAt } from "../src/client/canvas-viewport.js";
 
 describe("canvas viewport", () => {
   it("zooms around the cursor and stays within the zoom range", () => {
@@ -49,11 +49,11 @@ describe("canvas viewport", () => {
       { x: 950, y: 80, width: 292, height: 310 }
     ];
     const initial = initialReadableViewport(focus, size);
-    expect(initial.zoom).toBeGreaterThanOrEqual(.65);
+    expect(initial.zoom).toBeGreaterThanOrEqual(READABLE_ZOOM);
     expect(initial.zoom).toBeGreaterThan(fitRects([...focus, { x: 4000, y: 3000, width: 292, height: 310 }], size).zoom);
   });
 
-  it("fits the full horizontal cluster without clipping when a narrower viewport cannot fit at 65%", () => {
+  it("starts a cluster too wide for the pane at its first card instead of shrinking the text", () => {
     const narrow = { width: 860, height: 650 };
     const wideCluster = [
       { x: 0, y: 0, width: 260, height: 210 },
@@ -61,6 +61,8 @@ describe("canvas viewport", () => {
       { x: 1120, y: 0, width: 292, height: 310 }
     ];
     const initial = initialReadableViewport(wideCluster, narrow);
-    for (const card of wideCluster) expect(rectVisible(initial, card, narrow)).toBe(true);
+    expect(initial.zoom).toBe(READABLE_ZOOM);
+    expect(rectVisible(initial, wideCluster[0]!, narrow)).toBe(true);
+    expect(DEFAULT_CANVAS_VIEWPORT.zoom).toBe(READABLE_ZOOM);
   });
 });

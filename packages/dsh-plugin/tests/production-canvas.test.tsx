@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseEpisodeProduction } from "../src/client/drama-production.js";
 import { canvasNodeMatchesFilter, ProductionCanvas } from "../src/client/production-canvas.js";
+import { createPendingJob, PRODUCTION_STATUS_LABELS, type ProductionJob } from "../src/client/production-runtime.js";
 
 describe("ProductionCanvas", () => {
   afterEach(() => { vi.restoreAllMocks(); });
@@ -38,6 +39,22 @@ describe("ProductionCanvas", () => {
     expect(markup).not.toMatch(/<article class="oh-story-canvas-node"[^>]*height:/u);
     // A landscape frame fits its box; the relation count is a tooltip, not card copy.
     expect(markup).not.toContain("条关系</span>");
+  });
+
+  it.each([[.3, true], [.85, false]])("at zoom %s names cards in large letters: %s", (zoom, far) => {
+    const episode = "剧集/EP001";
+    const markup = renderToStaticMarkup(<ProductionCanvas
+      production={parseEpisodeProduction({ [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 抬头\n- 时长：3s" }, episode)}
+      selectedId={undefined}
+      canvas={{}}
+      viewport={{ x: 0, y: 0, zoom }}
+      onSelect={() => undefined}
+      onNavigate={() => undefined}
+      onCanvasChange={() => undefined}
+      onViewportChange={() => undefined}
+    />);
+    expect(markup.includes('class="oh-story-canvas" data-far="true"')).toBe(far);
+    expect(markup).toContain('data-mark="镜 01"');
   });
 
   it("shows 去写图片提示词 instead of 准备素材 for unresolved VISUAL-* cards and deduplicates GROUP-* video versions", () => {
@@ -105,9 +122,9 @@ describe("ProductionCanvas", () => {
       onViewportChange={() => undefined}
     />);
     expect(htmlAll).toContain('class="oh-story-canvas-filter"');
-    expect(htmlAll).toContain('aria-pressed="true" title="全部（3 项）">全部</button>');
-    expect(htmlAll).toContain('aria-pressed="false" title="待准备（1 项）">待准备</button>');
-    expect(htmlAll).toContain('aria-pressed="false" title="已生成（1 项）">已生成</button>');
+    expect(htmlAll).toContain('aria-pressed="true">全部</button>');
+    expect(htmlAll).toContain('aria-pressed="false">还没有画面</button>');
+    expect(htmlAll).toContain('aria-pressed="false">已生成</button>');
     expect(htmlAll).toContain('<span class="oh-story-canvas-version-badge">V1</span>');
     expect(htmlAll).toContain('<span class="oh-story-canvas-version-badge">V2</span>');
     expect(htmlAll.match(/<article class="oh-story-canvas-node"/gu)).toHaveLength(3);
@@ -128,6 +145,37 @@ describe("ProductionCanvas", () => {
     // All 3 articles stay mounted; only non-matching story + pending shot are dimmed.
     expect(htmlReady.match(/<article class="oh-story-canvas-node"/gu)).toHaveLength(3);
     expect(htmlReady.match(/<article[^>]*data-dimmed="true"/gu)).toHaveLength(2);
+  });
+
+  it("names a missing picture once per card, and a job's state as the task board does", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const episode = "剧集/EP001";
+    const production = parseEpisodeProduction({
+      [`${episode}/图片提示词.md`]: "## IMG-DOOR · 旧门\n### 可复制提示词\n> door",
+      [`${episode}/分镜.md`]: "## SHOT-EP001-001 · 抬头\n- 时长：3s"
+    }, episode);
+    const cards = (jobs: readonly ProductionJob[]) => [...renderToStaticMarkup(<ProductionCanvas
+      production={production}
+      jobs={jobs}
+      selectedId={undefined}
+      canvas={{}}
+      viewport={undefined}
+      onSelect={() => undefined}
+      onNavigate={() => undefined}
+      onCanvasChange={() => undefined}
+      onViewportChange={() => undefined}
+    />).matchAll(/<article.*?<\/article>/gu)].map(([card]) => card);
+    expect(cards([])).toHaveLength(2);
+    for (const card of cards([])) {
+      expect(card.match(/还没有画面/gu)).toHaveLength(1);
+      expect(card).not.toMatch(/等待画面|等待素材|待准备/u);
+      expect(card).not.toContain("oh-story-status-chip");
+    }
+    for (const [status, label] of Object.entries(PRODUCTION_STATUS_LABELS)) {
+      if (status === "succeeded") continue;
+      const job = { ...createPendingJob({ id: "j", targetId: "SHOT-EP001-001", kind: "image", prompt: "p" }), status: status as ProductionJob["status"] };
+      expect(cards([job]).find((card) => card.includes("SHOT-EP001-001"))).toContain(`${label}</span>`);
+    }
   });
 
   it("uses 生成/重新生成 action labels on canvas nodes based on existing media of each kind", () => {

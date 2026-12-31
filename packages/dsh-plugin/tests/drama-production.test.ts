@@ -574,6 +574,27 @@ describe("Drama Skills 0.13.0 bold keys, GROUP-* linkage, and MUSIC-* entries", 
     }
   });
 
+  it("counts a character's only outfit with the sheet that shows it", () => {
+    const entries = (settings: string, prompts: string) => deduplicateEpisodeAssets(parseEpisodeProduction({
+      [`${episode}/视觉设定.md`]: `# EP001 视觉设定\n\n${settings}`,
+      [`${episode}/图片提示词.md`]: `# EP001 图片提示词\n\n${prompts}`
+    }, episode)).map((entry) => entry.kind === "prompt" ? [entry.asset.title, entry.visual?.title] : [entry.asset.title]);
+    const person = "## 人物 · 顾仲衡\n- 外观特征：略。\n\n## 造型 · 顾仲衡—酒红立领外套\n- 外观特征：略。\n\n";
+    const sheet = "## IMG-GUZHONGHENG · 顾仲衡角色板\n- 用途：定妆。\n### 可复制提示词\n> 顾仲衡\n\n";
+    expect(entries(person, sheet)).toEqual([["顾仲衡角色板", "顾仲衡"]]);
+    // Without a sheet, both still need a prompt.
+    expect(entries(person, "## IMG-HALL · 正厅空镜\n### 可复制提示词\n> 正厅\n")).toEqual([["正厅空镜", undefined], ["顾仲衡"], ["顾仲衡—酒红立领外套"]]);
+    // Of two outfits the sheet can show only one, and does not say which.
+    const second = "## 造型 · 顾仲衡—灰色睡袍\n- 外观特征：略。\n\n";
+    expect(entries(person + second, sheet)).toEqual([["顾仲衡角色板", "顾仲衡"], ["顾仲衡—酒红立领外套"], ["顾仲衡—灰色睡袍"]]);
+    expect(entries(person + second, sheet.replace("定妆", "人物「顾仲衡」与造型「顾仲衡—灰色睡袍」的角色设定板"))).toEqual([["顾仲衡角色板", "顾仲衡"], ["顾仲衡—酒红立领外套"]]);
+    // Its own picture is announced but not written yet.
+    expect(entries(person.replace("酒红立领外套\n- 外观特征：略。", "酒红立领外套\n- 图片提示词项：IMG-GUZHONGHENG-RED"), sheet)).toEqual([["顾仲衡角色板", "顾仲衡"], ["顾仲衡—酒红立领外套"]]);
+    // 林夏宁 is somebody else, whatever 林夏 wears.
+    expect(entries("## 人物 · 林夏\n- 略\n\n## 人物 · 林夏宁\n- 略\n\n## 造型 · 林夏宁—校服\n- 略\n", "## IMG-LIN · 林夏角色板\n### 可复制提示词\n> 林夏\n"))
+      .toEqual([["林夏角色板", "林夏"], ["林夏宁"], ["林夏宁—校服"]]);
+  });
+
   it("keeps manual ordering and source choices while a storyboard rewrite is still streaming", () => {
     const saved = storyboard + storyboard.replaceAll("SHOT-EP001-001", "SHOT-EP001-002");
     const stream = { source: "agent" as const, content: storyboard, saved, version: "v1" };

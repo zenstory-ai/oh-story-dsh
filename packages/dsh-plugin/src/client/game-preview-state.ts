@@ -11,6 +11,8 @@ export interface GamePreviewObservation {
   /** A newer build exists than the one the creator accepted. */
   readonly pending: boolean;
   readonly isolated: boolean;
+  /** Files are missing while the Session still runs: the build is not finished, not broken. */
+  readonly unfinished?: boolean | undefined;
   /** Optional runtime JS error or resource failure reported from the preview frame. */
   readonly runtimeError?: string | null | undefined;
 }
@@ -32,16 +34,33 @@ function positiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : undefined;
 }
 
+/** A game file by its path in the build: the signed preview address says nothing to a creator. */
+function withoutPreviewAddress(text: string): string {
+  return text.replace(/https?:\/\/[^\s"'()]+?\/oh-story\/game-preview\/[^/\s]+\/([^\s"'()?#:]*)(?:[?#][^\s"'():]*)?/gu, (_address, path: string) => {
+    try { return decodeURIComponent(path); }
+    catch { return path; }
+  });
+}
+
+const MISSING_FILE = "缺少 ";
+
+/** Whether every error is a file the page asked for and did not get, as while the Agent still writes them. */
+export function onlyMissingFiles(errors: readonly string[]): boolean {
+  return errors.length > 0 && errors.every((error) => error.startsWith(MISSING_FILE));
+}
+
 export function normalizeRuntimeError(value: unknown): string | null {
   if (typeof value === "string") {
-    const trimmed = value.trim();
+    const trimmed = withoutPreviewAddress(value.trim());
     return trimmed === "" ? null : trimmed.slice(0, 400);
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const payload = value as GamePreviewErrorPayload;
-  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  const message = typeof payload.message === "string" ? withoutPreviewAddress(payload.message.trim()) : "";
   if (message === "") return null;
-  const filename = typeof payload.filename === "string" ? payload.filename.trim() : "";
+  const missing = /^Resource failed to load: (.+)$/su.exec(message)?.[1];
+  if (missing !== undefined) return `${MISSING_FILE}${missing}`.slice(0, 400);
+  const filename = typeof payload.filename === "string" ? withoutPreviewAddress(payload.filename.trim()) : "";
   const lineno = positiveInteger(payload.lineno);
   const colno = positiveInteger(payload.colno);
   let location = "";
@@ -90,6 +109,13 @@ export function formatRuntimeErrorsPrompt(projectTitle: string, errors: readonly
   return `《${projectTitle}》在游戏预览中出现 ${String(cleaned.length)} 条运行报错，请逐一定位并修复：\n${numbered}`;
 }
 
+/** 讨论试玩, with the scene on screen; without one the creator finishes the sentence. */
+export function discussPlayPrompt(title: string, scene: string | undefined): string {
+  return scene === undefined
+    ? `我刚试玩了《${title}》，想一起聊聊手感、节奏和接下来想调整的地方。我走到：`
+    : `我刚试玩了《${title}》，走到这一幕：「${scene.replace(/[。，；]$/u, "")}」。想一起聊聊手感、节奏和接下来想调整的地方。`;
+}
+
 /**
  * The status line describes the build on screen. A probe or runtime failure while the Agent rewrites
  * the files, or for a build that a newer one has already replaced, says nothing about what to
@@ -100,6 +126,7 @@ export function gamePreviewStatus(state: GamePreviewObservation): GamePreviewSta
   const runtimeError = normalizeRuntimeError(state.runtimeError);
   if (state.building) return { tone: "building", label: "Agent 正在更新游戏文件 · 当前预览保持不变" };
   if (state.pending) return { tone: state.frameLoaded && !failed && runtimeError === null ? "ready" : "loading", label: "新版本已就绪 · 由你决定何时载入" };
+  if (state.unfinished === true) return { tone: "building", label: "正在更新 · 还有文件没写完" };
   if (failed) return { tone: "error", label: "预览载入失败 · 可重新载入" };
   if (runtimeError !== null) return { tone: "error", label: "游戏运行报错 · 可重玩或让 AI 修复" };
   if (state.frameLoaded) {

@@ -9,7 +9,7 @@ import { FileTreeNodes, usePathSet } from "../src/client/file-tree-view.js";
 const files = ["正文/第一卷/第001章.md", "正文/第二卷/第002章.md"].map((path) => ({ path, bytes: 1 }));
 const tree = (expanded: Readonly<Record<string, boolean>>, selected?: string): string => renderToStaticMarkup(<FileTreeNodes
   nodes={buildFileTree(files, "正文")} depth={1} expanded={expanded} selected={selected} activityPath={undefined}
-  dirtyPaths={new Set()} missingPaths={new Set()} onToggle={vi.fn()} onSelect={vi.fn()}
+  dirtyPaths={new Set()} missingPaths={new Set()} rowMenu={undefined} onToggle={vi.fn()} onSelect={vi.fn()}
 />);
 
 describe("workbench file tree", () => {

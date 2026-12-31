@@ -34,13 +34,13 @@ describe("WorkbenchModeTabs (compact dropdown switcher)", () => {
     expect(markup).toContain('class="x oh-workbench-switcher"');
     expect(markup).toContain('data-oh-story-mode-tabs=""');
     expect(markup).toContain('data-current-mode="game"');
-    expect(markup).toContain('aria-label="创作工作台"');
+    expect(markup).toContain('aria-label="创作工作台：游戏"');
     expect(markup).toContain('aria-haspopup="menu"');
     expect(markup).toContain('aria-expanded="false"');
     expect(markup).toContain("<span>游戏</span>");
     expect(markup).toContain("<svg");
-    expect(markup).toContain('class="oh-workbench-switcher-caret"');
-    expect(markup).toContain('stroke-width="1.5"');
+    expect(markup).toContain('class="oh-icon oh-workbench-switcher-caret"');
+    expect(markup).toContain('stroke-width="1"');
     expect(markup).not.toContain('role="menu"');
     expect(markup).not.toContain("<span>小说</span>");
     expect(markup).not.toContain("<span>短剧</span>");
@@ -121,12 +121,7 @@ describe("WorkbenchModeTabs (compact dropdown switcher)", () => {
 });
 
 describe("narrow Chat entry", () => {
-  it("hides the game and video Chat buttons where 制作/对话 owns the same state", () => {
-    expect(css("plugin.css")).toMatch(/\[data-oh-story-workbench="game"\]\[data-oh-story-layout="compact"\] \.oh-game-chat-toggle \{ display: none; \}/u);
-    expect(css("video-studio.css")).toMatch(/\[data-oh-story-workbench="video"\]\[data-oh-story-layout="compact"\] \.oh-video-chat-toggle \{ display:none; \}/u);
-  });
-
-  it("keeps the drama Chat button, which has no 制作/对话 switch", () => {
-    expect(css("plugin.css")).not.toMatch(/\[data-oh-story-workbench="drama"\][^{]*oh-drama-workspace-actions[^{]*\{ display: none/u);
+  it("hides every workbench's Chat button where 制作/对话 owns the same state", () => {
+    expect(css("workbench-layout.css")).toContain('[data-oh-story-layout="compact"] :is(.oh-story-chat-toggle, .oh-drama-chat-toggle, .oh-game-chat-toggle, .oh-video-chat-toggle, .oh-story-workspace-meta) { display: none; }');
   });
 });

@@ -748,7 +748,7 @@ describe("registered native hooks", () => {
       "draft 之前先按 story-long-write references/flow-drafting.md 与 references/tracking-protocol.md 的初始化步骤",
       "last_chapter=0 的初始化事务存书目录 .story/work/init.json",
       "运行 scripts/tracking_commit.js init，再运行 tracking_commit.js check，通过后删掉 init.json",
-      "story-import 的「旧追踪项目迁移」"
+      "story-import 的「旧追踪直接迁移」"
     ]) expect(fresh).toContain(step);
 
     // An import window initialises Tracking from story-import instead.

@@ -72,7 +72,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 
 DeepSeek 负责写剧本、分镜和提示词；生成图片、视频、配音与配乐时，`short-drama-produce` 调用对应供应商接口（本机需安装 Python 3.9+，合成成片另需 `ffmpeg`/`ffprobe`）。不配视频 Key 也能写完五份文档并出关键帧图片。
 
-打开短剧「制作详情」，展开供应商即可保存或移除 Key、模型名和接口地址。视频解说的配音和转写在「制作详情 → 运行环境 → 配置语音合成与转写」里设置。**配置保存在本机 DSH 凭据存储，所有项目共享。** DSH「设置 → 模型」里保存的同名 Key（如 `OPENAI_API_KEY`）会自动生效。修改或移除会影响所有使用同名配置的工作台和模型。保存后立即覆盖同名启动环境变量，移除后恢复环境变量，无需重启。工作台只显示配置状态和来源。请只填写可信的供应商地址，生成请求可能会向该地址发送 Key。短剧地址须用 HTTPS。若地址来自项目 `.env` 而 Key 来自项目外，请在工作台保存可信地址或在启动 DSH 前显式导出地址，否则脚本会停止。
+打开短剧或视频的「制作详情」、「工作台设置」或「插件 → Oh Story 创作工作台」，在服务右侧点「编辑」，填写 API 密钥、模型、音色或 API 地址后保存。**配置保存在本机 DSH 凭据存储，所有项目共享。** DSH「设置 → 模型」里保存的同名 Key（如 `OPENAI_API_KEY`）会自动生效。修改或移除会影响所有使用同名配置的工作台和模型。保存后立即覆盖同名启动环境变量，移除后恢复环境变量，无需重启。工作台只显示配置状态和来源。请只填写可信的供应商地址，生成请求可能会向该地址发送 Key。短剧地址须用 HTTPS。若地址来自项目 `.env` 而 Key 来自项目外，请在工作台保存可信地址或在启动 DSH 前显式导出地址，否则脚本会停止。
 
 | 能力 | 供应商 | 必需配置 | 可选配置 |
 | --- | --- | --- | --- |
@@ -92,14 +92,14 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 
 DSH 会把名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的环境变量从 Agent 的 shell 里清掉，所以 Agent 在终端里看不到这些 Key。生成媒体时，Agent 改用插件的 `oh_story_media_run` 工具：它只运行内置的生成脚本，把对应 Key 直接传给这一个子进程，Key 不进对话或项目文件，输出里出现的 Key 也会被遮去；每次运行都要你确认（「完全访问」模式除外）；它只在运行 DSH 的本机运行，会话选了远程执行主机时 DSH 会拒绝它。短剧「制作详情」会列出本机各供应商是否就绪和缺少的配置。内置 `seedance` 与 `minimax-h3` 默认支持角色参考音频 `reference_audio`（仍请确认所选模型本身支持音频输入）；要自定义适配器、超时或外部 `reference_roles`，在 `cordis.patch.yml` 里把插件设置 `dramaAdapterConfig` 填成配置文件的绝对路径，或用环境变量 `OH_STORY_DRAMA_ADAPTER_CONFIG` 指向它；两者都有时以插件设置为准。参数范围见内置的 `short-drama-produce/references/builtin-providers.md`。
 
-确认后，生成任务在 DSH 后台运行，对话可以继续；按「停止」或结束当前回复不会中断它，完成后 Agent 会收到通知并核对文件。要停止任务，短剧可以在工作台「生成记录」里点「停止本机任务」，也可以在 DSH 的后台任务列表里结束它。结束任务只停本机进程，不会取消供应商已接收的任务，也不会退款。如果 DSH 在任务完成前关闭，重新打开会话并继续对话即可：插件会要求 Agent 先确认脚本是否还在运行并核对已有文件（Agent 的命令可能受沙箱限制，看不到系统里的其他进程，这时会请你在系统的进程列表里查看），短剧视频任务可以用 `collect` 找回结果；重新提交前要先征得你同意。
+确认后，生成任务在 DSH 后台运行，对话可以继续；按「停止」或结束当前回复不会中断它，完成后 Agent 会收到通知并核对文件。要停止任务，短剧可以在工作台「生成任务」里点「停止本机任务」，也可以在 DSH 的后台任务列表里结束它。结束任务只停本机进程，不会取消供应商已接收的任务，也不会退款。如果 DSH 在任务完成前关闭，重新打开会话并继续对话即可：插件会要求 Agent 先确认脚本是否还在运行并核对已有文件（Agent 的命令可能受沙箱限制，看不到系统里的其他进程，这时会请你在系统的进程列表里查看），短剧视频任务可以用 `collect` 找回结果；重新提交前要先征得你同意。
 
 </details>
 
 <details>
 <summary>配置视频解说本地依赖（Python / ffmpeg）</summary>
 
-视频解说 1.2.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情 → 运行环境」中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
+视频解说 1.2.0 默认本地优先运行，基础流程只需本机安装 **Python 3.10+** 与可在 `PATH` 中调用的 **ffmpeg / ffprobe**（Ubuntu 可执行 `sudo apt install ffmpeg`）。人声分离、BGM 卡点、横转竖与画面质检另需上游 `pyproject.toml` 列出的 Python 包（numpy、scipy、opencv-python-headless、onnxruntime、demucs、torchaudio、soundfile、Pillow），缺包时对应功能降级并提示；首次用到人脸/人体检测或人声分离时会下载开源模型权重，Agent 会先征得同意。如需云端转写或配音，在「制作详情」的语音与转写设置中保存，或在启动 DSH 前设置 `ASR_API_URL` / `ASR_API_KEY`、`FISH_API_KEY`（或 `FISH_AUDIO_API_KEY`）、`OPENAI_API_KEY`（自动选择还需 `TTS_API_URL`）或自托管 `INDEX_TTS_ENDPOINT`（可设默认音色 `INDEX_TTS_VOICE`）；这些 Key 同样由 `oh_story_media_run` 传给配音与转写脚本。改稿后只重配改过的段落；整篇重配会重新收费，Agent 要先告诉你段数并得到同意。可选模型名包括 `ASR_MODEL`、`TTS_MODEL` 和 `FISH_MODEL`（回退到 `FISH_TTS_MODEL`）。`ffmpeg` 带 `libass` 滤镜时默认烧录硬字幕。
 
 </details>
 
@@ -155,13 +155,13 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 
 ![游戏工作台：左侧试玩，右侧对话](docs/images/game-workbench.webp)
 
-围绕 `game-adaptations/<project>/` 提供「试玩 / 文稿」两种视图。左侧独立沙箱直接运行 `build/app/index.html` 可玩版本，边玩边把感受说给右侧对话；「文稿」收着原著依据、玩法与人物设定。切视图或收起对话不会打断试玩进度，新构建生成后也由你决定何时载入。
+围绕 `game-adaptations/<project>/` 提供「试玩 / 文稿」两种视图。左侧独立沙箱直接运行 `build/app/index.html` 可玩版本，边玩边把感受说给右侧对话；「文稿」收着原著依据、玩法与人物设定。切视图或收起对话不会打断试玩进度，开始玩以后，新构建也由你决定何时载入。
 
 ### 视频解说工作台
 
 ![视频工作台：成片预览、解说时间轴与解说稿](docs/images/video-workbench.webp)
 
-围绕 `video-recaps/<project>/` 提供「预览 / 文稿」两种视图。播放器下方的时间轴标出每段解说和保留的原声，点哪段就跳到哪段；有剪辑映射时可一键跳回原片对应区间；解说词可逐段改写保存，保留原有时间轴且不会擅自重做已有配音。原片放在 `sources/`，中间文件在 `work/`，成片输出到 `outputs/`。
+围绕 `video-recaps/<project>/` 提供「预览 / 文稿」两种视图。播放器下方的时间轴标出每段解说和保留的原声，点哪段就跳到哪段；有剪辑映射时可一键跳回原片对应区间；解说词可逐段改写保存，保留原有时间轴且不会擅自重做已有配音；改过的段落会标出来，可以请 AI 只重配这几段。原片放在 `sources/`，中间文件在 `work/`，成片输出到 `work/out/`（旧项目为 `outputs/`）。
 
 ### 共同原则
 
@@ -173,8 +173,9 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 
 点击左侧 **Workspaces** 旁的 **添加工作区 / Add workspace**，选定作品目录并新建会话：
 
-- **已有工程目录**：自动打开对应工作台，点击当前名称可切换小说、短剧、游戏或视频。连载文件很多时，可在「插件 → `@oh-story/dsh`」调高「工作区文件上限」（默认 10000，最多 30000）和「单个文件大小上限」，保存后立即生效。选用远程执行主机的会话暂时不能打开工作台。
-- **全新空目录**：选用支持技能的会话模式（默认模式即可：DSH `0.4.0` 是 `Standard`，`0.4.1` 是 `Agent Mode`），在对话里发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap`，写出第一份项目文件后工作台自动展开。空白会话的入门引导可当场关闭，也可在「插件 → `@oh-story/dsh`」随时开关（或通过 `cordis.patch.yml` 的 `welcomeGuide: false` 控制）。
+- **已有工程目录**：自动打开对应工作台，点击当前名称可切换小说、短剧、游戏或视频。连载文件很多时，可在「插件 → Oh Story 创作工作台」调高「工作区文件上限」（默认 10000，最多 30000）和「单个文件大小上限」，保存后立即生效。选用远程执行主机的会话暂时不能打开工作台。
+- **只有散放的稿子**：章节文件（如 `第一章.txt`）直接放在文件夹里时，工作台不会自动展开；欢迎卡片会写明找到几个（关掉欢迎引导后也留有一行提示），点「让 AI 接管」，看过填好的话再发送，稿子会收进工作台的目录，原文件保留。
+- **全新空目录**：选用支持技能的会话模式（默认模式即可：DSH `0.4.0` 是 `Standard`，`0.4.1` 是 `Agent Mode`），在空白会话的欢迎卡片里选一个方向，把填好的那句话写完再发送；也可以直接发 `/story`、`/short-drama`、`/novel-to-game quick` 或 `/video-recap`。写出第一份项目文件后工作台自动展开。欢迎卡片可点「不再显示欢迎引导」关闭（随后可「撤销」），也可在「插件 → Oh Story 创作工作台」随时开关（或通过 `cordis.patch.yml` 的 `welcomeGuide: false` 控制）。
 
 可直接复制下面的开局提示词（替换方括号内容）：
 

@@ -1,8 +1,11 @@
 import { useCallback, useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useClientRuntime } from "./client-runtime.js";
 import { CONVERSATION_CONTENT, CONVERSATION_SESSION_ATTRIBUTE, conversationSessionOf, insideComposer } from "./dsh-dom-contract.js";
-import { WelcomeGuide } from "./welcome-guide.js";
+import { LooseChaptersOffer, WelcomeGuide } from "./welcome-guide.js";
+import { WorkbenchNotice } from "./workbench-notice.js";
 import { resolveWelcomeGuideEnabled } from "./workbench-presence.js";
+
+const CLOSED = "已关闭欢迎引导，可在「插件 → Oh Story 创作工作台」重新打开。";
 
 /**
  * Official DSH `conversation.hero.frame` HOC layer: renders WelcomeGuide directly inside
@@ -38,8 +41,27 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
     setCompact(false);
     setCompactPrompt(undefined);
   }, [sessionId, showWelcome]);
+  const { focusChat, onDraftCleared, looseChapters = 0 } = sessionHero;
+  useEffect(() => compactPrompt === undefined ? undefined : onDraftCleared?.((draft) => {
+    // DSH's command menu needs the room, as below.
+    setCompact(draft.trimStart().startsWith("/"));
+    setCompactPrompt(undefined);
+  }, compactPrompt), [compactPrompt, onDraftCleared]);
+  const [closed, setClosed] = useState(false);
+  useEffect(() => { setClosed(false); }, [sessionId]);
+  useEffect(() => {
+    if (showWelcome && !welcomeSnapshot.saving) setClosed(false);
+  }, [showWelcome, welcomeSnapshot.saving]);
+  const dismiss = async (): Promise<void> => {
+    if (!await welcomeController.setEnabled(false)) return;
+    const shown = runtime.notifications.show(CLOSED, {
+      label: "撤销",
+      failureLabel: "没有撤销成功，请在「插件 → Oh Story 创作工作台」里打开欢迎引导",
+      run: async () => { if (!await welcomeController.setEnabled(true)) throw new Error("welcomeGuide was not restored."); }
+    });
+    setClosed(!shown);
+  };
   const handleStartPrompt = useCallback((prompt: string): boolean => {
-    const focusChat = sessionHero.focusChat;
     if (focusChat === undefined) return false;
     const filled = focusChat(prompt);
     if (filled) {
@@ -47,7 +69,7 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
       setCompact(true);
     }
     return filled;
-  }, [sessionHero.focusChat]);
+  }, [focusChat]);
   useEffect(() => {
     if (!showWelcome || compact) return;
     const content = marker.current?.closest(CONVERSATION_CONTENT);
@@ -70,15 +92,28 @@ export function HeroWelcomeFrame({ hero, children }: { readonly hero: boolean; r
   }, [compact, showWelcome]);
   return <>
     {showWelcome && <WelcomeGuide
+      key={sessionId}
       dismissing={welcomeSnapshot.saving}
       error={welcomeSnapshot.error}
       compact={compact}
       compactPrompt={compactPrompt}
+      looseChapters={looseChapters}
       onToggleCompact={setCompact}
       // Until the settings form has loaded, where the choice would be stored is unknown.
-      onDismiss={welcomeSnapshot.formLoading ? undefined : () => { void welcomeController.setEnabled(false); }}
-      onStartPrompt={sessionHero.focusChat === undefined ? undefined : handleStartPrompt}
+      onDismiss={welcomeSnapshot.formLoading ? undefined : () => { void dismiss(); }}
+      onStartPrompt={focusChat === undefined ? undefined : handleStartPrompt}
+      onDraftCleared={onDraftCleared}
     />}
+    {closed && hero && !sessionHero.suppress && !showWelcome && <div className="oh-story-welcome-closed">
+      <WorkbenchNotice
+        role="status"
+        message={welcomeSnapshot.error ?? CLOSED}
+        action={{ label: "撤销", busy: welcomeSnapshot.saving, onAction: () => { void welcomeController.setEnabled(true); } }}
+      />
+    </div>}
+    {/* An undelivered setting may still bring the card, which says the same. */}
+    {hero && !sessionHero.suppress && !showWelcome && welcomeSnapshot.hostValue !== undefined && looseChapters > 0
+      && <LooseChaptersOffer key={sessionId} looseChapters={looseChapters} onStartPrompt={focusChat} onDraftCleared={onDraftCleared} />}
     <span ref={marker} className="oh-story-bridge-marker" hidden aria-hidden />
     {children}
   </>;

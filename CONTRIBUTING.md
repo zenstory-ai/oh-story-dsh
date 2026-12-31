@@ -31,7 +31,7 @@ DEEPSEEK_API_KEY_FILE=/path/to/key pnpm test:dsh:real
 
 测试脚本会使用独立的临时 DSH home 与作品目录，错误和日志均会脱敏；请勿把凭据写入仓库文件。
 
-`pnpm test:dsh*` 按场景运行（`scripts/native-dsh-smoke/scenarios/`：打包内容、首次启动、Skill 目录、Agent 工具、路由、四个工作台、布局、工作台设置、Skill 被本地副本覆盖）。每个浏览器场景使用独立的浏览器上下文与 Playwright trace，并沿用 DSH 自身 e2e 的控制台绊线（`web boot: warning`、断线与补洞提示一出现即失败）。某个场景失败后其余场景照常运行，结束时汇总报告；失败场景的 `error.txt`、`trace.zip`（`pnpm exec playwright show-trace <路径>` 打开）、页面截图与控制台日志写在 `test-results/native-dsh-smoke/<DSH 版本>/<场景>/`（可用 `OH_STORY_SMOKE_ARTIFACTS` 改目录），CI 在失败时把它们作为构件上传。临时 DSH 安装保留 pnpm 默认 24 小时 `minimumReleaseAge`，只对 `@deepseek-ai/*` 豁免；`dsh web` 以 `--port 0` 由宿主自行绑定端口。
+`pnpm test:dsh*` 按场景运行（`scripts/native-dsh-smoke/scenarios/`：打包内容、首次启动、Skill 目录、Agent 工具、路由、四个工作台、布局、工作台设置、散放章节、下一层文件夹里的短剧、改过一版的成片、窄屏新会话、Skill 被本地副本覆盖）。每个浏览器场景使用独立的浏览器上下文与 Playwright trace，并沿用 DSH 自身 e2e 的控制台绊线（`web boot: warning`、断线与补洞提示一出现即失败）。某个场景失败后其余场景照常运行，结束时汇总报告；失败场景的 `error.txt`、`trace.zip`（`pnpm exec playwright show-trace <路径>` 打开）、页面截图与控制台日志写在 `test-results/native-dsh-smoke/<DSH 版本>/<场景>/`（可用 `OH_STORY_SMOKE_ARTIFACTS` 改目录），CI 在失败时把它们作为构件上传。临时 DSH 安装保留 pnpm 默认 24 小时 `minimumReleaseAge`，只对 `@deepseek-ai/*` 豁免；`dsh web` 以 `--port 0` 由宿主自行绑定端口。
 
 ## DSH 宿主线
 
@@ -78,7 +78,7 @@ pnpm assets:check
 
 ## CI 分层
 
-- `CI / Quality gate`：在 Ubuntu 上运行完整的固定门禁 `pnpm verify`，其中包括对每条宿主线的类型矩阵 `pnpm typecheck:hosts`；该矩阵同时读取每条线实际安装的 `write`、`edit`、`apply_patch`、`str_replace_editor` 与 `skill` 工具参数 schema，插件钩子读取的参数名（`tool-arguments.ts`）在任一条线缺失即失败。
+- `CI / Quality gate`：在 Ubuntu 上运行完整的固定门禁 `pnpm verify`，其中包括对每条宿主线的类型矩阵 `pnpm typecheck:hosts`；该矩阵同时读取每条线实际安装的 `write`、`edit`、`apply_patch`、`str_replace_editor` 与 `skill` 工具参数 schema，插件钩子读取的参数名（`tool-arguments.ts`）在任一条线缺失即失败；插件样式用到的 `--dsw-*`、`--dsh-*` 与 `--ds-*` 变量同样逐条线对照主题包。
 - `CI / Portability`：在 macOS 26 Intel 与 Windows 上运行类型检查、资产校验、单测与构建，验证跨平台路径处理。为保持分支保护规则名称不变，macOS 检查项仍叫 `Portability (macos-latest)`，实际 runner 指定为 `macos-26-intel`（并非 GitHub 的 Arm64 `macos-latest` 镜像）。
 - `CI / Packaged DSH Web integration`：打出 tarball 装入官方 DSH Web，并用 Chrome 验证能力目录、工作区安全边界与工作台界面。
 - `Real Provider`：手动触发的官方接口兼容性检查，凭据预检与实测分属两个独立 Job。配置 `DEEPSEEK_API_KEY` 时实测 Job 执行，未配置时跳过；汇总区分 `EXECUTED_AND_PASSED`、`EXECUTED_AND_FAILED`、`SKIPPED_NO_CREDENTIAL`、`PREFLIGHT_FAILED` 与 `PROVIDER_JOB_NOT_COMPLETED` 五种状态，只有 `EXECUTED_AND_PASSED` 会让工作流通过，其余状态一律判为失败。

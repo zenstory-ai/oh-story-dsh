@@ -86,26 +86,30 @@ export const workbenchGateScenario = browserScenario<SmokeWorld>("workbench-gate
   await emptyVideoStudio.getByRole("button", { name: "制作详情", exact: true }).click();
   const emptyVideoDetails = page.getByRole("dialog", { name: "视频制作详情" });
   await emptyVideoDetails.waitFor({ state: "visible", timeout: 10_000 });
+  await emptyVideoDetails.locator("summary").filter({ hasText: "环境诊断（高级）" }).click();
   await emptyVideoDetails.getByLabel("视频运行环境").getByText(/^Python /u).waitFor({ state: "visible", timeout: 10_000 });
   await emptyVideoDetails.getByRole("button", { name: "关闭", exact: true }).click();
   await selectWorkbenchMode(page, "小说");
 
-  const collapseWorkbench = page.getByRole("button", { name: "收起创作工作台" }).first();
-  await collapseWorkbench.click();
-  const workbenchLauncher = page.getByRole("button", { name: "打开创作工作台" });
+  await page.locator(".oh-workbench-collapse").filter({ visible: true }).click();
+  const workbenchLauncher = page.getByRole("button", { name: "打开创作工作台", exact: true });
   await workbenchLauncher.waitFor({ state: "visible", timeout: 10_000 });
   await page.locator(".oh-story-tree").waitFor({ state: "detached", timeout: 10_000 });
   const collapsedChatWidth = await chatWidth();
+  // A started Session has DSH's header, so the way back is a button there: nothing floats over the conversation.
   const [launcherBox, launcherScroller] = await Promise.all([workbenchLauncher.boundingBox(), layoutScroller.boundingBox()]);
   if (await layoutScroller.getAttribute("data-oh-story-layout") !== null
     || collapsedChatWidth < workbenchChatWidth + 200
     || launcherBox === null || launcherScroller === null
-    || launcherBox.x < launcherScroller.x - 1
-    || launcherBox.x + launcherBox.width > launcherScroller.x + launcherScroller.width + 1
-    || launcherBox.y < launcherScroller.y - 1
-    || launcherBox.y + launcherBox.height > launcherScroller.y + launcherScroller.height + 1) {
+    || Math.abs(launcherBox.height - 28) > 1
+    || launcherBox.y + launcherBox.height > launcherScroller.y + 1
+    || await page.locator(".oh-story-launcher").count() !== 0) {
     throw new Error(`Collapsing the workbench did not restore the official conversation: ${JSON.stringify({ collapsedChatWidth, workbenchChatWidth, launcherBox, launcherScroller })}`);
   }
+  await workbenchLauncher.click();
+  await page.getByRole("navigation", { name: "小说项目文件" }).waitFor({ state: "visible", timeout: 10_000 });
+  await page.locator(".oh-workbench-header-toggle").click();
+  await page.locator(".oh-story-tree").waitFor({ state: "detached", timeout: 10_000 });
 
   // The Session Store is not persisted, so the choice has to survive on its own:
   // a new Session in the same workspace must open collapsed.
@@ -115,7 +119,9 @@ export const workbenchGateScenario = browserScenario<SmokeWorld>("workbench-gate
   await page.getByRole("treeitem", { selected: true }).filter({ hasText: /^(?:New Session|新会话)$/iu })
     .waitFor({ state: "visible", timeout: 10_000 });
   await workbenchLauncher.waitFor({ state: "visible", timeout: 10_000 });
+  // DSH renders no header controls in a blank Session: the floating button is the way in there.
   if (await page.locator(".oh-story-tree").count() !== 0
+    || await page.locator(".oh-story-launcher").count() !== 1
     || await layoutScroller.getAttribute("data-oh-story-layout") !== null) {
     throw new Error("A collapsed workbench reopened itself in a new Session of the same workspace.");
   }

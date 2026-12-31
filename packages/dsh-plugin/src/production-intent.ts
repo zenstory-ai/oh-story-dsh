@@ -1,4 +1,5 @@
 import type { SessionProjectionSummaryExcluded } from "@deepseek-ai/dsh-session-projection/types";
+import { dramaPath } from "./creative-paths.js";
 
 export const OH_STORY_PRODUCTION_TOOL_NAME = "oh_story_production";
 
@@ -6,7 +7,8 @@ export const PRODUCTION_INTENT_ACTIONS = [
   "open_section",
   "focus_target",
   "set_sequence",
-  "track_job"
+  "track_job",
+  "cancel_job"
 ] as const;
 
 export const PRODUCTION_INTENT_SECTIONS = ["shots", "assets", "tasks", "sequence", "canvas"] as const;
@@ -53,12 +55,25 @@ export type ValidatedProductionIntent =
       readonly jobKind: ProductionIntentJobKind;
       readonly expectedOutputs?: number | undefined;
       readonly prompt?: string | undefined;
+    }
+  | {
+      /** The creator called off an order in Chat before confirming it. */
+      readonly action: "cancel_job";
+      readonly episode: string;
+      readonly jobId: string;
     };
 
-/** One intent still in effect, at the Session event that settled its call. */
+/** The turn that was asked to prepare this job ended: its parameters are in Chat, or it was cut short. */
+export interface PreparationEnded {
+  readonly action: "preparation_ended";
+  readonly jobId: string;
+  readonly outcome: "shown" | "stopped" | "failed";
+}
+
+/** One intent still in effect, at the Session event that settled it. */
 export interface ProductionIntentEntry {
   readonly seq: number;
-  readonly intent: ValidatedProductionIntent;
+  readonly intent: ValidatedProductionIntent | PreparationEnded;
   /** The job was registered before this Session was forked, so a run of the original Session may be generating it. */
   readonly inherited?: true;
 }
@@ -85,6 +100,11 @@ function requiredText(value: string | undefined, field: string): string {
   return normalized;
 }
 
+/** `剧集/EP001`, or the same below the folder of a project that shares its workspace. */
+export function isEpisodeDirectory(path: string): boolean {
+  return /^剧集\/EP\d{3,}$/u.test(dramaPath(path)?.inProject ?? "");
+}
+
 /** Validate the cross-runtime UI intent without reading or mutating workspace state. */
 export function validateProductionIntent<A extends ProductionIntentAction>(
   args: ProductionIntentArgs & { readonly action: A }
@@ -92,8 +112,8 @@ export function validateProductionIntent<A extends ProductionIntentAction>(
 export function validateProductionIntent(args: ProductionIntentArgs): ValidatedProductionIntent;
 export function validateProductionIntent(args: ProductionIntentArgs): ValidatedProductionIntent {
   const episode = args.episode.trim().replaceAll("\\", "/").replace(/\/$/u, "");
-  if (!/^剧集\/EP\d{3,}$/u.test(episode)) {
-    throw new ProductionIntentError("oh_story_production episode must use the creator path form 剧集/EP001.");
+  if (!isEpisodeDirectory(episode)) {
+    throw new ProductionIntentError("oh_story_production episode must use the creator path form 剧集/EP001, or <project folder>/剧集/EP001 when the project is a folder in the workspace.");
   }
   if (args.action === "open_section") {
     if (args.section === undefined) throw new ProductionIntentError("oh_story_production section is required for open_section.");
@@ -110,6 +130,7 @@ export function validateProductionIntent(args: ProductionIntentArgs): ValidatedP
     }
     return { action: args.action, episode, shotIds };
   }
+  if (args.action === "cancel_job") return { action: args.action, episode, jobId: requiredText(args.jobId, "jobId") };
   // Leave expectedOutputs/prompt undefined when the caller omits them: track_job re-registers a job the
   // workbench already created, and defaulting here would silently reset a batch's count to 1.
   const expectedOutputs = args.expectedOutputs;

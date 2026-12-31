@@ -2,6 +2,8 @@ import { useId, type ReactNode } from "react";
 import type { CanvasViewport } from "./canvas-viewport.js";
 import type { CanvasPoint } from "./production-runtime.js";
 import { useInfiniteCanvas } from "./use-infinite-canvas.js";
+import { CloseIcon, MinusIcon, PlayIcon, PlusIcon } from "./workbench-icons.js";
+import { WorkbenchTooltip } from "./workbench-tooltip.js";
 
 export interface CreativeCanvasNode {
   readonly id: string;
@@ -71,17 +73,17 @@ export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeC
   const selectedNode = props.nodes.find((node) => node.id === props.state.selectedId);
   const gridSize = 20 * canvas.viewport.zoom;
 
-  return <section className="oh-game-canvas-shell" aria-label={props.ariaLabel}>
+  return <section className="oh-game-canvas-shell" aria-label={props.ariaLabel} onKeyDown={canvas.onCanvasKeyDown}>
     <div className="oh-game-canvas-toolbar">
       <div className="oh-game-canvas-help" id={helpId}>{props.helpText}</div>
       <div className="oh-game-canvas-controls">
-        <button type="button" aria-label="缩小画布" title="缩小 (-)" onClick={canvas.zoomOut}>−</button>
-        <button type="button" className="oh-canvas-zoom-readout" aria-label="重置缩放到 100%" title="点击重置缩放到 100%" aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button>
-        <button type="button" aria-label="放大画布" title="放大 (+)" onClick={canvas.zoomIn}>＋</button>
-        <button type="button" title="适应全部 (0)" onClick={canvas.fitAll}>适应</button>
+        <WorkbenchTooltip label="缩小" keys={["-"]}><button type="button" className="oh-canvas-icon-button" aria-label="缩小画布" onClick={canvas.zoomOut}><MinusIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label="缩放回到 100%"><button type="button" className="oh-canvas-zoom-readout" aria-label="重置缩放到 100%" aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</button></WorkbenchTooltip>
+        <WorkbenchTooltip label="放大" keys={["+"]}><button type="button" className="oh-canvas-icon-button" aria-label="放大画布" onClick={canvas.zoomIn}><PlusIcon /></button></WorkbenchTooltip>
+        <WorkbenchTooltip label="适应全部" keys={["0"]}><button type="button" onClick={canvas.fitAll}>适应</button></WorkbenchTooltip>
         <span className="oh-canvas-controls-sep" aria-hidden="true" />
-        <button type="button" title="重置所有节点位置" onClick={canvas.resetLayout}>复位</button>
-        {canvas.canUndoReset && <button type="button" title="恢复复位前的画布排布" onClick={canvas.undoResetLayout}>撤销复位</button>}
+        <WorkbenchTooltip label="重置所有节点位置"><button type="button" onClick={canvas.resetLayout}>复位</button></WorkbenchTooltip>
+        {canvas.canUndoReset && <WorkbenchTooltip label="恢复复位前的画布排布"><button type="button" onClick={canvas.undoResetLayout}>撤销复位</button></WorkbenchTooltip>}
       </div>
     </div>
     <div
@@ -130,13 +132,13 @@ export function CreativeCanvas<Node extends CreativeCanvasNode>(props: CreativeC
           onDoubleClick={() => { props.onOpen(node); }}
           onKeyDown={(event) => { canvas.onNodeKeyDown(event, node); }}
         >
-          <header><small>{node.eyebrow}</small><span aria-hidden="true">•••</span></header>
+          <header><small>{node.eyebrow}</small></header>
           {props.renderNodeMedia?.(node)}
-          <div className="oh-game-canvas-node-copy"><strong>{node.title}</strong>{node.excerpt !== undefined && <p>{node.excerpt}</p>}</div>
+          <div className="oh-game-canvas-node-copy">{node.kind === "preview" && <span className="oh-game-canvas-node-play"><PlayIcon /></span>}<strong>{node.title}</strong>{node.excerpt !== undefined && <p>{node.excerpt}</p>}</div>
           <footer>{props.renderNodeActions(node)}</footer>
         </article>)}
       </div>
     </div>
-    {selectedNode !== undefined && <div className="oh-game-canvas-context" aria-live="polite"><span><small>已选中</small><strong>{selectedNode.title}</strong></span>{props.renderContextActions(selectedNode)}<button type="button" onClick={() => { props.onContinueInChat(selectedNode); }}>在 Chat 中继续</button><button type="button" aria-label="取消选中" title="取消选中 (Esc)" onClick={() => { props.onChange({ ...props.state, selectedId: undefined }); }}>×</button></div>}
+    {selectedNode !== undefined && <div className="oh-game-canvas-context" aria-live="polite"><span><small>已选中</small><strong>{selectedNode.title}</strong></span>{props.renderContextActions(selectedNode)}<button type="button" onClick={() => { props.onContinueInChat(selectedNode); }}>在 Chat 中继续</button><WorkbenchTooltip label="取消选中" keys={["Esc"]}><button type="button" className="oh-canvas-icon-button" aria-label="取消选中" onClick={() => { props.onChange({ ...props.state, selectedId: undefined }); }}><CloseIcon /></button></WorkbenchTooltip></div>}
   </section>;
 }

@@ -1,0 +1,62 @@
+/* Shared small controls. The values are DSH's own (Tooltip, ShortcutKeys, FailureNotice, Button), copied because a plugin may not load DSH's primitives. */
+
+.oh-icon > * { vector-effect: non-scaling-stroke; }
+
+.oh-tooltip {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(50vw, calc(100vw - 24px));
+  height: auto;
+  max-height: calc(100vh - 24px);
+  margin: 0;
+  padding: 3px 7px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-tooltip-label);
+  background: var(--dsw-alias-tooltip-bg);
+  font: 13px/20px var(--dsw-font-family);
+  overflow-wrap: break-word;
+  white-space: pre-line;
+  pointer-events: none;
+  animation: oh-fade-in 150ms var(--ds-ease-in-out);
+}
+.oh-tooltip:popover-open { display: inline-flex; align-items: center; gap: 8px; }
+.oh-tooltip:has(> .oh-tooltip-keys) { padding-inline-end: 5px; }
+.oh-tooltip-keys { display: inline-flex; flex: none; gap: 2px; }
+.oh-tooltip-keys kbd {
+  box-sizing: border-box;
+  display: inline-flex;
+  min-width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-tooltip-key-bg);
+  font: 11px/14px var(--dsw-font-family);
+}
+
+.oh-notice {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-module-platform);
+  font: 12px/18px var(--dsw-font-family);
+}
+.oh-notice-message { flex: 1 1 112px; overflow-wrap: anywhere; }
+.oh-notice button { flex: none; color: inherit; background: transparent; cursor: pointer; font: inherit; }
+.oh-notice .oh-notice-toggle { display: inline-flex; min-height: 20px; align-items: center; gap: 4px; padding: 0; border: 0; border-radius: var(--dsw-radius-xs); }
+.oh-notice-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.oh-notice .oh-notice-action { box-sizing: border-box; height: 28px; padding: 0 10px; border: 0; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-primary); box-shadow: inset 0 0 0 .5px var(--dsw-alias-border-l3); }
+.oh-notice .oh-notice-action:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.oh-notice .oh-notice-action:disabled { opacity: .4; cursor: default; }
+.oh-notice button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.oh-notice-details { flex-basis: 100%; min-width: 0; font-size: 11px; line-height: 16px; overflow-wrap: anywhere; }

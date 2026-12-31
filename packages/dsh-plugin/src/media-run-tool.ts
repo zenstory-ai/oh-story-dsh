@@ -24,11 +24,12 @@
  * project files may live on the remote host, so the tool must never run under a remote selection.
  * 0.2.2-rc.5 has no execution hosts, so every call there is local.
  */
-import { basename, join, win32 } from "node:path";
+import { access, readFile } from "node:fs/promises";
+import { basename, dirname, join, resolve, win32 } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-sandbox-policy";
 import type { SubprocessHandle, SubprocessRuntime } from "@deepseek-ai/dsh-subprocess";
-import { defineTool, ToolArgsError, ToolContextUnavailableError, type PreToolDecision, type ToolDefinition, type ToolExecution } from "@deepseek-ai/dsh-tools";
+import { defineTool, ToolArgsError, ToolContextUnavailableError, type PreToolDecision, type ToolDefinition, type ToolErrorInfo, type ToolExecution } from "@deepseek-ai/dsh-tools";
 import { OH_STORY_MEDIA_RUN_TOOL_NAME, redactCredentials } from "./credential-env.js";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath, ensureDramaAdapterConfig } from "./drama-adapters.js";
 import { DRAMA_PYTHON, mediaPython, subprocessCommandOutput, VIDEO_PYTHON, type PythonFloor } from "./host-python.js";
@@ -36,7 +37,7 @@ import { backgroundJobs, startMediaJob } from "./media-run-jobs.js";
 import { ASR_SETTINGS, mediaChildEnv, projectAdapterConfig, resolveMediaSettings, TTS_SETTINGS } from "./media-credentials.js";
 import { defaultDramaSkillRoot, defaultVideoRecapSkillRoot } from "./skill-provider.js";
 import { OhStoryToolError } from "./tool-error.js";
-import { ensureSessionWorkingDirectory } from "./working-directory.js";
+import { ensureSessionWorkingDirectory, sessionWorkingDirectory } from "./working-directory.js";
 
 export { OH_STORY_MEDIA_RUN_TOOL_NAME };
 
@@ -159,16 +160,49 @@ export function windowsVideoArguments(args: readonly string[], cwd: string): str
   });
 }
 
+/** The value a script would take for `flag`: the last one given, as argparse does. */
+function optionValue(args: readonly string[], flag: string): string | undefined {
+  const index = args.findLastIndex((arg) => arg === flag || arg.startsWith(flag + "="));
+  return index < 0 ? undefined : args[index] === flag ? args[index + 1] : args[index]?.slice(flag.length + 1);
+}
+
+/** What a `tts.py` run gives the provider: how many lines, and how many of them its timeline has a recording of. */
+interface NarrationRun {
+  readonly lines: number;
+  readonly recorded: number;
+}
+
+async function narrationRun(args: readonly string[], cwd: string): Promise<NarrationRun | undefined> {
+  if (args.includes("--measure-only")) return undefined;
+  const timeline = optionValue(args, "--timeline");
+  const path = timeline ?? optionValue(args, "--segments");
+  if (path === undefined) return undefined;
+  const file = resolve(cwd, path);
+  let rows: unknown;
+  try {
+    const document = JSON.parse(await readFile(file, "utf8")) as { readonly audio?: { readonly narration?: unknown }; readonly segments?: unknown } | null;
+    rows = timeline !== undefined ? document?.audio?.narration : Array.isArray(document) ? document : document?.segments;
+  } catch {
+    // The script reports a missing or broken file itself, before it sends anything.
+    return undefined;
+  }
+  if (!Array.isArray(rows)) return undefined;
+  const recorded = timeline === undefined ? [] : await Promise.all(rows.map(async (row: { readonly file?: unknown } | null) => {
+    const voice = row?.file;
+    if (typeof voice !== "string" || voice === "") return false;
+    return Promise.any([dirname(file), cwd].map((base) => access(resolve(base, voice)))).then(() => true, () => false);
+  }));
+  return { lines: rows.length, recorded: recorded.filter(Boolean).length };
+}
+
+const NARRATION_DENIAL: ToolErrorInfo = { name: "OhStoryPolicy", code: "OH_STORY_NARRATION_SCOPE" };
+
 /** Limit explicit engine choices to their own settings. Leave automatic selection to the script. */
 function settingsForRun(script: MediaRunScript, args: readonly string[]) {
-  const option = (flag: string) => {
-    const index = args.findLastIndex((arg) => arg === flag || arg.startsWith(flag + "="));
-    return index < 0 ? undefined : args[index] === flag ? args[index + 1] : args[index]?.slice(flag.length + 1);
-  };
   const names = script.credentials;
   if (script.id === "short-drama-produce/production_tool.py") return { names, mode: "drama" as const };
   if (script.id === "video-recap/tts.py") {
-    switch (option("--engine")) {
+    switch (optionValue(args, "--engine")) {
       case "local": return { names: [] };
       case "fish": return { names: names.filter((name) => name.startsWith("FISH_")) };
       case "indextts": return { names: names.filter((name) => name.startsWith("INDEX_TTS_")) };
@@ -176,7 +210,7 @@ function settingsForRun(script: MediaRunScript, args: readonly string[]) {
       default: return { names, mode: "tts-auto" as const };
     }
   }
-  if (script.id === "video-recap/transcribe.py" && ["srt", "embedded", "whisper"].includes(option("--provider") ?? "")) return { names: [] };
+  if (script.id === "video-recap/transcribe.py" && ["srt", "embedded", "whisper"].includes(optionValue(args, "--provider") ?? "")) return { names: [] };
   return { names };
 }
 
@@ -281,12 +315,13 @@ export function createOhStoryMediaRunTool(
       script: script.id,
       credentials,
       spawn: (signal) => runtime.spawn({
-        argv: [command, ...(video ? ["-I", "-B", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
+        argv: [command, ...(video ? ["-I", "-B", "-X", "utf8", "-c", VIDEO_ENTRY] : []), join(script.root(), script.path), ...argv],
         cwd: windowsVideo ? script.root() : cwd,
         stdio: { stdin: "ignore", stdout: { maxBytes: OUTPUT_BYTES }, stderr: { maxBytes: OUTPUT_BYTES } },
         graceMs: GRACE_MS,
         signal,
-        env: childEnv
+        // A report in Chinese must not end a paid run: Windows writes to a pipe in its own code page. Isolated Python reads -X instead.
+        env: { ...childEnv, PYTHONUTF8: "1" }
       })
     };
   };
@@ -295,7 +330,8 @@ export function createOhStoryMediaRunTool(
     description: `Run a bundled provider script that needs the creator's API keys: short-drama-produce/production_tool.py (run, run-batch, collect), video-recap/tts.py, or video-recap/transcribe.py. DSH removes *KEY*/*SECRET*/*TOKEN*/*PASSWORD* variables from shell commands, so these scripts cannot see the creator's keys when run in the shell; this tool starts them on the DSH machine with the media settings saved in DSH or supplied by the launch environment, in the Session's working directory. Pass the script's own arguments; production runs always use the bundled adapter config. Keys never appear in the arguments or the result. Run prepare/confirm/status/audit and every key-free script in the shell as usual. The script normally runs as a background job: the call returns a job id at once and a notice arrives when it finishes. Stopping the turn does not stop it. job_kill stops only the local process; it does not cancel or refund what the provider already accepted. After a killed, failed or interrupted run, never just run it again: check the output files, and for production_tool.py run audit, then collect. A result with kind foreground is already finished; for that case, and for the approval wait, set timeoutMs to 600000 when you call this tool from a run_code program, and run one script per program.`,
     parameters: {
       script: { type: "string", required: true, enum: scripts.map((candidate) => candidate.id), description: "The bundled script to run." },
-      args: { type: "array", required: true, items: { type: "string" }, description: "The script's own arguments, exactly as on its command line (project paths relative to the Session's working directory)." }
+      args: { type: "array", required: true, items: { type: "string" }, description: "The script's own arguments, exactly as on its command line (project paths relative to the Session's working directory)." },
+      rerecordAll: { type: "boolean", description: "Only for video-recap/tts.py on a timeline whose narration is already recorded: up to every line is recorded and charged again. Pass true only after you told the creator how many lines that is and that all may be charged again, and they agreed in this conversation." }
     },
     output: {
       schema: {
@@ -362,7 +398,11 @@ export function createOhStoryMediaRunTool(
 }
 
 /**
- * Escalate every call to an approval unless the Session runs with full access: the script runs
+ * A recorded narration is never recorded again as a whole on a plain call, full access included: the
+ * Agent has to say `rerecordAll`, which it may only after telling the creator. The approval of a
+ * voice-over names the number of lines.
+ *
+ * Every call is escalated to an approval unless the Session runs with full access: the script runs
  * outside the shell sandbox with credentials, exactly what DSH's bash asks about. `ask` is part of
  * `PreToolDecision` on all three lines; a `never` approval policy turns it into a rejection, as it
  * does for bash.
@@ -370,19 +410,44 @@ export function createOhStoryMediaRunTool(
 export function createMediaRunApproval() {
   return async (exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision> => {
     if (exec.name !== OH_STORY_MEDIA_RUN_TOOL_NAME) return next();
+    const args = exec.arguments as { readonly script?: unknown; readonly args?: unknown; readonly rerecordAll?: unknown } | undefined;
+    const argv = Array.isArray(args?.args) ? args.args.map(String) : [];
+    const { agent } = exec;
+    const cwd = agent === undefined ? undefined : sessionWorkingDirectory(agent.ctx, agent);
+    let narration: NarrationRun | undefined;
+    if (args?.script === "video-recap/tts.py" && cwd !== undefined) {
+      // argparse also takes shortened names, which would slip past the look at --timeline.
+      const unknown = argv.find((arg) => arg.startsWith("--") && ![VIDEO_PATH_OPTIONS, VIDEO_SWITCHES, VIDEO_VALUE_OPTIONS].some((names) => names.has(arg.split("=", 1)[0]!)));
+      if (unknown !== undefined) return { kind: "deny", reason: `Write the tts.py option ${unknown} by its full name. Nothing was started.`, info: NARRATION_DENIAL };
+      narration = await narrationRun(argv, cwd);
+      if (narration !== undefined && narration.recorded > 0 && args.rerecordAll !== true) {
+        return {
+          kind: "deny",
+          reason: `Nothing was started. ${narration.recorded} of the ${narration.lines} narration lines in this timeline are already recorded, and this run can record and charge for all of them again. To voice only new or edited lines, copy those rows of audio.narration[] with their id into a JSON list (give a row without one the id n<its position from 1> in the timeline first), pass it as --segments with the same --out-dir, engine, voice and speed, then run tts.py --timeline … --measure-only --update-timeline in the shell; how the subtitles follow is in the video-recap Skill. To run the whole narration, first tell the creator that up to all ${narration.lines} lines are recorded and charged again; once they agree, repeat this call with rerecordAll: true. Lines whose words and settings did not change come from the cache: fresh takes of them need a new --cache-dir.`,
+          info: NARRATION_DENIAL
+        };
+      }
+    }
     const decision = await next();
     if (decision.kind !== "allow") return decision;
     const session = exec.agent?.session;
     const mode = session === undefined ? undefined : exec.agent?.ctx.get("sandboxPolicy")?.resolve({ session }).mode;
     if (mode === "danger-full-access") return decision;
-    const args = exec.arguments as { readonly script?: unknown; readonly args?: unknown } | undefined;
-    const command = [typeof args?.script === "string" ? args.script : "?", ...(Array.isArray(args?.args) ? args.args.map(String) : [])].join(" ");
+    const command = [typeof args?.script === "string" ? args.script : "?", ...argv].join(" ");
+    const again = (narration?.recorded ?? 0) > 0;
+    // tts.py takes unchanged lines from its cache, unless it is given another one; --whole-article sends all of them as soon as one is new.
+    const reuse = optionValue(argv, "--cache-dir") !== undefined ? { en: ", unchanged lines included.", zh: "，没改过的段落也算在内。" }
+      : argv.includes("--whole-article") ? { en: " if any line or voice setting changed; otherwise the recordings are normally kept.", zh: "：只要有一段文字或配音设置变了，就可能整篇重配；都没变时，通常沿用原来的录音。" }
+        : { en: "; lines whose words and voice settings did not change normally keep their recording.", zh: "；文字和配音设置都没变的段落，通常沿用原来的录音。" };
+    const scope = narration === undefined ? { en: "", zh: "" } : again
+      ? { en: ` Up to ${narration.lines} narration lines may be recorded and charged again${reuse.en}`, zh: `最多 ${narration.lines} 段解说会重新配音并收费${reuse.zh}` }
+      : { en: ` It voices up to ${narration.lines} narration lines.`, zh: `最多为 ${narration.lines} 段解说配音。` };
     return {
       kind: "ask",
-      reason: `Run ${command} on the DSH machine with the creator's provider keys, outside the shell sandbox.`,
+      reason: `Run ${command} on the DSH machine with the creator's provider keys, outside the shell sandbox.${scope.en}`,
       displayReason: {
-        en: `Run ${command} on this machine with your provider API keys (outside the shell sandbox).`,
-        zh: `在本机用你的供应商 API Key 运行 ${command}（不经过 shell 沙箱）。`
+        en: `Run ${command} on this machine with your provider API keys (outside the shell sandbox).${scope.en}`,
+        zh: `在本机用你的供应商 API Key 运行 ${command}（不经过 shell 沙箱）。${scope.zh}`
       }
     };
   };

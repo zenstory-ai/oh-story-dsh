@@ -1,21 +1,24 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { MediaSettingState } from "../media-credentials.js";
+import { ConfirmButton } from "./confirm-button.js";
+import type { MediaPreflightSettings, MediaService, MediaServiceField } from "./media-service-catalog.js";
+import { isConfigured } from "./media-service-catalog.js";
 import { ohStoryEndpointUrl } from "./workbench-ui.js";
 
 const MEDIA_SETTINGS_CHANGED = "oh-story:media-settings-changed";
 
-function notifyMediaSettingsChanged(name: string): void {
+function notifyMediaSettingsChanged(names: readonly string[]): void {
+  if (names.length === 0) return;
   if (typeof window.BroadcastChannel === "undefined") {
-    window.dispatchEvent(new CustomEvent(MEDIA_SETTINGS_CHANGED, { detail: name }));
+    for (const name of names) window.dispatchEvent(new CustomEvent(MEDIA_SETTINGS_CHANGED, { detail: name }));
     return;
   }
   // The sender is separate from the panel listeners, so this reaches the current tab as well.
   const sender = new window.BroadcastChannel(MEDIA_SETTINGS_CHANGED);
-  sender.postMessage(name);
+  for (const name of names) sender.postMessage(name);
   sender.close();
 }
 
-export function useMediaSettingsRefresh(refresh: () => void, settings: Readonly<Record<string, MediaSettingState>> | undefined): void {
+export function useMediaSettingsRefresh(refresh: () => void, settings: MediaPreflightSettings["settings"] | undefined): void {
   useEffect(() => {
     const changed = (name: unknown) => {
       if (typeof name === "string" && (settings === undefined || Object.hasOwn(settings, name))) refresh();
@@ -33,95 +36,130 @@ export function useMediaSettingsRefresh(refresh: () => void, settings: Readonly<
   }, [refresh, settings]);
 }
 
-export function MediaSettingsHelp({ writable }: { readonly writable: boolean }) {
-  return <p className="oh-media-settings-help">
-    DeepSeek 对话模型不能直接生成图片、视频或语音，这些内容由媒体供应商生成。DSH「设置 → 模型」中保存的同名 Key（如 <code>OPENAI_API_KEY</code>）也会生效。
-    {writable
-      ? " 保存在本机 DSH 的配置由各工作台及使用同名配置的模型共享，即刻覆盖启动环境变量。移除后，如有同名环境变量则继续使用。请只填写可信的供应商地址。"
-      : " 当前 DSH 无法在工作台保存，请在启动 DSH 前设置环境变量。"}
-  </p>;
+async function changeMediaSetting(change: { readonly action: "save"; readonly name: string; readonly value: string } | { readonly action: "remove"; readonly name: string }): Promise<void> {
+  const response = await fetch(ohStoryEndpointUrl("media-settings"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(change)
+  });
+  if (!response.ok) throw new Error("Media setting update failed");
+  const result = await response.json() as MediaPreflightSettings;
+  if (result.settings[change.name] === undefined) throw new Error("Media setting status missing");
 }
 
-export function MediaSettingEditor({ name, state, writable, label, note }: {
-  readonly name: string;
-  readonly state: MediaSettingState;
-  readonly writable: boolean;
-  readonly label?: string;
-  readonly note?: string;
+/**
+ * One service's fields. A value goes from its input straight to the Host: it is never React state,
+ * a saved one is never read back, and the inputs start empty.
+ */
+export function MediaServiceEditor({ service, preflight: { settings, writable, readOnly }, onClose }: {
+  readonly service: MediaService;
+  readonly preflight: MediaPreflightSettings;
+  readonly onClose: () => void;
 }) {
-  const inputId = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const [editing, setEditing] = useState(false);
+  const id = useId();
+  const form = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const source = state.source === undefined ? "未配置" : state.source === "stored" ? "已保存到 DSH" : "环境变量";
-  const publicLabel = label ?? name;
-  useEffect(() => { if (editing) input.current?.focus(); }, [editing]);
+  const [error, setError] = useState<string>();
+  const canWrite = (name: string): boolean => writable && readOnly?.includes(name) !== true;
+  const inputOf = (field: MediaServiceField): HTMLInputElement | null => form.current?.querySelector(`[data-media-setting="${field.names[0]}"] input`) ?? null;
+  useEffect(() => { form.current?.querySelector("input")?.focus(); }, []);
 
-  async function change(action: "save" | "remove", value?: string): Promise<void> {
-    setFailed(false);
+  const save = async (): Promise<void> => {
+    if (pending) return;
+    const filled = service.fields.filter((field) => (inputOf(field)?.value.trim() ?? "") !== "");
+    if (filled.length === 0) {
+      setError("还没有填写内容。");
+      return;
+    }
+    setError(undefined);
     setPending(true);
+    const saved: string[] = [];
+    let failed: MediaServiceField | undefined;
+    for (const field of filled) {
+      const input = inputOf(field);
+      if (input === null) break;
+      try {
+        await changeMediaSetting({ action: "save", name: field.names[0], value: input.value });
+        input.value = "";
+        saved.push(field.names[0]);
+      } catch {
+        failed = field;
+        break;
+      }
+    }
+    setPending(false);
+    notifyMediaSettingsChanged(saved);
+    if (failed === undefined) {
+      onClose();
+      return;
+    }
+    const [name] = failed.names;
+    // The Host's own rules (`validEndpoint` in media-credentials.ts).
+    const advice = name.endsWith("_BASE_URL") ? "请填写 https:// 开头的地址，不要带用户名、密码和 ? 后面的参数。"
+      : /_(?:URL|ENDPOINT)$/u.test(name) ? "请填写 http:// 或 https:// 开头的地址，不要带用户名和密码。"
+        : "请检查内容后重试。";
+    setError(`${failed.label}没有保存。${advice}`);
+    inputOf(failed)?.focus();
+  };
+
+  const remove = async (field: MediaServiceField, names: readonly string[]): Promise<void> => {
+    if (pending) return;
+    setError(undefined);
+    setPending(true);
+    const removed: string[] = [];
     try {
-      const response = await fetch(ohStoryEndpointUrl("media-settings"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, name, value })
-      });
-      if (!response.ok) throw new Error("Media setting update failed");
-      const result = await response.json() as { settings: Record<string, MediaSettingState> };
-      if (result.settings[name] === undefined) throw new Error("Media setting status missing");
-      if (input.current !== null) input.current.value = "";
-      setEditing(false);
-      trigger.current?.focus();
-      notifyMediaSettingsChanged(name);
+      for (const name of names) {
+        await changeMediaSetting({ action: "remove", name });
+        removed.push(name);
+      }
     } catch {
-      setFailed(true);
+      setError(`${field.label}没有移除，请重试。`);
     } finally {
       setPending(false);
+      notifyMediaSettingsChanged(removed);
+      // The button that was pressed goes away with the saved value.
+      inputOf(field)?.focus();
     }
-  }
+  };
 
-  return <div className="oh-media-setting" data-media-setting={name}>
-    <div className="oh-media-setting-summary">
-      {publicLabel !== name && <strong>{publicLabel}</strong>}
-      <code>{name}</code>
-      <output aria-live="polite">{source}{!state.configured && state.source && " · 请设置有效的可信地址"}{!writable && " · 只读"}</output>
-      {writable && <button
-        type="button" ref={trigger} aria-expanded={editing}
-        aria-label={`${state.configured ? "编辑" : "设置"} ${name}`}
-        aria-disabled={pending || undefined}
-        onClick={() => {
-          if (pending) return;
-          setFailed(false);
-          setEditing((current) => !current);
-        }}
-      >{state.configured ? "编辑" : "设置"}</button>}
-    </div>
-    {note !== undefined && note !== "" && <div className="oh-media-setting-note">{note}</div>}
-    {writable && editing && <form className="oh-media-setting-form" onSubmit={(event) => {
-      event.preventDefault();
-      const value = input.current?.value;
-      if (pending) return;
-      if (value === undefined || value.trim() === "") {
-        setFailed(true);
-        return;
-      }
-      void change("save", value);
-    }}>
-      <label htmlFor={inputId}>{`输入新的 ${name}`}</label>
-      <div className="oh-media-setting-controls">
-        <input id={inputId} ref={input} type={state.secret ? "password" : "text"}
-          autoComplete={state.secret ? "new-password" : "off"} spellCheck={false}
-          required maxLength={4096} readOnly={pending} />
-        <button type="submit" disabled={pending}>{pending ? "处理中…" : "保存"}</button>
-        {state.source === "stored" && <button
-          type="button" disabled={pending} aria-label={`移除 ${name}`}
-          onClick={() => { void change("remove"); }}
-        >移除</button>}
-        <button type="button" disabled={pending} onClick={() => { setEditing(false); trigger.current?.focus(); }}>取消</button>
+  const row = (field: MediaServiceField) => {
+    const [name] = field.names;
+    const state = settings[name];
+    if (state === undefined) return null;
+    const configured = isConfigured(field, settings);
+    const stored = field.names.filter((item) => settings[item]?.source === "stored");
+    const source = stored.length > 0 ? "已保存" : configured ? "来自环境变量" : undefined;
+    const noteId = `${id}-${name}`;
+    return <div key={name} className="oh-media-field" data-media-setting={name} role="group" aria-label={field.label}>
+      <div className="oh-media-field-head">
+        <label htmlFor={`${id}-${name}-input`} title={field.names.join(" / ")}>{field.label}</label>
+        {source !== undefined && <output>{source}</output>}
+        {stored.length > 0 && stored.every(canWrite) && <ConfirmButton label="移除" confirmLabel="确认移除" disabled={pending} onConfirm={() => { void remove(field, stored); }} />}
       </div>
-      {failed && <div role="alert">配置未能更新，请检查输入后重试。{(name.endsWith("_URL") || name.endsWith("_ENDPOINT")) && "请输入不含用户名和密码的 HTTP(S) 地址，短剧接口须使用不带查询参数或片段的 HTTPS 地址。"}</div>}
-    </form>}
-  </div>;
+      {canWrite(name)
+        ? <input
+          id={`${id}-${name}-input`} type={state.secret ? "password" : "text"}
+          autoComplete={state.secret ? "new-password" : "off"} spellCheck={false} maxLength={4096} readOnly={pending}
+          placeholder={configured ? "已填写，输入新内容可替换" : field.example === undefined ? undefined : `例如 ${field.example}`}
+          aria-describedby={field.note === undefined ? undefined : noteId}
+        />
+        : <small>由 DSH 管理，不能在这里修改。</small>}
+      {field.note !== undefined && <small id={noteId}>{field.note}</small>}
+      {field.pages !== undefined && <small className="oh-media-field-pages">{field.pages.map(({ text, url }) => <a key={url} href={url} target="_blank" rel="noreferrer">{text}</a>)}</small>}
+    </div>;
+  };
+
+  const advanced = service.fields.filter((field) => field.advanced === true && settings[field.names[0]] !== undefined);
+  return <form ref={form} className="oh-media-editor" aria-label={`${service.name}设置`} noValidate onSubmit={(event) => {
+    event.preventDefault();
+    void save();
+  }}>
+    {service.fields.filter((field) => field.advanced !== true).map(row)}
+    {advanced.length > 0 && <details className="oh-media-settings"><summary>更多选项</summary><div className="oh-media-editor-more">{advanced.map(row)}</div></details>}
+    {error !== undefined && <p className="oh-media-error" role="alert">{error}</p>}
+    <footer>
+      <button type="button" className="oh-media-button" disabled={pending} onClick={onClose}>取消</button>
+      <button type="submit" className="oh-media-button" data-primary="" disabled={pending}>{pending ? "保存中…" : "保存"}</button>
+    </footer>
+  </form>;
 }

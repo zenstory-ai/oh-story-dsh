@@ -8,6 +8,7 @@ import type { SmokeWorld } from "../world.js";
 import { agentModeToolsScenario, agentToolsScenario } from "./agent-tools.js";
 import { agentModeWritingScenario } from "./agent-mode-writing.js";
 import { backgroundMediaScenario, backgroundRolesScenario } from "./background-work.js";
+import { looseManuscriptScenario, narrowNewSessionScenario, nestedDramaScenario, revisedRecapScenario } from "./creator-folders.js";
 import { dramaDocumentsScenario } from "./drama-documents.js";
 import { dramaLayoutScenario } from "./drama-layout.js";
 import { dramaScenario } from "./drama.js";
@@ -40,7 +41,11 @@ export const SCENARIOS: readonly Scenario<SmokeWorld>[] = [
   dramaLayoutScenario,
   dramaDocumentsScenario,
   workbenchSettingsScenario,
-  // Late: their extra Sessions would otherwise appear in the browser scenarios' lists.
+  // Late: their extra workspaces and Sessions would otherwise appear in the browser scenarios' lists.
+  looseManuscriptScenario,
+  nestedDramaScenario,
+  revisedRecapScenario,
+  narrowNewSessionScenario,
   agentModeToolsScenario,
   agentModeWritingScenario,
   backgroundRolesScenario,

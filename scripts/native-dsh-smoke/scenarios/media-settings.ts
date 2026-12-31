@@ -11,21 +11,24 @@ export const mediaSettingsScenario = browserScenario<SmokeWorld>("media-settings
   await page.locator(".oh-video-studio").getByRole("button", { name: "制作详情", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "视频制作详情" });
   await panel.locator("summary").filter({ hasText: "语音与转写设置" }).click({ timeout: 10_000 });
-  const row = panel.locator('[data-media-setting="OPENAI_API_KEY"]');
-  const status = row.locator("output");
-  const original = await status.innerText();
-  const saved = "已保存到 DSH";
-  if (original === saved) throw new Error("The isolated DSH home unexpectedly contained a saved media credential.");
-  const key = "oh-story-smoke-fake-key-112";
-  const edit = row.getByRole("button", { name: /^(设置|编辑) OPENAI_API_KEY$/u });
+  const service = panel.locator('[data-media-service="openai-speech"]');
+  const edit = service.getByRole("button", { name: "编辑 OpenAI 语音", exact: true });
+  const state = service.locator(".oh-media-service output");
+  const original = await state.innerText();
   await edit.click();
+  const row = service.locator('[data-media-setting="OPENAI_API_KEY"]');
+  const removeSaved = row.getByRole("button", { name: "移除", exact: true });
+  if (await removeSaved.count() !== 0) throw new Error("The isolated DSH home unexpectedly contained a saved media credential.");
+  const key = "oh-story-smoke-fake-key-112";
   await row.locator('input[type="password"]').fill(key);
   const [write] = await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/api/oh-story/media-settings")),
-    row.getByRole("button", { name: "保存", exact: true }).click()
+    service.getByRole("button", { name: "保存", exact: true }).click()
   ]);
   if (!write.ok()) throw new Error("Media credential write failed.");
-  await row.getByText(saved, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  // Saving folds the fields again; the state above them says what is still missing.
+  await row.waitFor({ state: "detached", timeout: 10_000 });
+  await service.getByText(/^API 密钥已配置/u).waitFor({ state: "visible", timeout: 10_000 });
   if ((await write.text()).includes(key)) throw new Error("Media credential write exposed the value.");
   if ((await page.content()).includes(key) || await page.locator("input").evaluateAll((inputs, secret) => inputs.some((input) => input instanceof HTMLInputElement && input.value === secret), key)) {
     throw new Error("The saved credential remained in the DOM.");
@@ -46,18 +49,22 @@ export const mediaSettingsScenario = browserScenario<SmokeWorld>("media-settings
   await drama.getByRole("tablist", { name: "短剧工作区" }).getByRole("tab", { name: "制作", exact: true }).click();
   await drama.locator('button[aria-controls="oh-story-production-details"]').click();
   const details = drama.getByRole("region", { name: "制作详情面板" });
-  await details.getByText("配置 OpenAI Image", { exact: true }).click({ timeout: 10_000 });
+  await details.getByRole("button", { name: "编辑 OpenAI 图片", exact: true }).click({ timeout: 10_000 });
   const shared = details.locator('[data-media-setting="OPENAI_API_KEY"]');
-  await shared.getByText(saved, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await shared.getByText("已保存", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   if ((await drama.content()).includes(key)) throw new Error("A second tab exposed the credential.");
   await page.bringToFront();
   await edit.click();
   if (await row.locator("input").inputValue() !== "") throw new Error("Editing prefilled a credential.");
-  await row.getByRole("button", { name: "移除 OPENAI_API_KEY" }).click();
-  await row.getByText(original, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+  await removeSaved.click();
+  await row.getByRole("button", { name: "确认移除", exact: true }).click();
+  await removeSaved.waitFor({ state: "detached", timeout: 10_000 });
+  await service.getByText(original, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
   await check(false);
-  await shared.getByText(original, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  const model = panel.locator('[data-media-setting="TTS_MODEL"]');
-  await model.getByRole("button", { name: /^(设置|编辑) TTS_MODEL$/u }).click();
-  if (await model.locator('input[type="text"]').inputValue() !== "") throw new Error("Editing prefilled a model name.");
+  await shared.getByText("已保存", { exact: true }).waitFor({ state: "detached", timeout: 10_000 });
+  if (await service.locator('[data-media-setting="TTS_MODEL"] input[type="text"]').inputValue() !== "") throw new Error("Editing prefilled a model name.");
+  // Folded, the dialog names services only.
+  await service.getByRole("button", { name: "取消", exact: true }).click();
+  const visible = await panel.innerText();
+  if (/[A-Z]{2,}_[A-Z]/u.test(visible)) throw new Error(`The video details show a variable name: ${visible}`);
 });

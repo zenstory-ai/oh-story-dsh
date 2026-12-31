@@ -8,7 +8,7 @@ Composer 的 Todo 展开后，座位高度会超过 DSH 的输入框高度。工
 
 ## Decision
 
-[工作台桥接](../../../../packages/dsh-plugin/src/client/index.tsx) 测量整个 Composer 座位，把非零高度写到滚动容器的 `--oh-story-composer-height`，离开布局时清理。[样式表](../../../../packages/dsh-plugin/src/client/plugin.css) 的 `scroll-padding-bottom` 取插件实测与 DSH 高度之较大值，Chat 底部留白和座位定位优先用实测高度，以 `--dsh-composer-height` 回退。
+[工作台布局模块](../../../../packages/dsh-plugin/src/client/workbench-layout.ts) 测量整个 Composer 座位，把非零高度写到滚动容器的 `--oh-story-composer-height`，离开布局时清理。[样式表](../../../../packages/dsh-plugin/src/client/plugin.css) 的 `scroll-padding-bottom` 取插件实测与 DSH 高度之较大值，Chat 底部留白和座位定位优先用实测高度，以 `--dsh-composer-height` 回退。
 
 桥接观察座位与 Chat 正文尺寸。读者已经停在末尾时，布局重排继续把末尾保持在可视范围内，用户主动滚离时则保留其阅读位置。
 

@@ -12,10 +12,11 @@
  * Each line's project also installs DSH's file-mutation tool packages, so after compiling, the run
  * checks that every tool argument the plugin's hooks read (`src/tool-arguments.ts`) still exists in
  * that line's installed tool schemas; the default line runs the same check in
- * `tests/tool-argument-contract.test.ts`. It then boots that line's real `WebServer` and checks the
- * plugin's game-preview handler answers ahead of DSH's route admission
- * (`tests/support/preview-interception.ts`); the default line runs the same probe in
- * `tests/preview-interception.test.ts`.
+ * `tests/tool-argument-contract.test.ts`. It checks the DSH style tokens the plugin names against
+ * that line's theme package in the same way (default line: `tests/workbench-css-contract.test.ts`).
+ * It then boots that line's real `WebServer` and checks the plugin's game-preview handler answers
+ * ahead of DSH's route admission (`tests/support/preview-interception.ts`); the default line runs
+ * the same probe in `tests/preview-interception.test.ts`.
  *
  * Usage: `pnpm typecheck:hosts [line-id ...] [--update]`. `--update` refreshes the lockfiles after
  * `pnpm hosts:write` changed a line's version; the default is a frozen install.
@@ -27,6 +28,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { toolArgumentContractProblems } from "../packages/dsh-plugin/src/tool-arguments.js";
 import { installedToolSchemas } from "../packages/dsh-plugin/tests/support/installed-tool-schemas.js";
+import { missingThemeTokens } from "../packages/dsh-plugin/tests/support/theme-tokens.js";
 import { COMPAT_ROOT, compatManifestPath, loadHosts, type HostLine } from "./dsh-hosts.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -99,6 +101,11 @@ async function checkLine(line: HostLine, update: boolean): Promise<boolean> {
       process.stderr.write(`DSH ${line.version} (${line.id}): the tool argument contract is broken\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`);
       return false;
     }
+    const tokens = await missingThemeTokens(project);
+    if (tokens.length > 0) {
+      process.stderr.write(`DSH ${line.version} (${line.id}): this line's theme does not define every style token the plugin reads\n${tokens.map((token) => `  ${token}`).join("\n")}\n`);
+      return false;
+    }
     await cp(previewProbe, join(stage, "tests/support/preview-interception.ts"), { recursive: true });
     await writeFile(join(stage, "preview-probe.mts"), PREVIEW_PROBE_RUNNER);
     const probe = run(process.execPath, [tsxCli, join(stage, "preview-probe.mts")], stage);
@@ -112,7 +119,7 @@ async function checkLine(line: HostLine, update: boolean): Promise<boolean> {
       process.stderr.write(`DSH ${line.version} (${line.id}): the game-preview interception contract is broken\n${previewProblems.map((problem) => `  ${problem}`).join("\n")}\n`);
       return false;
     }
-    process.stdout.write(`DSH ${line.version} (${line.id}): packages/dsh-plugin/src type-checks; the tool argument and game-preview interception contracts hold.\n`);
+    process.stdout.write(`DSH ${line.version} (${line.id}): packages/dsh-plugin/src type-checks; the tool argument, style token and game-preview interception contracts hold.\n`);
     return true;
   } finally {
     await rm(stage, { recursive: true, force: true });

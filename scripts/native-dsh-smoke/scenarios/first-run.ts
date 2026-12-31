@@ -3,7 +3,9 @@ import { readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import { rpc } from "../../native-dsh-helpers.js";
+import { CREATIVE_STARTERS } from "../../../packages/dsh-plugin/src/client/creative-starters.js";
 import {
+  COMPOSER_SEAT,
   CONVERSATION_CONTENT,
   CONVERSATION_SESSION_ATTRIBUTE,
   MODULE_STYLE_PATH_ATTRIBUTE,
@@ -16,7 +18,8 @@ import {
   selectWorkbenchMode,
   settleLayout,
   waitForValue,
-  workbenchSwitcher
+  workbenchSwitcher,
+  panelToggle
 } from "../browser.js";
 import { dramaSessionTitle, storySessionTitle } from "../fixtures.js";
 import { browserScenario } from "../harness.js";
@@ -46,10 +49,10 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
   }
   if (stylesheetRequests.length !== 0) throw new Error(`DSH ${world.dshVersion} still requested the retired workbench stylesheet route: ${JSON.stringify(stylesheetRequests)}`);
   const welcomeText = await welcome.innerText();
-  if (!welcomeText.includes("Oh Story 创作工作台") || !welcomeText.includes("Minimal") || welcomeText.includes("Oh Story 已加载")) {
-    throw new Error(`First launch did not state the workbench and skill-preset boundary honestly: ${welcomeText}`);
+  if (!welcomeText.includes("Oh Story 创作工作台") || !welcomeText.includes("选一个方向开始，或直接说说想写什么。") || /Standard|Minimal|Workspace|welcomeGuide/u.test(welcomeText)) {
+    throw new Error(`First launch did not give its advice in plain words: ${welcomeText}`);
   }
-  await welcome.getByRole("button", { name: "关闭欢迎引导", exact: true }).waitFor({ state: "visible", timeout: 5_000 });
+  await welcome.getByRole("button", { name: "不再显示欢迎引导", exact: true }).waitFor({ state: "visible", timeout: 5_000 });
   // Check compact layout on a separate page so resizing does not switch the
   // desktop page's sidebar into a drawer while fixture Sessions arrive.
   const compactFirstRunPage = await scope.newPage();
@@ -100,12 +103,26 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
       throw new Error(`Expected the guide's selected blank Session in the default workspace: ${JSON.stringify({ selectedSessionId, selectedSession, defaultWorkspacePath })}`);
     }
 
-    // Dismissing the welcome guide persists welcomeGuide: false to the profile patch,
-    // keeps blank Sessions clean across reloads, and leaves creative project workbenches intact.
-    await welcome.getByRole("button", { name: "关闭欢迎引导", exact: true }).click();
+    // A starter puts an open sentence into the Composer, not a command that would open DSH's command menu.
+    const composer = firstRunPage.locator(`${COMPOSER_SEAT} textarea, ${COMPOSER_SEAT} [contenteditable="true"]`).first();
+    await welcome.getByRole("button", { name: /^编短剧/u }).click();
+    await waitForValue(() => composer.evaluate((element) => element instanceof HTMLTextAreaElement ? element.value : element.textContent),
+      (text) => text.trim() === CREATIVE_STARTERS.drama, "The 编短剧 starter did not reach the Composer");
+    if (await firstRunPage.getByRole("listbox").count() !== 0) throw new Error("The 编短剧 starter opened DSH's command menu.");
+    await composer.fill("");
+
+    // Dismissing the welcome guide persists welcomeGuide: false to the profile patch, 撤销 in DSH's
+    // notification takes that back, and a second dismissal keeps blank Sessions clean across reloads.
+    const guideSetting = (disabled: boolean): Promise<string> => waitForValue(() => readFile(profilePatchPath, "utf8").catch(() => ""),
+      (patch) => /welcomeGuide:\s*false\b/u.test(patch) === disabled, `Expected welcomeGuide ${disabled ? "off" : "on"} in ${profilePatchPath}`, 5_000);
+    const dismiss = welcome.getByRole("button", { name: "不再显示欢迎引导", exact: true });
+    await dismiss.click();
+    await firstRunPage.getByRole("alert").filter({ hasText: "已关闭欢迎引导" }).getByRole("button", { name: "撤销", exact: true }).click({ timeout: 3_000 });
+    await welcome.waitFor({ state: "visible", timeout: 10_000 });
+    await guideSetting(false);
+    await dismiss.click();
     await welcome.waitFor({ state: "detached", timeout: 10_000 });
-    await waitForValue(() => readFile(profilePatchPath, "utf8").catch(() => ""), (patch) => /welcomeGuide:\s*false\b/u.test(patch),
-      `Expected welcomeGuide: false in ${profilePatchPath}`, 5_000);
+    await guideSetting(true);
     await scope.reload(firstRunPage);
     await firstRunPage.locator(CONVERSATION_CONTENT).first().waitFor({ state: "visible", timeout: 20_000 });
     if (await welcome.count() !== 0) {
@@ -170,8 +187,8 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
   await firstRunProductionTabs.waitFor({ state: "visible", timeout: 10_000 });
   if (await firstRunDramaViews.getByRole("tab", { name: "制作", exact: true }).getAttribute("aria-selected") !== "true"
     || await firstRunProductionTabs.getByRole("tab", { name: "概况", exact: true }).getAttribute("aria-selected") !== "true"
-    || await firstRunPage.getByRole("button", { name: "展开项目文稿", exact: true }).getAttribute("aria-expanded") !== "false"
-    || await firstRunPage.getByRole("button", { name: "展开原生 Chat", exact: true }).getAttribute("aria-expanded") !== "false"
+    || !await panelToggle(firstRunPage, "目录", false).isVisible()
+    || !await panelToggle(firstRunPage, "对话", false).isVisible()
     || await firstRunPage.locator(".oh-drama-overview").count() !== 1
     || await firstRunPage.locator(".oh-drama-stage-row").count() !== 5
     || await firstRunPage.locator(`${WORKBENCH_SESSION_SLOT} > :not(.oh-story-split-surface)`).count() !== 1) {
@@ -186,11 +203,14 @@ export const firstRunScenario = browserScenario<SmokeWorld>("first-run", async (
       const viewport = document.querySelector(".oh-story-canvas-viewport");
       if (viewport === null) return false;
       const bounds = viewport.getBoundingClientRect();
-      const kinds = [...viewport.querySelectorAll<HTMLElement>("article[data-node-type]")].filter((card) => {
+      const cards = [...viewport.querySelectorAll<HTMLElement>("article[data-node-type]")].map((card) => {
         const box = card.getBoundingClientRect();
-        return box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom;
-      }).map((card) => card.dataset.nodeType);
-      return kinds.includes("story") && kinds.includes("shot");
+        return { type: card.dataset.nodeType, left: box.left, inside: box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom };
+      });
+      // The canvas opens at a zoom that can be read, so the shots may begin at its edge.
+      const shot = cards.find(({ type }) => type === "shot");
+      return cards.some((card) => card.type === "story" && card.inside) && cards.some((card) => card.type === "asset" && card.inside)
+        && shot !== undefined && shot.left < bounds.right - 40;
     }, undefined, { timeout: 5_000 });
   } catch (error) {
     const diag = await firstRunPage.evaluate(() => {

@@ -1,4 +1,4 @@
-import { deduplicateEpisodeAssets, type DramaDocumentTarget, type DramaEpisodeProduction } from "./drama-production.js";
+import { cleanAssetDescription, deduplicateEpisodeAssets, type DramaDocumentTarget, type DramaEpisodeProduction } from "./drama-production.js";
 import type { CanvasPoint } from "./production-runtime.js";
 
 export type ProductionCanvasNodeKind = "story" | "asset" | "shot";
@@ -9,6 +9,8 @@ export interface ProductionCanvasNode {
   readonly title: string;
   readonly kind: ProductionCanvasNodeKind;
   readonly eyebrow: string;
+  /** What the card says in large letters when the canvas is zoomed out too far to read it. */
+  readonly mark: string;
   readonly description?: string | undefined;
   readonly prompt?: string | undefined;
   readonly videoPrompt?: string | undefined;
@@ -40,6 +42,11 @@ const ORIGIN = { x: 80, y: 80 } as const;
 const COLUMN_GAP = 36;
 const ROW_GAP = 72;
 const GROUP_GAP = 180;
+/**
+ * About five rows. A group that would grow taller gets more columns, so that a long episode still fits on the
+ * screen. Lower, and the dozen characters and places of a usual episode push the shots out of the first view.
+ */
+const TALL_GROUP = 2_100;
 
 const ASSET_LABEL = {
   character: "人物参考",
@@ -49,7 +56,7 @@ const ASSET_LABEL = {
   unknown: "视觉设定"
 } as const;
 
-export function productionCanvasNodes(production: DramaEpisodeProduction, documents: Readonly<Record<string, string>> = {}): ProductionCanvasNode[] {
+export function productionCanvasNodes(production: DramaEpisodeProduction, documents: Readonly<Record<string, string>> = {}, imagePromptsUnread = false): ProductionCanvasNode[] {
   const screenplayPath = `${production.episodeDirectory}/剧本.md`;
   const documentScenes = screenplayScenes(screenplayPath, documents[screenplayPath]);
   const sceneIds = unique([...documentScenes.map((scene) => scene.id), ...production.shots.flatMap((shot) => shot.sceneIds.length > 0
@@ -84,9 +91,9 @@ export function productionCanvasNodes(production: DramaEpisodeProduction, docume
       id: entry.asset.id,
       title: entry.asset.title,
       kind: entry.asset.kind,
-      description: cleanVisualExcerpt(entry.asset.description),
+      description: cleanAssetDescription(entry.asset.description),
       prompt: undefined,
-      needsImagePrompt: true,
+      needsImagePrompt: !imagePromptsUnread,
       target: production.targets.get(entry.asset.id)
     });
   const assets = assetSources.map((asset) => ({
@@ -112,18 +119,18 @@ export function productionCanvasNodes(production: DramaEpisodeProduction, docume
     target: production.targets.get(shot.id)
   }));
 
-  const storyLayout = layoutGrid(story.length, ORIGIN, STORY_SIZE, 1);
+  const storyLayout = layoutGrid(story.length, ORIGIN, STORY_SIZE, gridColumns(story.length, STORY_SIZE, 1));
   const storyRight = gridRight(storyLayout, STORY_SIZE, ORIGIN.x);
   const assetOrigin = { x: storyRight + GROUP_GAP, y: ORIGIN.y };
-  const assetLayout = layoutGrid(assets.length, assetOrigin, ASSET_SIZE, 2);
+  const assetLayout = layoutGrid(assets.length, assetOrigin, ASSET_SIZE, gridColumns(assets.length, ASSET_SIZE, 2));
   const assetRight = gridRight(assetLayout, ASSET_SIZE, assetOrigin.x);
   const shotOrigin = { x: assetRight + GROUP_GAP, y: ORIGIN.y };
-  const shotLayout = layoutGrid(shots.length, shotOrigin, SHOT_SIZE, 3);
+  const shotLayout = layoutGrid(shots.length, shotOrigin, SHOT_SIZE, gridColumns(shots.length, SHOT_SIZE, 3));
 
   return [
-    ...story.map((node, index) => ({ ...node, initial: storyLayout[index]!, ...STORY_SIZE })),
-    ...assets.map((node, index) => ({ ...node, initial: assetLayout[index]!, ...ASSET_SIZE })),
-    ...shots.map((node, index) => ({ ...node, initial: shotLayout[index]!, ...SHOT_SIZE }))
+    ...story.map((node, index) => ({ ...node, mark: `场 ${String(index + 1).padStart(2, "0")}`, initial: storyLayout[index]!, ...STORY_SIZE })),
+    ...assets.map((node, index) => ({ ...node, mark: node.title, initial: assetLayout[index]!, ...ASSET_SIZE })),
+    ...shots.map((node, index) => ({ ...node, mark: `镜 ${String(index + 1).padStart(2, "0")}`, initial: shotLayout[index]!, ...SHOT_SIZE }))
   ];
 }
 
@@ -151,6 +158,13 @@ export function layoutGrid(count: number, origin: CanvasPoint, size: { readonly 
   }));
 }
 
+function gridColumns(count: number, size: { readonly width: number; readonly height: number }, fewest: number): number {
+  let columns = fewest;
+  const height = (): number => Math.ceil(count / columns) * (size.height + ROW_GAP);
+  while (height() > TALL_GROUP && columns * (size.width + COLUMN_GAP) < height()) columns += 1;
+  return columns;
+}
+
 function gridRight(points: readonly CanvasPoint[], size: { readonly width: number }, fallback: number): number {
   return points.length === 0 ? fallback : Math.max(...points.map((point) => point.x + size.width));
 }
@@ -167,19 +181,6 @@ function uniqueBy<T>(values: readonly T[], key: (value: T) => string): T[] {
     seen.add(id);
     return true;
   });
-}
-
-function cleanVisualExcerpt(raw: string): string {
-  const first = raw.split(/\r?\n/u)
-    .map((line) => line.trim())
-    .find((line) => line !== "" && !/^[-*•]\s*(?:\*\*|__)?(?:ID|资产\s*ID)(?:\*\*|__)?\s*[：:]/iu.test(line));
-  if (first === undefined) return raw.trim();
-  return first
-    .replace(/^\s*(?:[-*•]+|\d+\.)\s+/u, "")
-    .replace(/\*\*([^*]+)\*\*/gu, "$1")
-    .replace(/__([^_]+)__/gu, "$1")
-    .replace(/^(?:外观特征|外观|视觉特征|核心特征|特征|描述|说明|用途)[：:]\s*/u, "")
-    .trim();
 }
 
 function storyExcerpt(target: DramaDocumentTarget | undefined, documents: Readonly<Record<string, string>>): { readonly title: string; readonly body?: string | undefined } | undefined {

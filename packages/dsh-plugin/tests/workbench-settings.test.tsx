@@ -103,7 +103,8 @@ describe("workbench settings form", () => {
     expect(markup).toContain("显示全部");
     expect(markup).toContain("不会删除项目");
     expect(markup).toContain("DSH");
-    expect(markup).not.toContain('type="password"');
+    // The list of media services opens here, and is not read before that.
+    expect(markup).toMatch(/aria-expanded="false"[^>]*><span><strong>图片、视频与配音服务/u);
 
     const allVisibleMarkup = renderToStaticMarkup(<WorkbenchSettingsForm modes={WORKBENCH_MODES} onChange={vi.fn()} />);
     expect(allVisibleMarkup).toContain('<button type="button" disabled="">显示全部</button>');
@@ -112,14 +113,16 @@ describe("workbench settings form", () => {
   it("wraps dialog children in .oh-workbench-settings-body and ignores clicks inside the dialog rect", () => {
     const triggerMarkup = renderToStaticMarkup(<WorkbenchSettingsButton onClick={vi.fn()} />);
     expect(triggerMarkup).toContain('aria-label="工作台设置"');
-    expect(triggerMarkup).toContain('title="工作台设置"');
     expect(triggerMarkup).toContain("<svg");
-    expect(triggerMarkup).toContain('stroke-width="1.5"');
+    expect(triggerMarkup).toContain('stroke-width="1.3"');
     expect(triggerMarkup).not.toContain("⚙");
 
     const markup = renderToStaticMarkup(<WorkbenchSettingsPanel modes={["story", "drama"]} onChange={vi.fn()} onClose={vi.fn()} />);
     expect(markup).toContain('<div class="oh-workbench-settings-body">');
     expect(markup).toContain('aria-label="关闭工作台设置"');
+    expect(markup).toContain("<legend>显示哪些工作台</legend>");
+    // Title and close button stay put; only what is below them scrolls.
+    expect(markup).toMatch(/<\/header><div class="oh-workbench-settings-scroll"><fieldset>/u);
     expect(markup).toContain("<svg");
     expect(markup).not.toContain(">×</button>");
 

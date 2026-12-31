@@ -161,7 +161,7 @@ function parseBracketTarget(source: string, openBracket: number): {
 
 export type ImageSrcResolver = (src: string, basePath?: string) => string | undefined;
 
-function inline(
+export function inline(
   source: string,
   key: string,
   depth = 0,
@@ -368,7 +368,11 @@ function indentWidth(prefix: string): number {
   return width;
 }
 
+/** A scene break, also written `* * *`, which would otherwise read as a list. */
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}\s*$/u;
+
 function matchListLine(line: string): ParsedListLine | undefined {
+  if (RULE.test(line)) return undefined;
   const unordered = /^([ \t]*)[-*+]\s+(.+)$/u.exec(line);
   if (unordered !== null) {
     return { indent: indentWidth(unordered[1] ?? ""), kind: "ul", text: unordered[2] ?? "" };
@@ -427,11 +431,22 @@ function parseListBlock(lines: readonly string[], startIndex: number): { readonl
 
 const FENCE = /^(`{3,}|~{3,})\s*([^\s`~]*)(?:\s+[^\n]*)?$/u;
 
+/**
+ * A heading as authors write them, also without the space Markdown asks for (`###1.`, `##第三章`).
+ * One `#` without it is a tag unless a chapter number follows.
+ */
+const HEADING = /^(?:(#{1,6})\s+|(#{2,6})(?![#\s])|(#)(?=第[\d零〇一二两三四五六七八九十百千]+[章节回卷部幕集场篇]))(.+)$/u;
+
+export function markdownHeading(line: string): { readonly level: number; readonly text: string } | undefined {
+  const match = HEADING.exec(line);
+  return match === null ? undefined : { level: (match[1] ?? match[2] ?? match[3] ?? "#").length, text: match[4] ?? "" };
+}
+
 function beginsBlock(lines: readonly string[], index: number): boolean {
   const line = lines[index] ?? "";
   return FENCE.test(line)
-    || /^#{1,6}\s+/u.test(line)
-    || /^(?:-{3,}|\*{3,}|_{3,})\s*$/u.test(line)
+    || markdownHeading(line) !== undefined
+    || RULE.test(line)
     || /^>\s?/u.test(line)
     || matchListLine(line) !== undefined
     || parseTableHeader(line, lines[index + 1]) !== undefined;
@@ -527,13 +542,13 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    const heading = /^(#{1,6})\s+(.+)$/u.exec(line);
-    if (heading !== null) {
-      result.push({ kind: "heading", text: heading[2] ?? "", level: heading[1]?.length ?? 1 });
+    const heading = markdownHeading(line);
+    if (heading !== undefined) {
+      result.push({ kind: "heading", ...heading });
       index += 1;
       continue;
     }
-    if (/^(?:-{3,}|\*{3,}|_{3,})\s*$/u.test(line)) { result.push({ kind: "rule" }); index += 1; continue; }
+    if (RULE.test(line)) { result.push({ kind: "rule" }); index += 1; continue; }
 
     const tableHeader = parseTableHeader(line, lines[index + 1]);
     if (tableHeader !== undefined) {
@@ -608,6 +623,18 @@ function renderList(block: MarkdownListBlock, key: string, resolveImageSrc?: Ima
 
 /** A cell worth wrapping; anything shorter stays on one line so its column is only as wide as it needs. */
 const LONG_CELL = 12;
+/** Up to this many characters fit any column. */
+const SHORT_CELL = 5;
+/** A date, range, time code or file ID: browsers break a line after its dash or slash. */
+const JOINED_VALUE = /[\w.:]+(?:[-–—~～/][\w.:]+)+/gu;
+
+/** Marks for plugin.css: `data-narrow` cells give up width in a narrow pane, unless they hold little but a value. */
+function cellMarks(text: string): { readonly "data-long"?: true; readonly "data-narrow"?: true } {
+  return {
+    ...(text.length > LONG_CELL ? { "data-long": true } : {}),
+    ...(text.replace(JOINED_VALUE, "").length > SHORT_CELL ? { "data-narrow": true } : {})
+  };
+}
 
 export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, onScroll }: {
   readonly content: string;
@@ -617,7 +644,7 @@ export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, on
   readonly onScroll?: UIEventHandler<HTMLElement> | undefined;
 }) {
   const parsed = parseMarkdownBlocks(content);
-  if (parsed.length === 0) return <div className="oh-story-markdown-empty">{content.trim() === "" ? "这个 Markdown 文件还是空的。" : "这个文件没有可预览的正文，内容可在源码里查看。"}</div>;
+  if (parsed.length === 0) return <div className="oh-story-markdown-empty">{content.trim() === "" ? "这份文稿还是空的。" : "这份文稿没有可预览的正文，切到编辑就能看到内容。"}</div>;
   return <article ref={scrollRef} onScroll={onScroll} className="oh-story-markdown" aria-label={`${label} 渲染预览`}>
     {parsed.map((block, index) => {
       const key = `block-${String(index)}`;
@@ -627,8 +654,8 @@ export function MarkdownPreview({ content, label, resolveImageSrc, scrollRef, on
       if (block.kind === "ul" || block.kind === "ol") return renderList(block, key, resolveImageSrc, label);
       if (block.kind === "table") return <div className="oh-story-markdown-table" key={key}>
         <table>
-          <thead><tr>{block.headers.map((cell, cellIndex) => <th key={`${key}-h-${String(cellIndex)}`} data-long={cell.length > LONG_CELL || undefined} style={{ textAlign: block.alignments[cellIndex] }}>{inline(cell, `${key}-h-${String(cellIndex)}`, 0, resolveImageSrc, label)}</th>)}</tr></thead>
-          <tbody>{block.rows.map((row, rowIndex) => <tr key={`${key}-r-${String(rowIndex)}`}>{block.headers.map((_, cellIndex) => <td key={`${key}-r-${String(rowIndex)}-${String(cellIndex)}`} data-long={(row[cellIndex] ?? "").length > LONG_CELL || undefined} style={{ textAlign: block.alignments[cellIndex] }}>{inline(row[cellIndex] ?? "", `${key}-r-${String(rowIndex)}-${String(cellIndex)}`, 0, resolveImageSrc, label)}</td>)}</tr>)}</tbody>
+          <thead><tr>{block.headers.map((cell, cellIndex) => <th key={`${key}-h-${String(cellIndex)}`} {...cellMarks(cell)} style={{ textAlign: block.alignments[cellIndex] }}>{inline(cell, `${key}-h-${String(cellIndex)}`, 0, resolveImageSrc, label)}</th>)}</tr></thead>
+          <tbody>{block.rows.map((row, rowIndex) => <tr key={`${key}-r-${String(rowIndex)}`}>{block.headers.map((_, cellIndex) => <td key={`${key}-r-${String(rowIndex)}-${String(cellIndex)}`} {...cellMarks(row[cellIndex] ?? "")} style={{ textAlign: block.alignments[cellIndex] }}>{inline(row[cellIndex] ?? "", `${key}-r-${String(rowIndex)}-${String(cellIndex)}`, 0, resolveImageSrc, label)}</td>)}</tr>)}</tbody>
         </table>
       </div>;
       if (block.kind === "heading") return <Heading key={key} block={block} blockKey={key} resolveImageSrc={resolveImageSrc} basePath={label} />;

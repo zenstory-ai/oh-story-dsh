@@ -85,10 +85,11 @@ export const routesScenario = apiScenario<SmokeWorld>("routes", async (world) =>
     readonly files?: readonly unknown[];
     readonly videos?: readonly unknown[];
     readonly games?: readonly unknown[];
+    readonly looseChapters?: number;
   };
   if (!plainWorkspaceResponse.ok
     || plainWorkspacePayload.files?.length !== 0 || plainWorkspacePayload.videos?.length !== 0
-    || plainWorkspacePayload.games?.length !== 0) {
+    || plainWorkspacePayload.games?.length !== 0 || plainWorkspacePayload.looseChapters !== 0) {
     throw new Error(`Plain workspace was not reported free of creative projects: ${JSON.stringify(plainWorkspacePayload)}`);
   }
   const dramaWorkspaceResponse = await dshFetch(`${origin}/api/oh-story/workspace?sessionId=${encodeURIComponent(s.dramaSession)}`);

@@ -42,6 +42,8 @@ const editor: GameDocumentEditor = {
   onSave: vi.fn(),
   onMode: vi.fn(),
   onConflict: vi.fn(),
+  onUndoConflict: vi.fn(),
+  onDiscuss: vi.fn(),
   onDiscard: vi.fn(),
   onRememberPosition: vi.fn(),
   onRetry: vi.fn()
@@ -64,7 +66,7 @@ const asset = (
 const sampleQualityCheck: VideoQualityCheckSummary = {
   ok: true,
   status: "warn",
-  summary: "物理体检通过，2 条待复核",
+  summary: "体检通过，2 处要看一下",
   path: "video-recaps/recap/work/check.json",
   version: "v1",
   checks: [
@@ -230,9 +232,12 @@ describe("VideoStudio mismatch notice survival, review hint clamping & mediaRole
 
     const root = "video-recaps/a";
     const output = asset("final", `${root}/outputs/final.mp4`);
-    const projectFor = (media: string) => summarizeVideoProject(root, [{ ...output, kind: "media" }], {
+    const projectFor = (media: string) => summarizeVideoProject(root, [
+      { ...output, kind: "media" },
+      { path: `${root}/work/check.json`, bytes: 15, version: "qc", kind: "text" }
+    ], {
       workspaceRoot: "/project",
-      qualityCheck: { media, checks: { visual: { status: "warn" } } }
+      qualityChecks: [{ path: `${root}/work/check.json`, value: { media, checks: { visual: { status: "warn" } } } }]
     });
     expect(resolveReviewHintSeek(projectFor("work/out/final.mp4"), "final", tailHint)).toHaveProperty("notice");
     expect(resolveReviewHintSeek(projectFor(`/unrelated/${output.path}`), "final", tailHint)).toHaveProperty("notice");
@@ -244,22 +249,24 @@ describe("VideoStudio mismatch notice survival, review hint clamping & mediaRole
       { ...output, path: `${root}/out/final.mp4`, kind: "media" },
       { ...output, path: `${root}/work/out/final.mp4`, kind: "media" },
       { path: `${root}/work/check.json`, bytes: 15, version: "qc", kind: "text" }
-    ], { qualityCheck: { media: "out/final.mp4", checks: { visual: { status: "warn" } } } });
+    ], { qualityChecks: [{ path: `${root}/work/check.json`, value: { media: "out/final.mp4", checks: { visual: { status: "warn" } } } }] });
     expect(collision.qualityCheck?.media).toBe(`${root}/work/out/final.mp4`);
-    expect(resolveReviewHintSeek(collision, "final", tailHint)).toHaveProperty("notice");
+    // The checked film is the one shown, not its namesake, so its times can be jumped to.
+    expect(collision.previews.map((item) => item.path)).toEqual([`${root}/work/out/final.mp4`]);
+    expect(resolveReviewHintSeek(collision, "final", tailHint)).toHaveProperty("request.role", "final");
 
     const adjacent = summarizeVideoProject(root, [
       { ...output, kind: "media" },
       { ...output, path: `${root}/work/final.mp4`, kind: "media" },
       { path: `${root}/outputs/check.json`, bytes: 15, version: "qc", kind: "text" }
-    ], { qualityCheck: { media: "final.mp4", checks: { visual: { status: "warn" } } } });
+    ], { qualityChecks: [{ path: `${root}/outputs/check.json`, value: { media: "final.mp4", checks: { visual: { status: "warn" } } } }] });
     expect(adjacent.qualityCheck?.media).toBe(output.path);
     expect(resolveReviewHintSeek(adjacent, "final", tailHint)).toHaveProperty("request.role", "final");
 
     const anchored = summarizeVideoProject(root, [
       { ...output, path: `${root}/out/final.mp4`, kind: "media" },
       { path: `${root}/work/check.json`, bytes: 15, version: "qc", kind: "text" }
-    ], { qualityCheck: { media: "./out/final.mp4", checks: { visual: { status: "warn" } } } });
+    ], { qualityChecks: [{ path: `${root}/work/check.json`, value: { media: "./out/final.mp4", checks: { visual: { status: "warn" } } } }] });
     expect(resolveReviewHintSeek(anchored, "final", tailHint)).toHaveProperty("notice");
 
     const sourceOnly = resolveReviewHintSeek(
@@ -402,8 +409,8 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
     expect(html).toContain("成片已就绪");
     expect(html).toContain(">粗剪预览</button>");
     expect(html).toContain(">成片</button>");
-    expect(html).toContain("需复核 · 2");
-    expect(html).toContain("物理体检通过，2 条待复核");
+    expect(html).toContain("看一下 · 2");
+    expect(html).toContain("体检通过，2 处要看一下");
     expect(html).toContain('aria-label="刷新视频项目"');
     expect(html).toMatch(/role="combobox"[^>]*aria-label="视频项目"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"[^>]*data-value="recap-v08"/u);
     expect(html).toContain('class="oh-select-label">雪夜来信</span>');
@@ -415,7 +422,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       ...sampleQualityCheck,
       ok: false,
       status: "fail",
-      summary: "物理体检未通过（1 项失败）",
+      summary: "体检未通过（1 项失败）",
       checks: [
         { key: "container_valid", label: "容器格式", status: "pass", detail: "mp4" },
         { key: "av_sync", label: "音画同步", status: "fail", detail: "音视频时长差 1.2s" },
@@ -494,7 +501,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
     expect(render("source")).not.toContain("导出视频");
   });
 
-  it("renders workspaceError alert with retry button and truncated warning banner", () => {
+  it("shows the notices it is given above its work, and the truncated warning banner", () => {
     const html = renderToStaticMarkup(<VideoStudio
       sessionId="s1"
       projects={[v08Project]}
@@ -515,13 +522,11 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       canvasByProject={{}}
       onCanvasChange={vi.fn()}
       onRefresh={vi.fn()}
-      workspaceError="工作区同步失败（502）"
+      notices={<p>工作区同步失败</p>}
       truncated
       fileLimit={10_000}
     />);
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("工作区同步失败（502）");
-    expect(html).toContain(">重试</button>");
+    expect(html).toContain("</header><p>工作区同步失败</p>");
     expect(html).toContain("oh-story-truncated-banner");
     expect(html).toContain("工作区超过 10000 个文件");
     expect(html).toContain("工作区文件上限");
@@ -530,7 +535,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
   it("supports custom *.srt export button in docs tab", () => {
     const html = renderToStaticMarkup(<VideoStudio
       sessionId="s1"
-      projects={[v08Project]}
+      projects={[{ ...v08Project, subtitle: { path: "video-recaps/recap-v08/work/out/final.srt", version: "v1", from: "file" } }]}
       files={[]}
       running={false}
       projectId={v08Project.id}
@@ -548,7 +553,7 @@ describe("VideoStudio v0.8.0 surface, qualityCheck, labels & optional controls",
       canvasByProject={{}}
       onCanvasChange={vi.fn()}
     />);
-    expect(html).toContain("导出项目字幕");
+    expect(html).toContain("导出成片字幕");
   });
 });
 
@@ -755,18 +760,20 @@ describe("VideoDetails dialog guard, self-healing selection & qualityCheck break
       onCanvasChange={vi.fn()}
       onRefresh={vi.fn()}
     />);
-    const actionsStart = html.indexOf('class="oh-video-workspace-actions"');
+    const actionsStart = html.indexOf('class="oh-toolbar-actions oh-video-workspace-actions"');
     expect(actionsStart).toBeGreaterThan(-1);
     const actionsSlice = html.slice(actionsStart);
     const detailsPos = actionsSlice.indexOf("制作详情");
-    const chatPos = actionsSlice.indexOf('class="oh-video-chat-toggle"');
+    const chatPos = actionsSlice.indexOf('class="oh-toolbar-fold oh-video-chat-toggle"');
     const refreshPos = actionsSlice.indexOf('aria-label="刷新视频项目"');
     const collapsePos = actionsSlice.indexOf('aria-label="收起创作工作台"');
     expect(detailsPos).toBeGreaterThan(-1);
     expect(chatPos).toBeGreaterThan(detailsPos);
     expect(refreshPos).toBeGreaterThan(chatPos);
     expect(collapsePos).toBeGreaterThan(refreshPos);
-    expect(actionsSlice).toMatch(/class="oh-video-chat-toggle"[^>]*aria-label="展开原生 Chat"[^>]*title="展开对话栏"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1\.5"[^>]*>.*<\/svg><span>对话<\/span>/u);
+    expect(actionsSlice).toMatch(/class="oh-toolbar-fold oh-video-chat-toggle"[^>]*aria-label="对话"[^>]*aria-expanded="false"[^>]*><svg[^>]*stroke-width="1(?:\.3)?"[^>]*>.*<\/svg><span>对话<\/span>/u);
+    // The name stays when a narrow toolbar hides the text.
+    expect(actionsSlice).toMatch(/class="oh-toolbar-fold oh-video-details-trigger"[^>]*aria-label="制作详情"[^>]*><svg[^>]*>.*?<\/svg><span>制作详情<\/span>/u);
   });
 });
 
@@ -937,7 +944,7 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
     expect(originalHtml).not.toContain("<span>解说");
   });
 
-  it("renders crisp 1.5px stroke inline SVG chrome icons instead of raw Unicode glyphs while preserving accessibility labels", () => {
+  it("renders inline SVG chrome icons instead of raw Unicode glyphs while preserving accessibility labels", () => {
     const html = renderToStaticMarkup(<VideoStudio
       sessionId="s1"
       projects={[timelineProject]}
@@ -961,10 +968,10 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
     for (const glyph of ["↻", "×", "⛶", "✕", "▴", "▾", "▷"]) {
       expect(html).not.toContain(glyph);
     }
-    expect(html).toMatch(/class="oh-video-refresh"[^>]*aria-label="刷新视频项目"[^>]*title="刷新视频项目"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
-    expect(html).toMatch(/class="oh-workbench-collapse"[^>]*title="收起创作工作台"[^>]*aria-label="收起创作工作台"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
-    expect(html).toMatch(/class="oh-video-fullscreen-toggle"[^>]*aria-label="全屏预览"[^>]*aria-pressed="false"[^>]*title="全屏预览"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
-    expect(html).toMatch(/aria-label="收起解说稿"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1\.5"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-workbench-icon-btn"[^>]*aria-label="刷新视频项目"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-workbench-icon-btn oh-workbench-collapse"[^>]*aria-label="收起创作工作台"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/class="oh-video-fullscreen-toggle"[^>]*aria-label="全屏预览"[^>]*aria-pressed="false"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
+    expect(html).toMatch(/aria-label="收起解说稿"[^>]*><svg[^>]*stroke="currentColor"[^>]*stroke-width="1(?:\.3)?"[^>]*aria-hidden="true"/u);
   });
 
   it("renders calm human-first VideoDetails with sticky header sibling, project summary, and collapsed advanced sections when previews exist", () => {
@@ -992,13 +999,13 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
     expect(html).not.toMatch(/oh-video-details-diagnostics"[^>]*open/u);
     expect(html).not.toMatch(/oh-video-details-records"[^>]*open/u);
 
-    // Empty project keeps 环境诊断（高级） open for workbench-gate smoke contract
+    // Without a project it stays folded too: the services above are what a creator needs first.
     const emptyHtml = renderToStaticMarkup(<VideoDetails
       sessionId="s1"
       project={undefined}
       onClose={vi.fn()}
     />);
-    expect(emptyHtml).toMatch(/oh-video-details-diagnostics"[^>]*open=""/u);
+    expect(emptyHtml).not.toMatch(/oh-video-details-diagnostics"[^>]*open/u);
     expect(emptyHtml).toContain('aria-label="视频运行环境"');
     expect(emptyHtml).not.toContain('data-calm="true"');
   });
