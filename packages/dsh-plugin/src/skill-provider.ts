@@ -45,6 +45,8 @@ const DSH_SKILL_BRIDGE = [
   DSH_BACKGROUND_ROLES,
   "Use only DSH-visible tools. DSH sandbox and permission policy remain authoritative.",
   DSH_PROGRAM_WRITES,
+  "The 小说 workbench's tree lists only the author's work folders, in the workspace root or in a book folder below it: 大纲, 设定, 追踪, 正文, 拆文库, 扫榜, 封面, 对标, 参考资料, and a short story's 正文.md, 设定.md and 小节大纲.md. A chapter anywhere else, such as loose in the workspace root, is not shown; prose belongs at 正文/第NNN章_标题.md. That is the whole rule: never read the plugin's code to find out why a file is missing. After you copy a loose chapter there, tell the author the original stays as it was and which copy to edit from now on.",
+  "The workbench counts a text's length as every character except whitespace, punctuation included, without front matter and the title line. Give the author lengths by that rule, and say 含标点.",
   // Upstream deploys these 「与作者协作」 rules only in its CLAUDE.md/AGENTS.md
   // templates, which DSH does not install.
   "Working with the author: reply in the language the author writes in, and keep progress updates in that language while oh_story_role or any other background helper is running; reply and report in the author's writing terms (book, chapter, outline, settings), never in script, field, or state names; attach a raw error only when something failed. A template block marked <!-- author-report --> is only a format reference: output its text directly, without that marker and without a code fence.",
@@ -174,7 +176,8 @@ export const DSH_NATIVE_SKILLS: Readonly<Partial<Record<string, DshNativeSkill>>
   又没说篇幅时，先问一句长篇还是短篇
 - 短篇选题/拆文/写作：story-short-scan、story-short-analyze、story-short-write
 - 导入已有作品：story-import。导完长篇说 /story-long-write 写第N章（N 是导入后的下一章）
-  续写；导完短篇用 /story-short-write 补完构思
+  续写；导完短篇用 /story-short-write 补完构思。作者说接手、接着写自己的旧稿，而稿子还没进
+  正文/（例如第一章.txt 散放在根目录）时也走这里，不走 story-setup
 - 总编审稿与文字去味：story-review（只诊不改：查卖点/毒点/人设/逻辑/一致性）、
   story-deslop（默认改稿：磨文笔、清 AI 腔与整标点，保已定剧情）。审稿与去味黄金顺序：
   先 story-review 定剧情、人设与逻辑，再 story-deslop 磨文字；剧情要大改时不先去味
@@ -221,7 +224,8 @@ Agent 过程通过右侧动态栏或官方 Chat 查看。禁止启动独立 Dash
    第一章正文落盘前必须有对应细纲。短篇保持轻量结构，不强加长篇 Tracking。
 4. 已有正文却没有 追踪/_tracking-state.json 时，不自行补建追踪文件：已有旧 追踪/
    的是旧追踪结构，建议走 story-import 的「旧追踪项目迁移」；没有 追踪/ 的既有书稿
-   建议用 story-import 导入。
+   建议用 story-import 导入。根目录散放着章节文件、还没有 正文/ 时，直接改用 story-import，
+   不要只建设定就结束。
 5. 需要架构、角色或研究工作时，通过 oh_story_role 调用已打包 Role；不要检查或
    生成 .claude、.codex、.opencode、.agents、.zcode、AGENTS.md 或 .story-deployed。
 6. 给作者的报告按这个顺序写：先写「现在可以做什么」，用写书的话列真正可用的事
