@@ -34,6 +34,8 @@ beforeEach(async () => {
   directories.push(probeRoot);
   await writeFile(join(probeRoot, "probe.py"), PROBE);
   Object.assign(process.env, {
+    // The generated adapter config belongs in the test's own DSH cache, not the developer's.
+    DSH_HOME: probeRoot,
     OPENAI_API_KEY: "sk-host-openai",
     ARK_API_KEY: "ark-host",
     SEEDANCE_MODEL: "seedance-1",
