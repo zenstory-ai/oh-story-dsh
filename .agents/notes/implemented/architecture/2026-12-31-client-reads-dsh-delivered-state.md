@@ -16,7 +16,7 @@ Status: implemented
 
 - **生产意图由 Host 投影给出**：[`production-projection.ts`](../../../../packages/dsh-plugin/src/production-projection.ts) 注册会话投影 `ohStoryProduction`，从完整事件日志折叠出成功的意图；`open_section` 与 `focus_target` 只对当前 Turn 有意义，在 `turn/start` 时丢弃。浏览器用 `useProjection` 读取，并记住已应用到哪个序号。
 - **`welcomeGuide` 由 DSH 送达**：`apply(context, config)` 的 `config.welcomeGuide` 是 DSH 同步的可订阅引用，未送达前不显示引导。设置表单只负责写入；浏览器存储只在没有可写 profile 时记录选择。
-- **只对所有者挂载工作台**：工作台、欢迎引导与插件设置放在 `remoteAccess.whenAccess("workspaceFiles/list", …)` 里。观众只有工具卡片，它们只用会话数据。
+- **只对所有者挂载工作台**：工作台、欢迎引导与插件设置放在 `remoteAccess.whenAccess("workspaceFiles/list", …)` 里。观众只有工具卡片，它们只用会话数据，以及 DSH 允许观众读取的后台任务列表。
 - **契约类型由提供方声明**：`connection/reset`、`plugins.bundle.config`、`configForms` 等改为类型导入，对应包列入 `dsh.client.inject`。
 - **Escape**：插件对话框带 `role="dialog"` 与 `aria-modal="true"`，DSH 据此跳过；非模态面板用 `onEscape` 在 `document` 上先处理并 `preventDefault`。
 - **账本自检**：来源按 `dsh-hosts.json` 的线 id 记录文件，不记行号。`pnpm dsh:boundary` 在线不一致，或已安装的 DSH 包不再在该文件里写出该属性时失败。`pnpm verify` 因此先跑 `typecheck:hosts`，把另一条线的包装好。
