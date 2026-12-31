@@ -86,6 +86,7 @@ export const workbenchGateScenario = browserScenario<SmokeWorld>("workbench-gate
   await emptyVideoStudio.getByRole("button", { name: "制作详情", exact: true }).click();
   const emptyVideoDetails = page.getByRole("dialog", { name: "视频制作详情" });
   await emptyVideoDetails.waitFor({ state: "visible", timeout: 10_000 });
+  await emptyVideoDetails.locator("summary").filter({ hasText: "环境诊断（高级）" }).click();
   await emptyVideoDetails.getByLabel("视频运行环境").getByText(/^Python /u).waitFor({ state: "visible", timeout: 10_000 });
   await emptyVideoDetails.getByRole("button", { name: "关闭", exact: true }).click();
   await selectWorkbenchMode(page, "小说");

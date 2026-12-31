@@ -8,7 +8,7 @@ const source = (name: string): string => readFileSync(new URL(`../src/client/${n
 /** The stylesheet without comments and with whitespace collapsed, so selectors compare as written. */
 const css = (name: string): string => source(name).replace(/\/\*[\s\S]*?\*\//gu, "").replace(/\s+/gu, " ");
 
-const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "welcome-guide.css"];
+const WORKBENCH_SHEETS = ["plugin.css", "game-canvas.css", "video-studio.css", "workbench-controls.css", "welcome-guide.css", "media-services.css"];
 
 /** Every declaration block whose selector list contains `selector` exactly, joined. */
 function declarations(sheet: string, selector: string): string {
@@ -415,6 +415,15 @@ describe("workbench stylesheet contracts", () => {
     const strips = readdirSync(new URL("../src/client/", import.meta.url)).filter((name) => name.endsWith(".tsx")).map(source).filter((text) => text.includes("oh-story-stream"));
     expect(strips).not.toEqual([]);
     for (const strip of strips) expect(strip).toMatch(/className="oh-story-stream"[^>]*>● /u);
+  });
+
+  it("gives a media service's fields and 保存 the size and fill of DSH's own controls", () => {
+    const sheet = css("media-services.css");
+    const input = declarations(sheet, ".oh-media-editor .oh-media-field input");
+    for (const value of ["height: 32px", "font: 14px/22px", "border-radius: var(--dsw-radius-md)", "border: .5px solid var(--dsw-alias-border-l4)"]) expect(input).toContain(value);
+    expect(declarations(sheet, ".oh-media-services .oh-media-button[data-primary]")).toContain("background: var(--dsw-alias-button-primary-fill)");
+    // DSH's plugin page is outside the workbench, where its own variables are not set.
+    expect(sheet).not.toMatch(/var\(--(?:os|vb|vfg|video)/u);
   });
 
   it("opts every pill and circle out of DSH's superellipse corners", () => {

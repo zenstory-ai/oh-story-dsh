@@ -103,7 +103,8 @@ describe("workbench settings form", () => {
     expect(markup).toContain("显示全部");
     expect(markup).toContain("不会删除项目");
     expect(markup).toContain("DSH");
-    expect(markup).not.toContain('type="password"');
+    // The list of media services opens here, and is not read before that.
+    expect(markup).toMatch(/aria-expanded="false"[^>]*><span><strong>图片、视频与配音服务/u);
 
     const allVisibleMarkup = renderToStaticMarkup(<WorkbenchSettingsForm modes={WORKBENCH_MODES} onChange={vi.fn()} />);
     expect(allVisibleMarkup).toContain('<button type="button" disabled="">显示全部</button>');

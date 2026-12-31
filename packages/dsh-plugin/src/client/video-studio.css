@@ -136,9 +136,6 @@
 .oh-video-preview-layout[data-script-open=true] .oh-video-script-backdrop { display:block;position:absolute;inset:0;z-index:9;background:var(--dsw-alias-bg-mask-1);cursor:pointer; }
 .oh-video-preview-layout[data-script-open=true] .oh-video-script-panel { display:flex;position:absolute;inset:12px 12px 12px auto;width:min(320px,calc(100% - 24px));z-index:10;box-shadow:var(--dsw-shadow-lv2,0 12px 40px rgb(0 0 0 / 12%)); }
 .oh-video-preview-empty { color:var(--vfg2);background:var(--vbg);gap:10px; }.oh-video-preview-empty>span { display:grid;place-items:center;width:48px;height:48px;margin-bottom:4px;border:0;border-radius:14px;background:var(--video-surface-subtle); }.oh-video-preview-empty strong { color:var(--vfg);font-size:18px;font-weight:600;line-height:1.4; }.oh-video-preview-empty p { font-size:13px;max-width:30em;line-height:1.65; }.oh-video-preview-empty button { margin-top:8px;min-height:36px;padding:0 18px;border:0;color:var(--dsw-alias-label-primary-foreground);background:var(--os-accent-solid);font:400 13.5px/1 var(--dsw-font-family); }.oh-video-preview-empty button:hover { color:var(--dsw-alias-label-primary-foreground);background:var(--os-accent-solid-hover); }.oh-video-preview-empty code { color:var(--vfg); }
-.oh-video-environment .oh-video-env-group { margin-top:4px;font-size:11px;color:var(--vfg); }
-.oh-video-environment span[data-optional="true"]::before { color:var(--os-muted,var(--vfg2)); }
-.oh-video-details .oh-video-environment[data-calm="true"] span:not([data-ready])::before { color:var(--vfg2);opacity:.45; }
 .oh-video-documents { flex:1;min-height:0; }
 .oh-video-documents .oh-game-document-body>header { position:sticky;top:0;z-index:3;background:var(--vbg); }
 .oh-video-documents .oh-video-doc-title-group { display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0; }
@@ -184,7 +181,7 @@
 .oh-video-details-meta { flex:none;color:var(--vfg2);font-size:11.5px;font-weight:400; }
 .oh-video-details-card[open]>summary { border-bottom:1px solid var(--vb);background:var(--vbg1); }
 .oh-video-details-card-body { padding:12px 14px;display:flex;flex-direction:column;gap:8px; }
-.oh-video-details-diagnostics>.oh-video-environment { margin:0;border:0;border-radius:0;padding:12px 14px;background:var(--vbg); }
+.oh-video-details-diagnostics>.oh-video-environment { padding:12px 14px; }
 .oh-video-details-muted { margin:0;color:var(--vfg2);font-size:12px; }
 .oh-video-details label { display:flex;gap:12px;align-items:center;margin:0;font-size:12.5px; }
 .oh-video-details select { min-width:0;flex:1;border:1px solid var(--vb);border-radius:var(--vr-s);padding:7px 10px;color:inherit;background:var(--vbg1); }

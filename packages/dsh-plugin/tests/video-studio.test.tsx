@@ -992,13 +992,13 @@ describe("VideoStudio simplified tabs and interactive VideoTimelineRail", () => 
     expect(html).not.toMatch(/oh-video-details-diagnostics"[^>]*open/u);
     expect(html).not.toMatch(/oh-video-details-records"[^>]*open/u);
 
-    // Empty project keeps 环境诊断（高级） open for workbench-gate smoke contract
+    // Without a project it stays folded too: the services above are what a creator needs first.
     const emptyHtml = renderToStaticMarkup(<VideoDetails
       sessionId="s1"
       project={undefined}
       onClose={vi.fn()}
     />);
-    expect(emptyHtml).toMatch(/oh-video-details-diagnostics"[^>]*open=""/u);
+    expect(emptyHtml).not.toMatch(/oh-video-details-diagnostics"[^>]*open/u);
     expect(emptyHtml).toContain('aria-label="视频运行环境"');
     expect(emptyHtml).not.toContain('data-calm="true"');
   });

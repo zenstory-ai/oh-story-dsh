@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // Type-only: erased from the browser bundle, but a modality added to the host registry
 // without a label below becomes a type error instead of an unlabelled chip.
-import type { DramaAdapterModality, DramaAdapterStatus } from "../drama-adapters.js";
+import type { DramaAdapterStatus } from "../drama-adapters.js";
 import {
   deduplicateEpisodeAssets,
   parseCutList,
@@ -20,7 +20,9 @@ import {
 import type { MediaSettingState } from "../media-credentials.js";
 import { isLiveRun, type MediaRun } from "./background-work.js";
 import { ConfirmButton } from "./confirm-button.js";
-import { MediaSettingEditor, MediaSettingsHelp, useMediaSettingsRefresh } from "./media-setting-editor.js";
+import { DRAMA_MEDIA_SERVICES } from "./media-service-catalog.js";
+import { MediaServiceList, MediaServicesHelp } from "./media-services.js";
+import { useMediaSettingsRefresh } from "./media-setting-editor.js";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ClapperIcon, CloseIcon } from "./workbench-icons.js";
 import { endpoint, handleTabKey, onEscape } from "./workbench-ui.js";
 
@@ -570,8 +572,6 @@ export function buildSequenceTimeline(
   };
 }
 
-const MODALITY_LABEL: Readonly<Record<DramaAdapterModality, string>> = { image: "图片", video: "视频", tts: "语音", music: "音乐" };
-
 function missingModelEnvVars(adapter: DramaAdapterPreflightStatus): readonly DramaAdapterOptionalEnvStatus[] {
   return (adapter.optionalEnv ?? []).filter((item) => !item.configured && /MODEL/u.test(item.name));
 }
@@ -740,36 +740,9 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
         {preflight === "failed" && <section className="oh-story-status-panel" aria-label="制作环境检查失败"><p>暂时无法检查制作能力。你仍可整理分镜和素材，生成前请重新检查。</p><button type="button" onClick={() => { setPreflight(undefined); setAttempt((value) => value + 1); }}>重新检查</button></section>}
         {typeof preflight === "object" && <section className="oh-story-status-panel" id="oh-story-production-environment" aria-label="媒体生成环境详情">
           {refreshFailed && <button type="button" onClick={refresh}>媒体配置状态刷新失败 · 重试</button>}
-          <p className="oh-story-details-intro">{hasGeneratedMedia ? "本集已有生成的画面或视频素材。如需重新生成或更换服务，可展开下方对应项填写密钥。" : "按需填写图片、视频、语音或配乐服务密钥后，即可在分镜、设定和画布中直接发起生成。"}</p>
-          <ul className="oh-story-provider-list">
-            {preflight.adapters.map((adapter) => {
-              const optionalEnv = adapter.optionalEnv ?? [];
-              const missingModels = missingModelEnvVars(adapter);
-              const needsModel = adapter.configured && missingModels.length > 0;
-              return <li key={adapter.name} data-ready={(adapter.configured && !needsModel) || undefined} data-partial={needsModel || undefined}>
-                <i aria-hidden="true" /><span>{MODALITY_LABEL[adapter.modality]}</span>
-                <details className="oh-media-settings oh-story-provider-settings">
-                  <summary>配置 {adapter.label}</summary>
-                  {adapter.requiredEnv.map((name) => {
-                    const state = preflight.settings[name];
-                    return state === undefined ? null : <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} label="必需" />;
-                  })}
-                  {optionalEnv.map(({ name, label, note }) => {
-                    const state = preflight.settings[name];
-                    const calmNote = note.includes("parameters.model") ? "可选：未填写时将在生成任务中按需指定模型。" : note;
-                    return state === undefined ? null : <MediaSettingEditor key={name} name={name} state={state} writable={preflight.writable && !preflight.readOnly?.includes(name)} label={label} note={calmNote} />;
-                  })}
-                </details>
-                {!adapter.configured
-                  ? <small>未连接</small>
-                  : needsModel
-                    ? <small>已填密钥 · 需设置默认模型</small>
-                    : adapter.hostOnly.length > 0
-                      ? <small data-host-only="">本机已配置</small>
-                      : <small>已连接</small>}
-              </li>;
-            })}
-          </ul>
+          <p className="oh-story-details-intro">{hasGeneratedMedia ? "本集已有生成的画面或视频素材。如需重新生成或更换服务，可编辑下方对应的服务。" : "用到哪种就填哪种，填好后可以在分镜、设定和画布里直接发起生成。"}</p>
+          <MediaServiceList label="短剧的媒体服务" services={DRAMA_MEDIA_SERVICES} preflight={preflight} />
+          <MediaServicesHelp services={DRAMA_MEDIA_SERVICES} writable={preflight.writable} />
           <details className="oh-story-dev-diagnostics">
             <summary>环境与开发诊断</summary>
             <div className="oh-story-dev-diagnostics-body">
@@ -777,7 +750,6 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
                 <li data-ready={preflight.python.ok || undefined} data-error={!preflight.python.ok || undefined}><i aria-hidden="true" /><span>运行</span><strong>Python</strong><small>{preflight.python.ok ? preflight.python.version : `${preflight.python.version ?? "未找到"} · 短剧脚本需要 ${preflight.python.minimum}+`}</small></li>
               </ul>
               {devAdapterHints.length > 0 && <ul className="oh-story-dev-hints">{devAdapterHints.map((hint) => <li key={hint}>{hint}</li>)}</ul>}
-              <MediaSettingsHelp writable={preflight.writable} />
               <p>生成时由 <code>oh_story_media_run</code> 在本机传入媒体配置。以上结果适用于运行 DSH 的本机。远程 Session 请检查实际执行环境。</p>
               <footer>
                 <span>媒体接口配置{preflight.adapterConfig.generated ? "（自动登记）" : "（自定义）"}{preflight.adapterConfig.ok ? "" : preflight.adapterConfig.generated ? " · 写入失败" : " · 请在启动前指定可信的配置文件"}</span>

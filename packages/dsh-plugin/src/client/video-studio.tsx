@@ -30,7 +30,7 @@ import {
 
 export type { VideoProject, VideoWorkspaceTab } from "./video-workspace-model.js";
 export type { VideoPreviewAsset, VideoArtifactSummary, VideoQualityCheckSummary, VideoQualityReviewHint } from "../video-project.js";
-export { VideoEnvironmentReport, type VideoPreflight } from "./video-environment.js";
+export type { VideoPreflight } from "./video-environment.js";
 
 export type EffectiveVideoWorkspaceTab = "preview" | "docs";
 

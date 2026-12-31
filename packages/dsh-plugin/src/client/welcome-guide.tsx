@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ClientConfig } from "../config.js";
 import { CREATIVE_STARTERS } from "./creative-starters.js";
 import type { WorkbenchMode } from "./file-activity.js";
+import { MediaServicesEntry } from "./media-services.js";
 import { CloseIcon } from "./workbench-icons.js";
 import { WorkbenchLimits } from "./workbench-limits.js";
 import { WorkbenchTooltip } from "./workbench-tooltip.js";
@@ -272,5 +273,6 @@ export function OhStoryPluginConfig({
     </div>
     {snapshot.error !== undefined && <p className="oh-story-plugin-config-error" role="alert">{snapshot.error}</p>}
     {controller.configForm !== undefined && <WorkbenchLimits form={controller.configForm} />}
+    <MediaServicesEntry />
   </div>;
 }
