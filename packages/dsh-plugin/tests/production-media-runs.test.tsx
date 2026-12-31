@@ -121,11 +121,14 @@ describe("the task board", () => {
     for (const live of [job("JOB-1"), batch]) {
       const host = board({ section: "shots", jobs: [live], mediaRuns: [run(`run . --job-id ${live.id}`)], onDispatchPrompt });
       await click(host, "生成关键帧");
-      expect(host.querySelector('[role="status"]')?.textContent).toMatch(/正在生成，请等它完成/u);
+      await vi.waitFor(async () => {
+        await act(async () => { await Promise.resolve(); });
+        expect(host.querySelector('[role="status"]')?.textContent).toMatch(/正在生成，请等它完成/u);
+      });
     }
     expect(onDispatchPrompt).not.toHaveBeenCalled();
     const ended = board({ section: "shots", jobs: [job("JOB-1")], mediaRuns: [run("run . --job-id JOB-1", "finished")], onDispatchPrompt });
     await click(ended, "生成关键帧");
-    expect(onDispatchPrompt).toHaveBeenCalledOnce();
+    await act(async () => { await vi.waitFor(() => { expect(onDispatchPrompt).toHaveBeenCalledOnce(); }); });
   });
 });

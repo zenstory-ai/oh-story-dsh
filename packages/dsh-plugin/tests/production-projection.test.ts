@@ -66,12 +66,30 @@ describe("production intents folded from the Session log", () => {
     expect(intents(nested(sequence("SHOT-A")), nested(sequence("SHOT-B"), true))).toEqual([{ seq: 0, intent: sequence("SHOT-A") }]);
   });
 
+  const asks = (text: string, kind = "user") => ({ type: "user/message", data: { role: "user", source: { kind }, content: [{ type: "text", text }] } });
+  const end = (kind: string) => ({ type: "turn/end", data: { turn: 1, reason: { kind } } });
+  const label = "/short-drama-produce\n\n准备生成：第 1 集。\n任务 ID：";
+
+  it("reports a job's preparation when the turn that was asked for it ends, not before", () => {
+    expect(intents(turn, asks(`${label}j1`))).toEqual([]);
+    expect(intents(turn, asks(`${label}j1\n镜头：\nSHOT-1`), end("completed"))).toEqual([{ seq: 2, intent: { action: "preparation_ended", jobId: "j1", outcome: "shown" } }]);
+    for (const [reason, outcome] of [["aborted", "stopped"], ["error", "failed"], ["interrupted", "failed"], ["max-tokens", "failed"]] as const) {
+      expect(intents(turn, asks(`${label}j1`), end(reason))).toEqual([{ seq: 2, intent: { action: "preparation_ended", jobId: "j1", outcome } }]);
+    }
+    // A later turn, or one that only mentions the label in a Skill, settles nothing.
+    expect(intents(turn, asks("确认"), end("completed"))).toEqual([]);
+    expect(intents(turn, asks(`${label}j1`, "skill-invocation"), end("completed"))).toEqual([]);
+  });
+
   it("does no work for unrelated events and survives a checkpoint", () => {
     const state = fold(log(call("a", job("j1")), result("a"), call("b", focus)));
-    for (const event of log(turn, call("x", {}, "read"), result("x"), { type: "session/title", data: {} })) {
+    for (const event of log(turn, asks("你好"), call("x", {}, "read"), result("x"), end("completed"), { type: "session/title", data: {} })) {
       expect(productionProjection.apply(state, event)).toBe(state);
     }
     expect(productionProjection.stateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state);
+    const prepared = fold(log(turn, asks(`${label}j1`), end("completed"), asks(`${label}j2`)));
+    expect(productionProjection.stateSchema.parse(JSON.parse(JSON.stringify(prepared)))).toEqual(prepared);
+    expect(productionProjection.wire.viewSchema.parse(productionProjection.wire.view(prepared))).toHaveLength(1);
     expect(() => productionProjection.wire.viewSchema.parse([{ seq: 0, intent: { action: "set_sequence", episode, shotIds: [] } }])).toThrow();
   });
 });

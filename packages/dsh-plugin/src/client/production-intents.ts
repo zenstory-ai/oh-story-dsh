@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from "react";
 import type { ProductionIntentEntry } from "../production-intent.js";
-import { createPendingJob } from "./production-runtime.js";
+import { createPendingJob, endPreparation } from "./production-runtime.js";
 import type { WorkbenchMode } from "./file-activity.js";
 import type { WorkspacePayload } from "./use-workspace.js";
 import type { WorkbenchActions, WorkbenchStore } from "./workbench-memory.js";
@@ -46,6 +46,10 @@ export function useProductionIntents({ productionIntents, workspace, workbenchMo
           ...current,
           [intent.episode]: intent.shotIds.map((shotId) => ({ shotId }))
         }));
+      } else if (intent.action === "preparation_ended") {
+        actions.setProductionJobs((current) => Object.fromEntries(
+          Object.entries(current).map(([episode, jobs]) => [episode, endPreparation(jobs, intent)])
+        ));
       } else {
         const { jobId, targetId, jobKind } = intent;
         actions.setProductionJobs((current) => {

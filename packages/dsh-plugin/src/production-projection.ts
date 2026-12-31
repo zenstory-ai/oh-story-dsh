@@ -1,7 +1,8 @@
 /**
  * Folds successful `oh_story_production` calls into the intents still in effect, so the workbench
  * reads the current shot order, jobs and focus from the whole Session instead of from the Chat rows
- * the browser happens to have loaded.
+ * the browser happens to have loaded. It also records how each turn that was asked to prepare a job
+ * ended: only then are the job's parameters in Chat for the creator to confirm.
  */
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import type {} from "@deepseek-ai/dsh-session-projection";
@@ -10,6 +11,7 @@ import * as z from "zod";
 import {
   OH_STORY_PRODUCTION_TOOL_NAME,
   validateProductionIntent,
+  type PreparationEnded,
   type ProductionIntentArgs,
   type ProductionIntentEntry,
   type ValidatedProductionIntent
@@ -19,6 +21,8 @@ interface ProductionProjectionState {
   /** Arguments of our calls whose result has not arrived, by call ID. */
   readonly pending: Readonly<Record<string, string>>;
   readonly intents: readonly ProductionIntentEntry[];
+  /** Jobs the creator asked the open turn to prepare, by the 任务 ID label in the message. */
+  readonly preparing: readonly string[];
 }
 
 /** The validated intent without its undefined fields: projection state must be plain JSON. */
@@ -37,7 +41,8 @@ function parsed(json: string): unknown {
 const navigates = ({ intent }: ProductionIntentEntry): boolean => intent.action === "open_section" || intent.action === "focus_target";
 
 /** What a newer intent replaces: the open section, the focused target, one episode's shot order, or one job. */
-function slotOf(intent: ValidatedProductionIntent): string {
+function slotOf(intent: ProductionIntentEntry["intent"]): string {
+  if (intent.action === "preparation_ended") return `preparation:${intent.jobId}`;
   if (intent.action === "set_sequence") return `sequence:${intent.episode}`;
   if (intent.action === "track_job") return `job:${intent.episode}:${intent.jobId}`;
   return intent.action;
@@ -59,6 +64,20 @@ function apply(state: ProductionProjectionState, event: SessionEvent): Productio
     // not jump back to it.
     case "turn/start":
       return state.intents.some(navigates) ? { ...state, intents: state.intents.filter((entry) => !navigates(entry)) } : state;
+    case "user/message": {
+      if (event.data.source.kind !== "user") return state;
+      const text = event.data.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
+      const asked = [...text.matchAll(/任务\s*ID\s*[：:]\s*([^\s.,;、。]+)/gu)].flatMap((match) => match[1] ?? []);
+      return asked.length === 0 ? state : { ...state, preparing: [...state.preparing, ...asked] };
+    }
+    case "turn/end": {
+      if (state.preparing.length === 0) return state;
+      const { kind } = event.data.reason;
+      const outcome = kind === "completed" ? "shown" : kind === "aborted" ? "stopped" : "failed";
+      const ended = [...new Set(state.preparing)].map((jobId) => ({ seq: event.seq, intent: { action: "preparation_ended", jobId, outcome } as const }));
+      const replaced = new Set(ended.map(({ intent }) => slotOf(intent)));
+      return { ...state, preparing: [], intents: [...state.intents.filter((entry) => !replaced.has(slotOf(entry.intent))), ...ended] };
+    }
     case "tool/call":
       return event.data.name === OH_STORY_PRODUCTION_TOOL_NAME
         ? { ...state, pending: { ...state.pending, [event.data.callId]: event.data.arguments } }
@@ -80,18 +99,27 @@ function apply(state: ProductionProjectionState, event: SessionEvent): Productio
   }
 }
 
+const preparationSchema: z.ZodType<PreparationEnded> = z.object({
+  action: z.literal("preparation_ended"),
+  jobId: z.string(),
+  outcome: z.enum(["shown", "stopped", "failed"])
+});
 const intentsSchema: z.ZodType<readonly ProductionIntentEntry[]> = z.array(z.object({
   seq: z.number(),
-  intent: z.custom<ValidatedProductionIntent>((value) => intentOf(value) !== undefined)
+  intent: z.union([preparationSchema, z.custom<ValidatedProductionIntent>((value) => intentOf(value) !== undefined)])
 }));
 
-const stateSchema: z.ZodType<ProductionProjectionState> = z.object({ pending: z.record(z.string(), z.string()), intents: intentsSchema });
+const stateSchema: z.ZodType<ProductionProjectionState> = z.object({
+  pending: z.record(z.string(), z.string()),
+  intents: intentsSchema,
+  preparing: z.array(z.string())
+});
 
 export const productionProjection = {
   key: "ohStoryProduction" as const,
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema,
-  init: (): ProductionProjectionState => ({ pending: {}, intents: [] }),
+  init: (): ProductionProjectionState => ({ pending: {}, intents: [], preparing: [] }),
   apply,
   wire: {
     // Kept out of Session list rows (the map entry carries the matching type mark).

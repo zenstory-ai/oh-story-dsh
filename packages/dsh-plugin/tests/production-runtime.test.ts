@@ -3,6 +3,7 @@ import {
   activeProductionJobId,
   compositionInFlight,
   createPendingJob,
+  endPreparation,
   mediaTargetFromPath,
   mediaVersionMatchesJob,
   outputsForJob,
@@ -50,6 +51,20 @@ describe("production runtime", () => {
     expect(queuedItemForJob("job-late", queue)?.id).toBe("message-1");
     expect(queuedItemForJob("job-claimed", queue)).toBeUndefined();
     expect(queuedItemForJob("job-claimed", productionQueueFromInbox(rows))?.id).toBe("message-2");
+  });
+
+  it("lets the creator confirm only once the preparing turn has shown the parameters", () => {
+    const preparing: ProductionJob = { ...createPendingJob({ id: "a", targetId: "SHOT-001", kind: "image", prompt: "p" }), status: "preparing" };
+    // Neither a running nor an ended turn says that the parameters are in Chat.
+    for (const running of [true, false]) expect(reconcileProductionJobs([preparing], [], running, [])[0]?.status).toBe("preparing");
+    const ended = (outcome: "shown" | "stopped" | "failed", job = preparing) => endPreparation([job], { action: "preparation_ended", jobId: "a", outcome })[0];
+    expect(ended("shown")?.status).toBe("awaiting_confirmation");
+    expect(ended("stopped")?.status).toBe("canceled");
+    expect(ended("failed")).toMatchObject({ status: "failed", error: expect.stringContaining("参数还没准备好") });
+    // A job the creator confirmed or stopped in the meantime keeps its own state.
+    for (const status of ["running", "canceled"] as const) expect(ended("failed", { ...preparing, status })?.status).toBe(status);
+    expect(endPreparation([preparing], { action: "preparation_ended", jobId: "b", outcome: "shown" })[0]).toBe(preparing);
+    expect(activeProductionJobId([preparing], [], true)).toBe("a");
   });
 
   it("treats an absent inbox projection as an empty DSH Queue", () => {
@@ -262,13 +277,13 @@ describe("production runtime", () => {
     const unknown = reconcileProductionJobs([running], [], false, [])[0]!;
     expect(unknown).toMatchObject({
       status: "dispatched_unknown",
-      error: expect.stringContaining("避免重复计费")
+      error: expect.stringContaining("避免重复扣费")
     });
     const partial = { id: "workspace:paid-1.mp4", targetId: "SHOT-001", kind: "video" as const, url: "/media", path: "paid-1.mp4" };
     expect(reconcileProductionJobs([unknown], [], false, [partial])[0]).toMatchObject({
       status: "dispatched_unknown",
       completedOutputs: 1,
-      error: expect.stringContaining("已发现 1/2")
+      error: expect.stringContaining("找到 1/2")
     });
   });
 
@@ -313,7 +328,7 @@ describe("production runtime", () => {
     expect(later).toMatchObject({ id: "compose-2", status: "succeeded", completedOutputs: 1 });
     expect(later?.output?.id).toBe(rendered.id);
 
-    const paid = { ...createPendingJob({ id: "paid-1", targetId: "SHOT-EP001-001", kind: "video", prompt: "p" }), status: "dispatched_unknown" as const, error: "避免重复计费" };
+    const paid = { ...createPendingJob({ id: "paid-1", targetId: "SHOT-EP001-001", kind: "video", prompt: "p" }), status: "dispatched_unknown" as const, error: "避免重复扣费" };
     const otherEpisode = {
       ...createPendingJob({ id: "compose-ep2", targetId: "剧集/EP002", kind: "composition", prompt: "合成", outputPath: "剧集/EP002/制作成果/成片/成片.mp4" }),
       status: "dispatched_unknown" as const

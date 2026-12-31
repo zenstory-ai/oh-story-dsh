@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { READABLE_ZOOM } from "../src/client/canvas-viewport.js";
 import { CHAT_END_INSET_VARIABLE } from "../src/client/dsh-dom-contract.js";
 import { missingThemeTokens } from "./support/theme-tokens.js";
 
@@ -122,6 +123,31 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, ".oh-story-editor > .oh-story-markdown")).toContain("clamp(24px, 6%, 48px) 64px");
     expect(declarations(sheet, ".oh-story-markdown > :not(.oh-story-markdown-table)")).toContain("max-width: 42rem");
     for (const selector of [".oh-story-editor textarea", ".oh-story-markdown"]) expect(declarations(sheet, selector)).toContain("font: 16px/1.85");
+  });
+
+  it("draws canvas card text at 11px or more in the default view", () => {
+    const sheet = css("drama-generate.css");
+    for (const selector of [
+      ".oh-story-canvas-node-head > div > small",
+      ".oh-story-canvas-node-head > div > strong",
+      ".oh-story-canvas-node-placeholder",
+      ".oh-story-canvas-node-copy",
+      ".oh-story-canvas .oh-story-canvas-node-meta span",
+      ".oh-story-production .oh-story-canvas-node-actions button",
+      ".oh-story-canvas .oh-story-canvas-version-badge",
+      ".oh-story-canvas-edge-label",
+      ".oh-story-canvas .oh-drama-service-note > span",
+      ".oh-story-production .oh-drama-service-note > button"
+    ]) {
+      const size = Number(/(?:font-size:|font:[^;]*?)\s*([\d.]+)px/u.exec(declarations(sheet, selector))?.[1]);
+      expect(size * READABLE_ZOOM, selector).toBeGreaterThanOrEqual(11);
+    }
+  });
+
+  it("gives both batch buttons the same neutral look", () => {
+    const sheet = css("plugin.css") + css("drama-generate.css");
+    expect(sheet).not.toMatch(/\.oh-story-production-actions button:(?:last|first|nth)[^{]*\{/u);
+    expect(declarations(sheet, ".oh-story-production .oh-story-production-actions button")).toContain("background: var(--os-surface-subtle)");
   });
 
   it("grants preview fullscreen through allow alone", () => {
