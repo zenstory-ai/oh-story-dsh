@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState } from "react";
+import { act, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DramaEpisodePane } from "../src/client/drama-episode-pane.js";
@@ -41,7 +41,7 @@ const services = (connected: readonly string[], generated = true) => () => Promi
   adapters: ["image", "video", "music"].map((modality) => ({ name: modality, label: modality, modality, configured: connected.includes(modality), requiredEnv: [], missing: [], hostOnly: [] }))
 }));
 
-function view(initial: { readonly section: DramaProductionSection; readonly jobs?: readonly ProductionJob[]; readonly queue?: readonly ProductionQueueEntry[] }) {
+function view(initial: { readonly section: DramaProductionSection; readonly jobs?: readonly ProductionJob[]; readonly queue?: readonly ProductionQueueEntry[]; readonly props?: Partial<ComponentProps<typeof DramaProductionView>> }) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -63,6 +63,7 @@ function view(initial: { readonly section: DramaProductionSection; readonly jobs
       onSectionChange={setSection} onSelect={nothing} onNavigate={nothing} onJobsChange={setCurrent} onSelectionsChange={nothing}
       onManualReferencesChange={nothing} onOpenMedia={nothing} onSequenceChange={nothing} onCanvasChange={nothing} onViewportChange={nothing}
       onDispatchPrompt={send} onCancelTurn={resolved} onRemoveQueued={resolved} onRefresh={nothing}
+      {...initial.props}
     />;
   }
   act(() => { root.render(<Host />); });
@@ -239,6 +240,162 @@ describe("the two questions before an order", () => {
     expect(serviceQuestion(host)).toBeUndefined();
     expect(repeatQuestion(host)).toBeDefined();
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+/** Holds every status request until `answer`. */
+function heldServices(connected: readonly string[]) {
+  const waiting: Array<(response: Response) => void> = [];
+  preflight = () => new Promise((accept) => { waiting.push(accept); });
+  return async (): Promise<void> => {
+    await act(async () => {
+      for (const accept of waiting.splice(0)) accept(await services(connected)());
+      await new Promise((accept) => setTimeout(accept, 0));
+    });
+  };
+}
+
+describe("an order whose button is on another tab by now", () => {
+  const earlier: ProductionJob = { ...createPendingJob({ id: "JOB-1", targetId: "SHOT-EP001-001", kind: "image", prompt: "雨夜" }), status: "dispatched_unknown" };
+  const lost: MediaRun = { jobId: "oh-story-media-1", label: "production_tool.py run . --job-id JOB-1", status: "lost" };
+  const note = (host: HTMLElement) => host.querySelector(".oh-drama-service-note > span")?.textContent;
+
+  it.each([
+    ["shots", "生成关键帧", "生成任务", "「门外停步」"],
+    ["shots", "批量生成关键帧", "画布", "这一批镜头"],
+    ["canvas", "生成关键帧", "分镜", "「门外停步」"]
+  ] as const)("in %s, 「%s」 confirmed on 「%s」 still asks about the missing service, and is sent after that", async (section, label, elsewhere, subject) => {
+    preflight = services([]);
+    const { host, send, click, runsAre } = view({ section, jobs: [earlier] });
+    runsAre([lost]);
+    await click(label);
+    await click(elsewhere);
+    await click("仍要重新生成");
+    expect(send).not.toHaveBeenCalled();
+    expect(note(host)).toBe(`${subject}还没发出：还没连接图片生成服务`);
+    expect(host.querySelectorAll(".oh-drama-service-note")).toHaveLength(1);
+    await click("仍然继续");
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]?.[0]).toMatch(/- JOB-1（没有结束记录/u);
+    expect(note(host)).toBeUndefined();
+  });
+
+  it("says that nothing was sent when the tab changed while the services were read, and stands beside the button again there", async () => {
+    const answer = heldServices([]);
+    const { host, send, click, button } = view({ section: "assets" });
+    const music = [...host.querySelectorAll<HTMLElement>('[aria-label="配乐 铺底"] button')].find((item) => item.textContent === "生成素材")!;
+    act(() => { music.click(); });
+    await click("概况");
+    await answer();
+    expect(note(host)).toBe("配乐「铺底」还没发出：还没连接配乐生成服务");
+    await click("设定");
+    expect(host.querySelector('[aria-label="配乐 铺底"] .oh-drama-service-note > span')?.textContent).toBe("还没连接配乐生成服务");
+    expect(button("取消")).toBeUndefined();
+    await click("概况");
+    await click("取消");
+    expect(note(host)).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("pressing twice", () => {
+  const two = parseEpisodeProduction({
+    [`${episode}/分镜.md`]: ["门外停步", "推门"].map((title, index) => `## SHOT-EP001-00${String(index + 1)} · ${title}\n- 时长：4s\n\n### 冻结关键帧提示词\n> 雨夜`).join("\n\n"),
+    [`${episode}/视觉设定.md`]: "## 人物 · 江辰\n- ID：VISUAL-CHAR-JIANGCHEN\n- 外观特征：旧疤",
+    [`${episode}/图片提示词.md`]: "## IMG-EP001-DOOR · 旧门\n### 可复制提示词\n> door",
+    [`${episode}/视频提示词.md`]: "## MOTION-EP001-001 · 停步\n- 分镜：SHOT-EP001-001\n### 可复制提示词\n> 收手\n\n## MUSIC-EP001-01 · 铺底\n### 可复制提示词\n> low"
+  }, episode);
+  const versions = two.shots.map(({ id }) => ({ id: `v-${id}`, targetId: id, kind: "video" as const, url: "/v", path: `${episode}/制作成果/${id}/${id}.mp4` }));
+  const sequence = versions.map((version) => ({ shotId: version.targetId, versionId: version.id }));
+  const shots = (send: { readonly mock: { readonly calls: readonly (readonly string[])[] } }) => send.mock.calls.map(([prompt]) => (prompt!.split("\n镜头：\n")[1] ?? prompt!).match(/SHOT-EP001-\d+/gu)?.filter((id, index, all) => all.indexOf(id) === index));
+  const lost = (id: string): MediaRun => ({ jobId: `oh-story-media-${id}`, label: `production_tool.py run . --job-id ${id}`, status: "lost" });
+  const settle = () => act(() => new Promise<void>((accept) => { setTimeout(accept, 0); }));
+
+  it.each([
+    ["canvas", "生成关键帧", "正在提交…"], ["canvas", "生成视频", "正在提交…"], ["canvas", "生成素材", "正在提交…"], ["canvas", "去写图片提示词", "正在提交…"],
+    ["shots", "生成关键帧", "正在提交…"], ["shots", "批量生成关键帧", "正在提交…"], ["shots", "批量生成视频", "正在提交…"],
+    ["assets", "生成素材", "正在提交…"], ["sequence", "合成成片", "合成成片"]
+  ] as const)("in %s, 「%s」 sends one message and is locked meanwhile", async (section, label, locked) => {
+    for (const quick of [true, false]) {
+      const answer = quick ? undefined : heldServices(["image", "video", "music"]);
+      if (quick) preflight = services(["image", "video", "music"]);
+      let sent = (): void => undefined;
+      const onDispatchPrompt = vi.fn<(prompt: string) => Promise<void>>(() => new Promise((accept) => { sent = accept; }));
+      const { host, button } = view({ section, props: { production: two, onDispatchPrompt, onSectionChange: () => undefined, ...section === "sequence" && { versions, sequence } } });
+      const pressed = button(label)!;
+      // Both clicks come before the button is drawn again.
+      act(() => { pressed.click(); pressed.click(); });
+      expect(pressed.disabled).toBe(true);
+      expect(pressed.textContent).toBe(locked);
+      await answer?.();
+      await settle();
+      act(() => { sent(); });
+      await settle();
+      // The message is out, but the second click of a double click may still come.
+      act(() => { pressed.click(); });
+      await answer?.();
+      await settle();
+      expect(onDispatchPrompt).toHaveBeenCalledOnce();
+      expect(host.contains(pressed)).toBe(true);
+    }
+  });
+
+  it("frees the button once a moment has passed", async () => {
+    preflight = services(["image"]);
+    const { click, button, send } = view({ section: "canvas" });
+    await click("生成关键帧");
+    expect(send).toHaveBeenCalledOnce();
+    expect(button("生成关键帧")).toBeUndefined();
+    await act(() => new Promise<void>((accept) => { setTimeout(accept, 1_100); }));
+    expect(button("生成关键帧")?.disabled).toBe(false);
+  });
+
+  it("orders a shot once when its own button and the batch are pressed together, in either order", async () => {
+    for (const first of ["生成关键帧", "批量生成关键帧"]) {
+      const answer = heldServices(["image"]);
+      const { host, send, button } = view({ section: "shots", props: { production: two } });
+      const [own, batch] = [button("生成关键帧")!, button("批量生成关键帧")!];
+      act(() => { (first === "生成关键帧" ? own : batch).click(); (first === "生成关键帧" ? batch : own).click(); });
+      expect(own.disabled && batch.disabled).toBe(true);
+      await answer();
+      expect(shots(send)).toEqual(first === "生成关键帧" ? [["SHOT-EP001-001"], ["SHOT-EP001-002"]] : [["SHOT-EP001-001", "SHOT-EP001-002"]]);
+      if (first === "生成关键帧") expect(host.querySelector('[role="status"]')?.textContent).toMatch(/^已跳过 1 个刚点过或可能还在生成的镜头，避免重复扣费/u);
+    }
+  });
+
+  it("leaves a shot out of a batch also when it was sent while the creator was being asked about the batch", async () => {
+    const answer = heldServices(["image"]);
+    const earlier: ProductionJob = { ...createPendingJob({ id: "JOB-2", targetId: "SHOT-EP001-002", kind: "image", prompt: "雨夜" }), status: "dispatched_unknown" };
+    const { send, click, runsAre } = view({ section: "shots", jobs: [earlier], props: { production: two } });
+    runsAre([lost("JOB-2")]);
+    await click("生成关键帧");
+    await click("批量生成关键帧");
+    await answer();
+    await act(() => new Promise<void>((accept) => { setTimeout(accept, 1_100); }));
+    await click("仍要重新生成");
+    await answer();
+    expect(shots(send)).toEqual([["SHOT-EP001-001"], ["SHOT-EP001-002"]]);
+  });
+
+  it("takes a shot back into the batch when its own order did not go out", async () => {
+    const answer = heldServices([]);
+    const { host, send, click } = view({ section: "shots", props: { production: two } });
+    await click("生成关键帧");
+    await click("批量生成关键帧");
+    await answer();
+    expect(host.querySelectorAll(".oh-drama-service-note")).toHaveLength(1);
+    await click("仍然继续");
+    expect(shots(send)).toEqual([["SHOT-EP001-001", "SHOT-EP001-002"]]);
+  });
+
+  it("says so when every shot of a batch is being ordered already", async () => {
+    const answer = heldServices(["image"]);
+    const { host, send, click } = view({ section: "shots" });
+    await click("生成关键帧");
+    await click("批量生成关键帧");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("这一批都没有重新提交。这些镜头刚点过生成。");
+    await answer();
+    expect(send).toHaveBeenCalledOnce();
   });
 });
 

@@ -1,7 +1,6 @@
 import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { DramaDocumentTarget, DramaEpisodeProduction } from "./drama-production.js";
 import type { ServiceNoteFor } from "./drama-service-note.js";
-import type { OrderAnswers } from "./order-question.js";
 import { jobUnfinished, PRODUCTION_STATUS_LABELS, type CanvasPoint, type ProductionJob, type ProductionMediaVersion } from "./production-runtime.js";
 import { initialReadableViewport, type CanvasViewport } from "./canvas-viewport.js";
 import { productionCanvasEdges, productionCanvasNodes, type ProductionCanvasNode } from "./production-canvas-model.js";
@@ -82,7 +81,9 @@ export interface ProductionCanvasProps {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   readonly initialFilter?: CanvasNodeFilter | undefined;
   readonly onSelectionsChange?: ((value: Record<string, string>) => void) | undefined;
-  readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string, answers?: OrderAnswers) => void | Promise<void>) | undefined;
+  readonly onPrepare?: ((targetId: string, kind: "image" | "video", prompt: string) => void | Promise<void>) | undefined;
+  /** Keys of the buttons whose order is being checked or sent, such as `image:<target>`. */
+  readonly submittingIds?: ReadonlySet<string> | undefined;
   readonly serviceNote?: ServiceNoteFor | undefined;
   readonly onWriteImagePrompts?: ((node: ProductionCanvasNode) => void | Promise<void>) | undefined;
   readonly onOpenMedia?: ((path: string) => void) | undefined;
@@ -208,10 +209,11 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
           ))}
           selections={selections}
           onSelectionsChange={props.onSelectionsChange}
-          onPrepare={props.onPrepare === undefined ? undefined : (targetId, kind, prompt, answers) => {
+          onPrepare={props.onPrepare === undefined ? undefined : (targetId, kind, prompt) => {
             props.onSelect(node.id);
-            return props.onPrepare?.(targetId, kind, prompt, answers);
+            return props.onPrepare?.(targetId, kind, prompt);
           }}
+          submittingIds={props.submittingIds}
           serviceNote={props.serviceNote}
           onWriteImagePrompts={props.onWriteImagePrompts === undefined ? undefined : (target) => {
             props.onSelect(target.id);
@@ -250,6 +252,7 @@ function CanvasNodeCard(props: {
   readonly selections: Readonly<Record<string, string>>;
   readonly onSelectionsChange?: ((value: Record<string, string>) => void) | undefined;
   readonly onPrepare?: ProductionCanvasProps["onPrepare"];
+  readonly submittingIds?: ProductionCanvasProps["submittingIds"];
   readonly serviceNote?: ServiceNoteFor | undefined;
   readonly onWriteImagePrompts?: ProductionCanvasProps["onWriteImagePrompts"];
   readonly onContinueInChat?: ProductionCanvasProps["onContinueInChat"];
@@ -263,6 +266,7 @@ function CanvasNodeCard(props: {
   const hasVideoVersion = props.versions.some((version) => !isAudioMediaVersion(version) && version.kind === "video");
   const canWriteImagePrompts = props.node.needsImagePrompt === true && (props.onWriteImagePrompts !== undefined || props.onContinueInChat !== undefined);
   const videoTargetId = props.node.videoTargetId ?? props.node.groupId ?? props.node.motionId ?? props.node.id;
+  const submitting = (key: string): boolean => props.submittingIds?.has(key) === true;
   const status = canvasNodeStatus(props.node, selectedVersion, props.job);
   return <article
     className="oh-story-canvas-node"
@@ -304,17 +308,17 @@ function CanvasNodeCard(props: {
     ><MediaPreview version={version} /><span className="oh-story-canvas-version-badge">V{String(index + 1)}</span></button>)}</div>}
     <footer className="oh-story-canvas-node-actions">
       {canWriteImagePrompts
-        ? <button type="button" onPointerDown={stopPointer} onClick={(event) => {
+        ? <button type="button" disabled={submitting(`prompt:${props.node.id}`)} onPointerDown={stopPointer} onClick={(event) => {
             event.stopPropagation();
             if (props.onWriteImagePrompts !== undefined) void props.onWriteImagePrompts(props.node);
             else props.onContinueInChat?.(props.node.id);
-          }}>去写图片提示词</button>
-        : props.node.prompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.id, "image", props.node.prompt!); }}>{props.node.kind === "shot" ? (hasImageVersion ? "重新生成关键帧" : "生成关键帧") : (hasImageVersion ? "重新生成" : "生成素材")}</button>}
-      {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!); }}>{hasVideoVersion ? "重新生成视频" : "生成视频"}</button>}
+          }}>{submitting(`prompt:${props.node.id}`) ? "正在提交…" : "去写图片提示词"}</button>
+        : props.node.prompt !== undefined && props.onPrepare !== undefined && <button type="button" disabled={submitting(`image:${props.node.id}`)} onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(props.node.id, "image", props.node.prompt!); }}>{submitting(`image:${props.node.id}`) ? "正在提交…" : props.node.kind === "shot" ? (hasImageVersion ? "重新生成关键帧" : "生成关键帧") : (hasImageVersion ? "重新生成" : "生成素材")}</button>}
+      {props.node.videoPrompt !== undefined && props.onPrepare !== undefined && <button type="button" disabled={submitting(`video:${videoTargetId}`)} onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!); }}>{submitting(`video:${videoTargetId}`) ? "正在提交…" : hasVideoVersion ? "重新生成视频" : "生成视频"}</button>}
       {selectedVersion?.path !== undefined && props.onOpenMedia !== undefined && <button type="button" onPointerDown={stopPointer} onClick={(event) => { event.stopPropagation(); props.onOpenMedia?.(selectedVersion.path!); }}>打开文件</button>}
     </footer>
-    {props.node.prompt !== undefined && props.serviceNote?.(`image:${props.node.id}`, (answers) => { void props.onPrepare?.(props.node.id, "image", props.node.prompt!, answers); })}
-    {props.node.videoPrompt !== undefined && props.serviceNote?.(`video:${videoTargetId}`, (answers) => { void props.onPrepare?.(videoTargetId, "video", props.node.videoPrompt!, answers); })}
+    {props.node.prompt !== undefined && props.serviceNote?.(`image:${props.node.id}`)}
+    {props.node.videoPrompt !== undefined && props.serviceNote?.(`video:${videoTargetId}`)}
   </article>;
 }
 

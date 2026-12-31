@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { DramaAdapterModality } from "../drama-adapters.js";
 import type { DramaPreflight } from "./drama-production-view.js";
-import type { OrderAnswers } from "./order-question.js";
 import { endpoint } from "./workbench-ui.js";
 
 export type GenerationModality = Exclude<DramaAdapterModality, "tts">;
@@ -23,16 +22,19 @@ export async function generationServiceMissing(sessionId: string, modality: Gene
   }
 }
 
-/** Renders the line beside the button that was pressed, or nothing; `proceed` orders again with what the creator has answered so far. */
-export type ServiceNoteFor = (key: string, proceed: (answers: OrderAnswers) => void) => ReactNode;
+/** Renders the line beside the button that was pressed, or nothing. */
+export type ServiceNoteFor = (key: string) => ReactNode;
 
-export function ServiceNote({ modality, onConnect, onProceed }: {
+/** Away from its button the note names the order and can be put away. */
+export function ServiceNote({ modality, subject, onConnect, onProceed, onCancel }: {
   readonly modality: GenerationModality;
+  readonly subject?: string | undefined;
   readonly onConnect: () => void;
   readonly onProceed: () => void;
+  readonly onCancel?: (() => void) | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const text = `还没连接${SERVICE_NAME[modality]}生成服务`;
+  const text = `${subject === undefined ? "" : `${subject}还没发出：`}还没连接${SERVICE_NAME[modality]}生成服务`;
   // The pressed button was disabled while the check ran, which dropped the keyboard focus.
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
   return <div
@@ -46,5 +48,6 @@ export function ServiceNote({ modality, onConnect, onProceed }: {
     <span>{text}</span>
     <button type="button" onClick={onConnect}>去连接</button>
     <button type="button" onClick={onProceed}>仍然继续</button>
+    {onCancel !== undefined && <button type="button" onClick={onCancel}>取消</button>}
   </div>;
 }
