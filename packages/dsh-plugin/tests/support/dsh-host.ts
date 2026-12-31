@@ -121,8 +121,15 @@ export class DshHost {
 
   async remove(): Promise<void> {
     await this.close();
-    await rm(this.root, { recursive: true, force: true });
+    // Windows refuses to delete what a script that is just ending still holds.
+    await rm(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
+}
+
+/** Close every host, then delete each root once: hosts that follow one another share it, and Windows fails when it is deleted twice at once. */
+export async function removeHosts(hosts: readonly DshHost[]): Promise<void> {
+  await Promise.all(hosts.map((host) => host.close()));
+  await Promise.all([...new Map(hosts.map((host) => [host.root, host])).values()].map((host) => host.remove()));
 }
 
 /** Send one prompt and wait until the Agent is idle again. */

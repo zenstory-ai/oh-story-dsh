@@ -8,10 +8,10 @@ import { backgroundWorkProjection } from "../src/background-work-projection.js";
 import { registerLostWorkNotice } from "../src/lost-work.js";
 import { OH_STORY_REFERENCE_TOOL_NAME } from "../src/reference-tool.js";
 import { OH_STORY_ROLE_TOOL_NAME, registerOhStoryRoleTool } from "../src/role-tool.js";
-import { delivered, DshHost, prompt, toolResults, type ModelTurn } from "./support/dsh-host.js";
+import { delivered, DshHost, prompt, removeHosts, toolResults, type ModelTurn } from "./support/dsh-host.js";
 
 const hosts: DshHost[] = [];
-afterEach(async () => { await Promise.all(hosts.splice(0).map((host) => host.remove())); });
+afterEach(async () => { await removeHosts(hosts.splice(0)); });
 
 const plugin = { name: "oh-story-test", inject: ["tools", "subagents", "agents"], apply: registerOhStoryRoleTool };
 
