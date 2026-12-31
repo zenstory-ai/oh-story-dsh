@@ -4,6 +4,8 @@ export type TimelineLines = "timeline" | "subtitle";
 
 export interface NarrationRow {
   readonly index: number;
+  /** Which line it is, also after others were added or removed around it. */
+  readonly key: string;
   readonly narration: string;
   readonly start: number;
   readonly end?: number | undefined;
@@ -30,6 +32,11 @@ function lineId(line: Readonly<Record<string, unknown>> | undefined): string {
   return typeof line?.id === "string" || typeof line?.id === "number" ? String(line.id) : "";
 }
 
+/** What tts.py calls a line without an id. It only says which line that is while none was added or removed. */
+function placeId(index: number): string {
+  return `n${String(index + 1)}`;
+}
+
 /** The narration of `timeline.json`, or its subtitles while nothing is voiced. */
 function timelineLines(content: string): { readonly source: TimelineLines; readonly lines: readonly (Readonly<Record<string, unknown>> | undefined)[] } | undefined {
   try {
@@ -45,6 +52,7 @@ function timelineLines(content: string): { readonly source: TimelineLines; reado
 export function timelineRows(content: string): { readonly source: TimelineLines; readonly rows: readonly NarrationRow[] } {
   const { source, lines } = timelineLines(content) ?? { source: "timeline" as const, lines: [] };
   const voiced = source === "timeline";
+  const names = lines.map((line, index) => lineId(line) || placeId(index));
   const rows = lines.flatMap((line, index): NarrationRow[] => {
     const start = voiced ? line?.at : line?.start;
     if (line === undefined || typeof start !== "number" || !Number.isFinite(start)) return [];
@@ -52,7 +60,8 @@ export function timelineRows(content: string): { readonly source: TimelineLines;
     const text = shownWords(line);
     if (typeof text !== "string") return [];
     const end = voiced ? typeof line.duration === "number" ? start + line.duration : line.end : line.end;
-    return [{ index, narration: text, start, end: typeof end === "number" && end > start ? end : undefined, reading: separateReading(line.text, line.spoken_text) }];
+    const name = names[index]!;
+    return [{ index, key: names.indexOf(name) === index ? name : `${name}#${String(index)}`, narration: text, start, end: typeof end === "number" && end > start ? end : undefined, reading: separateReading(line.text, line.spoken_text) }];
   });
   return { source, rows };
 }
@@ -172,18 +181,25 @@ export function editTimelineLine(content: string, row: number, text: string, sav
 /**
  * The lines the creator rewrote, put into the version now on disk, which keeps its voices, times and
  * other lines. Undefined where that cannot be done: the draft changed more than words, a line is gone,
- * or it was rewritten on disk as well and `keepMine` does not say whose words count.
+ * the ids were given out anew, or a line was rewritten on disk as well and `keepMine` does not say whose
+ * words count.
  */
 export function mergeTimelineLines(saved: string, draft: string, theirs: string, keepMine = false): string | undefined {
   if (draft === saved) return undefined;
   const [before, mine, after] = [saved, draft, theirs].map(timelineLines);
   if (before === undefined || mine === undefined || after === undefined || mine.source !== before.source || after.source !== before.source) return undefined;
-  // tts.py names a line without an id by its place, which only says which line it is while none was added or removed.
-  const names = ({ lines }: typeof before): string[] => lines.map((line, index) => lineId(line) || (lines.length === before.lines.length ? `n${String(index + 1)}` : ""));
-  const theirNames = names(after);
+  const names = ({ lines }: typeof before): string[] => lines.map((line, index) => lineId(line) || (lines.length === before.lines.length ? placeId(index) : ""));
+  const [ourNames, theirNames] = [names(before), names(after)];
+  // Words that now stand under another id say that the lines were numbered again: an id no longer tells which line is meant.
+  const renumbered = before.lines.some((line, index) => {
+    const words = shownWords(line);
+    return shownWords(after.lines[theirNames.indexOf(ourNames[index]!)]) !== words
+      && after.lines.some((other, row) => shownWords(other) === words && shownWords(before.lines[ourNames.indexOf(theirNames[row]!)]) !== words);
+  });
+  if (renumbered) return undefined;
   let edited: string | undefined = saved;
   let merged: string | undefined = theirs;
-  for (const [index, name] of names(before).entries()) {
+  for (const [index, name] of ourNames.entries()) {
     const [was, text] = [shownWords(before.lines[index]), shownWords(mine.lines[index])];
     if (text === was) continue;
     const row = theirNames.indexOf(name);

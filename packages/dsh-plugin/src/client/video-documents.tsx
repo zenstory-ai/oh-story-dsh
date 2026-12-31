@@ -28,7 +28,7 @@ function narrationRows(content: string): NarrationRow[] {
   try {
     const value: unknown = JSON.parse(content);
     if (!Array.isArray(value) || value.length > MAX_SEGMENTS) return [];
-    return value.flatMap((row: unknown, index) => typeof row === "object" && row !== null && "narration" in row && typeof row.narration === "string" && "start" in row && typeof row.start === "number" && Number.isFinite(row.start) && "end" in row && typeof row.end === "number" && Number.isFinite(row.end) ? [{ index, narration: row.narration, start: row.start, end: row.end }] : []);
+    return value.flatMap((row: unknown, index) => typeof row === "object" && row !== null && "narration" in row && typeof row.narration === "string" && "start" in row && typeof row.start === "number" && Number.isFinite(row.start) && "end" in row && typeof row.end === "number" && Number.isFinite(row.end) ? [{ index, key: String(index), narration: row.narration, start: row.start, end: row.end }] : []);
   } catch { return []; }
 }
 
@@ -150,8 +150,9 @@ export function VideoDocuments({
   // Words saved into the timeline leave the film's voice as it was, until the Agent speaks them again.
   const unvoiced = timeline && !dirty ? rows.filter((row) => project.unvoiced?.includes(row.index) === true) : [];
   const rowList = useRef<HTMLDivElement>(null);
-  /** The segment edited last. Its text box alone stands for the document, for 保存 and 讨论. */
-  const [lastRow, setLastRow] = useState(0);
+  /** The segment edited last, else the first. Its text box alone stands for the document, for 保存 and 讨论. */
+  const [lastRow, setLastRow] = useState<string>();
+  const documentRow = rows.find((row) => row.key === lastRow) ?? rows[0];
   const { textareaRef } = editor;
   /** Where 保存 hands its focus: the text box, or the narration segment edited last, else the first. */
   const editorRef = useMemo<RefObject<HTMLTextAreaElement | null>>(() => ({
@@ -258,7 +259,7 @@ export function VideoDocuments({
             {buffer.error !== undefined && <div className="oh-story-error" role="alert">{buffer.error}</div>}
             <ConflictNotice key={path} title={title} buffer={buffer} onResolve={editor.onConflict} onUndo={editor.onUndoConflict} />
             {buffer.missing === true ? <MissingDraft key={path} title={title} buffer={buffer} onRecreate={editor.onRecreate === undefined ? undefined : () => { editor.onRecreate?.(path); }} onDiscard={() => { editor.onDiscard(path); }} />
-              : rows.length > 0 ? <div ref={rowList} className="oh-video-script-document" onFocus={(event) => { if (event.target.dataset.row !== undefined) setLastRow(Number(event.target.dataset.row)); }}>{rows.map((row) => <section key={row.index}><header><strong>第 {row.index + 1} 段</strong><span>{timeline || project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{row.end === undefined ? videoTime(row.start) : videoRange({ start: row.start, end: row.end })}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} data-document={row.index === lastRow ? path : undefined} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editLine(row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
+              : rows.length > 0 ? <div ref={rowList} className="oh-video-script-document">{rows.map((row) => <section key={row.key} onFocus={() => { setLastRow(row.key); }}><header><strong>第 {row.index + 1} 段</strong><span>{timeline || project.narrative?.authoredClock === "output" ? "" : project.narrative?.authoredClock === "source" ? "原片时间 " : "未确认时间 "}{row.end === undefined ? videoTime(row.start) : videoRange({ start: row.start, end: row.end })}</span></header>{source ? <textarea readOnly={streaming} aria-label={`第 ${String(row.index + 1)} 段解说`} data-row={row.index} data-document={row === documentRow ? path : undefined} rows={2} placeholder="这一段没有解说" value={row.narration} onChange={(event) => { const updated = editLine(row.index, event.target.value); if (updated !== undefined) editor.onEdit(path, updated); }} /> : <p>{row.narration.trim() === "" ? <small>这一段没有解说</small> : row.narration}</p>}</section>)}</div>
                 : source ? <textarea readOnly={streaming} ref={editor.textareaRef} aria-label={title} data-document={path} value={editorText(buffer.content)} onChange={(event) => { editor.onEdit(path, event.target.value); }} onBlur={editor.onRememberPosition} onSelect={editor.onRememberPosition} onScroll={editor.onRememberPosition} />
                   : path.endsWith(".md") ? <MarkdownPreview content={buffer.content} label={title} resolveImageSrc={resolveImageSrc} />
                     : structured.length > 0 ? <div className="oh-video-readable-plan">{structured.map((item, index) => <section key={index} data-span={item.compact ? undefined : "full"}><h3>{item.label}</h3><p>{item.text}</p></section>)}</div>

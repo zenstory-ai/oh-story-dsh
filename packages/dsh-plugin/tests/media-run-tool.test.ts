@@ -10,6 +10,7 @@ import type { ToolDefinition, ToolExecution } from "@deepseek-ai/dsh-tools";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DRAMA_ADAPTER_CREDENTIALS, dramaAdapterConfigPath } from "../src/drama-adapters.js";
 import { editTimelineLine } from "../src/client/timeline-lines.js";
+import { unvoicedNarration } from "../src/video-narrative.js";
 import { DRAMA_PYTHON, hostPython, subprocessCommandOutput, VIDEO_PYTHON } from "../src/host-python.js";
 import {
   createMediaRunApproval,
@@ -356,6 +357,14 @@ print("isolated")
 
     const saved = await readFile(timeline, "utf8");
     await writeFile(timeline, editTimelineLine(saved, 1, "她始终没有回头看，只在雨里站了很久", saved)!);
+    // Why the Skill has old recordings looked for before every build: plan.py takes them for new ones, and the mark is gone after it.
+    const edited = await readFile(timeline, "utf8");
+    expect(unvoicedNarration(JSON.parse(edited))).toEqual([1]);
+    expect(await plan("voice")).toContain("2 lines, 0 need tts.py");
+    await plan("build");
+    expect(unvoicedNarration(await read())).toEqual([]);
+    await writeFile(timeline, edited);
+
     await writeFile(join(probeRoot, "vo", "n2.wav"), wav(5));
     await measure();
     await plan("build");

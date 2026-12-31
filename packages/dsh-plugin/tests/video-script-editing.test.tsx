@@ -2,6 +2,7 @@
 import { act, createRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { draftOverDisk } from "../src/client/document-conflict.js";
 import type { GameDocumentEditor } from "../src/client/game-documents.js";
 import type { GameDocumentBuffer } from "../src/client/game-workspace-types.js";
 import { editTimelineLine } from "../src/client/timeline-lines.js";
@@ -56,6 +57,7 @@ const type = (box: HTMLTextAreaElement, text: string): void => {
 describe("改稿 in a timeline.json project", () => {
   const onContinueInChat = vi.fn();
   let draft = "";
+  let change: (update: (buffer: GameDocumentBuffer) => GameDocumentBuffer) => void = () => undefined;
   /** The studio with the workbench's editor around it. */
   function Page({ project, over }: { readonly project: VideoProject; readonly over: Partial<VideoStudioProps> }) {
     const [tab, setTab] = useState<"preview" | "canvas" | "docs">("preview");
@@ -63,6 +65,7 @@ describe("改稿 in a timeline.json project", () => {
     const [selected, setSelected] = useState<string>();
     const [buffer, setBuffer] = useState<GameDocumentBuffer>({ content: SAVED, saved: SAVED, version: String(SAVED.length), source: "disk" });
     draft = buffer.content;
+    change = setBuffer;
     const editor: GameDocumentEditor = {
       selected, mode, buffers: { [TIMELINE]: buffer }, textareaRef: createRef<HTMLTextAreaElement>(), errors: {},
       onSelect: setSelected, onMode: setMode, onEdit: (_path, content) => { setBuffer({ ...buffer, content, source: "human" }); },
@@ -116,6 +119,23 @@ describe("改稿 in a timeline.json project", () => {
     const emptied = editTimelineLine(spoken, 0, "", spoken)!;
     expect(JSON.parse(emptied).audio.narration[0]).toEqual({ at: 0, text: "", spoken_text: "" });
     expect(editTimelineLine(emptied, 0, "三十年", spoken)).toBe(spoken);
+  });
+
+  it("leaves the cursor in its line when the AI adds one in front", () => {
+    show(projectWith(SAVED));
+    act(() => { [...host.querySelectorAll<HTMLButtonElement>(".oh-video-script-panel button")].filter((item) => item.textContent === "改稿")[1]!.click(); });
+    const box = document.activeElement as HTMLTextAreaElement;
+    type(box, "一修，就是半");
+    const disk = document3("一修，就是30年");
+    disk.audio.narration.unshift({ id: "n0", at: 0, file: "media/vo/n0.wav", text: "新开头", duration: 1, gain: 1 });
+    act(() => { change((buffer) => draftOverDisk(buffer, { content: JSON.stringify(disk), version: "2" })); });
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("一修，就是半");
+    expect(box.getAttribute("aria-label")).toBe("第 3 段解说");
+    // 保存 and 讨论 go by the same box.
+    expect([...host.querySelectorAll("[data-document]")]).toEqual([box]);
+    type(box, "一修，就是半辈子");
+    expect((JSON.parse(draft) as typeof disk).audio.narration.map((line) => line.text)).toEqual(["新开头", "里面，留着一个人的声音。", "一修，就是半辈子"]);
   });
 
   it("changes the same line in the plan of a long film, and nothing else there", () => {

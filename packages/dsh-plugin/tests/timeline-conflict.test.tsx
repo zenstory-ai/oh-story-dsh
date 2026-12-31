@@ -59,6 +59,12 @@ describe("a film's script that changed on disk under rewritten lines", () => {
     };
     asks(mine, film([old[0]!, old[2]!]));
     asks(mine, film([old[0]!, old[1]!, old[1]!]));
+    // Numbered again after a line was added or removed: the id of the rewritten line is another line's now.
+    asks(mine, film(lines("新加的开头", "第一句", "第二句", "第三句")));
+    asks(mine, film(lines("新加的开头", "第一句", "AI 改的第二句", "第三句")));
+    asks(mine, film(lines("第二句", "第三句")));
+    const twice = film(lines("嗯", "第二句", "嗯", "嗯"));
+    asks(edit(2, "好", twice, twice), film(lines("新加的开头", "嗯", "第二句", "嗯", "嗯")), twice);
     asks(mine.replace('"duration": 3', '"duration": 2'), film(revoiced));
     asks(mine, "{");
     const nameless = old.map(({ at, text, file, duration }) => ({ at, text, file, duration }));
