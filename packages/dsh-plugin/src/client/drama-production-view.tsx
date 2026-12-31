@@ -628,7 +628,7 @@ export function ProductionStatus({ sessionId, diagnostics, updatingPaths, onNavi
         setOpen(false);
       }
     };
-    const stopEscape = onEscape(() => {
+    const stopEscape = onEscape(() => statusRef.current, () => {
       setOpen(false);
       triggerRef.current?.focus();
     });

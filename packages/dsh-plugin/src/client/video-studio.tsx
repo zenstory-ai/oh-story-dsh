@@ -948,7 +948,7 @@ function VideoWorkspace(props: VideoStudioProps & {
   useEffect(() => { setNotice(undefined); }, [effectiveTab]);
   useEffect(() => { if (props.chatOpen) setShowScript(false); }, [props.chatOpen]);
   useEffect(() => { if (!narrow && !props.chatOpen) setShowScript(false); }, [narrow, props.chatOpen]);
-  useEffect(() => showScript ? onEscape(() => { setShowScript(false); }) : undefined, [showScript]);
+  useEffect(() => showScript ? onEscape(() => playerShell.current, () => { setShowScript(false); }) : undefined, [showScript]);
   useEffect(() => {
     if (loaded === undefined && initial !== undefined) {
       acknowledgePreviewVersion(acknowledgedVersions.current, project.previews, initial);

@@ -24,6 +24,7 @@ export function ConfirmButton({
 }) {
   const [armed, setArmed] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const groupRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => () => {
     clearTimeout(timerRef.current);
@@ -33,7 +34,7 @@ export function ConfirmButton({
     if (!armed) return;
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => { setArmed(false); }, CONFIRM_TIMEOUT_MS);
-    const stopEscape = onEscape(() => { setArmed(false); });
+    const stopEscape = onEscape(() => groupRef.current, () => { setArmed(false); });
     return () => {
       clearTimeout(timerRef.current);
       stopEscape();
@@ -50,7 +51,7 @@ export function ConfirmButton({
     >{label}</button>;
   }
 
-  return <span className="oh-confirm-inline" role="group" aria-label={confirmLabel}>
+  return <span ref={groupRef} className="oh-confirm-inline" role="group" aria-label={confirmLabel}>
     <button
       type="button"
       className={className === undefined ? "oh-confirm-danger" : `${className} oh-confirm-danger`}

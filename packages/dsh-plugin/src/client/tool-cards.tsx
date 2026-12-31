@@ -16,13 +16,14 @@ const PRODUCTION_ACTIONS: Readonly<Record<ProductionIntentAction, string>> = {
   track_job: "登记任务"
 };
 
+/** DSH's codes for a call the user stopped, one stopped before it started, and one cut off by a restart. */
+const STOPPED_CODES: ReadonlySet<string> = new Set(["ABORTED", "ABORTED_BEFORE_DISPATCH", "interrupted"]);
+
 function stageOf({ phase, block }: ToolCallViewProps): Stage {
   if (phase === "preparing") return "preparing";
   if (phase === "start") return "running";
   if (!block.isError) return "done";
-  // DSH records a call the user stopped as ABORTED, and one cut off by a restart as interrupted.
-  const code = block.error?.code;
-  return code === "ABORTED" || code === "interrupted" ? "stopped" : "error";
+  return STOPPED_CODES.has(block.error?.code ?? "") ? "stopped" : "error";
 }
 
 /**

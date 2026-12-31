@@ -50,7 +50,7 @@ describe("tool cards", () => {
 
   it("says a call the user stopped, or a restart cut off, was stopped rather than failed", () => {
     const args = PartialArguments.fromObject({ role: "narrative-writer" });
-    for (const [code, label] of [["ABORTED", "已停止"], ["interrupted", "已停止"], ["OH_STORY_ROLE_INCOMPLETE", "失败"]] as const) {
+    for (const [code, label] of [["ABORTED", "已停止"], ["ABORTED_BEFORE_DISPATCH", "已停止"], ["interrupted", "已停止"], ["OH_STORY_ROLE_INCOMPLETE", "失败"]] as const) {
       const ended = { phase: "result", block: { isError: true, content: [], error: { name: "Error", code } } } as unknown as { readonly phase: "result" };
       expect(summary(card(RoleToolView, ended, args))).toBe(`narrative-writer | ${label}`);
     }
