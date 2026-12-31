@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-31
+
+升级后，没在 DSH 里选过语言、浏览器又不是中文的用户会看到英文界面；要用中文，请到 DSH「设置 → 通用设置 → 语言」选中文。默认配套仍是 DSH `0.4.0-rc.2`，新安装请先不要用 `0.4.1-alpha.1`。
+
 ### Added
 
 - **语言**：新增英文界面。四个工作台、欢迎引导、插件页设置、对话里的工具卡片和出错提示都有中文和英文，在 DSH 里切换语言后立即更新，不用刷新，没保存的改动也不会丢。作品内容、文件名和文件夹名保持原样。
@@ -936,7 +940,8 @@
 - 提供 13 个 Oh Story 小说 Skills、7 个专业 Roles 与 10 个 Drama Skills。
 - 提供文件树、Markdown/JSONL 编辑预览与官方 DSH Chat 同屏的三栏工作台。
 
-[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/zenstory-ai/oh-story-dsh/compare/v0.1.36...v0.2.0
