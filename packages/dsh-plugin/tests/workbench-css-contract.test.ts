@@ -36,9 +36,9 @@ describe("workbench stylesheet contracts", () => {
       expect(css("video-studio.css")).not.toContain(`${tabs} button[aria-selected`);
     }
     expect(declarations(sheet, "[data-oh-story-scroller][data-oh-story-open]")).toContain("--os-segment-active: var(--dsw-alias-bg-layer-3");
-    // The switcher renders aria-pressed (index.tsx), so no rule may key it on aria-selected again.
+    // The switcher renders aria-pressed (workbench-toolbars.tsx), so no rule may key it on aria-selected again.
     expect(sheet).not.toMatch(/\.oh-game-mobile-switcher button\[aria-selected/u);
-    expect(source("index.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
+    expect(source("workbench-toolbars.tsx")).toMatch(/className="oh-game-mobile-switcher" role="group"[\s\S]{0,600}aria-pressed=\{compactPane === pane\}/u);
   });
 
   it("stacks game preview banners above the status bar without widening the shell", () => {
@@ -67,7 +67,7 @@ describe("workbench stylesheet contracts", () => {
     expect(declarations(sheet, ".oh-game-studio[data-oh-game-compact] .oh-game-documents > nav")).toContain("display: none");
     expect(declarations(sheet, ".oh-game-studio[data-oh-game-compact] .oh-game-doc-picker")).toContain("display: flex");
     expect(declarations(sheet, ".oh-game-document-body > header")).toContain("position: sticky");
-    expect(source("index.tsx")).toMatch(/"data-oh-game-compact", studio\.clientWidth <= 580/u);
+    expect(source("game-studio.tsx")).toMatch(/"data-oh-game-compact", studio\.clientWidth <= 580/u);
   });
 
   it("keeps the document article at full height above its source footer", () => {
@@ -125,8 +125,8 @@ describe("workbench stylesheet contracts", () => {
   });
 
   it("grants preview fullscreen through allow alone", () => {
-    expect(source("index.tsx")).toContain('allow="autoplay; fullscreen; gamepad"');
-    expect(source("index.tsx")).not.toMatch(/\ballowFullScreen\b/u);
+    expect(source("game-preview.tsx")).toContain('allow="autoplay; fullscreen; gamepad"');
+    expect(source("game-preview.tsx")).not.toMatch(/\ballowFullScreen\b/u);
   });
 
   it("keeps canvas control separators 1px wide without legacy span min-width overrides", () => {

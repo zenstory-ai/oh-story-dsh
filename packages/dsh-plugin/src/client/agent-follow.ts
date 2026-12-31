@@ -1,0 +1,196 @@
+import type { RunningToolCall } from "@deepseek-ai/dsh-client-ui-conversation/client";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import type { DocumentBuffers } from "./document-buffers.js";
+import {
+  creativeRelativePath,
+  fileMutations,
+  latestSettledMutation,
+  latestSettledMutationTurn,
+  mutatingCallIds,
+  openTurn,
+  previewMutation,
+  runningToolCalls,
+  sameFileMutations,
+  sameRunningCalls,
+  streamingAssistant,
+  undispatchedCalls,
+  type FileMutationActivity,
+  type WorkbenchMode
+} from "./file-activity.js";
+import { isHumanDraft } from "./game-workspace-types.js";
+import type { WorkbenchActions, WorkbenchSlotProps, WorkbenchStore } from "./workbench-memory.js";
+
+/** What the Session's Chat says about the Agent's file writes. */
+export interface AgentWrites {
+  readonly runningCalls: readonly RunningToolCall[];
+  /** Active file mutations; a streamed token re-renders only when one changes. */
+  readonly activities: readonly FileMutationActivity[];
+  readonly settledMutation: string | undefined;
+  /** Turn of {@link settledMutation}; only a write from a Turn this mount saw open is followed. */
+  readonly settledMutationTurn: number | undefined;
+  /** The Session's last Turn while it is open. */
+  readonly liveTurn: number | undefined;
+}
+
+export function useAgentWrites(useChat: WorkbenchSlotProps["useChat"], sessionRunning: boolean): AgentWrites {
+  // Narrow Chat selectors: the workbench re-renders when a file mutation, a settled write or a
+  // production intent changes, not on every streamed token of an ordinary reply.
+  const runningCalls = useChat(runningToolCalls, sameRunningCalls);
+  const mutations = useChat((snapshot) => {
+    const running = runningToolCalls(snapshot);
+    const partial = streamingAssistant(snapshot.timeline);
+    return { live: fileMutations(running, partial, undispatchedCalls(snapshot)), bare: fileMutations(running, partial) };
+  }, (left, right) => sameFileMutations(left.live, right.live) && sameFileMutations(left.bare, right.bare));
+  const settledMutation = useChat((snapshot) => latestSettledMutation(snapshot));
+  const settledMutationTurn = useChat((snapshot) => latestSettledMutationTurn(snapshot));
+  const liveTurn = useChat((snapshot) => openTurn(snapshot));
+  // A Turn outside the loaded window reports `unknown`; its calls count only while the Session runs.
+  const activities = sessionRunning ? mutations.live : mutations.bare;
+  return { runningCalls, activities, settledMutation, settledMutationTurn, liveTurn };
+}
+
+/** The writes that land in this workspace's creative files. */
+export function useAgentActivity({ activities, settledMutation }: AgentWrites, cwd: string | undefined) {
+  const normalizedActivities = useMemo(() => activities.flatMap((activity) => {
+    const path = creativeRelativePath(activity.path, cwd);
+    return path === undefined ? [] : [{ activity, path }];
+  }), [activities, cwd]);
+  const primaryActivity = normalizedActivities.at(-1);
+  const activityPaths = useMemo(() => new Set(normalizedActivities.map((value) => value.path)), [normalizedActivities]);
+  const settledPath = settledMutation === undefined
+    ? undefined
+    : creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd);
+  return { normalizedActivities, activityPaths, settledPath, activity: primaryActivity?.activity, activityPath: primaryActivity?.path };
+}
+
+export type AgentActivity = ReturnType<typeof useAgentActivity>;
+
+/** The reading mode a newly selected document opens in, and 源码 while the Agent writes it. */
+export function useDocumentMode({ agent: { activityPath, activityPaths }, workbench, selected, selectedMedia, previewable, modeSelection, setEditorMode }: {
+  readonly agent: AgentActivity;
+  readonly workbench: WorkbenchMode;
+  readonly selected: string | undefined;
+  readonly selectedMedia: boolean;
+  readonly previewable: boolean;
+  readonly modeSelection: RefObject<string | undefined>;
+  readonly setEditorMode: WorkbenchActions["setEditorMode"];
+}): void {
+  useEffect(() => {
+    if (activityPath !== undefined && activityPath === selected && !selectedMedia) setEditorMode("source");
+  }, [activityPath, selected, selectedMedia]);
+
+  useEffect(() => {
+    if (modeSelection.current === selected) return;
+    modeSelection.current = selected;
+    const defaultPreview = workbench === "video" || workbench === "game" || selectedMedia || previewable;
+    setEditorMode(selected !== undefined && activityPaths.has(selected) ? "source" : defaultPreview ? "preview" : "source");
+  }, [activityPaths, previewable, selected, selectedMedia, workbench]);
+}
+
+/** Moves the workbench to what the Agent writes and streams the text into its buffer. */
+export function useAgentFollow({ writes, agent, documents, cwd, workbench, selected, expandPath, revealPath, reload, useStore, actions }: {
+  readonly writes: AgentWrites;
+  readonly agent: AgentActivity;
+  readonly documents: Pick<DocumentBuffers, "buffersRef" | "setBuffers">;
+  readonly cwd: string | undefined;
+  readonly workbench: WorkbenchMode;
+  readonly selected: string | undefined;
+  readonly expandPath: (path: string) => void;
+  readonly revealPath: (path: string) => void;
+  readonly reload: () => void;
+  readonly useStore: WorkbenchStore;
+  readonly actions: WorkbenchActions;
+}): void {
+  const { runningCalls, settledMutation, settledMutationTurn, liveTurn } = writes;
+  const { normalizedActivities, activityPath } = agent;
+  const { buffersRef, setBuffers } = documents;
+  const gameTab = useStore((memory) => memory.gameTab);
+  const videoTab = useStore((memory) => memory.videoTab);
+  const activityBases = useRef(new Map<string, { readonly path: string; readonly base: string }>());
+  const previousSignals = useRef<ReadonlySet<string>>(new Set());
+  // The consumed signal lives in the Store so it survives a remount: DSH 0.1.7 reloads a Session's
+  // Chat after a switch, and replaying its history must not look like a fresh Agent write.
+  const consumedSettledMutation = useStore((memory) => memory.settledMutation);
+  // A reloaded Session shows its history as closed Turns; only a Turn seen open is live work.
+  const liveTurns = useRef(new Set<number>());
+  if (liveTurn !== undefined) liveTurns.current.add(liveTurn);
+
+  const followAgentPath = useCallback((path: string): void => {
+    expandPath(path);
+    const current = selected === undefined ? undefined : buffersRef.current[selected];
+    const preserveUnsavedDraft = path !== selected && isHumanDraft(current);
+    if (preserveUnsavedDraft) return;
+    // Never preempt a running game or video preview: agent writes may expand the tree, not navigate.
+    if ((workbench === "game" && gameTab !== "design") || (workbench === "video" && videoTab !== "docs")) return;
+    revealPath(path);
+  }, [expandPath, gameTab, revealPath, selected, videoTab, workbench]);
+
+  useEffect(() => {
+    if (normalizedActivities.length === 0) return;
+    for (const { path } of normalizedActivities) expandPath(path);
+    if (activityPath !== undefined) followAgentPath(activityPath);
+    setBuffers((current) => {
+      let next = current;
+      for (const { activity: currentActivity, path } of normalizedActivities) {
+        const existing = next[path];
+        if (existing !== undefined && isHumanDraft(existing)) {
+          next = {
+            ...next,
+            [path]: {
+              ...existing,
+              conflict: { message: `AI 正在改 ${path}，你没保存的改动不会被覆盖。` }
+            }
+          };
+          continue;
+        }
+        let basis = activityBases.current.get(currentActivity.callId);
+        if (basis === undefined || basis.path !== path) {
+          basis = { path, base: existing?.content ?? "" };
+          activityBases.current.set(currentActivity.callId, basis);
+        }
+        const preview = previewMutation(currentActivity, basis.base);
+        if (preview === undefined || (existing?.source === "agent" && existing.content === preview)) continue;
+        next = {
+          ...next,
+          [path]: {
+            content: preview,
+            saved: existing?.saved ?? "",
+            source: "agent",
+            version: existing?.version ?? ""
+          }
+        };
+      }
+      return next;
+    });
+  }, [activityPath, expandPath, followAgentPath, normalizedActivities]);
+
+  useEffect(() => {
+    const signals = new Set(mutatingCallIds(runningCalls));
+    for (const { activity: currentActivity } of normalizedActivities) signals.add(currentActivity.callId.split(":", 1)[0] ?? currentActivity.callId);
+    const settled = [...previousSignals.current].some((callId) => !signals.has(callId));
+    for (const callId of activityBases.current.keys()) {
+      if (!signals.has(callId.split(":", 1)[0] ?? callId)) activityBases.current.delete(callId);
+    }
+    previousSignals.current = signals;
+    if (!settled) return;
+    reload();
+  }, [normalizedActivities, reload, runningCalls]);
+
+  useEffect(() => {
+    if (settledMutation === undefined || settledMutation === consumedSettledMutation) return;
+    // History replayed after a reload or a Session switch is not a fresh Agent write.
+    if (settledMutationTurn === undefined || !liveTurns.current.has(settledMutationTurn)) {
+      actions.setSettledMutation(settledMutation);
+      return;
+    }
+    // The signal carries an absolute path, so creativeRelativePath cannot resolve it until the
+    // workspace (and its cwd) has loaded. Consuming the signal first would burn it: the effect
+    // re-runs when cwd arrives, but the guard above then short-circuits and the agent's file is
+    // never selected. Wait for cwd instead of dropping the follow.
+    if (cwd === undefined) return;
+    actions.setSettledMutation(settledMutation);
+    const path = creativeRelativePath(settledMutation.slice(settledMutation.indexOf("\0") + 1), cwd);
+    if (path !== undefined) followAgentPath(path);
+    reload();
+  }, [actions, consumedSettledMutation, cwd, followAgentPath, reload, settledMutation, settledMutationTurn]);
+}

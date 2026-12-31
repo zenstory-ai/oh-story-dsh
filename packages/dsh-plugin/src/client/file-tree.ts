@@ -1,3 +1,5 @@
+import { SHORT_STORY_FILES } from "./file-activity.js";
+
 export interface FileTreeInput {
   readonly path: string;
   readonly bytes: number;
@@ -69,4 +71,12 @@ export function buildFileTree(files: readonly FileTreeInput[], group: string): r
     parent.files.push({ kind: "file", name, path: file.path, bytes: file.bytes });
   }
   return freezeDirectory(root).children;
+}
+
+/** The top-level group a workspace file is listed under. */
+export function groupForPath(path: string): string {
+  if (path === "short-drama.json") return "项目";
+  if (SHORT_STORY_FILES.has(path)) return "短篇";
+  if (/^发布资料(?:-[^/]+)?\.md$/u.test(path)) return "发布资料";
+  return path.split("/", 1)[0] ?? "其他";
 }

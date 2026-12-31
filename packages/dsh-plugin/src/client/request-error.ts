@@ -21,3 +21,24 @@ export function routeErrorBody(value: unknown): RouteErrorBody | undefined {
 export class WorkspaceRequestError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
+
+/** The JSON body of a workbench request; any other answer throws a {@link WorkspaceRequestError}. */
+export async function json<T>(response: Response): Promise<T> {
+  const contentType = response.headers.get("content-type") ?? "";
+  const isJson = contentType.toLocaleLowerCase().includes("application/json");
+  if (!response.ok) {
+    if (isJson) {
+      const body = routeErrorBody(await response.json().catch(() => undefined));
+      if (body !== undefined) throw new WorkspaceRequestError(response.status, body.message, body.code);
+    }
+    throw new WorkspaceRequestError(response.status, `请求失败（HTTP ${String(response.status)}）`);
+  }
+  if (!isJson) {
+    throw new WorkspaceRequestError(response.status, `响应不是有效的 JSON（${contentType || "unknown"}）`);
+  }
+  try {
+    return await response.json() as T;
+  } catch {
+    throw new WorkspaceRequestError(response.status, "无法解析服务端返回的 JSON 数据。");
+  }
+}

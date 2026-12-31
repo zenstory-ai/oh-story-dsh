@@ -1,0 +1,118 @@
+import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import type { ProductionIntentEntry } from "../production-intent.js";
+import { useAgentWrites } from "./agent-follow.js";
+import { useClientRuntime } from "./client-runtime.js";
+import { CreativeWorkbench } from "./creative-workbench.js";
+import { sessionPendingSubmissions, sessionQueue } from "./dsh-compat.js";
+import { productionQueueFromInbox } from "./production-runtime.js";
+import { useWorkbenchOpen } from "./use-workbench-open.js";
+import { useWorkspace } from "./use-workspace.js";
+import { WorkbenchErrorBoundary } from "./workbench-error-boundary.js";
+import { useWorkbenchLayout, useWorkbenchSeat } from "./workbench-layout.js";
+import { useWorkbenchMemoryCache, type WorkbenchSlotProps } from "./workbench-memory.js";
+import { resolveVisibleWorkbench } from "./workbench-settings.js";
+
+const NO_PRODUCTION_INTENTS: readonly ProductionIntentEntry[] = [];
+
+/**
+ * DSH 0.1.7's SessionProvider stopped keying its subtree by Session, so switching Sessions
+ * would carry one Session's selection, drafts and dedup guards into the next. Keep the
+ * one-mount-per-Session contract the workbench was written against.
+ */
+export function CreativeSplitBridge(props: WorkbenchSlotProps) {
+  return <WorkbenchErrorBoundary label="创作工作台"><SessionWorkbenchMemory key={props.sessionId} {...props} /></WorkbenchErrorBoundary>;
+}
+
+/** Restore this Session's workbench memory into a fresh Store before anything reads it. */
+function SessionWorkbenchMemory(props: WorkbenchSlotProps) {
+  const { sessionId, useStore, actions } = props;
+  const memory = useWorkbenchMemoryCache();
+  const hydrated = useStore((state) => state.hydrated);
+  // Nothing renders from a fresh instance: its initial state would be mirrored over the saved
+  // copy, and the workbench's own effects would act on an empty selection.
+  useLayoutEffect(() => {
+    if (!hydrated) actions.restore(memory.get(sessionId));
+  }, [actions, hydrated, memory, sessionId]);
+  return hydrated ? <>
+    <WorkbenchMemoryMirror sessionId={sessionId} useStore={useStore} />
+    <SessionWorkbenchBridge {...props} />
+  </> : null;
+}
+
+/** Keeps the page-lifetime copy current without re-rendering the workbench on every edit. */
+function WorkbenchMemoryMirror({ sessionId, useStore }: Pick<WorkbenchSlotProps, "sessionId" | "useStore">) {
+  const cache = useWorkbenchMemoryCache();
+  const memory = useStore((state) => state);
+  useLayoutEffect(() => {
+    cache.remember(sessionId, memory);
+  }, [cache, memory, sessionId]);
+  return null;
+}
+
+/** Mount beside the official conversation without replacing Chat or Composer. */
+function SessionWorkbenchBridge({ sessionId, useSession, useSessions, useProjection, useChat, useStore, actions, sendProductionPrompt, focusProductionChat, cancelProduction, removeQueuedProduction }: WorkbenchSlotProps) {
+  const runtime = useClientRuntime();
+  const productionIntents = useProjection("ohStoryProduction") ?? NO_PRODUCTION_INTENTS;
+  const selectedWorkbench = useStore((memory) => memory.workbench);
+  const sessionRunning = useSession((snapshot) => snapshot.running);
+  const agentWrites = useAgentWrites(useChat, sessionRunning);
+  const inboxRows = useProjection("inbox", (inbox) => inbox?.["next-turn"]);
+  const queue = useSession(sessionQueue);
+  const pendingSubmissions = useSession(sessionPendingSubmissions);
+  const productionQueue = useMemo(() => productionQueueFromInbox(
+    queue ?? inboxRows,
+    new Set(pendingSubmissions?.filter((item) => item.placement === "transcript").map((item) => item.requestId))
+  ), [queue, inboxRows, pendingSubmissions]);
+  const { workspace, error, loading: workspaceLoading, reload } = useWorkspace(sessionId, sessionRunning);
+  const modesStore = runtime.workbenchModes;
+  const subscribeModes = useCallback((notify: () => void) => modesStore.subscribe(workspace?.cwd, notify), [modesStore, workspace?.cwd]);
+  const getModes = useCallback(() => modesStore.get(workspace?.cwd), [modesStore, workspace?.cwd]);
+  const workbenchModes = useSyncExternalStore(subscribeModes, getModes);
+  const workbench = resolveVisibleWorkbench(selectedWorkbench, workbenchModes);
+  useLayoutEffect(() => {
+    if (selectedWorkbench !== workbench) actions.setWorkbench(workbench);
+  }, [actions, selectedWorkbench, workbench]);
+  // DSH 0.1.7 opens a fresh home straight into a blank Session in its default workspace, so
+  // "no Session yet" no longer marks a first launch. A blank Session without creative work does.
+  const sessionBlank = useSessions((state) => state.byId[sessionId]?.blank === true);
+  const { open, creativeProject, choose } = useWorkbenchOpen({ workspace, useStore, actions });
+  const startWelcomePrompt = useCallback((prompt: string): boolean => focusProductionChat(prompt), [focusProductionChat]);
+  const heroWelcome = runtime.heroWelcome;
+  useLayoutEffect(() => {
+    const suppress = !sessionBlank || workspaceLoading || workspace === undefined || creativeProject || open;
+    heroWelcome.set(sessionId, {
+      suppress,
+      focusChat: startWelcomePrompt
+    });
+  }, [creativeProject, heroWelcome, open, sessionBlank, sessionId, startWelcomePrompt, workspace, workspaceLoading]);
+  useLayoutEffect(() => () => { heroWelcome.delete(sessionId); }, [heroWelcome, sessionId]);
+  const { marker, target } = useWorkbenchSeat(sessionId);
+  const compactLayout = useWorkbenchLayout({ target, open, workbench, workspace, activities: agentWrites.activities, useStore });
+  return <>
+    <span ref={marker} className="oh-story-bridge-marker" aria-hidden />
+    {target === undefined ? null : createPortal(<CreativeWorkbench
+      sessionId={sessionId}
+      agentWrites={agentWrites}
+      sessionRunning={sessionRunning}
+      productionQueue={productionQueue}
+      productionIntents={productionIntents}
+      workspace={workspace}
+      workbench={workbench}
+      workbenchModes={workbenchModes}
+      error={error}
+      workspaceLoading={workspaceLoading}
+      reload={reload}
+      open={open}
+      onOpenChange={choose}
+      compactLayout={compactLayout}
+      creativeProject={creativeProject}
+      sendProductionPrompt={sendProductionPrompt}
+      focusProductionChat={focusProductionChat}
+      cancelProduction={cancelProduction}
+      removeQueuedProduction={removeQueuedProduction}
+      useStore={useStore}
+      actions={actions}
+    />, target)}
+  </>;
+}
