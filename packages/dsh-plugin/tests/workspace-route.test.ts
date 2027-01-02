@@ -367,6 +367,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
     tempDirs.push(root);
     const harness = createHarness(root, makeLocalFs(root));
     expect([...harness.fetchRoutes.keys()].sort()).toEqual([
+      "/api/oh-story/archetypes",
       "/api/oh-story/book-words",
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",
@@ -1007,6 +1008,7 @@ describe("workspace route security, media, scanning, and preflight", () => {
 
     // All non-game endpoints register on connection.fetch under /api/oh-story/*
     expect([...harness.fetchRoutes.keys()].sort()).toEqual([
+      "/api/oh-story/archetypes",
       "/api/oh-story/book-words",
       "/api/oh-story/drama-preflight",
       "/api/oh-story/file",

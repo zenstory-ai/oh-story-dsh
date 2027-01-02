@@ -423,6 +423,7 @@ describe("workbench stylesheet contracts", () => {
     // Symmetrical panel toggle styling across Story, Drama, and Game
     for (const selector of [
       ".oh-story-files-toggle",
+      ".oh-story-archetypes-toggle",
       ".oh-story-chat-toggle",
       ".oh-drama-files-toggle",
       ".oh-drama-chat-toggle",

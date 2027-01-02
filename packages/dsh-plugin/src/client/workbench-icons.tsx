@@ -207,3 +207,11 @@ export function CheckIcon({ size = 14, className }: WorkbenchIconProps) {
     <path d="M3.5 8.5l3 3 6-6.5" />
   </IconBase>;
 }
+
+/** Four-point spark emblem for the Story Archetype Atlas inspiration drawer toggle. */
+export function SparkIcon(props: WorkbenchIconProps) {
+  return <IconBase {...props}>
+    <path d="M8 2.25l1.35 3.65L13 7.25l-3.65 1.35L8 12.25 6.65 8.6 3 7.25l3.65-1.35L8 2.25Z" />
+    <path d="M12.75 11.25v2.5M11.5 12.5h2.5" />
+  </IconBase>;
+}

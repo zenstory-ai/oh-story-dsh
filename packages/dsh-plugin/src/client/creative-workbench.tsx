@@ -50,6 +50,7 @@ import { resolveVisibleWorkbench } from "./workbench-settings.js";
 import { WorkbenchSettingsPanel } from "./workbench-settings-panel.js";
 import { useWorkbenchShortcuts } from "./workbench-shortcuts.js";
 import { CreateEmpty, FirstDocumentPending, LooseChaptersNotice, MetadataWarnings, StudioPending, TreeOpening, WorkspaceFailureNotice, WorkspacePending } from "./workbench-states.js";
+import { StoryArchetypePanel } from "./story-archetype-panel.js";
 import { CompactPaneSwitch, DramaToolbar, StoryToolbar } from "./workbench-toolbars.js";
 import { useImageSrc } from "./workspace-images.js";
 
@@ -94,6 +95,7 @@ export function CreativeWorkbench({
   const navRef = useRef<HTMLElement>(null);
   const selected = useStore((memory) => memory.selected);
   const editorMode = useStore((memory) => memory.editorMode);
+  const storyArchetypesOpen = useStore((memory) => memory.storyArchetypesOpen);
   const productionIntentSeq = useStore((memory) => memory.productionIntentSeq);
   const expanded = useStore((memory) => memory.expanded);
   const gameTab = useStore((memory) => memory.gameTab);
@@ -442,7 +444,16 @@ export function CreativeWorkbench({
     </WorkbenchErrorBoundary>}
     {workbench !== "game" && workbench !== "video" && <>
       {workbench === "drama" && <DramaToolbar {...toolbar} panes={panes} episodes={episode.dramaEpisodes} episode={episode.episodeDirectory} onEpisode={selectDramaEpisode} hasFiles={hasFiles || opening} panelId={panelId} onPane={selectDramaPane} />}
-      {workbench === "story" && <StoryToolbar {...toolbar} panes={panes} hasFiles={hasFiles || opening} manuscript={(format.markdown || format.text) && editorReady ? buffer.content : undefined} manuscriptPath={selected} bookWords={bookWords} />}
+      {workbench === "story" && <StoryToolbar
+        {...toolbar}
+        panes={panes}
+        hasFiles={hasFiles || opening}
+        archetypesOpen={storyArchetypesOpen}
+        onToggleArchetypes={() => { actions.setStoryArchetypesOpen(!storyArchetypesOpen); }}
+        manuscript={(format.markdown || format.text) && editorReady ? buffer.content : undefined}
+        manuscriptPath={selected}
+        bookWords={bookWords}
+      />}
       {opening && !hasFiles ? <TreeOpening /> : <WorkbenchFileTree
         key={workbench}
         sessionId={sessionId}
@@ -487,6 +498,17 @@ export function CreativeWorkbench({
         {workspace?.truncated === true && <TruncatedBanner limit={workspace.fileLimit} />}
         <DocumentNotices selected={selected} buffer={buffer} onResolveConflict={resolveConflict} onUndoConflict={undoConflict} />
         {documentState.trackingFile && editorMode === "source" && editorReady && <TrackingGuard locked={documentState.trackingLocked} onToggle={documentState.toggleTrackingLock} />}
+        {workbench === "story" && storyArchetypesOpen && !storyEmpty && <StoryArchetypePanel
+          sessionId={sessionId}
+          selectedPath={selected}
+          onClose={() => {
+            actions.setStoryArchetypesOpen(false);
+            globalThis.requestAnimationFrame(() => {
+              surfaceRef.current?.querySelector<HTMLButtonElement>(".oh-story-archetypes-toggle")?.focus();
+            });
+          }}
+          onDiscussInChat={(prompt) => { discuss("story", prompt); }}
+        />}
         <div id={panelId} className="oh-story-document-panel" role={panelTabs.length === 0 ? undefined : "tabpanel"} aria-labelledby={panelTabs.length === 0 ? undefined : panelTabs.join(" ")}>
           {pending ? pendingWork : showsProduction
             ? episodeProduction === undefined ? createEmpty : <DramaEpisodePane

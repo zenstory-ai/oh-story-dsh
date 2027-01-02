@@ -31,6 +31,7 @@ export interface WorkbenchMemory {
   /** The tree of the story and drama workbenches while it slides over the document. */
   treeDrawerOpen: boolean;
   storySidebarCollapsed: boolean;
+  storyArchetypesOpen: boolean;
   expanded: Record<string, boolean>;
   selected: string | undefined;
   workbench: WorkbenchMode;
@@ -94,6 +95,7 @@ export function createWorkbenchStore() {
       storyChatOpen: true,
       treeDrawerOpen: false,
       storySidebarCollapsed: false,
+      storyArchetypesOpen: false,
       expanded: {},
       selected: undefined,
       workbench: "story",
@@ -153,6 +155,7 @@ export function createWorkbenchStore() {
       setStoryChatOpen: (draft, open: boolean) => { draft.storyChatOpen = open; },
       setTreeDrawerOpen: (draft, open: boolean) => { draft.treeDrawerOpen = open; },
       setStorySidebarCollapsed: (draft, collapsed: boolean) => { draft.storySidebarCollapsed = collapsed; },
+      setStoryArchetypesOpen: (draft, open: boolean) => { draft.storyArchetypesOpen = open; },
       setExpanded: (draft, update: Update<Record<string, boolean>>) => {
         draft.expanded = applyUpdate(draft.expanded, update);
       },
