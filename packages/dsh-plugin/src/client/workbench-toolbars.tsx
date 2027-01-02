@@ -5,7 +5,7 @@ import { workbenchLabel, type WorkbenchMode } from "./file-activity.js";
 import { useI18n } from "./i18n.js";
 import type { BookWords } from "./use-book-words.js";
 import { ToolbarButtons } from "./toolbar-buttons.js";
-import { ArrowLeftIcon, SidebarIcon } from "./workbench-icons.js";
+import { ArrowLeftIcon, SidebarIcon, SparkIcon } from "./workbench-icons.js";
 import type { WorkbenchMemory } from "./workbench-memory.js";
 import { WorkbenchModeTabs } from "./workbench-mode-tabs.js";
 import type { WorkbenchPanes } from "./workbench-panes.js";
@@ -90,13 +90,15 @@ export function DramaToolbar({ workbenchModes, onWorkbench, onSettings, onRefres
   </header>;
 }
 
-export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, manuscript, manuscriptPath, bookWords, hasFiles, panes: { treeOpen, storyChatOpen, toggleTree, toggleStoryChat } }: WorkbenchToolbarActions & {
+export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefresh, onCollapse, manuscript, manuscriptPath, bookWords, hasFiles, archetypesOpen = false, onToggleArchetypes, panes: { treeOpen, storyChatOpen, toggleTree, toggleStoryChat } }: WorkbenchToolbarActions & {
   /** The text whose words the toolbar counts. */
   readonly manuscript: string | undefined;
   readonly manuscriptPath: string | undefined;
   /** The length of the book the document belongs to. */
   readonly bookWords: BookWords | undefined;
   readonly hasFiles: boolean;
+  readonly archetypesOpen?: boolean | undefined;
+  readonly onToggleArchetypes?: (() => void) | undefined;
   readonly panes: WorkbenchPanes;
 }) {
   const { t } = useI18n();
@@ -105,6 +107,7 @@ export function StoryToolbar({ workbenchModes, onWorkbench, onSettings, onRefres
     <div className="oh-story-workspace-meta"><StoryWords manuscript={manuscript} path={manuscriptPath} book={bookWords} /></div>
     <div className="oh-toolbar-actions oh-story-workspace-actions">
       {hasFiles && <WorkbenchTooltip label={t(treeOpen ? "shell.tree.hide" : "shell.tree.show")}><button type="button" className="oh-toolbar-fold oh-story-files-toggle" aria-label={t("shell.tree")} aria-expanded={treeOpen} onClick={toggleTree}><SidebarIcon size={15} /><span>{t("shell.tree")}</span></button></WorkbenchTooltip>}
+      {hasFiles && onToggleArchetypes !== undefined && <WorkbenchTooltip label={t(archetypesOpen ? "archetypes.toggle.hide" : "archetypes.toggle.show")}><button type="button" className="oh-toolbar-fold oh-story-archetypes-toggle" aria-label={t("archetypes.toggle")} aria-expanded={archetypesOpen} onClick={onToggleArchetypes}><SparkIcon size={15} /><span>{t("archetypes.toggle")}</span></button></WorkbenchTooltip>}
       <ToolbarButtons chatClass="oh-story-chat-toggle" chatOpen={storyChatOpen} onChatOpen={toggleStoryChat} refreshLabel={t("shell.refresh")} onRefresh={onRefresh} onCollapse={onCollapse} />
     </div>
   </header>;

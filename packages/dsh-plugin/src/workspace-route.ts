@@ -49,6 +49,7 @@ import { defaultDramaSkillRoot } from "./skill-provider.js";
 import type { SkillShadowReport } from "./skill-shadowing.js";
 import { compareVideoNames, videoRecordName } from "./video-files.js";
 import { skipVideoDirectory, summarizeVideoProject, videoProjectRoot, visibleVideoPath, type VideoProjectSummary, type VideoRecord } from "./video-project.js";
+import { detectWorkspaceStoryGenre, queryArchetypeAtlas } from "./archetype-atlas.js";
 import { sessionWorkingDirectory } from "./working-directory.js";
 import {
   isBoundPreviewAssetRequest,
@@ -87,6 +88,10 @@ export interface WorkspaceRouteOptions {
   readonly previewTokenSecret?: Uint8Array;
   /** Plugin-published Skills a nearer DSH skill layer shadows for the Session's Agent (`skill-shadowing.ts`). */
   readonly skillShadows?: (agent: Agent, cwd: string, signal?: AbortSignal) => Promise<SkillShadowReport>;
+  /** Optional Story Archetype Atlas endpoint and cache overrides for hermetic tests. */
+  readonly archetypesBaseUrl?: string | undefined;
+  readonly archetypesCacheDir?: string | undefined;
+  readonly archetypesFetch?: typeof fetch | undefined;
 }
 
 /** Host-process capability probe for Video Recap 0.8.0 (local-first; zero MiMo dependencies). */
@@ -1676,6 +1681,40 @@ async function handleApiFetch(
       const report: SkillShadowReport = await options.skillShadows?.(realm.agent, realm.cwd, signal) ?? { shadows: [], complete: true };
       return jsonResponse(200, report);
     }
+    if (routeName === "archetypes" && request.method === "GET") {
+      const realm = await workspaceRealm(context, url, signal);
+      const { files } = await listFiles(realm, options.fileLimit(), signal);
+      const selectedPath = url.searchParams.get("selectedPath") ?? undefined;
+      const detected = await detectWorkspaceStoryGenre(
+        files.filter((file) => file.kind === "text").map((file) => file.path),
+        selectedPath,
+        async (relPath) => workspaceText(realm, relPath, maxBytes, signal).catch(() => undefined)
+      );
+      const rawLimit = url.searchParams.get("limit");
+      const parsedLimit = rawLimit !== null && rawLimit !== "" ? Number(rawLimit) : undefined;
+      const payload = await queryArchetypeAtlas(
+        {
+          track: url.searchParams.get("track") ?? undefined,
+          genre: url.searchParams.get("genre") ?? undefined,
+          mode: url.searchParams.get("mode") ?? undefined,
+          world: url.searchParams.get("world") ?? undefined,
+          stage: url.searchParams.get("stage") ?? undefined,
+          band: url.searchParams.get("band") ?? undefined,
+          query: url.searchParams.get("query") ?? undefined,
+          limit: parsedLimit !== undefined && Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+          refresh: url.searchParams.get("refresh") === "1",
+          detectedGenre: detected.genre,
+          detectedMode: detected.mode
+        },
+        {
+          baseUrl: options.archetypesBaseUrl,
+          cacheDir: options.archetypesCacheDir,
+          fetchImpl: options.archetypesFetch
+        },
+        signal
+      );
+      return jsonResponse(200, payload);
+    }
     if (routeName === "media-settings" && request.method === "POST") {
       return await updateMediaSetting(context, request, preflights.reset);
     }
@@ -1823,6 +1862,12 @@ function buildConnectionFetchRoutes(
       methods: ["GET"],
       requestBody: "buffered",
       fetch: (request) => handleApiFetch(context, state, "skill-shadows", request, options, previewSecret)
+    },
+    {
+      path: "/api/oh-story/archetypes",
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: (request) => handleApiFetch(context, state, "archetypes", request, options, previewSecret)
     },
     {
       path: "/api/oh-story/video-preflight",
