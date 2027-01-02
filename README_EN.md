@@ -1,4 +1,4 @@
-<!-- Last synced with README.md: 2026-12-31 -->
+<!-- Last synced with README.md: 2027-01-02 -->
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/zenstory-ai/zenstory/main/apps/web/public/brand/zenstory-ai-mark.svg" alt="ZenStory AI" width="76" height="76">
@@ -143,7 +143,7 @@ All four workbenches run inside official DSH Web, keeping native DSH chat, model
 
 Files, manuscript, and native Chat sit side by side: the editor follows live as the Agent writes character sheets, outlines, or chapters, and clicking a file path in Chat opens the document. The Agent never overwrites your unsaved changes; when both of you changed a document, you can compare the versions and choose one.
 
-Switch between **Preview** and **Edit** at any time. The toolbar shows the length of the chapter and of the whole book, counted from the saved chapters. **Copy all** gives you the text without `#` or `**`, ready to paste into a publishing platform. Select a passage and click **Discuss** to put it in the input box together with the section it comes from.
+Switch between **Preview** and **Edit** at any time. The toolbar shows the length of the chapter and of the whole book, counted from the saved chapters. **Copy all** gives you the text without `#` or `**`, ready to paste into a publishing platform. Select a passage and click **Discuss** to put it in the input box together with the section it comes from. Click **Archetypes** in the top bar to match your book's genre across 58 long- and short-form tracks, search plot archetypes and chain patterns, and bring them straight into Chat.
 
 The Skills cover topic planning, chart scanning, book deconstruction, serialized long- and short-form drafting, review, de-AI-flavor polish, platform listing copy, and cover prompts. Before handing over new text, the Agent is told to go back to the settings and earlier chapters and check names and kinship terms, ages, times, and the rules of the world. That is one more check, not a guarantee, so reread the chapters that matter.
 
@@ -210,7 +210,7 @@ Use /video-recap to turn /path/to/video.mp4 into a 3-minute Chinese-narrated rec
 
 ## See what it produces
 
-Excerpts below come from the sample workspaces in this repository (synced from the [oh-story demo](https://github.com/zenstory-ai/oh-story/tree/abe96630d115afbd528f2329e2d8d604d5d5673c/demo/%E9%95%BF%E7%AF%87) and the [drama-skills sample](https://github.com/zenstory-ai/drama-skills/tree/fae8c424cfce276224f8368ae8c311e2225d3546/examples/creator-first/EP001)).
+Excerpts below come from the sample workspaces in this repository (synced from the [oh-story demo](https://github.com/zenstory-ai/oh-story/tree/abe96630d115afbd528f2329e2d8d604d5d5673c/demo/%E9%95%BF%E7%AF%87) and the [drama-skills sample](https://github.com/zenstory-ai/drama-skills/tree/11e51cd71b306b5c8243bdaa4247caee9d63fbd1/examples/creator-first/EP001)).
 
 ### 1. Novel: continuity tracking and outline gate
 
@@ -313,7 +313,7 @@ Maintained by [ZenStory AI](https://zenstory.ai) (GitHub: [@zenstory-ai](https:/
 | [oh-story](https://github.com/zenstory-ai/oh-story) | Web-fiction skill pack: chart scanning, deconstruction, outlining, long/short drafting, continuity tracking, de-AI-flavor polish, and covers |
 | [drama-skills](https://github.com/zenstory-ai/drama-skills) | AI short-drama & motion-comic skill suite: source/benchmark breakdown, scripts, visual settings, storyboards, image/video prompts, confirmed production, and final cuts |
 | [novel-to-game](https://github.com/zenstory-ai/novel-to-game) | Novel-to-game skill pack: source analysis, gameplay & art design, builds, and blind-playtest QA for web games, interactive films, and WeChat/Douyin/TapTap mini-games |
-| [video-recap-skills](https://github.com/zenstory-ai/video-recap-skills) | AI video-recap skill pack: auto shot-cutting, visual narration scripting, voiceover/mix with burned-in subtitles, and editable JianYing / CapCut draft export |
+| [video-recap-skills](https://github.com/zenstory-ai/video-recap-skills) | General-purpose AI video-editing & recap skill pack: four playbooks (montage, dialogue fast-cut, short commentary, long-form recap) with vocal separation, beat snapping, vertical reframing, motion text, HTML review report, and JianYing / CapCut multi-track draft export |
 | [oh-story-dsh](https://github.com/zenstory-ai/oh-story-dsh) | Community DeepSeek Harness plugin bundling visual workbenches for novels, short dramas, games, and video recaps (this repo) |
 | [zenstory](https://github.com/zenstory-ai/zenstory) | Chat-to-create AI web workbench for novels and short dramas ([app.zenstory.ai](https://app.zenstory.ai)) |
 

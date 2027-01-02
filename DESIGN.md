@@ -37,7 +37,7 @@ Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿
 
 ### 2. Borderless-first chrome（去重边框化）
 
-- 顶栏与次级工具栏操作（`目录`、`对话`、`生成任务`、`制作详情`、`打开文件`、图标按钮）统一采用**无边框幽灵按钮**：默认 `border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); height: 28px;`，悬停呈现 `var(--dsw-alias-interactive-bg-hover)` 与主文字色，展开/激活态（`aria-expanded="true"` / `aria-pressed="true"`）呈现 `var(--dsw-alias-button-ghost-active-fill)`，绝不在顶栏堆叠方框套方框。
+- 顶栏与次级工具栏操作（`目录`、`原型灵感`、`对话`、`生成任务`、`制作详情`、`打开文件`、图标按钮）统一采用**无边框幽灵按钮**：默认 `border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); height: 28px;`，悬停呈现 `var(--dsw-alias-interactive-bg-hover)` 与主文字色，展开/激活态（`aria-expanded="true"` / `aria-pressed="true"`）呈现 `var(--dsw-alias-button-ghost-active-fill)`，绝不在顶栏堆叠方框套方框。
 - 左右面板开关统一对称设计：左侧文件目录开关使用 `[SidebarIcon] 目录`，右侧原生对话开关统一使用 `[PanelRightIcon] 对话`（保留无障碍 `aria-label` 与悬停提示；英文界面为 `Files` 和 `Chat`），中文界面不混用 `Chat`，也不用过长的 `文稿目录`。
 - 图标按钮（`.oh-workbench-icon-btn`、`.oh-workbench-settings-toggle`）统一为 `28px × 28px`、`border: 0`、`background: transparent`、`border-radius: var(--dsw-radius-sm)`。
 - 分段切换（`.oh-drama-workspace-views`、`.oh-video-tabs`、`.oh-game-tabs`、`.oh-story-editor-tabs`）使用无边框软底托盘（`background: var(--os-surface-subtle)`）+ 抬升激活态胶囊。所有选中胶囊共用 `--os-segment-active`，不要给单个工作台另设选中色。
@@ -72,12 +72,12 @@ Oh Story 以原生 DeepSeek Harness（DSH）内置工作台的形式出现，沿
 四个工作台共享同一套 `46px` 吸顶横向顶栏骨架，从左到右按固定语义排布：
 
 ```text
-[Mode Switcher ▾ + Settings]  [Context / Object]  [Primary Tabs]  ...  [目录 / 制作详情]  [对话]  [Refresh]  [Collapse]
+[Mode Switcher ▾ + Settings]  [Context / Object]  [Primary Tabs]  ...  [目录 / 原型灵感 / 制作详情]  [对话]  [Refresh]  [Collapse]
 ```
 
 | 工作台 | Context / Object | Primary Tabs | Auxiliary | 对话栏默认态 |
 | --- | --- | --- | --- | --- |
-| **小说 (`story`)** | 本篇字数与全书字数（静默元信息） | （编辑器次级栏 `预览 \| 编辑`） | `目录`（`SidebarIcon`，无小说文件时自动隐藏） | 默认展开（`PanelRightIcon` + `对话`，可一键收起） |
+| **小说 (`story`)** | 本篇字数与全书字数（静默元信息） | （编辑器次级栏 `预览 \| 编辑`） | `目录`（`SidebarIcon`）、`原型灵感`（`SparkIcon`，无小说文件时均自动隐藏） | 默认展开（`PanelRightIcon` + `对话`，可一键收起） |
 | **短剧 (`drama`)** | 剧集下拉选择器 | `制作 \| 文稿`（无剧集时隐藏） | `目录`（`SidebarIcon`，无文件时自动隐藏） | 默认收起（`PanelRightIcon` + `对话`，按需展开；按工作区记住上次的状态） |
 | **视频 (`video`)** | 视频项目下拉 + 阶段胶囊 | `预览 \| 文稿` | `制作详情` | 默认收起（`PanelRightIcon` + `对话`，按需展开） |
 | **游戏 (`game`)** | 游戏项目下拉（空态隐藏） | `试玩 \| 文稿` | — | 默认展开（`PanelRightIcon` + `对话`，可一键收起） |
@@ -156,7 +156,7 @@ Status: Active。正式 `VideoStudio` 围绕 `video-recaps/<project>/` 提供 **
 
 - **统一 `46px` 顶栏**：左侧 `[视频 ▾ + 设置]` + 项目下拉（无项目时隐藏）与紧贴其旁的阶段胶囊（如 `成片已就绪`、`成片待体检`、`可以先看 · 仍在制作`），右侧 `预览 | 文稿` 分段页卡、`制作详情`、`对话`、刷新与收起按钮（全部对齐 `28–30px` 无边框幽灵控件与共享 SVG 图标）。
 - **预览舞台与互动时间轴**：支持 `成片 / 剪后画面 / 原片` 切换；舞台栏提供 `解说稿`、`讨论当前画面`、`导出视频`（看原片时不提供）与 SVG 全屏切换；底部内置互动时间轴（`VideoTimelineRail`，`26px` 轨道、独立无裁切播放头轨道层、自动隐藏零计数图例、深色模式 WCAG AA 高对比度激活块），与右侧分段解说稿卡片联动跳转。
-- **原片时间轴换算与原地同步**：剪辑模式下依据已校验映射（如 `clip_plan_validated.json`）换算原片时间点，缺失或跨多段时如实禁用跳转；解说稿更新时原地同步解说侧栏而不重挂载 `<video>`，仅当视频文件本身更新时提示手动「载入新版本」。
+- **原片时间轴换算与原地同步**：剪辑模式下依据已校验映射（`timeline.json`，兼容旧版 `clip_plan_validated.json`）换算原片时间点，缺失或跨多段时如实禁用跳转；解说稿更新时原地同步解说侧栏而不重挂载 `<video>`，仅当视频文件本身更新时提示手动「载入新版本」。
 - **成片以最后做好或体检过的为准**：播放、导出视频和 `导出成片字幕` 用同一版，备份不参与。体检结论写成平常话，英文术语和数字收在 `技术详情`；报告不属于当前成片时停用其中的时间点，并给 `请 AI 重新体检`。
 - **逐段改稿**：`narration.json` 与 `timeline.json` 用同一个逐段编辑器，只改文字；`高级：JSON` 打开原文。文字与配音不一致的段落在顶部和那一段旁边都标明 `配音还是旧的`，`请 AI 重配这几段` 只填输入框，不发送。
 - **文稿区与响应式**：文稿区支持逐段改写解说词与结构化阅读计划网格；窄屏工具栏最多两行，用 `制作 / 对话` 切换，保持零横向溢出。

@@ -24,6 +24,7 @@ The plugin registers `/api/oh-story/*` on DSH Connection and serves isolated gam
 - **Session scoping.** Workspace paths come from the DSH Session, never from a request-supplied working directory. Child-Agent Sessions receive no editor route.
 - **Path containment.** Creative file access uses an allowlist of directories and extensions covering the documented novel, short-drama, `game-adaptations`, and `video-recaps` roots. The current Agent's DSH `FileSystem` resolves paths and verifies containment inside its workspace. Workspace game-preview assets are confined to that game's `build/app` directory; media previews are extension-allowlisted and read-only.
 - **Concurrent writes.** Reads return the DSH filesystem's opaque version. Writes pass that version to atomic `replaceIfVersion` under the current Session's sandbox policy, rejecting stale saves instead of overwriting concurrent changes.
+- **Public archetype catalog.** Opening the novel workbench's optional **Archetypes / 原型灵感** drawer (`GET /api/oh-story/archetypes`) makes a read-only HTTPS `GET` from the DSH Host to public static resources on `https://zenstory.ai` (`/org/archetypes/search-index.json` and `/zh/research/<mode>/<slug>.md`) and caches them locally (24h TTL; override path via `ZENSTORY_ARCHETYPES_CACHE_DIR`), without sending any manuscript text, workspace paths, or credentials.
 
 ## Bundled upstream content
 

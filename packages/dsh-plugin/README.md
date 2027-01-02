@@ -45,7 +45,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 web
 
 目录、文稿与右侧对话同屏：Agent 写设定、大纲或正文时编辑器实时跟进，点对话里的文件路径就能打开对应文稿。你没保存的改动不会被 Agent 覆盖；同一份文稿两边都改了，可以先对比再选用哪一版。
 
-「预览」和「编辑」随时切换，工具栏显示本章字数和按已保存章节合计的全书字数。「复制全文」得到不带 `#`、`**` 的文字，可以直接贴到发布平台。选中一段再点「讨论」，这段话会和所在小节一起放进输入框。
+「预览」和「编辑」随时切换，工具栏显示本章字数和按已保存章节合计的全书字数。「复制全文」得到不带 `#`、`**` 的文字，可以直接贴到发布平台。选中一段再点「讨论」，这段话会和所在小节一起放进输入框。点顶栏「原型灵感」，可按当前书稿题材匹配 58 个长短篇赛道，检索桥段原型与连环套路并一键带入对话讨论。
 
 技能覆盖选题、扫榜、拆文、长短篇连载、审稿、去 AI 味、番茄建书资料与封面提示词。交稿前，插件会要求 Agent 翻回设定和前文，核对称呼、年龄、时间和世界规矩；这只是多一道检查，仍可能有漏掉的矛盾，重要章节请自己再看一遍。
 
@@ -96,7 +96,7 @@ npx -y --package pnpm@11.7.0 --package @deepseek-ai/dsh@0.4.0-rc.2 dsh plugin --
 - **升级后界面变成英文**：没在 DSH 里选过语言时，DSH 跟随浏览器，浏览器不是中文就会看到英文。到「设置 → 通用设置 → 语言」选中文即可。
 - **文件没有列全，或文件太大打不开**：在「插件 → Oh Story 创作工作台」调高「工作区文件上限」（默认 10000，最多 30000）或「单个文件大小上限」，保存后立即生效。
 - **选用远程执行主机的会话打不开工作台**：工作台只能打开本机上的项目，请把会话切回本机。
-- **旧版工程升级提示**：Drama Skills `0.12.0` 之前的短剧文稿只浏览无需改动，续写或运行 `creator_markdown_check.py` 前需把旧字段名改为现行字段名；video-recap `0.7+` 续跑旧 `work/` 时需去掉 `--edit-mode dub`、`--review-narration` 等已移除参数。video-recap `1.x` 以四套片型手册取代 `long-form.md` 并移除审片台与素材库，续做旧工程时先按新片型重新确认（`timeline.json` v3 不变）。完整说明见仓库 [README](https://github.com/zenstory-ai/oh-story-dsh#升级到新版本后要做什么) 与 [CHANGELOG](https://github.com/zenstory-ai/oh-story-dsh/blob/main/CHANGELOG.md)。
+- **旧版工程升级提示**：Drama Skills `0.12.0` 之前的短剧文稿只浏览无需改动，续写或运行 `creator_markdown_check.py` 前需把旧字段名改为现行字段名；video-recap `1.x` 以四套片型手册取代 `long-form.md` 并移除审片台与素材库，续做旧工程时先按新片型重新确认（`timeline.json` v3 不变）。完整说明见仓库 [README](https://github.com/zenstory-ai/oh-story-dsh#升级到新版本后要做什么) 与 [CHANGELOG](https://github.com/zenstory-ai/oh-story-dsh/blob/main/CHANGELOG.md)。
 
 ---
 

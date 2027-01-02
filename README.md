@@ -141,7 +141,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 
 目录、文稿与右侧对话同屏：Agent 写设定、大纲或正文时编辑器实时跟进，点对话里的文件路径就能打开对应文稿。你没保存的改动不会被 Agent 覆盖；同一份文稿两边都改了，可以先对比再选用哪一版。
 
-「预览」和「编辑」随时切换，工具栏显示本章字数和按已保存章节合计的全书字数。「复制全文」得到不带 `#`、`**` 的文字，可以直接贴到发布平台。选中一段再点「讨论」，这段话会和所在小节一起放进输入框。
+「预览」和「编辑」随时切换，工具栏显示本章字数和按已保存章节合计的全书字数。「复制全文」得到不带 `#`、`**` 的文字，可以直接贴到发布平台。选中一段再点「讨论」，这段话会和所在小节一起放进输入框。点顶栏「原型灵感」，可按当前书稿题材匹配 58 个长短篇赛道，检索桥段原型与连环套路并一键带入对话讨论。
 
 技能覆盖选题、扫榜、拆文、长短篇连载、审稿、去 AI 味、番茄建书资料与封面提示词。交稿前，插件会要求 Agent 翻回设定和前文，核对称呼、年龄、时间和世界规矩；这只是多一道检查，仍可能有漏掉的矛盾，重要章节请自己再看一遍。
 
@@ -208,7 +208,7 @@ npx -y @deepseek-ai/dsh@0.4.0-rc.2 --profile story --port 3081  # 创作工作�
 
 ## 看看它的输出
 
-以下片段节选自仓库内置的演示工程（同步自 [oh-story 示例](https://github.com/zenstory-ai/oh-story/tree/abe96630d115afbd528f2329e2d8d604d5d5673c/demo/%E9%95%BF%E7%AF%87) 与 [drama-skills 样例](https://github.com/zenstory-ai/drama-skills/tree/fae8c424cfce276224f8368ae8c311e2225d3546/examples/creator-first/EP001)）。
+以下片段节选自仓库内置的演示工程（同步自 [oh-story 示例](https://github.com/zenstory-ai/oh-story/tree/abe96630d115afbd528f2329e2d8d604d5d5673c/demo/%E9%95%BF%E7%AF%87) 与 [drama-skills 样例](https://github.com/zenstory-ai/drama-skills/tree/11e51cd71b306b5c8243bdaa4247caee9d63fbd1/examples/creator-first/EP001)）。
 
 ### 1. 小说：剧情追踪与细纲拦截
 
@@ -311,7 +311,7 @@ IMG-JIANGCHEN-SHEET 在当前集内重复，后出现的条目会遮蔽前一条
 | [oh-story](https://github.com/zenstory-ai/oh-story) | 网文写作技能包：扫榜、拆文、大纲细纲、长短篇写作、伏笔追踪、去 AI 味与封面生成 |
 | [drama-skills](https://github.com/zenstory-ai/drama-skills) | AI 短剧与漫剧制作技能包：原著与对标拆解、剧本、视觉设定、分镜、生图/生视频提示词、确认后生产与剪辑成片 |
 | [novel-to-game](https://github.com/zenstory-ai/novel-to-game) | 小说改游戏技能包：通读拆书、玩法与美术设计、代码构建与盲玩验收，支持网页、互动影游与微信/抖音/TapTap 小游戏 |
-| [video-recap-skills](https://github.com/zenstory-ai/video-recap-skills) | AI 视频解说技能包：自动切镜、看画面写解说词、配音混音合成硬字幕成片，并可导出剪映 / CapCut 草稿 |
+| [video-recap-skills](https://github.com/zenstory-ai/video-recap-skills) | AI 视频剪辑与解说技能包：覆盖混剪、对白快剪、短解说与跨集长解说四套片型，支持人声分离、BGM 卡点、竖屏取景、动态花字、HTML 看片质检与剪映 / CapCut 多轨草稿导出 |
 | [oh-story-dsh](https://github.com/zenstory-ai/oh-story-dsh) | DeepSeek Harness 社区插件：集成网文写作、短剧漫剧、小说改游戏与视频解说四个可视化工作台（本仓库） |
 | [zenstory](https://github.com/zenstory-ai/zenstory) | 对话即创作的 AI 小说与短剧网页工作台（[app.zenstory.ai](https://app.zenstory.ai)） |
 
